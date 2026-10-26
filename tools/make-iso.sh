@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Build a BIOS/UEFI hybrid Limine ISO around the kernel ELF.
+#
+# Usage: make-iso.sh <kernel.elf> <output.iso>
+# Environment: BUILD_DIR, LIMINE, LIMINE_DIR
+
+set -euo pipefail
+
+if [[ $# -ne 2 ]]; then
+    echo "usage: $0 <kernel.elf> <output.iso>" >&2
+    exit 2
+fi
+
+kernel=$1
+iso=$2
+build_dir=${BUILD_DIR:-build/selftest}
+limine=${LIMINE:-limine}
+limine_dir=${LIMINE_DIR:-/usr/share/limine}
+iso_root="$build_dir/iso_root"
+
+for file in "$kernel" limine.conf \
+            "$limine_dir/limine-bios.sys" \
+            "$limine_dir/limine-bios-cd.bin" \
+            "$limine_dir/limine-uefi-cd.bin" \
+            "$limine_dir/BOOTX64.EFI"; do
+    if [[ ! -f "$file" ]]; then
+        echo "error: required file not found: $file" >&2
+        exit 1
+    fi
+done
+
+if ! command -v "$limine" >/dev/null 2>&1; then
+    echo "error: Limine host utility '$limine' not found (needed for bios-install)" >&2
+    exit 1
+fi
+
+if ! command -v xorriso >/dev/null 2>&1; then
+    echo "error: xorriso not found" >&2
+    exit 1
+fi
+
+rm -rf "$iso_root"
+mkdir -p "$iso_root/boot/limine" "$iso_root/EFI/BOOT"
+
+cp "$kernel" "$iso_root/boot/kernel.elf"
+cp limine.conf "$iso_root/boot/limine/limine.conf"
+cp "$limine_dir/limine-bios.sys" "$iso_root/boot/limine/limine-bios.sys"
+cp "$limine_dir/limine-bios-cd.bin" "$iso_root/boot/limine/limine-bios-cd.bin"
+cp "$limine_dir/limine-uefi-cd.bin" "$iso_root/boot/limine/limine-uefi-cd.bin"
+cp "$limine_dir/BOOTX64.EFI" "$iso_root/EFI/BOOT/BOOTX64.EFI"
+
+mkdir -p "$(dirname "$iso")"
+rm -f "$iso"
+
+xorriso -as mkisofs -R -r -J \
+    -b boot/limine/limine-bios-cd.bin \
+    -no-emul-boot -boot-load-size 4 -boot-info-table \
+    --efi-boot boot/limine/limine-uefi-cd.bin \
+    -efi-boot-part --efi-boot-image --protective-msdos-label \
+    "$iso_root" -o "$iso"
+
+"$limine" bios-install "$iso"
+
+echo "built $iso"

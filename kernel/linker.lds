@@ -1,0 +1,69 @@
+/* Freestanding x86-64 kernel linker script for the Limine boot protocol. */
+
+OUTPUT_FORMAT(elf64-x86-64)
+ENTRY(_start)
+
+PHDRS
+{
+    limine_requests PT_LOAD FLAGS(0x06); /* Read, write: Limine stores responses here. */
+    text            PT_LOAD FLAGS(0x05); /* Read, execute. */
+    rodata          PT_LOAD FLAGS(0x04); /* Read only. */
+    data            PT_LOAD FLAGS(0x06); /* Read, write. */
+}
+
+SECTIONS
+{
+    /*
+     * The Limine protocol requires the executable to be in the topmost 2 GiB.
+     * 0xffffffff80000000 is the conventional base of that region.
+     */
+    . = 0xffffffff80000000;
+    __kernel_start = .;
+
+    .limine_requests : {
+        KEEP(*(.limine_requests_start))
+        KEEP(*(.limine_requests))
+        KEEP(*(.limine_requests_end))
+    } :limine_requests
+
+    . = ALIGN(CONSTANT(MAXPAGESIZE));
+
+    .text : {
+        *(.text .text.*)
+    } :text
+
+    . = ALIGN(CONSTANT(MAXPAGESIZE));
+
+    .rodata : {
+        *(.rodata .rodata.*)
+    } :rodata
+
+    /* The build may or may not add a build-id; keep it in the read-only segment. */
+    .note.gnu.build-id : {
+        *(.note.gnu.build-id)
+    } :rodata
+
+    . = ALIGN(CONSTANT(MAXPAGESIZE));
+
+    .data : {
+        *(.data .data.*)
+    } :data
+
+    /*
+     * .bss must be the final mapped allocation. It contains the kernel stack
+     * and all zero-initialized state. NOBITS keeps the on-disk image small.
+     */
+    .bss : {
+        *(.bss .bss.*)
+        *(COMMON)
+    } :data
+
+    . = ALIGN(16);
+    __kernel_end = .;
+
+    /DISCARD/ : {
+        *(.eh_frame*)
+        *(.note .note.*)
+        *(.got .got.*)
+    }
+}

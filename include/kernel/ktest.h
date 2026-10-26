@@ -1,0 +1,20 @@
+#ifndef KERNEL_KTEST_H
+#define KERNEL_KTEST_H
+
+#include <stdbool.h>
+
+typedef void (*ktest_function_t)(void);
+
+void ktest_run(const char *name, ktest_function_t function);
+void ktest_fail(const char *expression, const char *file, int line);
+void ktest_summary_and_exit(void) __attribute__((noreturn));
+
+#define KTEST_ASSERT(condition)                                              \
+    do {                                                                     \
+        if (!(condition)) {                                                  \
+            ktest_fail(#condition, __FILE__, __LINE__);                      \
+            return;                                                          \
+        }                                                                    \
+    } while (0)
+
+#endif /* KERNEL_KTEST_H */

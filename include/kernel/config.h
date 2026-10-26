@@ -1,0 +1,16 @@
+#ifndef KERNEL_CONFIG_H
+#define KERNEL_CONFIG_H
+
+#ifndef CONFIG_SELFTEST
+#define CONFIG_SELFTEST 0
+#endif
+
+#ifndef KERNEL_BUILD_ID
+#define KERNEL_BUILD_ID "m0-dev"
+#endif
+
+#ifndef KERNEL_BUILD_DATE
+#define KERNEL_BUILD_DATE __DATE__ " " __TIME__
+#endif
+
+#endif /* KERNEL_CONFIG_H */

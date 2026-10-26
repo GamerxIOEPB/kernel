@@ -1,0 +1,73 @@
+Stage 1 M0 verification environment
+Captured: 2026-10-26 (Asia/Kolkata; positive-matrix build timestamp 2026-10-26T17:56:39Z)
+Working tree: /home/abhinav/Projects/test
+
+Host
+  uname:        Linux archlinux 7.2.11-arch1-1 #1 SMP PREEMPT_DYNAMIC
+                Fri, 16 Oct 2026 00:28:58 +0000 x86_64 GNU/Linux
+  CPU:          Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+  Topology:     4 logical CPUs, VT-x enabled
+  /dev/kvm:     character device 10,232, readable/writable
+
+Toolchain
+  gcc:          gcc (GCC) 16.2.1 20260810
+  ld:           GNU ld (GNU Binutils) 2.47
+  nasm:         NASM version 3.02 compiled on Jun 30 2026
+  qemu:         QEMU emulator version 11.1.2
+  xorriso:      xorriso 1.5.8.pl02
+  limine:       Limine 12.9.4
+  limine assets /usr/share/limine:
+                BOOTX64.EFI              385024 bytes
+                limine-bios.sys          339788 bytes
+                limine-bios-cd.bin        26624 bytes
+                limine-uefi-cd.bin      3145728 bytes
+  OVMF:         /usr/share/edk2/x64/OVMF.4m.fd
+                sha256 2a489a243844bc210f46c6d2093766830a97763ee1456ef83f8b3ae033f41f4c
+
+Protocol pin
+  third_party/limine/limine.h
+  source commit 3a0526b700e356f0eac1b71a77697b3fd1c707a3
+  sha256 0aadf2633c85d8cb145344c968add158aeb1deb68af567d55ba8431c492b6d4c
+  license 0BSD
+
+Recorded self-test artifacts
+  All four positive logs and both hashes below come from the same link.
+  No make invocation was run between the four boots and the hash capture.
+
+  kernel.elf   build/selftest/kernel.elf   102968 bytes on disk
+               sha256 de2563a090a33983af5685b52e4cc964b0f3c5e4bebfa868fbff792ce8486ccc
+               text 19559, data 672, bss 65680, total 85911 bytes
+  kernel.iso   build/selftest/kernel.iso   4419584 bytes (4.21 MiB)
+               sha256 cb081517e4c907861d46d671cfec323812b84720a1afc357bd9dcc076e3cff60
+
+ELF layout
+  4 PT_LOAD segments:
+    RW  vaddr 0xffffffff80000000, filesz 0x2a0   .limine_requests
+    RX  vaddr 0xffffffff80001000, filesz 0x37c7  .text
+    R   vaddr 0xffffffff80005000, filesz 0x14a0  .rodata
+    RW  vaddr 0xffffffff80007000, memsz  0x10090 .bss
+  entry point 0xffffffff800047b0 (_start)
+  __kernel_start 0xffffffff80000000
+  __kernel_end   0xffffffff80017090
+  undefined symbols: none
+  runtime relocations: none
+
+Boot/test matrix (same build m0-dev 2026-10-26T17:56:39Z)
+  BIOS / TCG    PASS 13/13  docs/evidence/stage1/bios-tcg.log
+  UEFI64 / TCG  PASS 13/13  docs/evidence/stage1/uefi-tcg.log
+  BIOS / KVM    PASS 13/13  docs/evidence/stage1/bios-kvm.log
+  UEFI64 / KVM  PASS 13/13  docs/evidence/stage1/uefi-kvm.log
+
+Failure injection (temporary; removed before the final positive build)
+  self-test failure  QEMU status 35, harness exit 1
+                     injection build m0-dev 2026-10-26T17:51:35Z
+                     docs/evidence/stage1/failure-ktest.log
+  kernel panic       QEMU status 35, harness exit 1
+                     injection build m0-dev 2026-10-26T17:51:53Z
+                     docs/evidence/stage1/failure-panic.log
+
+Release/idle build
+  SELFTEST=0, QEMU KVM, 20-second timeout
+  build m0-dev 2026-10-26T17:57:02Z
+  expected timeout status 124 after idle message
+  docs/evidence/stage1/release-idle.log
