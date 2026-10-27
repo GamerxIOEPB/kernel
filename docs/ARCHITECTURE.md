@@ -1,17 +1,23 @@
-# Architecture — Stage 1, M1
+# Architecture — Stage 1, M2
 
 ## Scope
 
-M1 builds on the M0 boot foundation. It takes ownership of the CPU structures
+M1 built on the M0 boot foundation and took ownership of the CPU structures
 needed for controlled fault handling — the GDT, TSS, IST stacks, IDT, and the
-exception entry path — and adds structured diagnostics, a frame-pointer
-unwinder, a generated runtime symbol table, and a framebuffer text console.
+exception entry path — plus structured diagnostics, a frame-pointer unwinder, a
+generated runtime symbol table, and a framebuffer text console.
 
-M1 still **does not** own page tables, physical memory, interrupts, application
-processors, or user mode. The CPU runs on one bootstrap processor in ring 0
-with interrupts disabled. Those boundaries are part of the M1 result: passing
-the M1 gate is not a claim that the kernel is a general-purpose or
-Linux-compatible system.
+M2 keeps that work and adds kernel-owned memory management: a physical frame
+allocator over the Limine map, kernel-owned 4-level page tables with W^X/NX
+policy and guard pages, an 8 MiB heap, and page-backed slab caches. It also
+snapshots bootloader data before reclaiming bootloader memory.
+
+M2 still **does not** own interrupts, application processors, timers, or user
+mode. The CPU runs on one bootstrap processor in ring 0 with interrupts
+disabled. The allocator covers only physical memory below 4 GiB, there is one
+supervisor-only address space, and the heap does not grow. Those boundaries are
+part of the M2 result: passing the M2 gate is not a claim that the kernel is a
+general-purpose or Linux-compatible system.
 
 ## Boot path
 
@@ -24,30 +30,38 @@ BIOS or UEFI firmware
                     |
                     +-- reads /boot/limine/limine.conf
                     +-- loads /boot/kernel.elf at 0xffffffff80000000
-                    +-- builds page tables, HHDM, and a bootloader stack
+                    +-- builds initial page tables, HHDM, and a boot stack
                     +-- jumps to _start
                           |
                           +-- entry.asm: cli, cld, switch to the kernel stack
                           +-- kmain:
                                 serial_init
-                                print the M1 build banner
+                                print the M2 build banner
                                 validate Limine base revision 6
+                                boot_snapshot (copy and detach Limine data)
                                 symbols_init (generated .ksymtab)
                                 cpu_detect + cpu_apply_controls + cpu_report
                                 gdt_init (GDT, TSS, IST stacks)
                                 idt_init (256 gates and stubs)
                                 pic_init (remap and mask)
-                                fb_console_init (best effort)
+                                pmm_init + pmm_report
+                                paging_init (new PML4, CR3 switch)
+                                heap_init
+                                fb_console_init
                                 boot_report
+                                pmm_reclaim_bootloader
                                 self-tests -> QEMU exit 33/35
                                   or release idle loop
 ```
 
-The order matters: the symbol table is validated before any panic or trace can
-use it, CPU controls are applied before the kernel relies on them, and the IDT
-is installed before the self-tests deliberately fault. The framebuffer console
-starts after the serial console and mirrors output only after initialization
-succeeds.
+The order matters: boot data is copied before any allocator can hand out
+bootloader-reclaimable memory; the symbol table is validated before any panic
+or trace can use it; CPU controls are applied before the kernel relies on them;
+the IDT is installed before the self-tests deliberately fault; and the page
+tables are active before the heap is mapped. Bootloader memory is reclaimed only
+after the snapshot is complete, the new CR3 is active, the framebuffer and RSDP
+addresses have been consumed, and the boot report is finished. The self-tests
+therefore run in the post-reclamation state.
 
 The Limine configuration uses `timeout: 0`, so the sole entry is selected
 immediately. The menu is still available by holding a key during boot.
@@ -55,31 +69,37 @@ immediately. The menu is still available by holding a key during boot.
 ## Linker and runtime layout
 
 The kernel is a non-PIE ELF64 executable linked in the topmost 2 GiB, as
-required by the Limine protocol. The recorded self-test build has this layout:
+required by the Limine protocol. The recorded M2 self-test build has this
+layout:
 
 | Virtual address | Section | Size | Permissions | Purpose |
 | --- | --- | ---: | --- | --- |
 | `0xffffffff80000000` | `.limine_requests` | `0x2e0` | RW | Base revision, markers, ten requests |
-| `0xffffffff80001000` | `.text` | `0x7ffd` | RX | Entry, CPU/architecture code, tests |
-| `0xffffffff80009000` | `.rodata` | `0x3a00` | R | Strings, tables, constant data |
-| `0xffffffff8000d000` | `.data` | `0x400` | RW | Initialized writable state |
-| `0xffffffff8000d400` | `.bss` | `0x1d250` | RW, NOBITS | Zeroed state, stacks, GDT/IDT/TSS |
-| `0xffffffff8002a650` | `.ksymtab` | `0x10000` | RW | Fixed-size runtime symbol table |
-| `0xffffffff8003a650` | `__kernel_end` | — | — | End of the loaded image |
+| `0xffffffff80001000` | `.text` | `0xf324` | RX | Entry, CPU, memory, architecture code, tests |
+| `0xffffffff80011000` | `.rodata` | `0x6440` | R | Strings, tables, constant data |
+| `0xffffffff80018000` | `.data` | `0x400` | RW | Initialized writable state |
+| `0xffffffff80019000` | `.bss` | `0x63000` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, stacks, GDT/IDT/TSS |
+| `0xffffffff8007c000` | `.ksymtab` | `0x10000` | RW | Fixed-size runtime symbol table |
+| `0xffffffff8008c000` | `__kernel_end` | — | — | End of the loaded image |
 
 `__kernel_start` is exactly `0xffffffff80000000`; the recorded self-test entry
-point is `0xffffffff80008520` (`_start`). The physical load address is chosen
-by Limine; the recorded BIOS/TCG run loaded the image at `0x1feab000`. Release
-builds omit the test objects, so their section sizes and addresses differ; the
-fixed `.ksymtab` reservation and layout rules are the same.
+point is `0xffffffff8000f840` (`_start`). The physical load address is chosen
+by Limine; the recorded BIOS/TCG self-test run loaded the image at
+`0x1fdea000`. Release builds omit the test objects, so their section sizes and
+addresses differ; the fixed `.ksymtab` reservation and layout rules are the
+same.
 
-The four program headers separate the request block (writable because Limine
-stores response pointers there), executable text, read-only data, and writable
-data/BSS. `.bss` is NOBITS; however, because the `.ksymtab` PROGBITS section
-follows it in the same RW segment, the segment's file size spans the `.bss`
-virtual range. The ELF therefore carries zero padding over that range (a sparse
-hole on this filesystem) rather than serializing live stack contents. Limine
-still maps the range writable and zero-filled.
+The linker script defines `__bss_start` at `__data_end`
+(`0xffffffff80018400`), while the `.bss` output section begins at the next
+4 KiB boundary, `0xffffffff80019000`. The 0x0c00-byte gap is inside the RW
+segment and is covered by the zero-filled BSS mapping. The four program headers
+separate the request block (writable because Limine stores response pointers
+there), executable text, read-only data, and writable data/BSS. `.bss` is
+NOBITS; however, because the `.ksymtab` PROGBITS section follows it in the same
+RW segment, the segment's file size spans the `.bss` virtual range. The ELF
+therefore carries zero padding over that range (a sparse hole on this
+filesystem) rather than serializing live stack contents. Limine still maps the
+range writable and zero-filled.
 
 ### Entry stack and kernel stacks
 
@@ -94,13 +114,15 @@ bootloader-reclaimable memory. `entry.asm` immediately switches `rsp` to
 - `xor ebp, ebp` terminates the initial frame-pointer chain.
 
 The TSS `rsp0` field points at the same main stack top for a future privilege
-transition. M1 has no ring-3 transition, so `rsp0` is configured and validated
+transition. M2 has no ring-3 transition, so `rsp0` is configured and validated
 but not exercised. Three separate 16 KiB stacks in `.bss` are wired to the
-double-fault, NMI, and machine-check IST slots. There is no guard page below any
-of these stacks, so overflow is not detected by hardware.
+double-fault, NMI, and machine-check IST slots. The main stack has a dedicated
+unmapped page immediately below `kernel_stack_bottom`, proven by
+`paging.guards`; the three IST stacks still have no guard pages.
 
-The Limine-provided stack is abandoned, not reclaimed. No memory is reclaimed
-in M1.
+The Limine-provided stack is abandoned before entering C. Its
+bootloader-reclaimable pages are returned to the PMM after the snapshot and CR3
+switch, so nothing uses that memory as a stack afterward.
 
 ## Limine requests
 
@@ -112,7 +134,7 @@ requests:
 | --- | --- |
 | `limine_bootloader_info_request` | Loader name and version |
 | `limine_firmware_type_request` | BIOS vs UEFI64 |
-| `limine_executable_cmdline_request` | Kernel command line (`m1`) |
+| `limine_executable_cmdline_request` | Kernel command line (`m2`) |
 | `limine_hhdm_request` | Higher-half direct-map offset |
 | `limine_paging_mode_request` | Force and verify 4-level paging |
 | `limine_memmap_request` | Physical memory map |
@@ -125,9 +147,89 @@ The base revision tag (`LIMINE_BASE_REVISION(6)`) is also present. The kernel
 refuses to continue unless Limine writes zero to the tag's third word, meaning
 revision 6 was accepted. Both firmware paths report loaded revision 6.
 
-All pointers returned by Limine already include the HHDM offset. The kernel
-reads them directly; M1 has no identity-map assumptions and does not reclaim
-bootloader-reclaimable memory.
+All pointers returned by Limine already include the HHDM offset. `boot_snapshot()`
+copies the responses the kernel needs into `.bss` and then clears every live
+response pointer. The rest of the kernel must use the `boot_*` accessors, which
+return kernel-owned copies. This is what makes bootloader-memory reclamation
+safe: no later code path can follow a stale Limine pointer.
+
+## Memory management
+
+### Boot snapshot
+
+The snapshot has fixed capacities: 512 memory-map entries, 256-byte loader and
+command-line strings, one framebuffer descriptor, and one RSDP response. The
+memory-map entries are copied by value with a kernel-owned pointer array.
+EDID and video-mode arrays are dropped. The snapshot is validated by
+`boot.snapshot`; after reclamation, `pmm.reclaim` reads the map, framebuffer,
+and command line again to prove the copies are still the source of truth.
+
+### Physical frame allocator
+
+`kernel/mm/pmm.c` manages 4 KiB frames below 4 GiB: 1,048,576 frames described
+by two static 128 KiB bitmaps in `.bss`. The map starts fully used. Usable
+ranges are freed, bootloader-reclaimable ranges are deferred, and every other
+Limine type (ACPI, reserved, framebuffer, executable/modules) remains reserved.
+Frame 0 is reserved even when firmware reports it usable, because zero is the
+allocator's failure value. The kernel image's physical range is reserved
+explicitly, and ranges above 4 GiB are ignored with a warning.
+
+Allocation is a first-fit scan for a contiguous run. The PMM marks the frames
+used and allocated, zeroes them through the HHDM, and returns the physical base.
+Free validates alignment, range, and the allocated bit; double frees and
+out-of-range frees panic. `pmm_reclaim_bootloader()` releases the deferred
+ranges after the snapshot, CR3 switch, framebuffer/RSDP consumption, and boot
+report, skipping any frame that overlaps the kernel image.
+
+### Kernel page tables
+
+`kernel/arch/x86_64/paging.c` allocates a new PML4 and builds 4-level tables.
+The HHDM maps physical `0..4 GiB` at `hhdm_offset` with 2 MiB RW/NX/global
+pages. A framebuffer-overlapping chunk gets `PAGE_PCD`; framebuffer chunks above
+4 GiB are mapped separately with `PAGE_PCD` as well. No other memory above
+4 GiB is direct-mapped.
+
+The kernel image is mapped with 4 KiB pages: RX text, read-only NX rodata, and
+RW NX data/BSS, all supervisor-only. The page at `kernel_stack_guard` is
+unmapped before the CR3 switch, and `paging_init()` verifies the
+`__kernel_start` translation afterward. `paging_flush_tlb()` toggles CR4.PGE
+around the CR3 reload so global inherits from Limine cannot survive.
+
+`paging_query` walks 1 GiB/2 MiB/4 KiB entries and reports present, writable,
+user, executable, huge, and physical address. `paging_map_page`,
+`paging_map_range`, `paging_unmap_page`, and `paging_protect_page` edit leaf
+entries, reject unaligned addresses, panic on duplicate mappings, and use
+`invlpg` for leaf changes. Unmapping a leaf does not free intermediate page
+tables. The page tables are one supervisor-only kernel address space; there is
+no per-process table or address-space switch.
+
+### Heap
+
+`kernel/mm/heap.c` maps a fixed 8 MiB region at
+`HEAP_VIRTUAL_BASE = 0xffffc00000000000`. The base page is an unmapped low
+guard, the payload starts at base+0x1000, and the page above the payload is an
+unmapped high guard. The 2,048 payload pages come from the PMM and are mapped
+RW/NX/supervisor.
+
+The allocator is a first-fit free list with 64-byte block headers and an
+80-byte minimum block. Allocation splits free blocks; free coalesces with
+physical neighbors. Default alignment is 16 bytes, aligned allocation accepts
+powers of two through 4096, and the recorded user offset makes `heap_free`
+validate the exact pointer. Size/alignment arithmetic is checked; zero size,
+invalid alignment, overflow, and exhaustion return `NULL`, increment a failure
+counter, and record `heap_last_error()` rather than panicking. `heap_validate()`
+checks magic, bounds, sizes, links, flags, free-list membership, the end
+sentinel, and accounting. The heap never grows.
+
+### Slab
+
+`kernel/mm/slab.c` builds page-backed caches on the heap. Objects are 8–2048
+bytes, alignments are powers of two from 8 through 4096, and each slab is one
+page obtained with page alignment. Slabs carry a header and an embedded object
+free list; allocation pops, `zalloc` zeroes, free pushes, destroy returns the
+slab pages to the heap. Cache statistics and `kmem_cache_validate()` cover slab
+count, capacity, in-use/peak, allocations, frees, object alignment/bounds, and
+free-list integrity.
 
 ## Subsystems
 
@@ -177,10 +279,10 @@ TSC-deadline support. MSR helpers use `rdmsr`/`wrmsr`; control-register and
 `cpu.controls` repeats the readback in the test suite. `cpu.msr` saves,
 writes, verifies, and restores `MSR_IA32_LSTAR`.
 
-NX is enabled at the CPU level, but the page tables are still Limine's, so
-there is no kernel-owned NX/W^X policy yet. SMEP/SMAP are enabled when
-available. M1 has no user pointers; future user access must use checked copy
-helpers rather than raw dereferences.
+NX is enabled at the CPU level, and M2 installs kernel-owned page tables that
+apply W^X/NX policy to the kernel image (see [Kernel page tables](#kernel-page-tables)).
+SMEP/SMAP are enabled when available. There are still no user pointers; future
+user access must use checked copy helpers rather than raw dereferences.
 
 ### GDT, TSS, and IST stacks
 
@@ -209,7 +311,7 @@ The CPU owns the accessed bit on loaded segment descriptors and the busy bit on
 the loaded TSS. The test masks those hardware-updated bits when checking the
 configured attributes, then checks the live selectors and task register
 separately. The user code/data descriptors are present so the layout is ready
-for a later ring-3 stage, but M1 does not enter ring 3.
+for a later ring-3 stage, but M2 does not enter ring 3.
 
 ### IDT, exception stubs, and dispatch
 
@@ -309,12 +411,13 @@ address is resolved through the generated symbol table. The build uses
 3. The second link fills the reservation. Because the reservation size is
    fixed, no code or data address moves.
 
-The recorded selftest table is at `0xffffffff8002a650`, size `0x10000`;
-`__kernel_end` is `0xffffffff8003a650`. First-pass and final addresses match
+The recorded M2 self-test table is at `0xffffffff8007c000`, size `0x10000`;
+`__kernel_end` is `0xffffffff8008c000`. First-pass and final addresses match
 for `__kernel_start`, `__kernel_end`, `__ksymtab_start`, `__ksymtab_end`,
 `_start`, and `kmain`. `symbols_init()` validates ordering, names, and the
-terminator; lookup is a binary search. The table holds 449 symbols in
-self-test/panic builds and 406 in release builds.
+terminator; lookup is a binary search. The table holds 575 symbols in
+self-test/panic builds and 511 in release builds. The exact M1 link values
+remain in the M1 evidence record.
 
 The unwinder is frame-pointer-only and covers only the main kernel stack. It
 does not use ORC/DWARF, does not trace IST stacks, and does not trace user
@@ -389,8 +492,12 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/arch/x86_64/idt.c` | 256-entry IDT and IST wiring |
 | `kernel/arch/x86_64/exceptions.c` | Dispatch, probes, page-fault decode |
 | `kernel/arch/x86_64/pic.c` | 8259 remap and mask |
+| `kernel/arch/x86_64/paging.c` | Kernel PML4, HHDM/image maps, walk/map/protect/unmap |
 | `kernel/arch/x86_64/qemu_exit.c` | `isa-debug-exit` protocol |
-| `kernel/boot.c` | Limine requests, boot report, memmap/RSDP diagnostics |
+| `kernel/mm/pmm.c` | Physical frame allocator, reservations, reclamation |
+| `kernel/mm/heap.c` | Fixed 8 MiB first-fit heap |
+| `kernel/mm/slab.c` | Page-backed slab caches |
+| `kernel/boot.c` | Limine requests, boot snapshot/accessors, boot report |
 | `kernel/acpi.c` | RSDP validation |
 | `kernel/debug/console.c` | Serial-first console multiplexer |
 | `kernel/debug/log.c` | Log-level prefixing |
@@ -401,17 +508,18 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/lib/string.c` | Freestanding memory/string routines |
 | `kernel/lib/printf.c` | Formatter |
 | `kernel/tests/ktest.c` | Test registration, reporting, exit |
-| `kernel/tests/selftests.c` | M0/M1 test order and panic injection hook |
+| `kernel/tests/selftests.c` | M0/M1/M2 test order and panic injection hook |
 | `kernel/tests/m0_tests.c` | Thirteen M0 boot/library tests |
 | `kernel/tests/m1_tests.c` | Fifteen M1 CPU/exception/diagnostic tests |
-| `kernel/main.c` | Boot orchestration |
+| `kernel/tests/m2_tests.c` | Nineteen PMM/paging/heap/slab tests |
+| `kernel/main.c` | Boot orchestration and M2 ordering |
 | `kernel/linker.lds` | High-half layout, program headers, `.ksymtab` reservation |
 | `tools/gen-symbols.py` | Two-pass runtime symbol table generator |
 | `include/` | Kernel headers and freestanding C headers |
 | `third_party/limine/limine.h` | Pinned 0BSD Limine protocol header |
 | `third_party/fonts/font8x8_basic.h` | Pinned public-domain 8×8 font |
 
-## Ownership boundary after M1
+## Ownership boundary after M2
 
 The kernel owns:
 
@@ -419,15 +527,22 @@ The kernel owns:
 - the live GDT, TSS, and IDT;
 - the CPU control bits it explicitly enables;
 - the PIC remap/mask state;
+- the kernel-owned PML4 and all page tables built for the HHDM, kernel image,
+  and heap;
+- the physical frame allocator over Limine's memory map, including the
+  kernel image, frame 0, ACPI, framebuffer, and non-usable reservations;
+- the 8 MiB heap and its slab caches;
 - COM1 output, the framebuffer text console, panic reporting, the unwinder,
   and the generated symbol table.
 
-Limine still owns the page tables, the HHDM, the physical memory map, the ACPI
-tables, and bootloader-reclaimable memory. The bootloader stack is abandoned but
-not reclaimed. The kernel writes to the framebuffer but has no allocator or
-ownership claim over physical memory.
+Limine's boot data no longer owns anything the kernel needs: the values are
+copied into `.bss` before `bootloader-reclaimable` frames are released. The ACPI
+tables themselves are still not parsed or mapped; only the RSDP response is
+retained. The bootloader stack is abandoned and its reclaimable pages are
+returned to the PMM.
 
-Interrupts remain disabled, there is one CPU, and no ring-3 path exists. M2 is
-the transition to kernel-owned memory: a physical frame allocator over the
-Limine memory map, kernel-owned 4-level page tables, W^X/NX policy, guard pages,
-and a heap/slab allocator. None of that is present in M1.
+Interrupts remain disabled, there is one CPU, and no ring-3 path exists. There
+is one supervisor-only address space; per-process address spaces, demand
+paging, COW, file-backed mappings, swap, and page-table-frame reclamation are
+later work. The heap is fixed-size, and the HHDM covers `0..4 GiB` plus
+framebuffer chunks rather than all physical memory.

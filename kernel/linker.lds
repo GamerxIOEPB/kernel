@@ -21,19 +21,24 @@ SECTIONS
     __kernel_start = .;
 
     .limine_requests : {
+        __limine_requests_start = .;
         KEEP(*(.limine_requests_start))
         KEEP(*(.limine_requests))
         KEEP(*(.limine_requests_end))
+        __limine_requests_end = .;
     } :limine_requests
 
     . = ALIGN(CONSTANT(MAXPAGESIZE));
 
+    __text_start = .;
     .text : {
         *(.text .text.*)
     } :text
+    __text_end = .;
 
     . = ALIGN(CONSTANT(MAXPAGESIZE));
 
+    __rodata_start = .;
     .rodata : {
         *(.rodata .rodata.*)
     } :rodata
@@ -42,21 +47,26 @@ SECTIONS
     .note.gnu.build-id : {
         *(.note.gnu.build-id)
     } :rodata
+    __rodata_end = .;
 
     . = ALIGN(CONSTANT(MAXPAGESIZE));
 
+    __data_start = .;
     .data : {
         *(.data .data.*)
     } :data
+    __data_end = .;
 
     /*
      * .bss must be the final mapped allocation. It contains the kernel stack
      * and all zero-initialized state. NOBITS keeps the on-disk image small.
      */
+    __bss_start = .;
     .bss : {
         *(.bss .bss.*)
         *(COMMON)
     } :data
+    __bss_end = .;
 
     /*
      * Runtime address-to-symbol table. The first-pass link reserves the full

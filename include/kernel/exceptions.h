@@ -115,6 +115,8 @@ void exc_probe_breakpoint(void);
 void exc_probe_ud2(void);
 void exc_probe_general_protection(void);
 uint64_t exc_probe_read(const volatile uint64_t *address);
+void exc_probe_write(volatile void *address, uint64_t value);
+void exc_probe_execute(void *address);
 void exc_probe_resume(void);
 
 #endif /* KERNEL_EXCEPTIONS_H */

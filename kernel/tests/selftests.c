@@ -3,6 +3,7 @@
 #include <kernel/log.h>
 #include <kernel/m0_tests.h>
 #include <kernel/m1_tests.h>
+#include <kernel/m2_tests.h>
 #include <kernel/tests.h>
 
 void kernel_selftests_run(void)
@@ -38,6 +39,27 @@ void kernel_selftests_run(void)
     ktest_run("debug.unwind", m1_test_unwind);
     ktest_run("fb.pixels", m1_test_fb_pixels);
     ktest_run("fb.console", m1_test_fb_console);
+
+    pr_info("selftest: starting M2 memory-management tests");
+    ktest_run("boot.snapshot", m2_test_boot_snapshot);
+    ktest_run("pmm.stats", m2_test_pmm_stats);
+    ktest_run("pmm.alloc", m2_test_pmm_alloc);
+    ktest_run("pmm.contiguous", m2_test_pmm_contiguous);
+    ktest_run("pmm.stress", m2_test_pmm_stress);
+    ktest_run("pmm.exhaustion", m2_test_pmm_exhaustion);
+    ktest_run("pmm.reclaim", m2_test_pmm_reclaim);
+    ktest_run("paging.layout", m2_test_paging_layout);
+    ktest_run("paging.wx", m2_test_paging_wx);
+    ktest_run("paging.map", m2_test_paging_map);
+    ktest_run("paging.readonly", m2_test_paging_readonly);
+    ktest_run("paging.nx", m2_test_paging_nx);
+    ktest_run("paging.guards", m2_test_paging_guards);
+    ktest_run("heap.basic", m2_test_heap_basic);
+    ktest_run("heap.aligned", m2_test_heap_aligned);
+    ktest_run("heap.stress", m2_test_heap_stress);
+    ktest_run("heap.exhaustion", m2_test_heap_exhaustion);
+    ktest_run("slab.basic", m2_test_slab_basic);
+    ktest_run("slab.grow", m2_test_slab_grow);
 
 #if CONFIG_PANIC_TEST
     if (ktest_failed_count() == 0) {

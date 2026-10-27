@@ -1,10 +1,10 @@
 # Kernel Status
 
-**Stage 1 / milestone M1: COMPLETE**
-**Next: Stage 1 / milestone M2 (physical memory, page tables, heap): PLANNED**
+**Stage 1 / milestone M2: COMPLETE**
+**Next: Stage 2 (ACPI, APIC, SMP, timers, scheduler): PLANNED**
 
-Last verified: 2026-10-27 (Asia/Kolkata); evidence builds are stamped
-2026-10-26 in UTC.
+Last verified: 2026-10-27 (Asia/Kolkata); the M2 evidence builds are stamped
+2026-10-27 in UTC.
 
 This is a living status document. A feature is listed as **complete** only
 when it is implemented in this tree and has executable evidence. A successful
@@ -21,32 +21,37 @@ implemented features.
 | Bootloader | Limine 12.9.4, Limine boot protocol base revision 6 |
 | Firmware | x86 BIOS and UEFI64 |
 | CPU mode | Long mode, ring 0 only, interrupts disabled |
-| Self-test build | `m1-dev`, `2026-10-26T18:57:29Z` |
-| Self-test kernel | `build/selftest/kernel.elf`, 425,320 bytes |
-| Self-test ISO | `build/selftest/kernel.iso`, 4,741,120 bytes |
-| Panic-test build | `m1-dev`, `2026-10-26T18:58:06Z` |
-| Panic-test kernel | `build/panic-test/kernel.elf`, 429,560 bytes |
-| Panic-test ISO | `build/panic-test/kernel.iso`, 4,745,216 bytes |
-| Release/idle build | `m1-dev`, `2026-10-26T18:59:22Z` |
-| Release/idle kernel | `build/release/kernel.elf`, 363,208 bytes |
-| Release/idle ISO | `build/release/kernel.iso`, 4,679,680 bytes |
-| In-kernel tests | 28 (13 M0 + 15 M1) |
-| Runtime symbols | 449 in self-test/panic builds; 406 in release builds |
+| Physical memory | 4 GiB allocator window, 4 KiB frames, 128 KiB used + 128 KiB allocated bitmaps |
+| Page tables | Kernel-owned PML4; HHDM `0..4 GiB` as 2 MiB RW/NX pages; W^X kernel image |
+| Heap and slab | 8 MiB first-fit heap at `0xffffc00000000000`; page-backed slab caches |
+| Self-test build | `m2-dev`, `2026-10-27T09:22:32Z` |
+| Self-test kernel | `build/selftest/kernel.elf`, 881,216 bytes |
+| Self-test ISO | `build/selftest/kernel.iso`, 5,197,824 bytes |
+| Panic-test build | `m2-dev`, `2026-10-27T09:22:58Z` |
+| Panic-test kernel | `build/panic-test/kernel.elf`, 881,360 bytes |
+| Panic-test ISO | `build/panic-test/kernel.iso`, 5,197,824 bytes |
+| Release/idle build | `m2-dev`, `2026-10-27T09:23:16Z` |
+| Release/idle kernel | `build/release/kernel.elf`, 740,584 bytes |
+| Release/idle ISO | `build/release/kernel.iso`, 5,056,512 bytes |
+| In-kernel tests | 47 (13 M0 + 15 M1 + 19 M2) |
+| Runtime symbols | 575 in self-test/panic builds; 511 in release builds |
 
 The self-test ELF and ISO hashes for the recorded matrix are:
 
 ```text
-ELF  1909d6e6f2cdaee5331f4fa0b1670905f57e3da34185cbef6b9008bd4e4821a5
-ISO  ef44f2a8fa6728f1e07c485c196f660bf48cae205b1668cdb12029853a4ed61c
+ELF  a5e153c515bf8a86fc116a170c77aff9817033835d9895a0a832d876e89a4418
+ISO  8c720ce956963e901f81f1874e6cf5c3d6b2f957ca81e342c3b378970832c72c
 ```
 
-The recorded release idle build is `7002dd0b2380f3260a3a2636057a47b9d0d712f2c958f711813c56f91dff4063`
-(ELF) and `3890ad6e08acc2c4e0237f6eace4b6d3a1da539b5cd77427d1c60af6c128588f`
-(ISO). The deliberate panic build is
-`120aaff0dddfa9596f60905f96a853a7a76dd4fbc43f01a9e06cf662125107fe`
-(ELF) and `8fa912f960209290236eaa5114a4ffcf3f682d1db15f5b822e24aed9cbe21294`
-(ISO). See [`docs/evidence/stage1/m1-environment.txt`](docs/evidence/stage1/m1-environment.txt)
-for sizes, log hashes, toolchain details, and the full capture procedure.
+The recorded deliberate panic build is
+`eb0984b288d52724056f3d50cacc74478e6ce8c0b813f1a0841dfb771b83aac9`
+(ELF) and `ad1e0d5d6d8e5b477de04e5c919590ef0a0c8c9196e4230a2ca146b452ac55e1`
+(ISO). The release/idle build is
+`afdb34efe3dac73ae02aa3260061e2a58cb7b5bbbb7acfa6a87d52ee2229859f`
+(ELF) and `b1f43f3a58782c87faa6f1d3e0762e80de390ac36b34ee34a6d8d5d849d68416`
+(ISO). See [`docs/evidence/stage1/m2-environment.txt`](docs/evidence/stage1/m2-environment.txt)
+for sizes, section layout, log hashes, toolchain details, and the full capture
+procedure.
 
 `make` regenerates `build_info.o` and relinks on every invocation, so these
 hashes identify the recorded snapshot, not every future build. The four
@@ -61,23 +66,46 @@ requires exit 35 and the structured panic markers.
 
 | Firmware | Acceleration | Result | Evidence |
 | --- | --- | --- | --- |
-| BIOS | QEMU TCG | **PASS**, 28/28 | [`m1-bios-tcg.log`](docs/evidence/stage1/m1-bios-tcg.log) |
-| UEFI64 | QEMU TCG | **PASS**, 28/28 | [`m1-uefi-tcg.log`](docs/evidence/stage1/m1-uefi-tcg.log) |
-| BIOS | QEMU KVM | **PASS**, 28/28 | [`m1-bios-kvm.log`](docs/evidence/stage1/m1-bios-kvm.log) |
-| UEFI64 | QEMU KVM | **PASS**, 28/28 | [`m1-uefi-kvm.log`](docs/evidence/stage1/m1-uefi-kvm.log) |
-| BIOS | QEMU TCG | **PANIC PASS**, deliberate `#PF`, exit 35 | [`m1-panic-bios-tcg.log`](docs/evidence/stage1/m1-panic-bios-tcg.log) |
-| BIOS | QEMU TCG | **IDLE**, release build, timeout 124 expected | [`m1-release-idle.log`](docs/evidence/stage1/m1-release-idle.log) |
+| BIOS | QEMU TCG | **PASS**, 47/47 | [`m2-bios-tcg.log`](docs/evidence/stage1/m2-bios-tcg.log) |
+| UEFI64 | QEMU TCG | **PASS**, 47/47 | [`m2-uefi-tcg.log`](docs/evidence/stage1/m2-uefi-tcg.log) |
+| BIOS | QEMU KVM | **PASS**, 47/47 | [`m2-bios-kvm.log`](docs/evidence/stage1/m2-bios-kvm.log) |
+| UEFI64 | QEMU KVM | **PASS**, 47/47 | [`m2-uefi-kvm.log`](docs/evidence/stage1/m2-uefi-kvm.log) |
+| BIOS | QEMU TCG | **PANIC PASS**, deliberate `#PF`, exit 35 | [`m2-panic-bios-tcg.log`](docs/evidence/stage1/m2-panic-bios-tcg.log) |
+| BIOS | QEMU TCG | **IDLE**, release build, timeout 124 expected | [`m2-release-idle.log`](docs/evidence/stage1/m2-release-idle.log) |
 
-All four normal logs contain `M1 build m1-dev (2026-10-26T18:57:29Z)` and
-`[TEST] summary: 28 passed, 0 failed`. The UEFI logs prefix the banner with
+All four normal logs contain `M2 build m2-dev (2026-10-27T09:22:32Z)` and
+`[TEST] summary: 47 passed, 0 failed`. The UEFI logs prefix the banner with
 ANSI positioning escapes from Limine/OVMF, but the build marker and summary are
 present. The supplementary framebuffer image is
-[`m1-framebuffer.png`](docs/evidence/stage1/m1-framebuffer.png), captured from
+[`m2-framebuffer.png`](docs/evidence/stage1/m2-framebuffer.png), captured from
 the release build at 1280×800 through QEMU's QMP `screendump` command. The
 framebuffer gate itself is satisfied independently by the in-kernel
 `fb.pixels` and `fb.console` readback tests.
 
-### M1 gate
+The M1 evidence remains unchanged and still records 28/28 in all four
+configurations from build `m1-dev (2026-10-26T18:57:29Z)`; see
+[`docs/evidence/stage1/README.md`](docs/evidence/stage1/README.md). M0 remains
+13/13 in its original logs. Neither historical matrix is rewritten by M2.
+
+### M2 gate
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Allocator invariants under stress | **PASS** | `pmm.stats`, `pmm.alloc`, `pmm.contiguous`, `pmm.stress` (256 frames), `pmm.exhaustion`; deltas and statistics restored exactly |
+| Heap/slab invariants under stress | **PASS** | `heap.basic`, `heap.aligned`, `heap.stress` (128 blocks), `heap.exhaustion`, `slab.basic`, `slab.grow` (80 objects); validation after each phase |
+| Page-table permission tests | **PASS** | `paging.wx` (text RX, rodata R/NX, data/BSS RW/NX, supervisor), `paging.readonly`, `paging.nx`, `paging.map`, `paging.layout` |
+| Provable guard-page fault | **PASS** | `paging.guards`; real writes to the unmapped stack guard and heap low/high guards produce not-present `#PF` records |
+| Bootloader-memory reclamation without use-after-free | **PASS** | `pmm.reclaim` checks the snapshot copies after reclaim and writes/reads the first reclaimed frame through the HHDM; all 47 tests run after reclamation |
+| Release build reaches idle | **PASS** | [`m2-release-idle.log`](docs/evidence/stage1/m2-release-idle.log); `M2 boot complete; no work is queued, idling`, expected timeout 124 |
+| Real page-fault evidence | **PASS** | probe records for read-only (`error=0x3`), NX (`error=0x11`), and guard/unmapped (`error=0x2`) faults; no synthetic pass markers |
+
+The reclaim test is deliberate about ordering: `pmm_reclaim_bootloader()` runs
+before `kernel_selftests_run()`, so every M2 test executes with the bootloader
+ranges already released. The test then reads `boot_memmap()`,
+`boot_framebuffer()`, and `boot_cmdline()` again, proving those accessors
+resolve to kernel copies rather than reclaimed Limine memory.
+
+### M1 gate (retained)
 
 | Gate item | Result | Evidence |
 | --- | --- | --- |
@@ -110,7 +138,8 @@ M0 remains complete and its original logs are retained unchanged. It provides:
   base-revision marker. M1 adds the framebuffer request, bringing the current
   tree to ten.
 - Boot validation and reporting for loader/version, firmware, command line
-  (`m1`), HHDM, kernel physical/virtual addresses, paging mode, TSC frequency,
+  (`m2` in the current tree; the historical M0 logs recorded their own value),
+  HHDM, kernel physical/virtual addresses, paging mode, TSC frequency,
   physical memory map, and RSDP checksums.
 - COM1 serial output at 115200 8N1 with polling transmit and a custom
   formatter; no host libc, no libgcc, no undefined symbols, and no runtime
@@ -124,11 +153,15 @@ M0 evidence (unchanged): [`bios-tcg.log`](docs/evidence/stage1/bios-tcg.log),
 [`uefi-tcg.log`](docs/evidence/stage1/uefi-tcg.log),
 [`bios-kvm.log`](docs/evidence/stage1/bios-kvm.log),
 [`uefi-kvm.log`](docs/evidence/stage1/uefi-kvm.log). M0 was 13/13 in each
-configuration; the current 28-test matrix is in the table above. The M0
+configuration; the current 47-test matrix is in the table above. The M0
 failure-injection logs and release-idle log are also preserved in the evidence
 directory.
 
 ### M1: CPU state, exceptions, and diagnostics
+
+This subsection records the M1 milestone that is retained in the current tree.
+M2 keeps the M1 CPU, exception, diagnostic, and framebuffer work and replaces
+the M1 memory-ownership boundary with kernel-owned page tables and allocators.
 
 #### CPUID, MSR, and control registers
 
@@ -144,10 +177,11 @@ directory.
   state. `cpu.msr` performs a save/write/read/restore probe on
   `MSR_IA32_LSTAR`.
 
-The kernel still runs on Limine's page tables, so NX is enabled at the CPU
-level but there is no kernel-owned NX policy yet. SMEP/SMAP are enabled when
-available; there are no user pointers in M1, and any future user access must
-use checked copy helpers rather than raw dereferences.
+In M1 the kernel still ran on Limine's page tables, so NX was enabled at the
+CPU level without a kernel-owned NX/W^X policy. M2 replaces those tables and
+enforces the policy described below. SMEP/SMAP are enabled when available;
+there are no user pointers yet, and any future user access must use checked
+copy helpers rather than raw dereferences.
 
 #### GDT, TSS, and IST stacks
 
@@ -233,12 +267,14 @@ exercised by a privilege transition.
   that both plus `m1_test_unwind` appear.
 - `tools/gen-symbols.py` performs a two-pass link: the first link reserves a
   fixed 64 KiB `.ksymtab`, `nm` output generates assembly, and the second link
-  fills the reservation without moving code or data. In the recorded self-test
-  link the section is at `0xffffffff8002a650`, size `0x10000`, and
-  `__kernel_end` is `0xffffffff8003a650`; panic and release links place it at
-  different addresses because their text sizes differ. For the recorded
+  fills the reservation without moving code or data. In the recorded M1
+  self-test link the section was at `0xffffffff8002a650`, size `0x10000`, and
+  `__kernel_end` was `0xffffffff8003a650`; panic and release links place it at
+  different addresses because their text sizes differ. For the recorded M1
   self-test link, first-pass and final addresses for `__kernel_start`, `_start`,
-  `kmain`, `__ksymtab_start`, and `__kernel_end` match exactly.
+  `kmain`, `__ksymtab_start`, and `__kernel_end` match exactly. M2's larger
+  image uses a `.ksymtab` at `0xffffffff8007c000` and 575 runtime symbols; the
+  exact current layout is in the M2 environment record.
 - `debug.symbols` checks symbol count, lookup of `kmain` and `_start`, exact
   symbol addresses/offsets, and formatted output.
 
@@ -278,25 +314,183 @@ exercised by a privilege transition.
 
 | # | Test | What it establishes |
 | ---: | --- | --- |
-| 1 | `cpu.cpuid` | CPUID helper agrees with detected vendor; leaf 1 is available |
-| 2 | `cpu.msr` | MSR read/write/restore works on `IA32_LSTAR` |
-| 3 | `cpu.controls` | NX/WP/PGE/SMEP/SMAP readback matches detected support |
-| 4 | `arch.gdt` | SGDT, descriptors, selectors, TR, TSS, and three IST stacks |
-| 5 | `arch.idt` | All 256 gates, handlers, IST wiring, and DPL3 `int3` |
-| 6 | `arch.pic` | Both PIC masks read back as fully masked |
-| 7 | `exc.breakpoint` | Real `int3` delivers to the IDT; frame, kernel-stack RSP, and SS are recorded |
-| 8 | `exc.invalid_opcode` | Real `ud2` delivers `#UD` |
-| 9 | `exc.general_protection` | Real bad-segment load delivers `#GP` with error `0x28` |
-| 10 | `exc.page_fault` | Real unmapped read delivers `#PF`, CR2, and decode |
-| 11 | `exc.page_fault_decode` | Every defined page-fault bit and error-code class |
-| 12 | `debug.symbols` | Generated symbol lookup and formatting |
-| 13 | `debug.unwind` | Frame-pointer trace retains caller frames |
-| 14 | `fb.pixels` | Framebuffer rectangle fill and pixel readback |
-| 15 | `fb.console` | Glyph cell contains both foreground and background ink |
+| 14 | `cpu.cpuid` | CPUID helper agrees with detected vendor; leaf 1 is available |
+| 15 | `cpu.msr` | MSR read/write/restore works on `IA32_LSTAR` |
+| 16 | `cpu.controls` | NX/WP/PGE/SMEP/SMAP readback matches detected support |
+| 17 | `arch.gdt` | SGDT, descriptors, selectors, TR, TSS, and three IST stacks |
+| 18 | `arch.idt` | All 256 gates, handlers, IST wiring, and DPL3 `int3` |
+| 19 | `arch.pic` | Both PIC masks read back as fully masked |
+| 20 | `exc.breakpoint` | Real `int3` delivers to the IDT; frame, kernel-stack RSP, and SS are recorded |
+| 21 | `exc.invalid_opcode` | Real `ud2` delivers `#UD` |
+| 22 | `exc.general_protection` | Real bad-segment load delivers `#GP` with error `0x28` |
+| 23 | `exc.page_fault` | Real unmapped read delivers `#PF`, CR2, and decode |
+| 24 | `exc.page_fault_decode` | Every defined page-fault bit and error-code class |
+| 25 | `debug.symbols` | Generated symbol lookup and formatting |
+| 26 | `debug.unwind` | Frame-pointer trace retains caller frames |
+| 27 | `fb.pixels` | Framebuffer rectangle fill and pixel readback |
+| 28 | `fb.console` | Glyph cell contains both foreground and background ink |
 
-The 13 M0 tests are unchanged in intent; `boot.cmdline` now expects the M1
-command line `m1`. See [`docs/TESTING.md`](docs/TESTING.md) for the complete
-28-test inventory and assertions.
+The 13 M0 tests are unchanged in intent; `boot.cmdline` now expects the M2
+command line `m2`. See [`docs/TESTING.md`](docs/TESTING.md) for the complete
+47-test inventory and assertions.
+
+### M2: physical memory, page tables, heap, and slab
+
+#### Boot snapshot and safe access
+
+- `boot_snapshot()` runs after the base-revision check and before any allocator
+  or page-table work. It copies loader name/version, command line, firmware,
+  HHDM offset, kernel physical/virtual bases, TSC frequency, paging mode, the
+  full memory map (up to 512 entries, copied by value with a kernel-owned
+  pointer array), the RSDP response, and the first framebuffer descriptor into
+  `.bss`. Strings are copied with a 256-byte capacity. EDID and video-mode
+  arrays are deliberately dropped because the kernel does not use them.
+- After the copy, every live Limine response pointer is set to `NULL`. A stale
+  dereference therefore fails immediately instead of becoming a use-after-free
+  after bootloader memory is reclaimed. `boot_*` accessors return only the
+  kernel copies.
+- `boot.snapshot` checks that every returned memory-map entry, framebuffer
+  descriptor, RSDP response, loader string, and command-line string lies inside
+  the kernel image. `pmm.reclaim` reads the same accessors again after the
+  bootloader ranges have been released.
+
+#### Physical frame allocator
+
+- `kernel/mm/pmm.c` manages physical addresses below 4 GiB: 1,048,576 4 KiB
+  frames. Two static 128 KiB bitmaps in `.bss` track used and allocated frames;
+  no allocator metadata comes from bootloader memory.
+- The bitmap starts fully used. `LIMINE_MEMMAP_USABLE` ranges are freed;
+  `LIMINE_MEMMAP_BOOTLOADER_RECLAIMABLE` ranges are recorded as deferred (up to
+  64 ranges) and are not allocatable yet. Every other memory-map type, notably
+  ACPI, reserved, framebuffer, and executable/module ranges, stays reserved.
+  Frame 0 is reserved unconditionally because zero is the allocator's failure
+  value and firmware may report page 0 as usable. The kernel image's physical
+  range is reserved explicitly.
+- Memory-map entries are clamped to the 4 GiB window. A map extending above
+  4 GiB produces a warning; that memory is reported but never handed out.
+- `pmm_alloc_frames(count)` performs a first-fit search for a contiguous run,
+  marks the frames used and allocated, zeroes the whole run through the HHDM,
+  and returns the physical base. Zero, an over-free request, and a request
+  larger than the managed frame count are rejected with a warning and no state
+  change. `pmm_alloc_frame()` is the single-frame wrapper.
+- `pmm_free_frames()` validates alignment, range, and the allocated bit before
+  clearing it. Double frees, frees of reserved frames, and out-of-range frees
+  panic. Statistics count free, allocated, deferred, reserved, usable, and
+  reclaimed frames; `pmm.stats` and the allocator tests check them exactly.
+- `pmm_reclaim_bootloader()` runs only after the snapshot is complete, the
+  kernel-owned CR3 is active, the framebuffer and RSDP have been consumed, and
+  the boot report is finished. It releases every deferred frame except any
+  frame overlapping the kernel image, records the first reclaimed frame, and
+  drains the deferred count to zero. The recorded runs reclaimed 467 frames on
+  BIOS/TCG and 10,305 on UEFI/TCG.
+
+#### Kernel-owned page tables
+
+- `kernel/arch/x86_64/paging.c` allocates a new PML4 from the PMM and builds
+  4-level tables. Page-table frames are zeroed by the PMM before use.
+- The direct map covers `HHDM + 0..4 GiB` with 2 MiB huge pages, read/write,
+  NX, and global. A 2 MiB chunk overlapping the framebuffer gets `PAGE_PCD`
+  (cache disable). If the framebuffer extends above 4 GiB, only those extra
+  framebuffer chunks are mapped, also with `PAGE_PCD`; the rest of memory above
+  4 GiB is not direct-mapped.
+- The kernel image is mapped with 4 KiB pages derived from the linker symbols:
+  `.text` is read/execute with NX clear, `.rodata` is read-only with NX set,
+  and `.data`/`.bss` are read/write with NX set. All kernel mappings are
+  supervisor-only. No page is both writable and executable.
+- The page immediately below `kernel_stack_bottom` is `kernel_stack_guard`. It
+  is part of the image mapping and is explicitly unmapped before the CR3
+  switch, so overflow of the main kernel stack hits a real not-present fault.
+- `paging_init()` writes the new PML4 to CR3. `paging_flush_tlb()` toggles
+  CR4.PGE around the CR3 reload so global translations inherited from Limine
+  cannot survive. The code then verifies `__kernel_start` translates to the
+  recorded physical base before continuing.
+- `paging_query`, `paging_map_page`, `paging_map_range`, `paging_unmap_page`,
+  and `paging_protect_page` walk and edit the tables. Mapping rejects
+  unaligned addresses and panics on a duplicate present mapping; range mapping
+  checks overflow and page alignment and rolls back earlier pages if a later
+  page fails. Unmap and protect fail if the page is not present. Leaf changes
+  use `invlpg`; TLB maintenance is local to the bootstrap processor.
+- `paging_query` reports present, writable, user, executable, huge, and the
+  translated physical address, and understands 1 GiB and 2 MiB huge entries.
+  There is no page-table-frame teardown: unmapping a leaf frees the data frame
+  only if the caller frees it, while the intermediate table frames remain
+  allocated. `paging.map` accounts for the three table frames created by the
+  scratch mapping.
+
+#### Heap
+
+- `kernel/mm/heap.c` maps a fixed 8 MiB region at
+  `HEAP_VIRTUAL_BASE = 0xffffc00000000000`, starting one page above the base.
+  The page at the base is an unmapped low guard; the page immediately above
+  the 8 MiB region is an unmapped high guard. The 2,048 payload pages are
+  allocated from the PMM and mapped read/write, NX, supervisor.
+- The allocator is a first-fit free list with a 64-byte block header and an
+  80-byte minimum block. Allocation splits free blocks; free coalesces with
+  the physical neighbors. Default alignment is 16 bytes; `heap_alloc_aligned`
+  accepts power-of-two alignments from 16 through 4096 and records the user
+  offset so `heap_free` can validate the exact pointer.
+- Size and alignment arithmetic is checked before use. Zero-size requests,
+  non-power-of-two or oversized alignments, size overflow, and exhaustion
+  return `NULL`, increment `failures`, and leave a message in
+  `heap_last_error()`. They do not panic.
+- `heap_zalloc` zeroes the payload. `heap_validate()` checks block magic,
+  bounds, sizes, physical links, flags, live-allocation metadata, free-list
+  links and membership, the end-of-heap sentinel, and byte accounting.
+  `heap_get_stats()` exposes total, mapped, free, used, allocated, peak,
+  block, allocation, free, and failure counts.
+- The heap is fixed-size and never grows. A failed allocation can be retried
+  after frees; `heap.exhaustion` proves full recovery to one 8 MiB free block
+  and a subsequent small allocation.
+
+#### Slab
+
+- `kernel/mm/slab.c` builds caches on top of the heap. A cache accepts a
+  non-empty name, object sizes from `sizeof(void *)` through 2048 bytes, and a
+  power-of-two alignment from `sizeof(void *)` through 4096 bytes. Objects are
+  padded to the requested alignment and carry an embedded free-list pointer.
+- Each slab is one page obtained from the heap with page alignment. The slab
+  header stores the cache, next-slab link, and capacity; allocation pops from
+  the embedded free list, `zalloc` zeroes the object, free pushes it back, and
+  destroy returns every slab page to the heap.
+- Cache statistics track slab count, capacity, in-use/peak-in-use, allocations,
+  and frees. `kmem_cache_validate()` walks the slab and free lists, checks
+  object alignment and bounds, and verifies the accounting. `slab.basic` and
+  `slab.grow` exercise 48/16 and 128/64 caches, including 80 live objects and
+  at least three slabs.
+
+#### Integration
+
+The M2 boot order is: boot snapshot, symbol validation, CPU controls,
+GDT/TSS/IDT/PIC, PMM, page tables and CR3 switch, heap, framebuffer console,
+boot report, bootloader reclamation, then self-tests or the release idle loop.
+The build ID is `m2-dev`, the command line is `m2`, and the kernel banner is
+`M2`. All 47 tests execute after reclamation, so a stale bootloader pointer or
+a broken reclamation path would fail the suite rather than hide in an earlier
+phase.
+
+### M2 test inventory
+
+| # | Test | What it establishes |
+| ---: | --- | --- |
+| 29 | `boot.snapshot` | Every boot accessor returns kernel-owned memory, including map entries, framebuffer, RSDP, strings, and `m2` command line |
+| 30 | `pmm.stats` | Frame accounting sums to the total; usable/reserved/free/allocated/deferred values are consistent; frame 0 is not free |
+| 31 | `pmm.alloc` | A frame is aligned, zeroed, writable/readable through the HHDM, and exactly accounted; free restores the prior stats |
+| 32 | `pmm.contiguous` | An 8-frame contiguous run is aligned, individually writable through the HHDM, and fully restored on free |
+| 33 | `pmm.stress` | 256 unique frames, pattern writes, exact accounting, and exact restoration after freeing |
+| 34 | `pmm.exhaustion` | Zero, free+1, and max+1 frame requests are rejected without changing stats |
+| 35 | `pmm.reclaim` | Deferred frames are drained; the first reclaimed frame is free and outside the image; snapshot accessors survive; a direct HHDM write/read succeeds |
+| 36 | `paging.layout` | CR3 matches the kernel PML4; kernel virtual→physical is correct; HHDM is a 2 MiB RW/NX supervisor huge page; the deliberate address is unmapped |
+| 37 | `paging.wx` | Text is RX, rodata is R/NX, data and BSS are RW/NX, all supervisor; no page is W+X |
+| 38 | `paging.map` | New 4 KiB mapping, user flags false, write/read, protect to read-only, unmap; three page-table frames are accounted; a 4-page range maps/unmaps correctly |
+| 39 | `paging.readonly` | A real write to rodata faults with present+write set and leaves the byte unchanged |
+| 40 | `paging.nx` | A real instruction fetch from data faults with present+instruction set |
+| 41 | `paging.guards` | Stack guard is exactly one page before the stack and unmapped; heap low/high guards are unmapped; real writes fault with not-present |
+| 42 | `heap.basic` | Three allocations, 16-byte alignment, zeroed `zalloc`, contents, accounting, validation, and full coalescing on free |
+| 43 | `heap.aligned` | 16/64/256/4096 alignments work; invalid alignment, zero size, and `SIZE_MAX` fail cleanly and leave the heap intact |
+| 44 | `heap.stress` | 128 varied allocations keep their patterns; interleaved frees coalesce to one 8 MiB block with no failures |
+| 45 | `heap.exhaustion` | 64 KiB allocations exhaust the heap once, report `heap exhausted`, and fully recover after frees |
+| 46 | `slab.basic` | 48/16 cache allocations, zeroing, patterns, stats, frees, destroy, heap restoration, and invalid-create rejection |
+| 47 | `slab.grow` | 80 live 128/64 objects across at least three slabs; all patterns survive; free and reallocation work; destroy restores the heap |
 
 ## Partial / limited
 
@@ -311,10 +505,28 @@ features:
 - **Processes and user mode:** no ring 3, syscall entry, scheduler, process
   table, address-space switch, or ELF loader. The user GDT entries are
   reserved for a later stage and are not exercised.
-- **Memory management:** Limine still owns the page tables and HHDM. There is
-  no physical frame allocator, heap, slab, page-table builder, guard page,
-  demand paging, reclamation, or swap. NX is enabled at the CPU, but kernel
-  W^X/NX policy is not established because the page tables are not ours.
+- **Memory management:** the PMM manages only physical memory below 4 GiB
+  with 4 KiB frames, fixed 128 KiB bitmaps, and a linear first-fit scan. There
+  is no NUMA, memory hotplug, or frame-count scaling beyond the static bitmap.
+  The HHDM covers `0..4 GiB` with 2 MiB pages plus framebuffer chunks above
+  that range; it is not a general map of all physical memory. The kernel owns
+  one supervisor-only address space: there are no per-process page tables,
+  address-space switching, PCID/INVPCID use, KPTI, 5-level paging, demand
+  paging, COW, file-backed mappings, swap, or page-table-frame reclamation.
+  Unmapping a leaf does not free its intermediate tables. W^X/NX is enforced
+  for the kernel image; user mappings do not exist. Guard pages exist only for
+  the main kernel stack and the heap; the IST stacks have none.
+- **Allocators:** the heap is a fixed 8 MiB first-fit free list that never
+  grows and is not thread-safe (the kernel is single-CPU with interrupts
+  disabled). The slab cache supports objects up to 2 KiB and page-aligned slab
+  pages only; it has no constructors/destructors or reclaim path. Allocation
+  failure returns `NULL` and records diagnostics; it does not recover memory
+  from anywhere.
+- **Boot snapshot:** fixed capacities of 512 memory-map entries and 256-byte
+  strings; only the first framebuffer descriptor is copied; EDID and video
+  modes are dropped. The RSDP response is copied, but ACPI tables themselves
+  are not parsed or mapped. Reclamation covers only
+  `LIMINE_MEMMAP_BOOTLOADER_RECLAIMABLE` ranges.
 - **Fatal-vector testing:** double fault, NMI, and machine check have IDT IST
   wiring and TSS stacks that are checked by `arch.gdt`/`arch.idt`, but they are
   not fault-injected. Only vectors 3, 6, 13, and 14 are exercised as real
@@ -323,16 +535,16 @@ features:
   exceptions that do not use an IST stack. IST exceptions and any future ring-3
   frames rely on hardware-pushed SS:RSP. No privilege transition exists yet.
 - **Unwinder:** frame-pointer-only, main kernel stack only, no ORC/DWARF, no
-  IST-stack trace, no user-stack trace, no stack guard page, and a 24-frame
-  cap. A corrupt frame pointer can truncate the trace; reads are bounded but
-  not otherwise recoverable.
+  IST-stack trace, no user-stack trace, and a 24-frame cap. The main stack now
+  has a real guard page, but a corrupt frame pointer can still truncate the
+  trace; reads are bounded but not otherwise recoverable.
 - **Framebuffer:** first framebuffer only, RGB memory model only, ASCII
   0x20–0x7E only, no cursor, no double buffering, no dirty-rectangle
-  optimization, and no hardware acceleration. The screenshot was captured
+  optimization, and no hardware acceleration. The M2 screenshot was captured
   under QEMU BIOS/TCG; the pixel-readback tests run in all four matrix
   configurations.
 - **Symbols:** static linked symbols only, fixed 64 KiB table, no modules, no
-  dynamic symbol resolution, and 449 versus 406 symbols depending on whether
+  dynamic symbol resolution, and 575 versus 511 symbols depending on whether
   test objects are linked.
 - **Formatter and strings:** the M0 limitations still apply: no floating
   point, `%n`, `*` width/precision, wide characters, or locale; several
@@ -342,16 +554,18 @@ features:
 - **Serial:** COM1 polling only, no input, no missing-UART detection, and no
   locking. Output before `serial_init()` is dropped.
 - **ACPI:** RSDP validation and RSDT/XSDT address reporting only. No MADT,
-  FADT, HPET, MCFG, table mapping, or AML.
+  FADT, HPET, MCFG, table mapping, or AML. ACPI memory ranges are reserved in
+  the PMM but are not otherwise managed.
 - **Build portability:** ISO creation depends on host-installed Limine
   12.9.4 assets, `xorriso`, `nasm`, and OVMF. Only Linux/QEMU has been
   exercised. Build timestamps make links non-reproducible.
 - **Test automation:** in-kernel tests plus QEMU exit-code/marker checks.
   There are no host-side unit tests, coverage measurements, or CI runners.
-- **Environment flake:** one earlier UEFI/KVM attempt stalled before Limine
-  and produced a 183-byte log containing only terminal escapes. An immediate
-  retry and the final 240-second UEFI/KVM matrix run passed 28/28. This is
-  recorded as an OVMF/QEMU boot flake, not a kernel result.
+- **Historical environment flake:** one earlier M1 UEFI/KVM attempt stalled
+  before Limine and produced a 183-byte log containing only terminal escapes.
+  An immediate retry and the final 240-second M1 UEFI/KVM run passed 28/28.
+  The four final M2 runs all completed at 47/47. This remains an OVMF/QEMU boot
+  observation, not a kernel result.
 
 ## Compatibility and provenance
 
@@ -362,7 +576,7 @@ general operating-system concepts are used directly; compatibility with Linux
 is not claimed.
 
 Future user-mode work must use checked `copy_from_user`/`copy_to_user`-style
-helpers that validate ranges and handle SMAP with `stac`/`clac`. M1 has no user
+helpers that validate ranges and handle SMAP with `stac`/`clac`. M2 has no user
 mode and no user pointers, so that boundary is not yet exercised. It must not
 be replaced by unchecked dereferences when ring 3 arrives.
 
@@ -373,15 +587,15 @@ binaries are build dependencies rather than vendored files.
 
 ## Stage 1–11 roadmap
 
-The roadmap below is the target architecture in stages. Only Stage 1 M0 and M1
-are complete. Stages 2–11 and Stage 1 M2 have no implementation in this tree
-unless a row explicitly says otherwise.
+The roadmap below is the target architecture in stages. Stage 1 M0, M1, and M2
+are complete. Stages 2–11 have no implementation in this tree unless a row
+explicitly says otherwise.
 
 | Stage | Scope | Status |
 | --- | --- | --- |
 | 1 M0 | Limine boot, high-half kernel, serial diagnostics, M0 tests | **COMPLETE** |
 | 1 M1 | CPU controls, GDT/TSS/IST, IDT/exceptions, PIC masking, panic/unwinder/symbols, framebuffer | **COMPLETE** |
-| 1 M2 | Physical memory, kernel-owned page tables, heap/slab | **PLANNED** |
+| 1 M2 | Physical memory, kernel-owned page tables, heap/slab | **COMPLETE** |
 | 2 | ACPI, APIC, SMP, timers, interrupt-driven scheduler | **PLANNED** |
 | 3 | Ring 3, syscalls, ELF loader, init process | **PLANNED** |
 | 4 | VMAs, COW, reclaim, swap | **PLANNED** |
@@ -395,24 +609,28 @@ unless a row explicitly says otherwise.
 
 ### Stage 1 M2: physical memory, page tables, heap
 
-Planned deliverables:
+Delivered:
 
-- A physical frame allocator over the Limine memory map, with explicit
-  reservations for the kernel image, ACPI tables, framebuffer, and other
-  unavailable regions.
-- Reclamation of bootloader-reclaimable memory once no boot-time pointer can
-  refer to it.
-- Kernel-owned 4-level page tables, a page-table walk/map/unmap API, W^X/NX
-  policy, and guard pages around at least the kernel stack and heap.
-- A heap/slab allocator with alignment, overflow checks, accounting,
-  exhaustion diagnostics, and stress tests.
+- A 4 GiB physical frame allocator over the Limine memory map with explicit
+  kernel-image, frame-0, ACPI, framebuffer, and non-usable reservations, plus
+  deferred reclamation of bootloader memory after the boot snapshot and CR3
+  switch.
+- Kernel-owned 4-level page tables with HHDM/framebuffer mapping, kernel-image
+  W^X/NX policy, a page-table walk/map/protect/unmap API, and unmapped guard
+  pages below the main kernel stack and around the heap.
+- A fixed 8 MiB first-fit heap with alignment and overflow checks, validation,
+  accounting, exhaustion diagnostics, and stress tests, plus page-backed slab
+  caches up to 2 KiB objects.
 - Permission and fault tests for read-only, no-execute, supervisor-only, and
-  unmapped pages.
+  unmapped pages, including real `#PF` probes for the stack and heap guards.
 
-Exit evidence: allocator invariants under stress, page-table permission
-tests, a provable guard-page fault, bootloader-memory reclamation without
-use-after-free, and a release build that still reaches idle. M2 is not
-claimed until those tests exist.
+Gate evidence: `pmm.*`, `paging.*`, `heap.*`, and `slab.*` pass in all four
+normal configurations (`m2-bios-tcg.log`, `m2-uefi-tcg.log`, `m2-bios-kvm.log`,
+`m2-uefi-kvm.log`); `pmm.reclaim` proves the boot snapshot and a reclaimed
+frame remain usable; the deliberate panic and release/idle runs are recorded
+in `m2-panic-bios-tcg.log` and `m2-release-idle.log`. The exact artifacts,
+hashes, and procedures are in
+[`docs/evidence/stage1/m2-environment.txt`](docs/evidence/stage1/m2-environment.txt).
 
 ### Stage 2: ACPI, APIC, SMP, timers, scheduler
 
@@ -571,8 +789,9 @@ hardening does not break the normal boot/test matrix.
    evidence.
 5. A new milestone must update this file, the test inventory, the evidence
    README, and the artifact/environment record in the same change.
-6. M0 evidence is retained byte-for-byte. New evidence uses the `m1-` prefix
-   so the historical M0 matrix remains distinguishable.
+6. M0 and M1 evidence is retained byte-for-byte. New M2 evidence uses the
+   `m2-` prefix, and future milestones must use their own prefix, so historical
+   matrices remain distinguishable.
 
 ## Reproduce
 
@@ -622,7 +841,10 @@ timeout --foreground 20 qemu-system-x86_64 \
 The release run is expected to time out with status 124 after printing the
 idle message. The framebuffer screenshot procedure, including the QMP
 `screendump` call, is documented in
-[`docs/evidence/stage1/m1-environment.txt`](docs/evidence/stage1/m1-environment.txt).
+[`docs/evidence/stage1/m2-environment.txt`](docs/evidence/stage1/m2-environment.txt).
+The M1 capture procedure remains in
+[`docs/evidence/stage1/m1-environment.txt`](docs/evidence/stage1/m1-environment.txt)
+as historical evidence.
 
 Detailed instructions are in [`docs/TESTING.md`](docs/TESTING.md). Design notes
 are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Evidence is indexed in

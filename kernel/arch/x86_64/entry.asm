@@ -28,7 +28,11 @@ _start:
     jmp .hang
 
 section .bss
-align 16
+; A dedicated unmapped page immediately below the stack catches overflow.
+align 4096
+global kernel_stack_guard
+kernel_stack_guard:
+    resb 4096
 global kernel_stack_bottom
 kernel_stack_bottom:
     resb 65536

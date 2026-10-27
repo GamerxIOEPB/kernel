@@ -1,0 +1,212 @@
+vbe: Initialising...
+vbe: Version: 3.0
+vbe: OEM: SeaBIOS VBE(C) 2011
+vbe: Graphics vendor: SeaBIOS Developers
+vbe: Product name: SeaBIOS VBE Adapter
+vbe: Product revision: Rev. 1
+edid: Success.
+vbe: EDID detected screen resolution of 1280x800
+vbe: Found matching mode 0x17a, attempting to set...
+vbe: Framebuffer address: 0xfd000000
+edid: Success.
+limine: Loading executable `boot():/boot/kernel.elf`...
+limine: Physical base:   0x1fdea000
+limine: Virtual base:    0xffffffff80000000
+limine: Slide:           0x0
+limine: ELF entry point: 0xffffffff8000f860
+limine: Base revision:   6
+limine: Requests count:  10
+limine: Top of HHDM:     0x40000000
+limine: CPU has 5-level paging support
+acpi: Found RSDP at 0xf6500
+vbe: Initialising...
+vbe: Version: 3.0
+vbe: OEM: SeaBIOS VBE(C) 2011
+vbe: Graphics vendor: SeaBIOS Developers
+vbe: Product name: SeaBIOS VBE Adapter
+vbe: Product revision: Rev. 1
+edid: Success.
+vbe: EDID detected screen resolution of 1280x800
+vbe: Found matching mode 0x17a, attempting to set...
+vbe: Mode was already set, perfect!
+vbe: Framebuffer address: 0xfd000000
+edid: Success.
+acpi: Found RSDP at 0xf6500
+acpi: Found RSDP at 0xf6500
+acpi: Found "FACP" at 0x1ffe212c
+acpi: Found SMBIOS 32-bit entry point at 0xf6520
+paging: 1GiB pages are supported!
+acpi: Found RSDP at 0xf6500
+acpi: "DMAR" not found
+acpi: Found RSDP at 0xf6500
+acpi: "IVRS" not found
+acpi: Found RSDP at 0xf6500
+acpi: Found "APIC" at 0x1ffe2220
+[INFO] kernel: M2 build m2-dev (2026-10-27T09:22:58Z)
+[INFO] kernel: entered on the bootstrap processor
+[INFO] symbols: 575 runtime symbols
+[INFO] cpu: vendor="AuthenticAMD" brand="QEMU TCG CPU version 2.5+"
+[INFO] cpu: family=6 model=6 stepping=3 max_basic=0xd max_extended=0x80000021
+[INFO] cpu: msr=yes tsc=yes pse=yes pge=yes pcid=no invpcid=no fsgsbase=yes
+[INFO] cpu: apic=yes x2apic=yes nx=yes smep=yes smap=yes la57=yes rdtscp=yes tsc_deadline=no
+[INFO] cpu: tsc_frequency=2711885092 Hz
+[INFO] cpu: controls nx=yes wp=yes pge=yes smep=yes smap=yes
+[INFO] cpu: cr0=0x80010011 cr2=0x0 cr3=0x1ff82000 cr4=0x3000a0 efer=0xd00
+[INFO] arch: GDT loaded selectors kernel=0x8/0x10 user=0x20/0x18 tss=0x28
+[INFO] arch: IDT loaded entries=256 IST: double-fault=1 NMI=2 machine-check=3
+[INFO] arch: 8259 PIC remapped to 0x20/0x28; all IRQs masked
+[WARN] pmm: physical memory above 4 GiB is outside the M2 allocator
+[INFO] pmm: total=1048576 frames free=130334 allocated=0 reserved=917775 deferred=467
+[INFO] pmm: usable=130801 frames max_physical=4096 MiB reclaimed=0 frames first=0x0
+[INFO] paging: PML4=0x7e000 kernel physical=0x1fdea000 virtual=0xffffffff80000000
+[INFO] paging: text=0xffffffff80001000->0x1fdeb000 flags=RXS
+[INFO] paging: rodata=0xffffffff80011000->0x1fdfb000 flags=R-S
+[INFO] paging: data=0xffffffff80018000->0x1fe02000 flags=W-S
+[INFO] heap: 8192 KiB free=8192 KiB used=0 KiB allocated=0 KiB blocks=0/1
+[INFO] heap: peak=0 bytes allocations=0 frees=0 failures=0
+[INFO] fb: 1280x800 pitch=5120 bpp=32 scale=2 console=80x50
+[INFO] boot: loader="Limine" version="12.9.4"
+[INFO] boot: firmware=BIOS requested_base_revision=6 loaded_base_revision=6
+[INFO] boot: cmdline="m2"
+[INFO] boot: HHDM offset=0xffff800000000000
+[INFO] boot: kernel physical=0x1fdea000 virtual=0xffffffff80000000 size=573440 bytes
+[INFO] boot: paging_mode=4-level
+[INFO] boot: tsc_frequency=2711885092 Hz (2712 MHz)
+[INFO] boot: snapshot=ready memmap_entries=20 cmdline="m2"
+[INFO] acpi: RSDP at 0xffff8000000f6500 revision=0 oem="BOCHS "
+[INFO] acpi: RSDT physical=0x1ffe2334
+[INFO] memmap[0]: type=bootloader-reclaimable base=0x1000 length=0x7d000
+[INFO] memmap[1]: type=usable base=0x7e000 length=0x21000
+[INFO] memmap[2]: type=reserved base=0x9fc00 length=0x400
+[INFO] memmap[3]: type=reserved base=0xf0000 length=0x6000
+[INFO] memmap[4]: type=reserved-mapped base=0xf6000 length=0x1000
+[INFO] memmap[5]: type=reserved base=0xf7000 length=0x9000
+[INFO] memmap[6]: type=usable base=0x100000 length=0x1fce1000
+[INFO] memmap[7]: type=bootloader-reclaimable base=0x1fde1000 length=0x9000
+[INFO] memmap[8]: type=executable-and-modules base=0x1fdea000 length=0x8c000
+[INFO] memmap[9]: type=bootloader-reclaimable base=0x1fe76000 length=0xda000
+[INFO] memmap[10]: type=usable base=0x1ff50000 length=0x1c000
+[INFO] memmap[11]: type=bootloader-reclaimable base=0x1ff6c000 length=0x73000
+[INFO] memmap[12]: type=reserved base=0x1ffdf000 length=0x1000
+[INFO] memmap[13]: type=reserved-mapped base=0x1ffe0000 length=0x3000
+[INFO] memmap[14]: type=reserved base=0x1ffe3000 length=0x1d000
+[INFO] memmap[15]: type=reserved base=0xb0000000 length=0x10000000
+[INFO] memmap[16]: type=framebuffer base=0xfd000000 length=0x3e8000
+[INFO] memmap[17]: type=reserved base=0xfed1c000 length=0x4000
+[INFO] memmap[18]: type=reserved base=0xfffc0000 length=0x40000
+[INFO] memmap[19]: type=reserved base=0xfd00000000 length=0x300000000
+[INFO] memmap: entries=20 usable=509 MiB covered=13059 MiB overflow_entries=0
+[INFO] pmm: released 467 bootloader-reclaimable frames
+[INFO] pmm: total=1048576 frames free=128737 allocated=2064 reserved=917775 deferred=0
+[INFO] pmm: usable=130801 frames max_physical=4096 MiB reclaimed=467 frames first=0x1000
+[INFO] selftest: starting self-tests
+[INFO] selftest: starting M0 boot/library tests
+[TEST] boot.protocol ... PASS
+[TEST] boot.loader ... PASS
+[TEST] boot.cmdline ... PASS
+[TEST] boot.firmware ... PASS
+[TEST] boot.hhdm ... PASS
+[TEST] boot.kernel_address ... PASS
+[TEST] boot.paging_mode ... PASS
+[TEST] boot.memmap ... PASS
+[TEST] boot.rsdp ... PASS
+[TEST] cpu.identify ... PASS
+[TEST] cpu.paging_state ... PASS
+[TEST] lib.string ... PASS
+[TEST] lib.printf ... PASS
+[INFO] selftest: starting M1 CPU/exception/diagnostic tests
+[TEST] cpu.cpuid ... PASS
+[TEST] cpu.msr ... PASS
+[TEST] cpu.controls ... PASS
+[TEST] arch.gdt ... PASS
+[TEST] arch.idt ... PASS
+[TEST] arch.pic ... PASS
+[EXC] probe vector=3 (breakpoint) error=0x0 rip=0xffffffff8001032d cs=0x8 rflags=0x46
+[EXC] state rsp=0xffffffff8007bf10 ss=0x10 cr2=0x0 cr3=0x7e000
+[EXC] registers rax=0xffffffff8007bf30 rbx=0xffffffff80012813 rcx=0x0 rdx=0xffffffff8007bfa0 rsi=0x0 rdi=0xffffffff8007bf30 rbp=0xffffffff8007bfa0 r15=0x0
+[TEST] exc.breakpoint ... PASS
+[EXC] probe vector=6 (invalid opcode) error=0x0 rip=0xffffffff8001032e cs=0x8 rflags=0x10046
+[EXC] state rsp=0xffffffff8007bf10 ss=0x10 cr2=0x0 cr3=0x7e000
+[EXC] registers rax=0xffffffff8007bf30 rbx=0xffffffff80012822 rcx=0x0 rdx=0xffffffff8007bfa0 rsi=0x0 rdi=0xffffffff8007bf30 rbp=0xffffffff8007bfa0 r15=0x0
+[TEST] exc.invalid_opcode ... PASS
+[EXC] probe vector=13 (general protection) error=0x28 rip=0xffffffff80010335 cs=0x8 rflags=0x10046
+[EXC] state rsp=0xffffffff8007bf10 ss=0x10 cr2=0x0 cr3=0x7e000
+[EXC] registers rax=0xffffffff80070028 rbx=0xffffffff80012835 rcx=0x0 rdx=0xffffffff8007bfa0 rsi=0x0 rdi=0xffffffff8007bf30 rbp=0xffffffff8007bfa0 r15=0x0
+[TEST] exc.general_protection ... PASS
+[EXC] probe vector=14 (page fault) error=0x0 rip=0xffffffff80010338 cs=0x8 rflags=0x10046
+[EXC] state rsp=0xffffffff8007bf00 ss=0x10 cr2=0xffffffffc0000000 cr3=0x7e000
+[EXC] registers rax=0xffffffff8007bf30 rbx=0xffffffff8001284c rcx=0x0 rdx=0xffffffff8007bfa0 rsi=0x0 rdi=0xffffffffc0000000 rbp=0xffffffff8007bfa0 r15=0x0
+[EXC] page-fault flags=present=0 write=0 user=0 reserved=0 instruction=0 pk=0 shadow_stack=0 sgx=0
+[TEST] exc.page_fault ... PASS
+[TEST] exc.page_fault_decode ... PASS
+[TEST] debug.symbols ... PASS
+[TEST] debug.unwind ... PASS
+[TEST] fb.pixels ... PASS
+[TEST] fb.console ... PASS
+[INFO] selftest: starting M2 memory-management tests
+[TEST] boot.snapshot ... PASS
+[TEST] pmm.stats ... PASS
+[TEST] pmm.alloc ... PASS
+[TEST] pmm.contiguous ... PASS
+[TEST] pmm.stress ... PASS
+[WARN] pmm: allocation of 0 frames rejected (free=128737)
+[WARN] pmm: allocation of 128738 frames rejected (free=128737)
+[WARN] pmm: allocation of 1048577 frames rejected (free=128737)
+[TEST] pmm.exhaustion ... PASS
+[TEST] pmm.reclaim ... PASS
+[TEST] paging.layout ... PASS
+[TEST] paging.wx ... PASS
+[TEST] paging.map ... PASS
+[EXC] probe vector=14 (page fault) error=0x3 rip=0xffffffff8001033c cs=0x8 rflags=0x10046
+[EXC] state rsp=0xffffffff8007bef0 ss=0x10 cr2=0xffffffff80011000 cr3=0x7e000
+[EXC] registers rax=0xffffffff8007bf20 rbx=0x2052545020445352 rcx=0x0 rdx=0xffffffff8007bf90 rsi=0x2052545020445352 rdi=0xffffffff80011000 rbp=0xffffffff8007bfa0 r15=0x0
+[EXC] page-fault flags=present=1 write=1 user=0 reserved=0 instruction=0 pk=0 shadow_stack=0 sgx=0
+[TEST] paging.readonly ... PASS
+[EXC] probe vector=14 (page fault) error=0x11 rip=0xffffffff80018000 cs=0x8 rflags=0x10046
+[EXC] state rsp=0xffffffff8007bf00 ss=0x10 cr2=0xffffffff80018000 cr3=0x7e000
+[EXC] registers rax=0xffffffff8007bf30 rbx=0xffffffff8001292b rcx=0x0 rdx=0xffffffff8007bfa0 rsi=0x0 rdi=0xffffffff80018000 rbp=0xffffffff8007bfa0 r15=0x0
+[EXC] page-fault flags=present=1 write=0 user=0 reserved=0 instruction=1 pk=0 shadow_stack=0 sgx=0
+[TEST] paging.nx ... PASS
+[EXC] probe vector=14 (page fault) error=0x2 rip=0xffffffff8001033c cs=0x8 rflags=0x10046
+[EXC] state rsp=0xffffffff8007bed0 ss=0x10 cr2=0xffffffff8006b000 cr3=0x7e000
+[EXC] registers rax=0xffffffff8007bf10 rbx=0xffffffff8006b000 rcx=0x0 rdx=0xffffffff8007bf80 rsi=0x1 rdi=0xffffffff8006b000 rbp=0xffffffff8007bfa0 r15=0xffffc00000801000
+[EXC] page-fault flags=present=0 write=1 user=0 reserved=0 instruction=0 pk=0 shadow_stack=0 sgx=0
+[EXC] probe vector=14 (page fault) error=0x2 rip=0xffffffff8001033c cs=0x8 rflags=0x10046
+[EXC] state rsp=0xffffffff8007bed0 ss=0x10 cr2=0xffffc00000000000 cr3=0x7e000
+[EXC] registers rax=0xffffffff8007bf10 rbx=0xffffffff8006b000 rcx=0x0 rdx=0xffffffff8007bf80 rsi=0x1 rdi=0xffffc00000000000 rbp=0xffffffff8007bfa0 r15=0xffffc00000801000
+[EXC] page-fault flags=present=0 write=1 user=0 reserved=0 instruction=0 pk=0 shadow_stack=0 sgx=0
+[EXC] probe vector=14 (page fault) error=0x2 rip=0xffffffff8001033c cs=0x8 rflags=0x10046
+[EXC] state rsp=0xffffffff8007bed0 ss=0x10 cr2=0xffffc00000801000 cr3=0x7e000
+[EXC] registers rax=0xffffffff8007bf10 rbx=0xffffffff8006b000 rcx=0x0 rdx=0xffffffff8007bf80 rsi=0x1 rdi=0xffffc00000801000 rbp=0xffffffff8007bfa0 r15=0xffffc00000801000
+[EXC] page-fault flags=present=0 write=1 user=0 reserved=0 instruction=0 pk=0 shadow_stack=0 sgx=0
+[TEST] paging.guards ... PASS
+[TEST] heap.basic ... PASS
+[WARN] heap: alignment is not a power of two
+[WARN] heap: zero-sized allocation
+[WARN] heap: allocation size overflows the heap (18446744073709551615 bytes)
+[TEST] heap.aligned ... PASS
+[TEST] heap.stress ... PASS
+[WARN] heap: heap exhausted (65536 bytes)
+[TEST] heap.exhaustion ... PASS
+[TEST] slab.basic ... PASS
+[TEST] slab.grow ... PASS
+[TEST] panic.injection ... ARMED (deliberate page fault)
+
+*** KERNEL PANIC ***
+build: m2-dev (2026-10-27T09:22:58Z)
+reason: unhandled CPU exception
+[EXC] fatal vector=14 (page fault) error=0x0 rip=0xffffffff800098a0
+state: cs=0x8 rflags=0x10046 rsp=0xffffffff8007bf90 ss=0x10
+fault: cr2=0xffffffffc0000000 cr3=0x7e000 cr0=0x80010011 cr4=0x3000a0 efer=0xd00
+page-fault flags: present=0 write=0 user=0 reserved=0 instruction=0 pk=0 shadow_stack=0 sgx=0
+registers: rax=0x39 rbx=0xffffffff800113eb rcx=0x500 rdx=0x4
+registers: rsi=0x13fc rdi=0xffffffff80015210 rbp=0xffffffff8007bfb0
+registers: r8=0x0 r9=0x320 r10=0x320 r11=0x0
+registers: r12=0x0 r13=0x0 r14=0x0 r15=0x0
+[TRACE] exception stack
+[TRACE] #0 0xffffffff800098a0 panic_fault_leaf+0x0
+[TRACE] #1 0xffffffff8000b53e m1_panic_injection+0x1e
+[TRACE] #2 0xffffffff8000f848 kernel_selftests_run+0x3c8
+[TRACE] #3 0xffffffff800067c6 kmain+0x1a6
+[TRACE] #4 0xffffffff8000f873 _start.hang+0x0
+*** SYSTEM HALTED ***

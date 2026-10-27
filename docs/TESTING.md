@@ -1,4 +1,4 @@
-# Testing — Stage 1, M1
+# Testing — Stage 1, M2
 
 ## Tested environment
 
@@ -14,10 +14,11 @@
 | ISO tool | xorriso 1.5.8.pl02 |
 | UEFI firmware | `/usr/share/edk2/x64/OVMF.4m.fd` |
 
-The exact artifact, log, screenshot, toolchain, and host-asset hashes are in
+The exact artifact, log, screenshot, toolchain, and host-asset hashes for M2 are
+in [`evidence/stage1/m2-environment.txt`](evidence/stage1/m2-environment.txt).
+The M0 and M1 environment records remain at
+[`evidence/stage1/environment.txt`](evidence/stage1/environment.txt) and
 [`evidence/stage1/m1-environment.txt`](evidence/stage1/m1-environment.txt).
-The M0 environment record remains at
-[`evidence/stage1/environment.txt`](evidence/stage1/environment.txt).
 
 ## Build
 
@@ -45,7 +46,9 @@ key kernel symbols, and size. A healthy self-test build has:
 The symbol table is produced by two links. `tools/gen-symbols.py` reads the
 first-pass `nm` output and generates assembly for the reserved `.ksymtab`
 region. If the table exceeds 64 KiB, the build fails rather than silently
-truncating symbols. `debug.symbols` checks lookup and formatting at runtime.
+truncating symbols. `debug.symbols` checks lookup and formatting at runtime. The
+recorded M2 self-test/panic links carry 575 symbols and the release link carries
+511.
 
 ## Running QEMU
 
@@ -99,6 +102,9 @@ BUILD_DIR=build/selftest ISO=build/selftest/kernel.iso TIMEOUT=240 \
     tools/test-qemu.sh uefi kvm
 ```
 
+Do not run `make` between those four commands and the hash capture. Build the
+panic and release images only after the self-test matrix has been frozen.
+
 ### Result contract
 
 The kernel writes to QEMU's `isa-debug-exit` port:
@@ -108,7 +114,7 @@ The kernel writes to QEMU's `isa-debug-exit` port:
 | `ktest_summary_and_exit`, no failures | `0x10` | 33 | candidate PASS |
 | `ktest_summary_and_exit`, failures | `0x11` | 35 | FAIL |
 | `kpanic` in a self-test or panic-test build | `0x11` | 35 | FAIL in normal mode; expected in panic mode |
-| Timeout | — | 124 | FAIL |
+| Timeout | — | 124 | FAIL, except the release idle run where it is expected |
 
 Exit 33 alone is not trusted. Normal mode also requires the literal line
 `[TEST] exit: PASS`. Panic mode is a separate expectation selected with the
@@ -134,9 +140,18 @@ Expected self-test tail:
 [TEST] cpu.cpuid ... PASS
 ...
 [TEST] fb.console ... PASS
-[TEST] summary: 28 passed, 0 failed
+[INFO] selftest: starting M2 memory-management tests
+[TEST] boot.snapshot ... PASS
+...
+[TEST] slab.grow ... PASS
+[TEST] summary: 47 passed, 0 failed
 [TEST] exit: PASS
 ```
+
+The normal logs also contain expected negative-path warnings: PMM rejection of
+zero, free+1, and max+1 frame requests; heap rejection of zero size, invalid
+alignment, size overflow, and exhaustion; and a note that physical memory above
+4 GiB is outside the M2 allocator. These are test inputs, not regressions.
 
 ## ISO layout
 
@@ -151,7 +166,7 @@ Expected self-test tail:
 
 `tools/make-iso.sh` creates the directory tree, runs `xorriso` with both El
 Torito boot images, then runs `limine bios-install` on the resulting image. The
-image has a protective MBR and a GPT. The recorded self-test ISO is 4,741,120
+image has a protective MBR and a GPT. The recorded self-test ISO is 5,197,824
 bytes and reports:
 
 ```text
@@ -161,14 +176,14 @@ El Torito boot img :   2  UEFI  y   none  0x0000  0x00   6144          35
 
 ## M0 test cases
 
-The M0 tests remain in the suite. `boot.cmdline` now expects the M1 command
-line `m1`.
+The M0 tests remain in the suite. `boot.cmdline` now expects the M2 command
+line `m2`.
 
 | # | Name | Main assertions |
 | ---: | --- | --- |
 | 1 | `boot.protocol` | Limine supports the requested base revision; requested and loaded revisions are both 6 |
 | 2 | `boot.loader` | Loader name and version responses exist and are non-empty |
-| 3 | `boot.cmdline` | Executable command line is exactly `m1` |
+| 3 | `boot.cmdline` | Executable command line is exactly `m2` |
 | 4 | `boot.firmware` | Firmware is x86 BIOS or UEFI64 |
 | 5 | `boot.hhdm` | HHDM offset is non-zero, page-aligned, and above `0xffff000000000000` |
 | 6 | `boot.kernel_address` | Kernel physical/virtual bases exist; virtual base equals `__kernel_start`; both page-aligned |
@@ -203,25 +218,66 @@ host has no way to fake those responses without changing the boot image.
 | 27 | `fb.pixels` | Framebuffer geometry and scale are usable; fill a 16×16 green rectangle; the center pixel has green set and red/blue clear |
 | 28 | `fb.console` | Newline resets the column; writing `W` produces a cell with both foreground and background pixels, and every pixel in the cell was accounted for |
 
-## M1 gate verification
+## M2 test cases
+
+| # | Name | Main assertions |
+| ---: | --- | --- |
+| 29 | `boot.snapshot` | Memory-map response, entry array, and every entry lie inside the kernel image; entry count is 1–512; command line is exactly `m2` and kernel-owned; loader name/version are non-empty and kernel-owned; RSDP response and address exist and the response is kernel-owned; framebuffer descriptor and address exist and the descriptor is kernel-owned |
+| 30 | `pmm.stats` | Total frames are nonzero and equal `align_up(max_physical) / 4096`; max physical is nonzero and ≤ 4 GiB; free, allocated, and reserved counts are nonzero; deferred frames are zero; usable ≥ allocated; frame 0 is not free; free + allocated + reserved equals total; `pmm_max_physical()` matches the stats |
+| 31 | `pmm.alloc` | An allocated frame is nonzero, page-aligned, below max physical, and not free; the first and last qwords read as zero through the HHDM; sentinel writes read back; free count drops and allocated count rises by one; freeing restores every statistic exactly |
+| 32 | `pmm.contiguous` | An 8-frame request is nonzero, aligned, and inside the managed range; every page is zero and accepts a distinct value through the HHDM; accounting changes by exactly 8 frames; freeing restores every statistic exactly |
+| 33 | `pmm.stress` | 256 allocated frames are nonzero, unique, and not free; each accepts a distinct pattern through the HHDM; free/allocated counts change by exactly 256; freeing each frame succeeds and restores every statistic exactly |
+| 34 | `pmm.exhaustion` | Requests for 0 frames, all free frames + 1, and 1,048,577 frames all return zero and leave every statistic unchanged |
+| 35 | `pmm.reclaim` | Deferred frames are zero and reclaimed frames are nonzero; the first reclaimed frame is aligned, below max physical, free, and outside the kernel image; `boot_memmap()`, `boot_framebuffer()`, and `boot_cmdline()` still work after reclamation; the reclaimed frame accepts a write, readback, and zero through the HHDM |
+| 36 | `paging.layout` | CR3 is aligned and its physical address equals the kernel PML4; the PML4 physical is nonzero; `__kernel_start` and `__text_start` translate to the recorded physical base plus their offsets; the HHDM mapping at +2 MiB is present, writable, NX, supervisor, 2 MiB huge, and translates to physical `0x200000`; `0xffffffffc0000000` is unmapped |
+| 37 | `paging.wx` | Text is present, supervisor, read-only, executable, and 4 KiB; rodata is present, supervisor, read-only, NX, and 4 KiB; data and BSS are present, supervisor, writable, and NX; no checked region is both writable and executable |
+| 38 | `paging.map` | A scratch address starts unmapped; a PMM frame maps RW/NX/supervisor/4 KiB at that address; a write/read succeeds; protection changes it to read-only NX; unmap removes it; three page-table frames are accounted exactly; a 4-page range maps with the expected physical frames, all writes succeed, and unmapping plus freeing restores the post-table statistics |
+| 39 | `paging.readonly` | A real write to `__rodata_start` raises `#PF` with present + write set, user clear, instruction clear; the original byte is unchanged |
+| 40 | `paging.nx` | A real instruction fetch at `__data_start` raises `#PF` with present + instruction set, write clear, user clear |
+| 41 | `paging.guards` | The stack guard is page-aligned and exactly one page below `kernel_stack_bottom`; the stack guard, heap low guard, and heap high guard are all unmapped; real writes to each raise not-present `#PF` with write set; the stack-guard record also has instruction clear |
+| 42 | `heap.basic` | Initial total is 8 MiB with zero allocated bytes; 64, 256, and 1,024-byte allocations are non-NULL and 16-byte aligned; `zalloc` is zero; accounting is exactly 1,344 bytes with at least three allocations and a valid peak; validation passes before and after frees; the free list coalesces to one block and reports zero allocated bytes and the full 8 MiB free |
+| 43 | `heap.aligned` | 1/16, 7/64, 300/256, and 33/4096 size/alignment requests return correctly aligned blocks whose patterns survive; invalid alignment 24, zero size, and `SIZE_MAX` each return NULL, increment failures by exactly three, and leave a non-empty error; the heap fully recovers |
+| 44 | `heap.stress` | 128 allocations with sizes `1 + (i * 37) % 512` all succeed and keep their patterns; validation passes; freeing even then odd indices coalesces to one block with no new failures, zero allocated bytes, the full 8 MiB free, and one free block |
+| 45 | `heap.exhaustion` | Repeated 64 KiB allocations exhaust the heap before 256 blocks; at least one block succeeds; failures increase by one; `heap_last_error()` begins with `heap exhausted`; freeing everything validates and restores the full heap; a subsequent 32-byte allocation succeeds |
+| 46 | `slab.basic` | A 48-byte/16-byte cache validates with zero in-use; three allocations are unique, aligned, and two keep their patterns while `zalloc` is zero; in-use is 3, allocations 3, with at least one slab and capacity ≥ 3; frees, validation, and destroy restore the heap; NULL/empty names, size 1, size 4096, alignment 24, and alignment 4096 are rejected |
+| 47 | `slab.grow` | An 128-byte/64-byte cache serves 80 live aligned objects across at least three slabs; every pattern survives; in-use and peak-in-use are both 80 and capacity ≥ 80; all frees validate; a 10-object reallocation works; destroy restores the heap to zero allocated bytes and the full 8 MiB free |
+
+## M2 gate verification
 
 | Gate item | Result | Evidence |
 | --- | --- | --- |
-| Real `int3` handler | **PASS** | `exc.breakpoint`; real IDT entry and `int3` instruction |
-| Real `#UD` handler | **PASS** | `exc.invalid_opcode`; real `ud2` |
-| Real `#GP` handler | **PASS** | `exc.general_protection`; real bad-segment load, error code `0x28` |
-| Real `#PF` handler and decode | **PASS** | `exc.page_fault`, `exc.page_fault_decode`; CR2 `0xffffffffc0000000` |
+| Allocator invariants under stress | **PASS** | `pmm.stats`, `pmm.alloc`, `pmm.contiguous`, `pmm.stress`, `pmm.exhaustion`; exact statistic deltas and restoration |
+| Heap/slab invariants under stress | **PASS** | `heap.basic`, `heap.aligned`, `heap.stress`, `heap.exhaustion`, `slab.basic`, `slab.grow`; validation after each phase |
+| Page-table permission tests | **PASS** | `paging.layout`, `paging.wx`, `paging.map`, `paging.readonly`, `paging.nx` |
+| Provable guard-page fault | **PASS** | `paging.guards`; real writes to the stack and heap guards produce not-present `#PF` records |
+| Bootloader-memory reclamation without use-after-free | **PASS** | `pmm.reclaim`; snapshot accessors re-read after reclamation and the first reclaimed frame is written/read through the HHDM |
+| Real page-fault evidence | **PASS** | probe records for read-only (`error=0x3`), NX (`error=0x11`), and guard/unmapped (`error=0x2`) faults |
+| Release build reaches idle | **PASS** | [`m2-release-idle.log`](evidence/stage1/m2-release-idle.log), idle marker, expected timeout 124 |
+
+The test order is deliberate. `pmm_reclaim_bootloader()` runs before
+`kernel_selftests_run()`, so every M2 test executes after the bootloader ranges
+are released. `pmm.reclaim` then re-reads the snapshot accessors and touches
+the first reclaimed frame through the direct map, which would fail if a stale
+Limine pointer or a use-after-free remained.
+
+## M1 gate verification (retained)
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Real `int3` handler | **PASS** | `exc.breakpoint` |
+| Real `#UD` handler | **PASS** | `exc.invalid_opcode` |
+| Real `#GP` handler | **PASS** | `exc.general_protection`, error code `0x28` |
+| Real `#PF` handler and decode | **PASS** | `exc.page_fault`, `exc.page_fault_decode` |
 | Structured diagnostics | **PASS** | `[EXC]` probe reports and fatal panic report |
 | Deliberate page-fault panic report | **PASS** | [`m1-panic-bios-tcg.log`](evidence/stage1/m1-panic-bios-tcg.log), QEMU exit 35 |
-| Usable panic stack trace | **PASS** | trace resolves `panic_fault_leaf`, `m1_panic_injection`, `kernel_selftests_run`, `kmain`, `_start.hang` |
-| Framebuffer output verified | **PASS** | `fb.pixels`, `fb.console`, plus the 1280×800 screenshot |
+| Framebuffer output verified | **PASS** | `fb.pixels`, `fb.console`, plus the M1 screenshot |
 
-The deliberate fault is a genuine unmapped read at
-`0xffffffffc0000000`. The `PANIC_TEST=1` build prints
-`[TEST] panic.injection ... ARMED (deliberate page fault)` and then executes the
-real fault path. There is no synthetic panic text standing in for a fault.
+The M1 evidence is historical and is not rewritten by the M2 run.
 
-### Deliberate panic procedure
+## M2 panic procedure
+
+The panic build runs all 47 tests and, only if they pass, arms the deliberate
+unmapped read at `0xffffffffc0000000`.
 
 ```bash
 make PANIC_TEST=1 -j"$(nproc)" iso
@@ -229,33 +285,54 @@ BUILD_DIR=build/panic-test ISO=build/panic-test/kernel.iso TIMEOUT=180 \
     tools/test-qemu.sh bios tcg panic
 ```
 
-The recorded panic build is `m1-dev (2026-10-26T18:58:06Z)`. The harness
+The recorded panic build is `m2-dev (2026-10-27T09:22:58Z)`. The harness
 accepts it only with QEMU exit 35 and the markers listed under
 [Result contract](#result-contract). Selected output:
 
 ```text
+[TEST] slab.grow ... PASS
 [TEST] panic.injection ... ARMED (deliberate page fault)
 
 *** KERNEL PANIC ***
-build: m1-dev (2026-10-26T18:58:06Z)
+build: m2-dev (2026-10-27T09:22:58Z)
 reason: unhandled CPU exception
-[EXC] fatal vector=14 (page fault) error=0x0 rip=0xffffffff80006620
-state: cs=0x8 rflags=0x10046 rsp=0xffffffff8002b5e0 ss=0x10
-fault: cr2=0xffffffffc0000000 cr3=0x1ff82000 cr0=0x80010011 cr4=0x3000a0 efer=0xd00
+[EXC] fatal vector=14 (page fault) error=0x0 rip=0xffffffff800098a0
+state: cs=0x8 rflags=0x10046 rsp=0xffffffff8007bf90 ss=0x10
+fault: cr2=0xffffffffc0000000 cr3=0x7e000 cr0=0x80010011 cr4=0x3000a0 efer=0xd00
 page-fault flags: present=0 write=0 user=0 reserved=0 instruction=0 pk=0 shadow_stack=0 sgx=0
-registers: rax=0x39 rbx=0xffffffff8000a3d7 rcx=0x500 rdx=0x4
-...
+registers: rax=0x39 rbx=0xffffffff800113eb rcx=0x500 rdx=0x4
+registers: rsi=0x13fc rdi=0xffffffff80015210 rbp=0xffffffff8007bfb0
+registers: r8=0x0 r9=0x320 r10=0x320 r11=0x0
+registers: r12=0x0 r13=0x0 r14=0x0 r15=0x0
 [TRACE] exception stack
-[TRACE] #0 0xffffffff80006620 panic_fault_leaf+0x0
-[TRACE] #1 0xffffffff800082be m1_panic_injection+0x1e
-[TRACE] #2 0xffffffff8000851c kernel_selftests_run+0x24c
-[TRACE] #3 0xffffffff80005743 kmain+0x163
-[TRACE] #4 0xffffffff80008553 _start.hang+0x0
+[TRACE] #0 0xffffffff800098a0 panic_fault_leaf+0x0
+[TRACE] #1 0xffffffff8000b53e m1_panic_injection+0x1e
+[TRACE] #2 0xffffffff8000f848 kernel_selftests_run+0x3c8
+[TRACE] #3 0xffffffff800067c6 kmain+0x1a6
+[TRACE] #4 0xffffffff8000f873 _start.hang+0x0
 *** SYSTEM HALTED ***
 ```
 
-The panic stack is on the main kernel stack, which is what the frame-pointer
-unwinder supports. IST-stack tracing is not implemented.
+CR3 is now the kernel PML4 physical address (`0x7e000` in this run), not a
+Limine-owned table. The panic stack is the main kernel stack, which is what the
+frame-pointer unwinder supports; IST-stack tracing is not implemented.
+
+## Release/idle verification
+
+`make SELFTEST=0 iso` builds a kernel with no test objects linked. A 20-second
+BIOS/TCG run timed out as expected (exit 124) after printing:
+
+```text
+[INFO] pmm: total=1048576 frames free=128748 allocated=2064 reserved=917764 deferred=0
+[INFO] pmm: usable=130812 frames max_physical=4096 MiB reclaimed=432 frames first=0x1000
+[INFO] kernel: M2 boot complete; no work is queued, idling
+```
+
+Timeout is the expected outcome for this run; the kernel is intentionally
+idling with interrupts disabled. The frame counts differ from the self-test
+build because the release image is smaller and its physical reservations differ.
+Evidence:
+[`m2-release-idle.log`](evidence/stage1/m2-release-idle.log).
 
 ## Framebuffer screenshot
 
@@ -264,18 +341,18 @@ tests. A screenshot is supplementary visual evidence captured from the release
 build with QEMU's QMP `screendump` command.
 
 ```bash
-rm -f /tmp/opencode/qmp.sock /tmp/opencode/m1-fb.ppm /tmp/opencode/m1-fb.png
+rm -f /tmp/opencode/qmp.sock /tmp/opencode/m2-fb.ppm /tmp/opencode/m2-fb.png
 qemu-system-x86_64 \
     -accel tcg,thread=single -cpu max -M q35 -m 512M -smp 1 \
     -display none -monitor none \
-    -serial file:/tmp/opencode/m1-fb-serial.log -no-reboot \
+    -serial file:/tmp/opencode/m2-fb-serial.log -no-reboot \
     -device isa-debug-exit,iobase=0x501,iosize=4 \
     -cdrom build/release/kernel.iso -boot order=d -net none \
     -qmp unix:/tmp/opencode/qmp.sock,server=on,wait=off &
 qpid=$!
 sleep 8
 
-python3 - /tmp/opencode/qmp.sock /tmp/opencode/m1-fb.ppm <<'PY'
+python3 - /tmp/opencode/qmp.sock /tmp/opencode/m2-fb.ppm <<'PY'
 import json, socket, sys
 
 sock_path, output = sys.argv[1], sys.argv[2]
@@ -310,15 +387,15 @@ PY
 
 kill "$qpid" 2>/dev/null || true
 wait "$qpid" 2>/dev/null || true
-ffmpeg -y -loglevel error -i /tmp/opencode/m1-fb.ppm /tmp/opencode/m1-fb.png
-sha256sum /tmp/opencode/m1-fb.png
+ffmpeg -y -loglevel error -i /tmp/opencode/m2-fb.ppm /tmp/opencode/m2-fb.png
+sha256sum /tmp/opencode/m2-fb.png
 ```
 
 The recorded image is
-[`m1-framebuffer.png`](evidence/stage1/m1-framebuffer.png), 1280×800, SHA-256
-`0ac8fe565a73f00f94ca0b434232af25a1e6ca8f83e2ed8370d588328371feb0`. Its serial
-log showed `fb: 1280x800 pitch=5120 bpp=32 scale=2 console=80x50` and the
-release build banner `18:59:22Z`.
+[`m2-framebuffer.png`](evidence/stage1/m2-framebuffer.png), 1280×800, SHA-256
+`eae35e0e0ad7f06d914867937922ee0215b02c93586b46d9f6789285cbfdb9e4`. Its release
+serial log reported `fb: 1280x800 pitch=5120 bpp=32 scale=2 console=80x50` and
+the M2 banner. The screenshot is captured under QEMU BIOS/TCG.
 
 ## Failure-path verification
 
@@ -342,73 +419,55 @@ M0-style injection in the current source tree:
 grep -R "TEMPORARY FAULT INJECTION\|KTEST_ASSERT(0)" kernel || true
 ```
 
-The M1 tree does contain the intentional `m1_panic_injection()` path, but it is
-compiled only under `CONFIG_PANIC_TEST` and is reached only after all 28 tests
+The current tree contains the intentional `m1_panic_injection()` path, but it is
+compiled only under `CONFIG_PANIC_TEST` and is reached only after all 47 tests
 pass. It is the panic-mode test, not a hidden self-test failure.
 
 ### M1 panic mode
 
-The deliberate panic path is described above. The recorded run passed the
-harness checks with QEMU exit 35. It is a separate build (`build/panic-test`),
-so it does not share the self-test build ID or artifact hashes.
+The M1 panic evidence remains in
+[`m1-panic-bios-tcg.log`](evidence/stage1/m1-panic-bios-tcg.log). That run was
+captured from the M1 build and is not replaced by the M2 panic log.
 
-## Release/idle verification
+## Recorded M2 matrix
 
-`make SELFTEST=0 iso` builds a kernel with no test objects linked. A 20-second
-BIOS/TCG run timed out as expected (exit 124) after printing:
-
-```text
-[INFO] kernel: M1 build m1-dev (2026-10-26T18:59:22Z)
-...
-[INFO] fb: 1280x800 pitch=5120 bpp=32 scale=2 console=80x50
-[INFO] kernel: M1 boot complete; no work is queued, idling
-```
-
-Timeout is the expected outcome for this run; the kernel is intentionally
-idling with interrupts disabled. Evidence:
-[`m1-release-idle.log`](evidence/stage1/m1-release-idle.log).
-
-## Recorded matrix
-
-Self-test build: `m1-dev (2026-10-26T18:57:29Z)`.
+Self-test build: `m2-dev (2026-10-27T09:22:32Z)`.
 
 | Firmware | Acceleration | Result | Log | SHA-256 |
 | --- | --- | --- | --- | --- |
-| BIOS | TCG | PASS, 28/28 | [`m1-bios-tcg.log`](evidence/stage1/m1-bios-tcg.log) | `aab0f874d46679aa057381730ce5e23ffda5ee3ed2bfbcbc6d8de757411afd46` |
-| UEFI64 | TCG | PASS, 28/28 | [`m1-uefi-tcg.log`](evidence/stage1/m1-uefi-tcg.log) | `c0fe4fab9cbc5c3756683f245922ce87ef293ab346946e13ad7f4c3b2ce6e4e6` |
-| BIOS | KVM | PASS, 28/28 | [`m1-bios-kvm.log`](evidence/stage1/m1-bios-kvm.log) | `41381d90c906a519fa6abb4452e81d9351250429258b88b9d90db2c8a7464d05` |
-| UEFI64 | KVM | PASS, 28/28 | [`m1-uefi-kvm.log`](evidence/stage1/m1-uefi-kvm.log) | `e6cd0fbdad38fec3b30ae31ff6911bf9f0df2d0f14e0ef59eaf68371996ce240` |
+| BIOS | TCG | PASS, 47/47 | [`m2-bios-tcg.log`](evidence/stage1/m2-bios-tcg.log) | `6820d5ef0e0af2cccde2d98adea066eeadfebd9471b30d51221a28fad6ff38ca` |
+| UEFI64 | TCG | PASS, 47/47 | [`m2-uefi-tcg.log`](evidence/stage1/m2-uefi-tcg.log) | `df327e433d4518c918ed0aeced09a4ebab8e68e5635120372ee1c55315686bd3` |
+| BIOS | KVM | PASS, 47/47 | [`m2-bios-kvm.log`](evidence/stage1/m2-bios-kvm.log) | `b430cf4040144b951f44a4a5f79ddc0795a16f7d311ed3b0c38bae07a53925a0` |
+| UEFI64 | KVM | PASS, 47/47 | [`m2-uefi-kvm.log`](evidence/stage1/m2-uefi-kvm.log) | `0d930b4a287703c47edfb131b71a3fd251c6591afed8b526e7bf849b3ee4d35f` |
 
 Supplementary runs:
 
 | Kind | Build | Result | Log/image | SHA-256 |
 | --- | --- | --- | --- | --- |
-| Deliberate `#PF` panic | `18:58:06Z` | QEMU exit 35, panic PASS | [`m1-panic-bios-tcg.log`](evidence/stage1/m1-panic-bios-tcg.log) | `069535306750eaf318728df19acb331bbb939c8a3a332ef9e4d9f1e827a2e107` |
-| Release idle | `18:59:22Z` | timeout 124 expected | [`m1-release-idle.log`](evidence/stage1/m1-release-idle.log) | `4138987c6f0e074af06babd16d01e24d9a27f33b7c44314dab16e94828f8a010` |
-| Framebuffer screenshot | release ISO | 1280×800 PNG | [`m1-framebuffer.png`](evidence/stage1/m1-framebuffer.png) | `0ac8fe565a73f00f94ca0b434232af25a1e6ca8f83e2ed8370d588328371feb0` |
+| Deliberate `#PF` panic | `09:22:58Z` | QEMU exit 35, panic PASS | [`m2-panic-bios-tcg.log`](evidence/stage1/m2-panic-bios-tcg.log) | `97d3409635cbc5926a0c53390945ed90f528ba2a208b4e247dcc6d5e7234ac06` |
+| Release idle | `09:23:16Z` | timeout 124 expected | [`m2-release-idle.log`](evidence/stage1/m2-release-idle.log) | `0ae720832ba74dd5b65b340c61726aaeb0428cfe70a949b9d66c5ea135a58b08` |
+| Framebuffer screenshot | release ISO | 1280×800 PNG | [`m2-framebuffer.png`](evidence/stage1/m2-framebuffer.png) | `eae35e0e0ad7f06d914867937922ee0215b02c93586b46d9f6789285cbfdb9e4` |
 
 Artifacts:
 
 ```text
-self-test  ELF  425,320 bytes  1909d6e6f2cdaee5331f4fa0b1670905f57e3da34185cbef6b9008bd4e4821a5
-           ISO  4,741,120 bytes  ef44f2a8fa6728f1e07c485c196f660bf48cae205b1668cdb12029853a4ed61c
-panic      ELF  429,560 bytes  120aaff0dddfa9596f60905f96a853a7a76dd4fbc43f01a9e06cf662125107fe
-           ISO  4,745,216 bytes  8fa912f960209290236eaa5114a4ffcf3f682d1db15f5b822e24aed9cbe21294
-release    ELF  363,208 bytes  7002dd0b2380f3260a3a2636057a47b9d0d712f2c958f711813c56f91dff4063
-           ISO  4,679,680 bytes  3890ad6e08acc2c4e0237f6eace4b6d3a1da539b5cd77427d1c60af6c128588f
+self-test  ELF  881,216 bytes  a5e153c515bf8a86fc116a170c77aff9817033835d9895a0a832d876e89a4418
+           ISO  5,197,824 bytes  8c720ce956963e901f81f1874e6cf5c3d6b2f957ca81e342c3b378970832c72c
+panic      ELF  881,360 bytes  eb0984b288d52724056f3d50cacc74478e6ce8c0b813f1a0841dfb771b83aac9
+           ISO  5,197,824 bytes  ad1e0d5d6d8e5b477de04e5c919590ef0a0c8c9196e4230a2ca146b452ac55e1
+release    ELF  740,584 bytes  afdb34efe3dac73ae02aa3260061e2a58cb7b5bbbb7acfa6a87d52ee2229859f
+           ISO  5,056,512 bytes  b1f43f3a58782c87faa6f1d3e0762e80de390ac36b34ee34a6d8d5d849d68416
 ```
 
 UEFI serial logs contain ANSI positioning escapes from Limine/OVMF before the
 kernel banner. They do not affect the marker checks. To read them comfortably:
 
 ```bash
-sed 's/\x1b\[[0-9;]*[A-Za-z]//g' docs/evidence/stage1/m1-uefi-tcg.log
+sed 's/\x1b\[[0-9;]*[A-Za-z]//g' docs/evidence/stage1/m2-uefi-tcg.log
 ```
 
-One earlier UEFI/KVM attempt stalled before Limine and produced a 183-byte log
-containing only terminal escapes. An immediate retry and the final 240-second
-UEFI/KVM matrix run passed 28/28. This is recorded as an OVMF/QEMU boot flake,
-not a kernel result.
+The recorded M2 runs all completed at 47/47. The earlier M1 UEFI/KVM boot flake
+remains documented in the M1 evidence; it is not a current M2 result.
 
 ## Reproducibility notes
 
@@ -422,9 +481,12 @@ not a kernel result.
   pinned.
 - KVM results depend on the host CPU features and kernel; TCG `-cpu max`
   provides a software model independent of the host.
-- M1 has only been exercised under QEMU, not physical hardware.
-- The recorded evidence was captured with the source tree before the M1 commit;
-  the M0 evidence files were not modified.
+- M2 has only been exercised under QEMU, not physical hardware.
+- The recorded M2 evidence was captured from the source tree before the M2
+  commit. M0 and M1 evidence files were not modified.
+- The allocator is tested with 512 MiB of guest RAM. The 4 GiB bitmap covers the
+  full managed window regardless of installed memory, and the logs note physical
+  memory above 4 GiB when present.
 
 ## Troubleshooting
 
@@ -435,19 +497,19 @@ not a kernel result.
 | Build fails in `gen-symbols.py` | The generated table exceeded the fixed 64 KiB `.ksymtab` reservation or the first-pass ELF lacks `__kernel_start`/`__ksymtab_start` |
 | `debug.symbols` fails | Verify the two-pass link and that `.ksymtab` was not moved or truncated |
 | `debug.unwind` misses a frame | Check `-fno-optimize-sibling-calls`, the test barriers, and that the stack is the main kernel stack |
+| `boot.snapshot` or `pmm.reclaim` fails | Check that `boot_snapshot()` runs before allocator/page-table setup and that the live Limine response pointers are cleared after copying |
+| `pmm.stats` or `pmm.alloc` fails | Inspect `pmm_report`; check frame 0 and kernel-image reservations and the 4 GiB clamp |
+| `pmm.reclaim` fails on the direct map | The reclaimed frame must be covered by the HHDM mapping and the new CR3 must be active before reclamation |
+| `paging.wx` or `paging.layout` fails | Check the linker symbols, the 4 KiB image maps, the HHDM huge pages, and the post-switch `__kernel_start` translation |
+| `paging.readonly` or `paging.nx` does not fault | Confirm CR0.WP and EFER.NXE are set and the leaf permissions survived `paging_init` |
+| `paging.guards` fails | Confirm the stack guard is exactly one page below `kernel_stack_bottom` and both heap guards remain unmapped |
+| `heap.exhaustion` reports no failure | The heap must be fixed-size 8 MiB; check that the test actually consumes it with 64 KiB allocations |
+| `slab.grow` uses fewer than three slabs | Check the object/alignment calculation and the one-page slab size |
 | UEFI run does not reach the kernel | Check the OVMF path and that the ISO has `/EFI/BOOT/BOOTX64.EFI` |
 | BIOS run does not reach the kernel | Verify `limine bios-install` ran and `/boot/limine/limine-bios.sys` exists |
 | KVM run exits 77 | `/dev/kvm` is not accessible; use TCG |
-| QEMU times out | Inspect the log; `timeout: 0` should select the only entry immediately |
+| QEMU times out in a self-test run | Inspect the log; the M2 tests should finish well inside 240 seconds |
 | Panic mode does not exit 35 | Build with `PANIC_TEST=1`; a normal self-test build exits 35 only on failure |
 | No serial output | Confirm `-serial stdio` (or the screenshot command's serial file) and that COM1 is not disabled in QEMU |
 | `fb.pixels` or `fb.console` fails | Inspect the reported framebuffer geometry/format; QEMU BIOS/TCG uses 1280×800, 32 bpp here |
 | Stale image after switching modes | Paths are per-mode (`build/selftest`, `build/panic-test`, `build/release`); run `make clean` if unsure |
-
-## Next tests for M2
-
-M2 should add physical-frame allocator invariants under stress, page-table
-permission tests (read-only, NX, supervisor-only, unmapped), a provable
-guard-page fault, heap alignment/overflow/exhaustion diagnostics, and
-bootloader-memory reclamation without use-after-free. None of these are claimed
-by M1.

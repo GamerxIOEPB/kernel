@@ -156,6 +156,19 @@ exc_probe_read:
     mov rax, [rdi]
     ret
 
+; void exc_probe_write(volatile void *address, uint64_t value)
+global exc_probe_write
+exc_probe_write:
+    mov [rdi], rsi
+    ret
+
+; void exc_probe_execute(void *address)
+; The call leaves a return address so exc_probe_resume can return to C.
+global exc_probe_execute
+exc_probe_execute:
+    call rdi
+    ret
+
 global exc_probe_resume
 exc_probe_resume:
     ret

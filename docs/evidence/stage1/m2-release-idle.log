@@ -1,0 +1,103 @@
+vbe: Initialising...
+vbe: Version: 3.0
+vbe: OEM: SeaBIOS VBE(C) 2011
+vbe: Graphics vendor: SeaBIOS Developers
+vbe: Product name: SeaBIOS VBE Adapter
+vbe: Product revision: Rev. 1
+edid: Success.
+vbe: EDID detected screen resolution of 1280x800
+vbe: Found matching mode 0x17a, attempting to set...
+vbe: Framebuffer address: 0xfd000000
+edid: Success.
+limine: Loading executable `boot():/boot/kernel.elf`...
+limine: Physical base:   0x1fe18000
+limine: Virtual base:    0xffffffff80000000
+limine: Slide:           0x0
+limine: ELF entry point: 0xffffffff80008a00
+limine: Base revision:   6
+limine: Requests count:  10
+limine: Top of HHDM:     0x40000000
+limine: CPU has 5-level paging support
+acpi: Found RSDP at 0xf6500
+vbe: Initialising...
+vbe: Version: 3.0
+vbe: OEM: SeaBIOS VBE(C) 2011
+vbe: Graphics vendor: SeaBIOS Developers
+vbe: Product name: SeaBIOS VBE Adapter
+vbe: Product revision: Rev. 1
+edid: Success.
+vbe: EDID detected screen resolution of 1280x800
+vbe: Found matching mode 0x17a, attempting to set...
+vbe: Mode was already set, perfect!
+vbe: Framebuffer address: 0xfd000000
+edid: Success.
+acpi: Found RSDP at 0xf6500
+acpi: Found RSDP at 0xf6500
+acpi: Found "FACP" at 0x1ffe212c
+acpi: Found SMBIOS 32-bit entry point at 0xf6520
+paging: 1GiB pages are supported!
+acpi: Found RSDP at 0xf6500
+acpi: "DMAR" not found
+acpi: Found RSDP at 0xf6500
+acpi: "IVRS" not found
+acpi: Found RSDP at 0xf6500
+acpi: Found "APIC" at 0x1ffe2220
+[INFO] kernel: M2 build m2-dev (2026-10-27T09:23:16Z)
+[INFO] kernel: entered on the bootstrap processor
+[INFO] symbols: 511 runtime symbols
+[INFO] cpu: vendor="AuthenticAMD" brand="QEMU TCG CPU version 2.5+"
+[INFO] cpu: family=6 model=6 stepping=3 max_basic=0xd max_extended=0x80000021
+[INFO] cpu: msr=yes tsc=yes pse=yes pge=yes pcid=no invpcid=no fsgsbase=yes
+[INFO] cpu: apic=yes x2apic=yes nx=yes smep=yes smap=yes la57=yes rdtscp=yes tsc_deadline=no
+[INFO] cpu: tsc_frequency=2711952893 Hz
+[INFO] cpu: controls nx=yes wp=yes pge=yes smep=yes smap=yes
+[INFO] cpu: cr0=0x80010011 cr2=0x0 cr3=0x1ff82000 cr4=0x3000a0 efer=0xd00
+[INFO] arch: GDT loaded selectors kernel=0x8/0x10 user=0x20/0x18 tss=0x28
+[INFO] arch: IDT loaded entries=256 IST: double-fault=1 NMI=2 machine-check=3
+[INFO] arch: 8259 PIC remapped to 0x20/0x28; all IRQs masked
+[WARN] pmm: physical memory above 4 GiB is outside the M2 allocator
+[INFO] pmm: total=1048576 frames free=130380 allocated=0 reserved=917764 deferred=432
+[INFO] pmm: usable=130812 frames max_physical=4096 MiB reclaimed=0 frames first=0x0
+[INFO] paging: PML4=0x7e000 kernel physical=0x1fe18000 virtual=0xffffffff80000000
+[INFO] paging: text=0xffffffff80001000->0x1fe19000 flags=RXS
+[INFO] paging: rodata=0xffffffff8000a000->0x1fe22000 flags=R-S
+[INFO] paging: data=0xffffffff8000d000->0x1fe25000 flags=W-S
+[INFO] heap: 8192 KiB free=8192 KiB used=0 KiB allocated=0 KiB blocks=0/1
+[INFO] heap: peak=0 bytes allocations=0 frees=0 failures=0
+[INFO] fb: 1280x800 pitch=5120 bpp=32 scale=2 console=80x50
+[INFO] boot: loader="Limine" version="12.9.4"
+[INFO] boot: firmware=BIOS requested_base_revision=6 loaded_base_revision=6
+[INFO] boot: cmdline="m2"
+[INFO] boot: HHDM offset=0xffff800000000000
+[INFO] boot: kernel physical=0x1fe18000 virtual=0xffffffff80000000 size=528384 bytes
+[INFO] boot: paging_mode=4-level
+[INFO] boot: tsc_frequency=2711952893 Hz (2712 MHz)
+[INFO] boot: snapshot=ready memmap_entries=20 cmdline="m2"
+[INFO] acpi: RSDP at 0xffff8000000f6500 revision=0 oem="BOCHS "
+[INFO] acpi: RSDT physical=0x1ffe2334
+[INFO] memmap[0]: type=bootloader-reclaimable base=0x1000 length=0x7d000
+[INFO] memmap[1]: type=usable base=0x7e000 length=0x21000
+[INFO] memmap[2]: type=reserved base=0x9fc00 length=0x400
+[INFO] memmap[3]: type=reserved base=0xf0000 length=0x6000
+[INFO] memmap[4]: type=reserved-mapped base=0xf6000 length=0x1000
+[INFO] memmap[5]: type=reserved base=0xf7000 length=0x9000
+[INFO] memmap[6]: type=usable base=0x100000 length=0x1fd0f000
+[INFO] memmap[7]: type=bootloader-reclaimable base=0x1fe0f000 length=0x9000
+[INFO] memmap[8]: type=executable-and-modules base=0x1fe18000 length=0x81000
+[INFO] memmap[9]: type=bootloader-reclaimable base=0x1fe99000 length=0xb7000
+[INFO] memmap[10]: type=usable base=0x1ff50000 length=0x1c000
+[INFO] memmap[11]: type=bootloader-reclaimable base=0x1ff6c000 length=0x73000
+[INFO] memmap[12]: type=reserved base=0x1ffdf000 length=0x1000
+[INFO] memmap[13]: type=reserved-mapped base=0x1ffe0000 length=0x3000
+[INFO] memmap[14]: type=reserved base=0x1ffe3000 length=0x1d000
+[INFO] memmap[15]: type=reserved base=0xb0000000 length=0x10000000
+[INFO] memmap[16]: type=framebuffer base=0xfd000000 length=0x3e8000
+[INFO] memmap[17]: type=reserved base=0xfed1c000 length=0x4000
+[INFO] memmap[18]: type=reserved base=0xfffc0000 length=0x40000
+[INFO] memmap[19]: type=reserved base=0xfd00000000 length=0x300000000
+[INFO] memmap: entries=20 usable=509 MiB covered=13059 MiB overflow_entries=0
+[INFO] pmm: released 432 bootloader-reclaimable frames
+[INFO] pmm: total=1048576 frames free=128748 allocated=2064 reserved=917764 deferred=0
+[INFO] pmm: usable=130812 frames max_physical=4096 MiB reclaimed=432 frames first=0x1000
+[INFO] kernel: M2 boot complete; no work is queued, idling
+qemu-system-x86_64: terminating on signal 15 from pid 12365 (timeout)

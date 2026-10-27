@@ -1,0 +1,166 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0002 "UEFI QEMU DVD-ROM QM00005 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x2,0xFFFF,0x0)
+BdsDxe: starting Boot0002 "UEFI QEMU DVD-ROM QM00005 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x2,0xFFFF,0x0)
+[001;001H[001;001H[001;001Hl[001;002Hi[001;003Hm[001;004Hi[001;005Hn[001;006He[001;007H:[001;008H [001;009HL[001;010Ho[001;011Ha[001;012Hd[001;013Hi[001;014Hn[001;015Hg[001;016H [001;017He[001;018Hx[001;019He[001;020Hc[001;021Hu[001;022Ht[001;023Ha[001;024Hb[001;025Hl[001;026He[001;027H [001;028H`[001;029Hb[001;030Ho[001;031Ho[001;032Ht[001;033H([001;034H)[001;035H:[001;036H/[001;037Hb[001;038Ho[001;039Ho[001;040Ht[001;041H/[001;042Hk[001;043He[001;044Hr[001;045Hn[001;046He[001;047Hl[001;048H.[001;049He[001;050Hl[001;051Hf[001;052H`[001;053H.[001;054H.[001;055H.[001;056H[001;001H[002;001Hl[002;002Hi[002;003Hm[002;004Hi[002;005Hn[002;006He[002;007H:[002;008H [002;009HP[002;010Hh[002;011Hy[002;012Hs[002;013Hi[002;014Hc[002;015Ha[002;016Hl[002;017H [002;018Hb[002;019Ha[002;020Hs[002;021He[002;022H:[002;023H [002;024H [002;025H [002;026H0[002;027Hx[002;028H1[002;029Ha[002;030H1[002;031H0[002;032H9[002;033H0[002;034H0[002;035H0[002;036H[002;001H[003;001Hl[003;002Hi[003;003Hm[003;004Hi[003;005Hn[003;006He[003;007H:[003;008H [003;009HV[003;010Hi[003;011Hr[003;012Ht[003;013Hu[003;014Ha[003;015Hl[003;016H [003;017Hb[003;018Ha[003;019Hs[003;020He[003;021H:[003;022H [003;023H [003;024H [003;025H [003;026H0[003;027Hx[003;028Hf[003;029Hf[003;030Hf[003;031Hf[003;032Hf[003;033Hf[003;034Hf[003;035Hf[003;036H8[003;037H0[003;038H0[003;039H0[003;040H0[003;041H0[003;042H0[003;043H0[003;044H[003;001H[004;001Hl[004;002Hi[004;003Hm[004;004Hi[004;005Hn[004;006He[004;007H:[004;008H [004;009HS[004;010Hl[004;011Hi[004;012Hd[004;013He[004;014H:[004;015H [004;016H [004;017H [004;018H [004;019H [004;020H [004;021H [004;022H [004;023H [004;024H [004;025H [004;026H0[004;027Hx[004;028H0[004;029H[004;001H[005;001Hl[005;002Hi[005;003Hm[005;004Hi[005;005Hn[005;006He[005;007H:[005;008H [005;009HE[005;010HL[005;011HF[005;012H [005;013He[005;014Hn[005;015Ht[005;016Hr[005;017Hy[005;018H [005;019Hp[005;020Ho[005;021Hi[005;022Hn[005;023Ht[005;024H:[005;025H [005;026H0[005;027Hx[005;028Hf[005;029Hf[005;030Hf[005;031Hf[005;032Hf[005;033Hf[005;034Hf[005;035Hf[005;036H8[005;037H0[005;038H0[005;039H0[005;040Hf[005;041H8[005;042H4[005;043H0[005;044H[005;001H[006;001Hl[006;002Hi[006;003Hm[006;004Hi[006;005Hn[006;006He[006;007H:[006;008H [006;009HB[006;010Ha[006;011Hs[006;012He[006;013H [006;014Hr[006;015He[006;016Hv[006;017Hi[006;018Hs[006;019Hi[006;020Ho[006;021Hn[006;022H:[006;023H [006;024H [006;025H [006;026H6[006;027H[006;001H[007;001Hl[007;002Hi[007;003Hm[007;004Hi[007;005Hn[007;006He[007;007H:[007;008H [007;009HR[007;010He[007;011Hq[007;012Hu[007;013He[007;014Hs[007;015Ht[007;016Hs[007;017H [007;018Hc[007;019Ho[007;020Hu[007;021Hn[007;022Ht[007;023H:[007;024H [007;025H [007;026H1[007;027H0[007;028H[007;001H[008;001Hl[008;002Hi[008;003Hm[008;004Hi[008;005Hn[008;006He[008;007H:[008;008H [008;009HT[008;010Ho[008;011Hp[008;012H [008;013Ho[008;014Hf[008;015H [008;016HH[008;017HH[008;018HD[008;019HM[008;020H:[008;021H [008;022H [008;023H [008;024H [008;025H [008;026H0[008;027Hx[008;028H4[008;029H0[008;030H0[008;031H0[008;032H0[008;033H0[008;034H0[008;035H0[008;036H[008;001H[009;001Ha[009;002Hc[009;003Hp[009;004Hi[009;005H:[009;006H [009;007HF[009;008Ho[009;009Hu[009;010Hn[009;011Hd[009;012H [009;013HR[009;014HS[009;015HD[009;016HP[009;017H [009;018Ha[009;019Ht[009;020H [009;021H0[009;022Hx[009;023H1[009;024Hf[009;025He[009;026H6[009;027Hb[009;028H0[009;029H0[009;030H0[009;031H[009;001H[010;001Ha[010;002Hc[010;003Hp[010;004Hi[010;005H:[010;006H [010;007HF[010;008Ho[010;009Hu[010;010Hn[010;011Hd[010;012H [010;013HX[010;014HS[010;015HD[010;016HP[010;017H [010;018Ha[010;019Ht[010;020H [010;021H0[010;022Hx[010;023H1[010;024Hf[010;025He[010;026H6[010;027Hb[010;028H0[010;029H1[010;030H4[010;031H[010;001H[011;001H[INFO] kernel: M2 build m2-dev (2026-10-27T09:22:32Z)
+[INFO] kernel: entered on the bootstrap processor
+[INFO] symbols: 575 runtime symbols
+[INFO] cpu: vendor="GenuineIntel" brand="Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz"
+[INFO] cpu: family=6 model=142 stepping=9 max_basic=0x16 max_extended=0x80000008
+[INFO] cpu: msr=yes tsc=yes pse=yes pge=yes pcid=yes invpcid=yes fsgsbase=yes
+[INFO] cpu: apic=yes x2apic=yes nx=yes smep=yes smap=yes la57=no rdtscp=yes tsc_deadline=yes
+[INFO] cpu: tsc_frequency=2714895400 Hz
+[INFO] cpu: controls nx=yes wp=yes pge=yes smep=yes smap=yes
+[INFO] cpu: cr0=0x80010011 cr2=0x0 cr3=0x1bfb3000 cr4=0x3000a0 efer=0xd00
+[INFO] arch: GDT loaded selectors kernel=0x8/0x10 user=0x20/0x18 tss=0x28
+[INFO] arch: IDT loaded entries=256 IST: double-fault=1 NMI=2 machine-check=3
+[INFO] arch: 8259 PIC remapped to 0x20/0x28; all IRQs masked
+[INFO] pmm: total=1048576 frames free=119037 allocated=0 reserved=919234 deferred=10305
+[INFO] pmm: usable=129343 frames max_physical=4096 MiB reclaimed=0 frames first=0x0
+[INFO] paging: PML4=0x1000 kernel physical=0x1a109000 virtual=0xffffffff80000000
+[INFO] paging: text=0xffffffff80001000->0x1a10a000 flags=RXS
+[INFO] paging: rodata=0xffffffff80011000->0x1a11a000 flags=R-S
+[INFO] paging: data=0xffffffff80018000->0x1a121000 flags=W-S
+[INFO] heap: 8192 KiB free=8192 KiB used=0 KiB allocated=0 KiB blocks=0/1
+[INFO] heap: peak=0 bytes allocations=0 frees=0 failures=0
+[INFO] fb: 1280x800 pitch=5120 bpp=32 scale=2 console=80x50
+[INFO] boot: loader="Limine" version="12.9.4"
+[INFO] boot: firmware=UEFI64 requested_base_revision=6 loaded_base_revision=6
+[INFO] boot: cmdline="m2"
+[INFO] boot: HHDM offset=0xffff800000000000
+[INFO] boot: kernel physical=0x1a109000 virtual=0xffffffff80000000 size=573440 bytes
+[INFO] boot: paging_mode=4-level
+[INFO] boot: tsc_frequency=2714895400 Hz (2715 MHz)
+[INFO] boot: snapshot=ready memmap_entries=35 cmdline="m2"
+[INFO] acpi: RSDP at 0xffff80001fe6b014 revision=2 oem="BOCHS "
+[INFO] acpi: XSDT physical=0x1fe6a0e8 table_length=36
+[INFO] memmap[0]: type=usable base=0x0 length=0x87000
+[INFO] memmap[1]: type=bootloader-reclaimable base=0x87000 length=0x1000
+[INFO] memmap[2]: type=usable base=0x88000 length=0x18000
+[INFO] memmap[3]: type=usable base=0x100000 length=0x700000
+[INFO] memmap[4]: type=acpi-nvs base=0x800000 length=0x8000
+[INFO] memmap[5]: type=usable base=0x808000 length=0x3000
+[INFO] memmap[6]: type=acpi-nvs base=0x80b000 length=0x1000
+[INFO] memmap[7]: type=usable base=0x80c000 length=0x6000
+[INFO] memmap[8]: type=reserved-mapped base=0x812000 length=0x1000
+[INFO] memmap[9]: type=usable base=0x813000 length=0x1000
+[INFO] memmap[10]: type=acpi-nvs base=0x814000 length=0xec000
+[INFO] memmap[11]: type=bootloader-reclaimable base=0x900000 length=0xe80000
+[INFO] memmap[12]: type=usable base=0x1780000 length=0x18951000
+[INFO] memmap[13]: type=bootloader-reclaimable base=0x1a0d1000 length=0x38000
+[INFO] memmap[14]: type=executable-and-modules base=0x1a109000 length=0x8c000
+[INFO] memmap[15]: type=bootloader-reclaimable base=0x1a195000 length=0xd8000
+[INFO] memmap[16]: type=usable base=0x1a26d000 length=0x1d00000
+[INFO] memmap[17]: type=bootloader-reclaimable base=0x1bf6d000 length=0x20000
+[INFO] memmap[18]: type=usable base=0x1bf8d000 length=0xe000
+[INFO] memmap[19]: type=bootloader-reclaimable base=0x1bf9b000 length=0xce000
+[INFO] memmap[20]: type=usable base=0x1c069000 length=0x22f6000
+[INFO] memmap[21]: type=bootloader-reclaimable base=0x1e35f000 length=0xab9000
+[INFO] memmap[22]: type=reserved-mapped base=0x1ee18000 length=0xc1000
+[INFO] memmap[23]: type=bootloader-reclaimable base=0x1eed9000 length=0xd01000
+[INFO] memmap[24]: type=reserved-mapped base=0x1fbda000 length=0x200000
+[INFO] memmap[25]: type=reserved base=0x1fdda000 length=0x80000
+[INFO] memmap[26]: type=acpi-reclaimable base=0x1fe5a000 length=0x12000
+[INFO] memmap[27]: type=acpi-nvs base=0x1fe6c000 length=0x80000
+[INFO] memmap[28]: type=bootloader-reclaimable base=0x1feec000 length=0x8000
+[INFO] memmap[29]: type=reserved-mapped base=0x1fef4000 length=0x84000
+[INFO] memmap[30]: type=acpi-nvs base=0x1ff78000 length=0x88000
+[INFO] memmap[31]: type=framebuffer base=0x80000000 length=0x3e8000
+[INFO] memmap[32]: type=reserved base=0xe0000000 length=0x10000000
+[INFO] memmap[33]: type=reserved base=0xfeffc000 length=0x4000
+[INFO] memmap[34]: type=reserved base=0xffc00000 length=0x400000
+[INFO] memmap: entries=35 usable=464 MiB covered=775 MiB overflow_entries=0
+[INFO] pmm: released 10305 bootloader-reclaimable frames
+[INFO] pmm: total=1048576 frames free=127278 allocated=2064 reserved=919234 deferred=0
+[INFO] pmm: usable=129343 frames max_physical=4096 MiB reclaimed=10305 frames first=0x87000
+[INFO] selftest: starting self-tests
+[INFO] selftest: starting M0 boot/library tests
+[TEST] boot.protocol ... PASS
+[TEST] boot.loader ... PASS
+[TEST] boot.cmdline ... PASS
+[TEST] boot.firmware ... PASS
+[TEST] boot.hhdm ... PASS
+[TEST] boot.kernel_address ... PASS
+[TEST] boot.paging_mode ... PASS
+[TEST] boot.memmap ... PASS
+[TEST] boot.rsdp ... PASS
+[TEST] cpu.identify ... PASS
+[TEST] cpu.paging_state ... PASS
+[TEST] lib.string ... PASS
+[TEST] lib.printf ... PASS
+[INFO] selftest: starting M1 CPU/exception/diagnostic tests
+[TEST] cpu.cpuid ... PASS
+[TEST] cpu.msr ... PASS
+[TEST] cpu.controls ... PASS
+[TEST] arch.gdt ... PASS
+[TEST] arch.idt ... PASS
+[TEST] arch.pic ... PASS
+[EXC] probe vector=3 (breakpoint) error=0x0 rip=0xffffffff8001030d cs=0x8 rflags=0x46
+[EXC] state rsp=0xffffffff8007bf10 ss=0x10 cr2=0x0 cr3=0x1000
+[EXC] registers rax=0xffffffff8007bf30 rbx=0xffffffff80012813 rcx=0x0 rdx=0xffffffff8007bfa0 rsi=0x0 rdi=0xffffffff8007bf30 rbp=0xffffffff8007bfa0 r15=0x0
+[TEST] exc.breakpoint ... PASS
+[EXC] probe vector=6 (invalid opcode) error=0x0 rip=0xffffffff8001030e cs=0x8 rflags=0x10046
+[EXC] state rsp=0xffffffff8007bf10 ss=0x10 cr2=0x0 cr3=0x1000
+[EXC] registers rax=0xffffffff8007bf30 rbx=0xffffffff80012822 rcx=0x0 rdx=0xffffffff8007bfa0 rsi=0x0 rdi=0xffffffff8007bf30 rbp=0xffffffff8007bfa0 r15=0x0
+[TEST] exc.invalid_opcode ... PASS
+[EXC] probe vector=13 (general protection) error=0x28 rip=0xffffffff80010315 cs=0x8 rflags=0x10046
+[EXC] state rsp=0xffffffff8007bf10 ss=0x10 cr2=0x0 cr3=0x1000
+[EXC] registers rax=0xffffffff80070028 rbx=0xffffffff80012835 rcx=0x0 rdx=0xffffffff8007bfa0 rsi=0x0 rdi=0xffffffff8007bf30 rbp=0xffffffff8007bfa0 r15=0x0
+[TEST] exc.general_protection ... PASS
+[EXC] probe vector=14 (page fault) error=0x0 rip=0xffffffff80010318 cs=0x8 rflags=0x10046
+[EXC] state rsp=0xffffffff8007bf00 ss=0x10 cr2=0xffffffffc0000000 cr3=0x1000
+[EXC] registers rax=0xffffffff8007bf30 rbx=0xffffffff8001284c rcx=0x0 rdx=0xffffffff8007bfa0 rsi=0x0 rdi=0xffffffffc0000000 rbp=0xffffffff8007bfa0 r15=0x0
+[EXC] page-fault flags=present=0 write=0 user=0 reserved=0 instruction=0 pk=0 shadow_stack=0 sgx=0
+[TEST] exc.page_fault ... PASS
+[TEST] exc.page_fault_decode ... PASS
+[TEST] debug.symbols ... PASS
+[TEST] debug.unwind ... PASS
+[TEST] fb.pixels ... PASS
+[TEST] fb.console ... PASS
+[INFO] selftest: starting M2 memory-management tests
+[TEST] boot.snapshot ... PASS
+[TEST] pmm.stats ... PASS
+[TEST] pmm.alloc ... PASS
+[TEST] pmm.contiguous ... PASS
+[TEST] pmm.stress ... PASS
+[WARN] pmm: allocation of 0 frames rejected (free=127278)
+[WARN] pmm: allocation of 127279 frames rejected (free=127278)
+[WARN] pmm: allocation of 1048577 frames rejected (free=127278)
+[TEST] pmm.exhaustion ... PASS
+[TEST] pmm.reclaim ... PASS
+[TEST] paging.layout ... PASS
+[TEST] paging.wx ... PASS
+[TEST] paging.map ... PASS
+[EXC] probe vector=14 (page fault) error=0x3 rip=0xffffffff8001031c cs=0x8 rflags=0x10046
+[EXC] state rsp=0xffffffff8007bef0 ss=0x10 cr2=0xffffffff80011000 cr3=0x1000
+[EXC] registers rax=0xffffffff8007bf20 rbx=0x2052545020445352 rcx=0x0 rdx=0xffffffff8007bf90 rsi=0x2052545020445352 rdi=0xffffffff80011000 rbp=0xffffffff8007bfa0 r15=0x0
+[EXC] page-fault flags=present=1 write=1 user=0 reserved=0 instruction=0 pk=0 shadow_stack=0 sgx=0
+[TEST] paging.readonly ... PASS
+[EXC] probe vector=14 (page fault) error=0x11 rip=0xffffffff80018000 cs=0x8 rflags=0x10046
+[EXC] state rsp=0xffffffff8007bf00 ss=0x10 cr2=0xffffffff80018000 cr3=0x1000
+[EXC] registers rax=0xffffffff8007bf30 rbx=0xffffffff8001292b rcx=0x0 rdx=0xffffffff8007bfa0 rsi=0x0 rdi=0xffffffff80018000 rbp=0xffffffff8007bfa0 r15=0x0
+[EXC] page-fault flags=present=1 write=0 user=0 reserved=0 instruction=1 pk=0 shadow_stack=0 sgx=0
+[TEST] paging.nx ... PASS
+[EXC] probe vector=14 (page fault) error=0x2 rip=0xffffffff8001031c cs=0x8 rflags=0x10046
+[EXC] state rsp=0xffffffff8007bed0 ss=0x10 cr2=0xffffffff8006b000 cr3=0x1000
+[EXC] registers rax=0xffffffff8007bf10 rbx=0xffffffff8006b000 rcx=0x0 rdx=0xffffffff8007bf80 rsi=0x1 rdi=0xffffffff8006b000 rbp=0xffffffff8007bfa0 r15=0xffffc00000801000
+[EXC] page-fault flags=present=0 write=1 user=0 reserved=0 instruction=0 pk=0 shadow_stack=0 sgx=0
+[EXC] probe vector=14 (page fault) error=0x2 rip=0xffffffff8001031c cs=0x8 rflags=0x10046
+[EXC] state rsp=0xffffffff8007bed0 ss=0x10 cr2=0xffffc00000000000 cr3=0x1000
+[EXC] registers rax=0xffffffff8007bf10 rbx=0xffffffff8006b000 rcx=0x0 rdx=0xffffffff8007bf80 rsi=0x1 rdi=0xffffc00000000000 rbp=0xffffffff8007bfa0 r15=0xffffc00000801000
+[EXC] page-fault flags=present=0 write=1 user=0 reserved=0 instruction=0 pk=0 shadow_stack=0 sgx=0
+[EXC] probe vector=14 (page fault) error=0x2 rip=0xffffffff8001031c cs=0x8 rflags=0x10046
+[EXC] state rsp=0xffffffff8007bed0 ss=0x10 cr2=0xffffc00000801000 cr3=0x1000
+[EXC] registers rax=0xffffffff8007bf10 rbx=0xffffffff8006b000 rcx=0x0 rdx=0xffffffff8007bf80 rsi=0x1 rdi=0xffffc00000801000 rbp=0xffffffff8007bfa0 r15=0xffffc00000801000
+[EXC] page-fault flags=present=0 write=1 user=0 reserved=0 instruction=0 pk=0 shadow_stack=0 sgx=0
+[TEST] paging.guards ... PASS
+[TEST] heap.basic ... PASS
+[WARN] heap: alignment is not a power of two
+[WARN] heap: zero-sized allocation
+[WARN] heap: allocation size overflows the heap (18446744073709551615 bytes)
+[TEST] heap.aligned ... PASS
+[TEST] heap.stress ... PASS
+[WARN] heap: heap exhausted (65536 bytes)
+[TEST] heap.exhaustion ... PASS
+[TEST] slab.basic ... PASS
+[TEST] slab.grow ... PASS
+[TEST] summary: 47 passed, 0 failed
+[TEST] exit: PASS

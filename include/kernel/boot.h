@@ -6,6 +6,13 @@
 
 #include <limine.h>
 
+/*
+ * Copy every bootloader-owned value the kernel needs into kernel memory.
+ * Call once, after the base-revision check and before the PMM or paging setup.
+ * Later boot_* accessors resolve to these copies, not live Limine responses.
+ */
+void boot_snapshot(void);
+
 bool boot_protocol_supported(void);
 uint64_t boot_requested_base_revision(void);
 uint64_t boot_loaded_base_revision(void);

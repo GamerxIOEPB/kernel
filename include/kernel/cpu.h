@@ -93,6 +93,11 @@ static inline uint64_t cpu_read_cr3(void)
     return value;
 }
 
+static inline void cpu_write_cr3(uint64_t value)
+{
+    __asm__ volatile("mov %0, %%cr3" : : "r"(value) : "memory");
+}
+
 static inline uint64_t cpu_read_cr4(void)
 {
     uint64_t value;
