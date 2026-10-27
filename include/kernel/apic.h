@@ -17,6 +17,8 @@
 #define APIC_REG_SVR           0x0F0u
 #define APIC_REG_ISR_BASE      0x100u
 #define APIC_REG_ESR           0x280u
+#define APIC_REG_ICR_LOW       0x300u
+#define APIC_REG_ICR_HIGH      0x310u
 #define APIC_REG_LVT_TIMER     0x320u
 #define APIC_REG_LVT_THERMAL   0x330u
 #define APIC_REG_LVT_PERF      0x340u
@@ -30,6 +32,12 @@
 #define APIC_LVT_MASKED     (1u << 16)
 #define APIC_LVT_PERIODIC   (1u << 17)
 #define APIC_TIMER_DIVIDE_16 0x3u
+
+#define APIC_ICR_DELIVERY_PENDING (1u << 12)
+#define APIC_ICR_LEVEL_ASSERT     (1u << 14)
+#define APIC_ICR_ALL_BUT_SELF     (0x3u << 18)
+
+#define APIC_MAX_IPI_POLLS 1000000u
 
 struct apic_info {
     bool initialized;
@@ -60,6 +68,7 @@ struct apic_info {
 };
 
 bool apic_init(void);
+bool apic_init_ap(uint32_t expected_lapic_id);
 void apic_report(void);
 const struct apic_info *apic_get_info(void);
 
@@ -68,5 +77,8 @@ void apic_write_lapic(uint32_t offset, uint32_t value);
 uint32_t apic_ioapic_read(uint8_t reg);
 void apic_ioapic_write(uint8_t reg, uint32_t value);
 void apic_send_eoi(void);
+uint32_t apic_local_id(void);
+bool apic_send_ipi(uint32_t lapic_id, uint8_t vector);
+bool apic_send_ipi_all_but_self(uint8_t vector);
 
 #endif /* KERNEL_APIC_H */

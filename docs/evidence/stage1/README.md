@@ -1,9 +1,9 @@
-# Stage 1 evidence (M0, M1, M2, and M3)
+# Stage 1 evidence (M0, M1, M2, M3, and M4)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
 their original bytes, M1 files use the `m1-` prefix, M2 files use the `m2-`
-prefix, and M3 files use the `m3-` prefix.
+prefix, M3 files use the `m3-` prefix, and M4 files use the `m4-` prefix.
 
 ## M0 (unchanged)
 
@@ -285,6 +285,116 @@ release    ELF  807,480 bytes  dfe9a19b3a9989df602803e1c04caa108ae5128a954846d3e
            ISO  5,124,096 bytes  9a2835fbbf1ba8a71ad879dbc6a1ea503062a7bb897553f452424c9b392b601b
 ```
 
+## M4
+
+The four positive M4 logs share one frozen self-test build,
+`m4-dev (2026-10-27T11:51:31Z)`. No `make` invocation was run between the four
+boots and the hash capture. Every boot used QEMU `-smp 4`. All four logs contain
+`[TEST] summary: 67 passed, 0 failed` and `[TEST] exit: PASS`.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m4-bios-tcg.log` | BIOS | QEMU TCG | 67 passed, 0 failed, exit PASS | `b11a124e048a520562e1ef03a5fa31ffc5146fa36552be24000d56252635b494` |
+| `m4-uefi-tcg.log` | UEFI64 | QEMU TCG | 67 passed, 0 failed, exit PASS | `9bc2cbe46a82612c84c04b1fec60babc682e0517197c9f4d7aed86955b2c7ce4` |
+| `m4-bios-kvm.log` | BIOS | QEMU KVM | 67 passed, 0 failed, exit PASS | `efbe23904c102d57b74840e11f7aecee27acae81097d48cfd2cce371a7793e28` |
+| `m4-uefi-kvm.log` | UEFI64 | QEMU KVM | 67 passed, 0 failed, exit PASS | `6388c8a472738fd7aa73df9f41da3ef13eb9ea399878c9ce81f079afbbe9c49e` |
+
+The M4 gate is covered by these tests:
+
+- MP response validation and per-CPU state for all four CPUs, including
+  `%gs`-based self pointers, LAPIC IDs, per-CPU stacks, and BSP identity
+  (`smp.online`);
+- real IPI delivery for ping, synchronous cross-CPU calls, asynchronous calls
+  with `smp_call_wait`, and TLB shootdowns observed by remote page reads
+  (`smp.ping`, `smp.call`, `smp.tlb`);
+- scheduler initialization on every CPU, BSP boot-context adoption, AP
+  boot-context parking, per-CPU timer startup, pinned worker threads,
+  round-robin cross-CPU execution, IRQ-exit preemption, a four-CPU spinlock
+  stress test, and per-CPU scheduler tick accounting (`sched.init`,
+  `sched.thread`, `sched.cross_cpu`, `sched.preempt`, `sched.spinlock`,
+  `sched.ticks`);
+- the retained M0/M1/M2/M3 CPU, exception, memory, ACPI, interrupt, and timer
+  tests, which still run after bootloader reclamation and now run with SMP
+  active.
+
+The recorded diagnostics are consistent across the matrix. Every log reports
+`smp: detected=4 online=4 bsp_index=0 bsp_lapic=0 max_cpus=8`, all four APs
+switched to the kernel CR3 and per-CPU GS base, and
+`sched: scheduler active on 4 CPUs`. The release runs report
+`sched: created=0 finished=0 switches=3 preemptions=0 yields=0 idle=3`.
+ACPI, LAPIC, I/O APIC, and HPET addresses match M3, and every I/O APIC
+redirection still reads back masked. The four positive logs contain no
+unexpected `FAIL`, panic, or error; the expected negative-path PMM and heap
+warnings remain.
+
+AP startup and scheduler initialization run before
+`pmm_reclaim_bootloader()`. No AP allocates a PMM frame, but Limine's MP
+trampoline adds reclaimable low memory on UEFI. As a result, the first
+reclaimed frame is now `0x1000` in all four configurations instead of M3's
+`0x87000` under UEFI. The general `pmm.reclaim` contract still holds: the
+first reclaimed frame is free, outside the kernel image, and writable through
+the HHDM.
+
+### M4 deliberate panic
+
+`m4-panic-bios-tcg.log` comes from a separate `PANIC_TEST=1` build,
+`m4-dev (2026-10-27T11:52:54Z)`. All 67 tests pass first; the build then arms
+a real unmapped read at `0xffffffffc0000000`, produces the structured `#PF`
+panic report and a resolved trace, and exits QEMU with status 35. The panic
+record shows the kernel-owned CR3 (`0x7f000`) and resolves `panic_fault_leaf`,
+`m1_panic_injection`, `kernel_selftests_run`, `kmain`, and `_start.hang`. Log
+SHA-256: `a1cabfd28789a1709c5d4aa0b5a7384d79dcb83a9d9500015d1a2179daeda079`.
+
+### M4 release idle
+
+`m4-release-idle.log` comes from a `SELFTEST=0` build,
+`m4-dev (2026-10-27T11:53:12Z)`, booted with `-smp 4` and a 20-second QEMU
+timeout. It starts the LAPIC timer on every CPU
+(`vector=0x40 period=626269 ticks frequency=62626907 Hz`), reports the
+scheduler active on four CPUs, prints
+`M4 boot complete; SMP scheduler active on 4 CPUs, idling`, and continues
+halting with interrupts enabled; exit 124 is expected. Log SHA-256:
+`cd9f66f683c9706c1d94cac3d3a35eb71a40cf4e9aa177cc7870e0a67ab5ebe1`.
+
+### M4 framebuffer screenshot
+
+`m4-framebuffer.png` is a 1280×800 screenshot captured from the release build
+with `-smp 4` through QEMU's QMP `screendump` command. It shows the M4 banner,
+the four-CPU SMP report, and the complete scheduler report without character
+interleaving. SHA-256:
+`55f9626834096326cd758d0ca835d49f56cdfc3f3b1d80d717b2b2526308b98b`. The
+matching serial capture is `m4-framebuffer-serial.log`, SHA-256
+`e8e8782b45064d802952c0a9e187bd493a1fc39f4e285e490d407c77bf8388f4`.
+
+The framebuffer gate is satisfied independently by the in-kernel `fb.pixels`
+and `fb.console` readback tests in all four self-test configurations. The
+screenshot is supplementary visual evidence.
+
+### M4 environment and artifacts
+
+[`m4-environment.txt`](m4-environment.txt) records:
+
+- final artifact sizes and hashes for the self-test, panic, and release builds;
+- the 749/749/638 runtime symbol counts;
+- ELF segment/section layout, key symbol addresses, and the entry point;
+- the log, screenshot, and historical-evidence hashes;
+- SMP/scheduler diagnostics, per-CPU timer values, and PMM counts before and
+  after reclamation;
+- toolchain versions and host asset hashes;
+- the exact build, boot, panic, idle, and screenshot procedures with `-smp 4`;
+- the scope limits and the recorded OVMF/QEMU/Limine UEFI/KVM flake.
+
+Recorded M4 artifacts:
+
+```text
+self-test  ELF  2,881,784 bytes  611944ed7d315bf5c8968d6902f2cbe0c5f6e191cb7a708729e1aab3a2f05c51
+           ISO  7,198,720 bytes  021795e3d23850357c2257715b43f34a12a14bcfb39ed0f28a004da20074f061
+panic      ELF  2,886,016 bytes  8bed7de58b2f88161bb6edd46eb4ec75326f2f37eedfe02b1ef71dbb7a568a05
+           ISO  7,202,816 bytes  5acb0ef04b173dbbe0502774de2826979cf15892fde4bd31456d3eda5d85fd57
+release    ELF  2,649,752 bytes  352675850f2baa58d01bcf91e4107bb61be7f4ab362fdb6d4ab5d27d1ad5f070
+           ISO  6,965,248 bytes  c9e0ba06ab4e1f4aae40c7d14f790971f3a6def5881230b5c82d6b9d0eb12e70
+```
+
 ## Log format notes
 
 - Serial output uses CRLF, so lines end with `\r`.
@@ -293,10 +403,13 @@ release    ELF  807,480 bytes  dfe9a19b3a9989df602803e1c04caa108ae5128a954846d3e
 - Kernel build timestamps in each log identify the link that produced it.
   Because `build_info.o` is rebuilt on every `make`, later rebuilds will have a
   different timestamp and hash even with identical sources.
-- M0 logs and `environment.txt` are retained byte-for-byte; M1, M2, and M3
-  records are additive and use the `m1-`, `m2-`, and `m3-` prefixes. Earlier
-  logs were not rewritten.
+- M0 logs and `environment.txt` are retained byte-for-byte; M1, M2, M3, and M4
+  records are additive and use the `m1-`, `m2-`, `m3-`, and `m4-` prefixes.
+  Earlier logs were not rewritten.
+- Console output is serialized by a global spinlock from M4 onward, so
+  diagnostics from different CPUs are not character-interleaved. AP startup
+  and report ordering can still vary between boots.
 
-The full matrix, M3 gate, and limitations are summarized in
+The full matrix, M4 gate, and limitations are summarized in
 [`../../../KERNEL_STATUS.md`](../../../KERNEL_STATUS.md). Test procedures are in
 [`../../TESTING.md`](../../TESTING.md).

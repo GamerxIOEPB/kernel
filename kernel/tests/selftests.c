@@ -5,6 +5,7 @@
 #include <kernel/m1_tests.h>
 #include <kernel/m2_tests.h>
 #include <kernel/m3_tests.h>
+#include <kernel/m4_tests.h>
 #include <kernel/tests.h>
 
 void kernel_selftests_run(void)
@@ -73,6 +74,18 @@ void kernel_selftests_run(void)
     ktest_run("timer.calibration", m3_test_timer_calibration);
     ktest_run("timer.interrupts", m3_test_timer_interrupts);
     ktest_run("timer.monotonic", m3_test_timer_monotonic);
+
+    pr_info("selftest: starting M4 SMP/scheduler tests");
+    ktest_run("smp.online", m4_test_smp_online);
+    ktest_run("smp.ping", m4_test_smp_ping);
+    ktest_run("smp.call", m4_test_smp_call);
+    ktest_run("smp.tlb", m4_test_smp_tlb);
+    ktest_run("sched.init", m4_test_sched_init);
+    ktest_run("sched.thread", m4_test_sched_thread);
+    ktest_run("sched.cross_cpu", m4_test_sched_cross_cpu);
+    ktest_run("sched.preempt", m4_test_sched_preempt);
+    ktest_run("sched.spinlock", m4_test_sched_spinlock);
+    ktest_run("sched.ticks", m4_test_sched_ticks);
 
 #if CONFIG_PANIC_TEST
     if (ktest_failed_count() == 0) {

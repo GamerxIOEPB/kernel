@@ -90,6 +90,13 @@ static volatile struct limine_tsc_frequency_request tsc_frequency_request
         .revision = 0,
 };
 
+static volatile struct limine_mp_request mp_request
+    KERNEL_SECTION(".limine_requests") = {
+        .id = LIMINE_MP_REQUEST_ID,
+        .revision = 0,
+        .flags = 0, /* M4 requires xAPIC; do not enable x2APIC. */
+};
+
 /*
  * Bootloader responses point into bootloader-reclaimable memory. This snapshot
  * is in .bss and is the only boot data the rest of the kernel may dereference
@@ -114,6 +121,10 @@ static bool rsdp_valid;
 static struct limine_framebuffer framebuffer_copy;
 static bool framebuffer_valid;
 static bool snapshot_ready;
+
+static struct boot_mp_info mp_copy;
+static struct limine_mp_info *mp_live_records[KERNEL_MAX_CPUS];
+static bool mp_live_attached;
 
 static void boot_copy_string(char *destination, const char *source)
 {
@@ -212,12 +223,71 @@ void boot_snapshot(void)
         framebuffer_copy.modes = NULL;
     }
 
+    memset(&mp_copy, 0, sizeof(mp_copy));
+    memset(mp_live_records, 0, sizeof(mp_live_records));
+    mp_live_attached = false;
+
+    const struct limine_mp_response *mp = mp_request.response;
+    if (mp != NULL) {
+        if (mp->cpu_count == 0) {
+            kpanic("boot: MP response reports zero CPUs");
+        }
+        if (mp->cpu_count > KERNEL_MAX_CPUS) {
+            kpanic("boot: MP response has %llu CPUs; KERNEL_MAX_CPUS is %u",
+                   (unsigned long long)mp->cpu_count, KERNEL_MAX_CPUS);
+        }
+        if (mp->cpus == NULL) {
+            kpanic("boot: MP response has no CPU record array");
+        }
+
+        mp_copy.available = true;
+        mp_copy.x2apic = (mp->flags & LIMINE_MP_RESPONSE_X86_64_X2APIC) != 0;
+        mp_copy.bsp_lapic_id = mp->bsp_lapic_id;
+        mp_copy.cpu_count = (uint32_t)mp->cpu_count;
+        mp_copy.bsp_index = UINT32_MAX;
+
+        for (uint32_t i = 0; i < mp_copy.cpu_count; i++) {
+            const struct limine_mp_info *record = mp->cpus[i];
+
+            if (record == NULL) {
+                kpanic("boot: MP record %u is NULL", i);
+            }
+            if (record->lapic_id > 0xFFu) {
+                kpanic("boot: MP record %u has x2APIC ID %u; xAPIC IDs are 8-bit",
+                       i, record->lapic_id);
+            }
+
+            mp_copy.cpus[i].processor_id = record->processor_id;
+            mp_copy.cpus[i].lapic_id = record->lapic_id;
+            mp_live_records[i] = mp->cpus[i];
+
+            if (record->lapic_id == mp->bsp_lapic_id) {
+                if (mp_copy.bsp_index != UINT32_MAX) {
+                    kpanic("boot: MP response lists the BSP LAPIC ID %u twice",
+                           (unsigned int)mp->bsp_lapic_id);
+                }
+                mp_copy.bsp_index = i;
+            }
+        }
+
+        if (mp_copy.bsp_index == UINT32_MAX) {
+            kpanic("boot: MP response does not contain BSP LAPIC ID %u",
+                   (unsigned int)mp->bsp_lapic_id);
+        }
+        if (mp_copy.x2apic) {
+            kpanic("boot: bootloader enabled x2APIC; M4 requires xAPIC MMIO");
+        }
+
+        mp_live_attached = true;
+    }
+
     snapshot_ready = true;
 
     /*
      * From here on, live Limine responses are forbidden. This makes any missed
      * snapshot copy fail deterministically instead of becoming a use-after-free
-     * once the bootloader ranges are reclaimed.
+     * once the bootloader ranges are reclaimed. The MP response is the one
+     * deliberate exception: its records must stay live until boot_mp_detach().
      */
     bootloader_info_request.response = NULL;
     firmware_type_request.response = NULL;
@@ -329,6 +399,59 @@ const struct limine_rsdp_response *boot_rsdp(void)
 const struct limine_framebuffer *boot_framebuffer(void)
 {
     return framebuffer_valid ? &framebuffer_copy : NULL;
+}
+
+bool boot_mp_available(void)
+{
+    return mp_copy.available;
+}
+
+const struct boot_mp_info *boot_mp(void)
+{
+    return &mp_copy;
+}
+
+bool boot_mp_live_records_attached(void)
+{
+    return mp_live_attached;
+}
+
+bool boot_mp_release_cpu(uint32_t index, limine_goto_address entry,
+                         uint64_t extra_argument)
+{
+    if (!mp_live_attached || !mp_copy.available || entry == NULL ||
+        index >= mp_copy.cpu_count || index == mp_copy.bsp_index) {
+        return false;
+    }
+
+    struct limine_mp_info *record = mp_live_records[index];
+    if (record == NULL) {
+        return false;
+    }
+
+    /*
+     * Publish the argument first, then release the parked CPU with an atomic
+     * store. The boot protocol guarantees the parked CPU observes both.
+     */
+    record->extra_argument = extra_argument;
+    __atomic_store_n(&record->goto_address, entry, __ATOMIC_RELEASE);
+    return true;
+}
+
+void boot_mp_detach(void)
+{
+    if (!mp_live_attached) {
+        return;
+    }
+
+    /*
+     * Every AP is running on a kernel-owned stack by now. Drop the only live
+     * bootloader pointers retained past boot_snapshot() so reclamation cannot
+     * leave a stale reference behind.
+     */
+    mp_request.response = NULL;
+    memset(mp_live_records, 0, sizeof(mp_live_records));
+    mp_live_attached = false;
 }
 
 static const char *memmap_type_name(uint64_t type)
@@ -506,6 +629,16 @@ void boot_report(void)
             snapshot_ready ? "ready" : "missing",
             (unsigned long long)memmap_copy.entry_count,
             cmdline_copy[0] != '\0' ? cmdline_copy : "(none)");
+    if (mp_copy.available) {
+        pr_info("boot: MP cpus=%u bsp_lapic=%u bsp_index=%u x2apic=%u records=%s",
+                (unsigned int)mp_copy.cpu_count,
+                (unsigned int)mp_copy.bsp_lapic_id,
+                (unsigned int)mp_copy.bsp_index,
+                mp_copy.x2apic ? 1u : 0u,
+                mp_live_attached ? "live" : "detached");
+    } else {
+        pr_warn("boot: no MP response; SMP startup unavailable");
+    }
     boot_report_rsdp();
     boot_report_memmap();
 }

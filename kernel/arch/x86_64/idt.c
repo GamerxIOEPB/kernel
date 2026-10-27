@@ -66,6 +66,11 @@ void idt_init(void)
     idt_pointer.limit = (uint16_t)(sizeof(idt_entries) - 1u);
     idt_pointer.base = (uint64_t)(uintptr_t)idt_entries;
 
+    idt_load();
+}
+
+void idt_load(void)
+{
     __asm__ volatile("lidt %0" : : "m"(idt_pointer) : "memory");
 }
 

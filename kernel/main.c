@@ -16,7 +16,10 @@
 #include <kernel/paging.h>
 #include <kernel/pic.h>
 #include <kernel/pmm.h>
+#include <kernel/percpu.h>
+#include <kernel/sched.h>
 #include <kernel/serial.h>
+#include <kernel/smp.h>
 #include <kernel/symbols.h>
 #include <kernel/tests.h>
 #include <kernel/timer.h>
@@ -25,7 +28,7 @@ void kmain(void)
 {
     serial_init();
 
-    pr_info("kernel: M3 build %s (%s)", kernel_build_id(), kernel_build_date());
+    pr_info("kernel: M4 build %s (%s)", kernel_build_id(), kernel_build_date());
     pr_info("kernel: entered on the bootstrap processor");
 
     /*
@@ -53,10 +56,19 @@ void kmain(void)
     cpu_apply_controls();
     cpu_report();
 
+    /*
+     * Establish the per-CPU self-pointer before the first GDT load. The GDT
+     * path installs per-CPU descriptors/TSS/IST stacks and restores %gs after
+     * reloading the data selectors.
+     */
+    percpu_init();
     gdt_init();
     pr_info("arch: GDT loaded selectors kernel=0x%x/0x%x user=0x%x/0x%x tss=0x%x",
             GDT_KERNEL_CODE_SELECTOR, GDT_KERNEL_DATA_SELECTOR,
             GDT_USER_CODE_SELECTOR, GDT_USER_DATA_SELECTOR, GDT_TSS_SELECTOR);
+    pr_info("arch: per-CPU GS base=0x%llx bsp_index=%u",
+            (unsigned long long)(uintptr_t)percpu_bsp(),
+            (unsigned int)percpu_bsp()->index);
 
     idt_init();
     pr_info("arch: IDT loaded entries=%u IST: double-fault=%u NMI=%u machine-check=%u",
@@ -113,6 +125,17 @@ void kmain(void)
     timer_report();
 
     /*
+     * Release the application processors while bootloader memory is still
+     * reserved. APs switch to the kernel page tables and per-CPU stacks, park
+     * with their timers masked, and report online before boot_mp_detach() drops
+     * the last live Limine MP pointers.
+     */
+    if (!smp_init()) {
+        kpanic("SMP bring-up failed");
+    }
+    smp_report();
+
+    /*
      * All Limine responses and strings have been copied, the new page tables
      * are active, and the framebuffer/RSDP addresses are outside reclaimable
      * ranges. It is now safe to return bootloader memory to the PMM.
@@ -126,11 +149,17 @@ void kmain(void)
     pr_info("selftest: starting self-tests");
     kernel_selftests_run();
 #else
-    if (!timer_start()) {
-        kpanic("failed to start the periodic timer");
+    if (!sched_init()) {
+        kpanic("scheduler initialization failed");
     }
+    sched_start();
+    if (!sched_start_all_cpus()) {
+        kpanic("SMP scheduler startup failed");
+    }
+    sched_report();
     interrupts_enable();
-    pr_info("kernel: M3 boot complete; APIC timer clock running, idling");
-    cpu_idle();
+    pr_info("kernel: M4 boot complete; SMP scheduler active on %u CPUs, idling",
+            (unsigned int)percpu_online_count());
+    sched_enter_idle();
 #endif
 }

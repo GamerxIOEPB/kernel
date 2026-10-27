@@ -23,6 +23,7 @@ struct idt_pointer {
 } KERNEL_PACKED;
 
 void idt_init(void);
+void idt_load(void);
 void idt_read_pointer(struct idt_pointer *pointer);
 const struct idt_entry *idt_get_entry(unsigned int vector);
 

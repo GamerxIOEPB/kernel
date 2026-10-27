@@ -8,6 +8,8 @@
 #include <kernel/io.h>
 #include <kernel/irq.h>
 #include <kernel/log.h>
+#include <kernel/percpu.h>
+#include <kernel/sched.h>
 #include <kernel/timer.h>
 
 #define ACPI_PM_TIMER_HZ 3579545u
@@ -20,9 +22,17 @@ static volatile uint64_t tick_count;
 
 static void timer_irq_handler(uint64_t vector, struct exception_frame *frame)
 {
+    struct percpu *cpu = percpu_current();
+
     (void)vector;
     (void)frame;
-    tick_count = tick_count + 1;
+
+    cpu->timer_ticks++;
+    if (cpu->is_bsp) {
+        tick_count = tick_count + 1;
+    }
+
+    sched_tick();
 }
 
 static uint64_t timer_tsc_frequency(void)
@@ -234,12 +244,34 @@ bool timer_start(void)
     apic_write_lapic(APIC_REG_LVT_TIMER,
                      detected_timer.vector | APIC_LVT_PERIODIC);
     apic_write_lapic(APIC_REG_TIMER_INIT, detected_timer.period_ticks);
+    percpu_current()->timer_started = true;
     detected_timer.started = true;
 
     pr_info("timer: started vector=0x%x period=%u ticks frequency=%u Hz",
             (unsigned int)detected_timer.vector,
             (unsigned int)detected_timer.period_ticks,
             (unsigned int)detected_timer.frequency_hz);
+    return true;
+}
+
+bool timer_start_ap(uint32_t cpu_index)
+{
+    struct percpu *cpu = percpu_get(cpu_index);
+
+    if (!detected_timer.initialized || cpu == NULL || cpu->is_bsp) {
+        return false;
+    }
+    if (cpu->timer_started) {
+        return true;
+    }
+
+    cpu->timer_ticks = 0;
+    apic_write_lapic(APIC_REG_TIMER_INIT, 0);
+    apic_write_lapic(APIC_REG_TIMER_DIVIDE, detected_timer.divide_config);
+    apic_write_lapic(APIC_REG_LVT_TIMER,
+                     detected_timer.vector | APIC_LVT_PERIODIC);
+    apic_write_lapic(APIC_REG_TIMER_INIT, detected_timer.period_ticks);
+    cpu->timer_started = true;
     return true;
 }
 
@@ -250,7 +282,21 @@ const struct timer_info *timer_get_info(void)
 
 uint64_t timer_ticks(void)
 {
-    return tick_count;
+    return percpu_current()->timer_ticks;
+}
+
+uint64_t timer_cpu_ticks(uint32_t cpu_index)
+{
+    struct percpu *cpu = percpu_get(cpu_index);
+
+    return cpu != NULL ? cpu->timer_ticks : 0;
+}
+
+bool timer_cpu_started(uint32_t cpu_index)
+{
+    struct percpu *cpu = percpu_get(cpu_index);
+
+    return cpu != NULL && cpu->timer_started;
 }
 
 uint64_t clock_monotonic_ns(void)

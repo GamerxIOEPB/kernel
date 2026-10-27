@@ -51,6 +51,8 @@ struct tss {
 } KERNEL_PACKED;
 
 void gdt_init(void);
+void gdt_init_ap(uint32_t index);
+void gdt_load(const struct gdt_pointer *pointer, uint16_t tss_selector);
 void gdt_read_pointer(struct gdt_pointer *pointer);
 uint16_t gdt_read_task_register(void);
 const struct gdt_entry *gdt_get_entries(void);

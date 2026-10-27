@@ -5,9 +5,8 @@
 #include <kernel/cpu.h>
 #include <kernel/gdt.h>
 #include <kernel/panic.h>
+#include <kernel/percpu.h>
 #include <kernel/string.h>
-
-#define IST_STACK_SIZE (16u * 1024u)
 
 _Static_assert(sizeof(struct gdt_entry) == 8,
                "GDT descriptors must be exactly eight bytes");
@@ -16,20 +15,13 @@ _Static_assert(sizeof(struct tss) == 104,
 _Static_assert(GDT_ENTRY_COUNT == 7,
                "GDT layout constants and entry count must agree");
 
-extern char kernel_stack_top[];
+void gdt_load(const struct gdt_pointer *pointer, uint16_t tss_selector);
 
-static struct gdt_entry gdt_entries[GDT_ENTRY_COUNT];
-static struct gdt_pointer gdt_pointer;
-static struct tss kernel_tss;
-
-static uint8_t double_fault_stack[IST_STACK_SIZE] KERNEL_ALIGNED(16);
-static uint8_t nmi_stack[IST_STACK_SIZE] KERNEL_ALIGNED(16);
-static uint8_t machine_check_stack[IST_STACK_SIZE] KERNEL_ALIGNED(16);
-
-static void gdt_set_entry(unsigned int index, uint32_t base, uint32_t limit,
-                          uint8_t access, uint8_t granularity)
+static void gdt_set_entry(struct gdt_entry *entries, unsigned int index,
+                          uint32_t base, uint32_t limit, uint8_t access,
+                          uint8_t granularity)
 {
-    struct gdt_entry *entry = &gdt_entries[index];
+    struct gdt_entry *entry = &entries[index];
 
     entry->limit_low = (uint16_t)(limit & 0xFFFFu);
     entry->base_low = (uint16_t)(base & 0xFFFFu);
@@ -39,7 +31,8 @@ static void gdt_set_entry(unsigned int index, uint32_t base, uint32_t limit,
     entry->base_high = (uint8_t)((base >> 24) & 0xFFu);
 }
 
-static void gdt_set_tss_entry(unsigned int index, uint64_t base, uint32_t limit)
+static void gdt_set_tss_entry(struct gdt_entry *entries, unsigned int index,
+                              uint64_t base, uint32_t limit)
 {
     /*
      * A 64-bit TSS descriptor occupies two 8-byte GDT slots. Using an
@@ -57,45 +50,74 @@ static void gdt_set_tss_entry(unsigned int index, uint64_t base, uint32_t limit)
     low |= (uint64_t)((base >> 24) & 0xFFu) << 56;
     high = base >> 32;
 
-    memcpy(&gdt_entries[index], &low, sizeof(low));
-    memcpy(&gdt_entries[index + 1], &high, sizeof(high));
+    memcpy(&entries[index], &low, sizeof(low));
+    memcpy(&entries[index + 1], &high, sizeof(high));
 }
 
-static void tss_init(void)
+static void tss_init(struct percpu *cpu)
 {
-    memset(&kernel_tss, 0, sizeof(kernel_tss));
+    memset(&cpu->tss, 0, sizeof(cpu->tss));
 
-    kernel_tss.rsp0 = (uint64_t)(uintptr_t)kernel_stack_top;
-    kernel_tss.ist1 = (uint64_t)(uintptr_t)(double_fault_stack + IST_STACK_SIZE);
-    kernel_tss.ist2 = (uint64_t)(uintptr_t)(nmi_stack + IST_STACK_SIZE);
-    kernel_tss.ist3 = (uint64_t)(uintptr_t)(machine_check_stack + IST_STACK_SIZE);
-    kernel_tss.iomap_base = (uint16_t)sizeof(kernel_tss);
+    cpu->tss.rsp0 = cpu->kernel_stack_top;
+    cpu->tss.ist1 = (uint64_t)(uintptr_t)(cpu->double_fault_stack +
+                                          PERCPU_IST_STACK_SIZE);
+    cpu->tss.ist2 = (uint64_t)(uintptr_t)(cpu->nmi_stack +
+                                          PERCPU_IST_STACK_SIZE);
+    cpu->tss.ist3 = (uint64_t)(uintptr_t)(cpu->machine_check_stack +
+                                          PERCPU_IST_STACK_SIZE);
+    cpu->tss.iomap_base = (uint16_t)sizeof(cpu->tss);
 }
 
-void gdt_load(const struct gdt_pointer *pointer, uint16_t tss_selector);
-
-void gdt_init(void)
+static void gdt_build(struct percpu *cpu)
 {
-    memset(gdt_entries, 0, sizeof(gdt_entries));
+    struct gdt_entry *entries = cpu->gdt_entries;
 
-    gdt_set_entry(0, 0, 0, 0, 0); /* Null descriptor. */
-    gdt_set_entry(1, 0, 0xFFFFFu, 0x9Au, 0xAFu); /* Kernel code, DPL 0, long. */
-    gdt_set_entry(2, 0, 0xFFFFFu, 0x92u, 0xCFu); /* Kernel data, DPL 0. */
-    gdt_set_entry(3, 0, 0xFFFFFu, 0xF2u, 0xCFu); /* User data, DPL 3. */
-    gdt_set_entry(4, 0, 0xFFFFFu, 0xFAu, 0xAFu); /* User code, DPL 3, long. */
+    memset(entries, 0, sizeof(cpu->gdt_entries));
 
-    tss_init();
-    gdt_set_tss_entry(5, (uint64_t)(uintptr_t)&kernel_tss,
-                      (uint32_t)(sizeof(kernel_tss) - 1u));
+    gdt_set_entry(entries, 0, 0, 0, 0, 0); /* Null descriptor. */
+    gdt_set_entry(entries, 1, 0, 0xFFFFFu, 0x9Au, 0xAFu); /* Kernel code. */
+    gdt_set_entry(entries, 2, 0, 0xFFFFFu, 0x92u, 0xCFu); /* Kernel data. */
+    gdt_set_entry(entries, 3, 0, 0xFFFFFu, 0xF2u, 0xCFu); /* User data. */
+    gdt_set_entry(entries, 4, 0, 0xFFFFFu, 0xFAu, 0xAFu); /* User code. */
 
-    gdt_pointer.limit = (uint16_t)(sizeof(gdt_entries) - 1u);
-    gdt_pointer.base = (uint64_t)(uintptr_t)gdt_entries;
+    tss_init(cpu);
+    gdt_set_tss_entry(entries, 5, (uint64_t)(uintptr_t)&cpu->tss,
+                      (uint32_t)(sizeof(cpu->tss) - 1u));
 
-    gdt_load(&gdt_pointer, GDT_TSS_SELECTOR);
+    cpu->gdt_pointer.limit = (uint16_t)(sizeof(cpu->gdt_entries) - 1u);
+    cpu->gdt_pointer.base = (uint64_t)(uintptr_t)entries;
+}
+
+static void gdt_install(struct percpu *cpu)
+{
+    gdt_build(cpu);
+    gdt_load(&cpu->gdt_pointer, GDT_TSS_SELECTOR);
 
     KASSERT(cpu_read_cs() == GDT_KERNEL_CODE_SELECTOR);
     KASSERT(cpu_read_ss() == GDT_KERNEL_DATA_SELECTOR);
     KASSERT(gdt_read_task_register() == GDT_TSS_SELECTOR);
+
+    /*
+     * Loading a data selector clears the GS base established by WRMSR. The
+     * per-CPU self-pointer is the one invariant every C path depends on, so
+     * restore it immediately after the GDT is installed.
+     */
+    cpu_write_msr(MSR_IA32_GS_BASE, (uint64_t)(uintptr_t)cpu);
+}
+
+void gdt_init(void)
+{
+    gdt_install(percpu_current());
+}
+
+void gdt_init_ap(uint32_t index)
+{
+    struct percpu *cpu = percpu_get(index);
+
+    if (cpu == NULL) {
+        kpanic("gdt: invalid AP index %u", index);
+    }
+    gdt_install(cpu);
 }
 
 void gdt_read_pointer(struct gdt_pointer *pointer)
@@ -112,10 +134,10 @@ uint16_t gdt_read_task_register(void)
 
 const struct gdt_entry *gdt_get_entries(void)
 {
-    return gdt_entries;
+    return percpu_current()->gdt_entries;
 }
 
 const struct tss *gdt_get_tss(void)
 {
-    return &kernel_tss;
+    return &percpu_current()->tss;
 }

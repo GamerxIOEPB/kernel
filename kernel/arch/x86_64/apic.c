@@ -5,9 +5,12 @@
 #include <kernel/acpi.h>
 #include <kernel/apic.h>
 #include <kernel/cpu.h>
+#include <kernel/io.h>
 #include <kernel/log.h>
 #include <kernel/mm.h>
 #include <kernel/paging.h>
+#include <kernel/percpu.h>
+#include <kernel/spinlock.h>
 
 #define APIC_BASE_ADDRESS_MASK 0x000FFFFFFFFFF000ull
 #define APIC_BASE_ENABLE       (1ull << 11)
@@ -18,6 +21,7 @@
 #define APIC_IOAPIC_MAX_REDIRECTION 0x77u
 
 static struct apic_info detected_apic;
+static struct spinlock ipi_lock = SPINLOCK_INITIALIZER;
 
 static inline void apic_barrier(void)
 {
@@ -82,9 +86,9 @@ static bool apic_map_page(uint64_t virtual_address, uint64_t physical_address)
 
 static bool apic_init_lapic(uint64_t lapic_physical)
 {
+    uint32_t cpuid_apic_id = (cpu_cpuid(1, 0).ebx >> 24) & 0xFFu;
     uint64_t apic_base_msr;
     uint32_t version;
-    uint32_t cpuid_apic_id;
 
     apic_base_msr = cpu_read_msr(MSR_IA32_APIC_BASE);
     detected_apic.x2apic = (apic_base_msr & APIC_BASE_X2APIC) != 0;
@@ -121,7 +125,6 @@ static bool apic_init_lapic(uint64_t lapic_physical)
         return false;
     }
 
-    cpuid_apic_id = (cpu_cpuid(1, 0).ebx >> 24) & 0xFFu;
     detected_apic.bsp_apic_id = cpuid_apic_id;
     if (detected_apic.lapic_id != cpuid_apic_id) {
         pr_warn("apic: LAPIC id %u does not match CPUID id %u",
@@ -147,6 +150,144 @@ static bool apic_init_lapic(uint64_t lapic_physical)
     (void)apic_read_lapic(APIC_REG_ESR);
 
     return true;
+}
+
+bool apic_init_ap(uint32_t expected_lapic_id)
+{
+    uint64_t apic_base_msr;
+    uint64_t lapic_physical;
+    uint32_t cpuid_apic_id;
+    uint32_t lapic_id;
+    uint32_t version;
+
+    if (!detected_apic.initialized || detected_apic.lapic == NULL) {
+        pr_error("apic: AP init before the BSP LAPIC was mapped");
+        return false;
+    }
+
+    apic_base_msr = cpu_read_msr(MSR_IA32_APIC_BASE);
+    if ((apic_base_msr & APIC_BASE_X2APIC) != 0) {
+        pr_error("apic: AP %u is in x2APIC mode", expected_lapic_id);
+        return false;
+    }
+
+    lapic_physical = apic_base_msr & APIC_BASE_ADDRESS_MASK;
+    if (lapic_physical != detected_apic.lapic_physical) {
+        pr_error("apic: AP %u LAPIC base 0x%llx differs from BSP 0x%llx",
+                 expected_lapic_id, (unsigned long long)lapic_physical,
+                 (unsigned long long)detected_apic.lapic_physical);
+        return false;
+    }
+
+    apic_base_msr = (apic_base_msr & ~APIC_BASE_ADDRESS_MASK) |
+                    lapic_physical | APIC_BASE_ENABLE;
+    cpu_write_msr(MSR_IA32_APIC_BASE, apic_base_msr);
+
+    lapic_id = apic_read_lapic(APIC_REG_ID) >> 24;
+    if (lapic_id != expected_lapic_id) {
+        pr_error("apic: AP expected LAPIC id %u, found %u",
+                 expected_lapic_id, lapic_id);
+        return false;
+    }
+    cpuid_apic_id = (cpu_cpuid(1, 0).ebx >> 24) & 0xFFu;
+    if (cpuid_apic_id != expected_lapic_id) {
+        pr_error("apic: AP CPUID id %u does not match expected %u",
+                 cpuid_apic_id, expected_lapic_id);
+        return false;
+    }
+
+    version = apic_read_lapic(APIC_REG_VERSION);
+    if ((version & 0xFFu) == 0 || (version & 0xFFu) == 0xFFu) {
+        pr_error("apic: AP %u has invalid LAPIC version 0x%x",
+                 expected_lapic_id, (unsigned int)version);
+        return false;
+    }
+    struct percpu *cpu = percpu_current();
+    cpu->apic_version = version;
+
+    apic_write_lapic(APIC_REG_LVT_TIMER, APIC_LVT_MASKED | APIC_TIMER_VECTOR);
+    apic_write_lapic(APIC_REG_LVT_THERMAL, APIC_LVT_MASKED);
+    apic_write_lapic(APIC_REG_LVT_PERF, APIC_LVT_MASKED);
+    apic_write_lapic(APIC_REG_LVT_LINT0, APIC_LVT_MASKED);
+    apic_write_lapic(APIC_REG_LVT_LINT1, APIC_LVT_MASKED);
+    apic_write_lapic(APIC_REG_LVT_ERROR, APIC_LVT_MASKED);
+    apic_write_lapic(APIC_REG_TPR, 0);
+    apic_write_lapic(APIC_REG_SVR, APIC_SPURIOUS_VECTOR | (1u << 8));
+    apic_write_lapic(APIC_REG_ESR, 0);
+    (void)apic_read_lapic(APIC_REG_ESR);
+    (void)apic_read_lapic(APIC_REG_ESR);
+
+    if ((apic_read_lapic(APIC_REG_ID) >> 24) != expected_lapic_id ||
+        (apic_read_lapic(APIC_REG_SVR) & 0x1FFu) !=
+            (APIC_SPURIOUS_VECTOR | (1u << 8))) {
+        pr_error("apic: AP %u LAPIC did not enter xAPIC mode",
+                 expected_lapic_id);
+        return false;
+    }
+    return true;
+}
+
+uint32_t apic_local_id(void)
+{
+    return apic_read_lapic(APIC_REG_ID) >> 24;
+}
+
+static bool apic_wait_for_icr(void)
+{
+    for (uint32_t spins = 0; spins < APIC_MAX_IPI_POLLS; spins++) {
+        if ((apic_read_lapic(APIC_REG_ICR_LOW) &
+             APIC_ICR_DELIVERY_PENDING) == 0) {
+            return true;
+        }
+        cpu_relax();
+    }
+    return false;
+}
+
+bool apic_send_ipi(uint32_t lapic_id, uint8_t vector)
+{
+    if (!detected_apic.initialized || lapic_id > 0xFFu) {
+        return false;
+    }
+
+    /*
+     * The ICR is a single per-CPU register pair. Interrupts are disabled while
+     * it is programmed so preemption cannot let another thread on this CPU
+     * interleave a second destination/command between the high and low writes.
+     */
+    uint64_t flags = spinlock_lock_irqsave(&ipi_lock);
+    bool sent = apic_wait_for_icr();
+
+    if (sent) {
+        apic_write_lapic(APIC_REG_ICR_HIGH, lapic_id << 24);
+        apic_write_lapic(APIC_REG_ICR_LOW,
+                         (uint32_t)vector | APIC_ICR_LEVEL_ASSERT);
+        sent = apic_wait_for_icr();
+    }
+
+    spinlock_unlock_irqrestore(&ipi_lock, flags);
+    return sent;
+}
+
+bool apic_send_ipi_all_but_self(uint8_t vector)
+{
+    if (!detected_apic.initialized) {
+        return false;
+    }
+
+    uint64_t flags = spinlock_lock_irqsave(&ipi_lock);
+    bool sent = apic_wait_for_icr();
+
+    if (sent) {
+        apic_write_lapic(APIC_REG_ICR_HIGH, 0);
+        apic_write_lapic(APIC_REG_ICR_LOW,
+                         (uint32_t)vector | APIC_ICR_LEVEL_ASSERT |
+                             APIC_ICR_ALL_BUT_SELF);
+        sent = apic_wait_for_icr();
+    }
+
+    spinlock_unlock_irqrestore(&ipi_lock, flags);
+    return sent;
 }
 
 static bool apic_init_ioapic(uint32_t ioapic_physical)

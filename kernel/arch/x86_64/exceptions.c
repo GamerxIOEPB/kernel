@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <kernel/apic.h>
 #include <kernel/compiler.h>
 #include <kernel/config.h>
 #include <kernel/console.h>
@@ -11,8 +12,10 @@
 #include <kernel/io.h>
 #include <kernel/irq.h>
 #include <kernel/panic.h>
+#include <kernel/percpu.h>
 #include <kernel/printf.h>
 #include <kernel/qemu.h>
+#include <kernel/sched.h>
 #include <kernel/string.h>
 
 struct exception_probe {
@@ -29,7 +32,6 @@ _Static_assert(offsetof(struct exception_frame, rip) == 17 * sizeof(uint64_t),
                "rip must follow vector and error code");
 
 static struct exception_probe active_probe;
-static unsigned int exception_depth;
 
 static const char *const exception_names[32] = {
     "divide error",
@@ -249,6 +251,7 @@ void exception_probe_disarm(void)
 void exception_dispatch(struct exception_frame *frame)
 {
     struct exception_frame normalized;
+    struct percpu *cpu = percpu_current_or_bsp();
 
     if (frame == NULL) {
         kpanic("exception dispatch received a NULL frame");
@@ -256,22 +259,39 @@ void exception_dispatch(struct exception_frame *frame)
 
     exception_normalize_frame(frame, &normalized);
 
-    if (exception_depth != 0 || panic_in_progress()) {
+    /*
+     * Vectors 32-255 are external interrupts delivered by the Local APIC or
+     * I/O APIC. They are handled before the nested-exception check: during a
+     * panic, other CPUs keep receiving timer interrupts and must not be
+     * mistaken for a panic failure. They also must not schedule.
+     */
+    if (frame->vector >= 32) {
+        if (cpu->exception_depth != 0) {
+            exception_emergency_halt(&normalized);
+        }
+        if (panic_in_progress()) {
+            apic_send_eoi();
+            return;
+        }
+
+        cpu->exception_depth++;
+        irq_dispatch(frame);
+        cpu->exception_depth--;
+
+        /*
+         * Preemption only happens here, never inside a handler. The nesting
+         * depth is zero again, so a timer or IPI delivered to whatever thread
+         * is selected next cannot be mistaken for a nested exception.
+         */
+        sched_irq_exit();
+        return;
+    }
+
+    if (cpu->exception_depth != 0 || panic_in_progress()) {
         exception_emergency_halt(&normalized);
     }
 
-    exception_depth++;
-
-    /*
-     * Vectors 32-255 are external interrupts delivered by the Local APIC or
-     * I/O APIC. The IDT stubs already save the full frame; route those vectors
-     * through the registered IRQ handlers and acknowledge in the APIC.
-     */
-    if (frame->vector >= 32) {
-        irq_dispatch(frame);
-        exception_depth--;
-        return;
-    }
+    cpu->exception_depth++;
 
     if (active_probe.armed) {
         if (frame->vector != active_probe.expected_vector) {
@@ -309,7 +329,7 @@ void exception_dispatch(struct exception_frame *frame)
         exception_probe_report(&normalized);
 
         frame->rip = (uint64_t)(uintptr_t)exc_probe_resume;
-        exception_depth--;
+        cpu->exception_depth--;
         return;
     }
 

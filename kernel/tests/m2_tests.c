@@ -112,7 +112,7 @@ void m2_test_boot_snapshot(void)
     KTEST_ASSERT(memmap->entry_count <= 512);
     KTEST_ASSERT(m2_pointer_in_kernel(memmap));
     KTEST_ASSERT(m2_pointer_in_kernel(memmap->entries));
-    KTEST_ASSERT(strcmp(boot_cmdline(), "m3") == 0);
+    KTEST_ASSERT(strcmp(boot_cmdline(), "m4") == 0);
     KTEST_ASSERT(m2_pointer_in_kernel(boot_cmdline()));
     KTEST_ASSERT(m2_pointer_in_kernel(boot_loader_name()));
     KTEST_ASSERT(m2_pointer_in_kernel(boot_loader_version()));
@@ -298,7 +298,7 @@ void m2_test_pmm_reclaim(void)
     KTEST_ASSERT(memmap->entries != NULL);
     KTEST_ASSERT(framebuffer != NULL);
     KTEST_ASSERT(framebuffer->address != NULL);
-    KTEST_ASSERT(strcmp(boot_cmdline(), "m3") == 0);
+    KTEST_ASSERT(strcmp(boot_cmdline(), "m4") == 0);
 
     /*
      * A reclaimed frame must be reachable through the direct map. This writes

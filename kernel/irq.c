@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <kernel/atomic.h>
 #include <kernel/apic.h>
 #include <kernel/exceptions.h>
 #include <kernel/irq.h>
@@ -24,11 +25,12 @@ bool irq_register(uint8_t vector, irq_handler_t handler)
         vector > IRQ_VECTOR_MAX) {
         return false;
     }
-    if (handlers[vector] != NULL) {
+
+    irq_handler_t expected = NULL;
+    if (!atomic_compare_exchange(&handlers[vector], &expected, handler)) {
         return false;
     }
-
-    handlers[vector] = handler;
+    atomic_thread_fence_release();
     return true;
 }
 
@@ -38,11 +40,12 @@ bool irq_unregister(uint8_t vector, irq_handler_t handler)
         vector > IRQ_VECTOR_MAX) {
         return false;
     }
-    if (handlers[vector] != handler) {
+
+    irq_handler_t expected = handler;
+    if (!atomic_compare_exchange(&handlers[vector], &expected, NULL)) {
         return false;
     }
-
-    handlers[vector] = NULL;
+    atomic_thread_fence_release();
     return true;
 }
 
@@ -51,7 +54,7 @@ irq_handler_t irq_handler(uint8_t vector)
     if (vector < IRQ_VECTOR_MIN || vector > IRQ_VECTOR_MAX) {
         return NULL;
     }
-    return handlers[vector];
+    return atomic_load_acquire(&handlers[vector]);
 }
 
 const struct irq_stats *irq_get_stats(void)
@@ -74,20 +77,27 @@ void irq_dispatch(struct exception_frame *frame)
     }
 
     if (vector == APIC_SPURIOUS_VECTOR) {
-        statistics.spurious++;
+        atomic_fetch_add(&statistics.spurious, 1u);
         return;
     }
 
-    statistics.dispatched++;
-    if (handlers[vector] != NULL) {
-        statistics.handled++;
-        handlers[vector](vector, frame);
-    } else {
-        statistics.unhandled++;
-    }
+    atomic_fetch_add(&statistics.dispatched, 1u);
 
+    /*
+     * EOI before the handler is deliberate: the timer and reschedule handlers
+     * may context-switch. Leaving the vector in service on the old thread's
+     * stack would suppress further interrupts until that thread ran again.
+     */
     apic_send_eoi();
-    statistics.eoi++;
+    atomic_fetch_add(&statistics.eoi, 1u);
+
+    irq_handler_t handler = irq_handler((uint8_t)vector);
+    if (handler != NULL) {
+        atomic_fetch_add(&statistics.handled, 1u);
+        handler(vector, frame);
+    } else {
+        atomic_fetch_add(&statistics.unhandled, 1u);
+    }
 }
 
 void irq_report(void)

@@ -6,6 +6,24 @@
 
 #include <limine.h>
 
+#ifndef KERNEL_MAX_CPUS
+#define KERNEL_MAX_CPUS 8u
+#endif
+
+struct boot_mp_cpu {
+    uint32_t processor_id;
+    uint32_t lapic_id;
+};
+
+struct boot_mp_info {
+    bool available;
+    bool x2apic;
+    uint32_t bsp_lapic_id;
+    uint32_t bsp_index;
+    uint32_t cpu_count;
+    struct boot_mp_cpu cpus[KERNEL_MAX_CPUS];
+};
+
 /*
  * Copy every bootloader-owned value the kernel needs into kernel memory.
  * Call once, after the base-revision check and before the PMM or paging setup.
@@ -33,6 +51,19 @@ bool boot_paging_mode_available(void);
 const struct limine_memmap_response *boot_memmap(void);
 const struct limine_rsdp_response *boot_rsdp(void);
 const struct limine_framebuffer *boot_framebuffer(void);
+
+/*
+ * MP records live in bootloader-reclaimable memory. The snapshot above is
+ * kernel-owned, but the live records must remain untouched until every AP has
+ * been released and has switched to its kernel stack. boot_mp_detach() must
+ * then run before pmm_reclaim_bootloader().
+ */
+bool boot_mp_available(void);
+const struct boot_mp_info *boot_mp(void);
+bool boot_mp_live_records_attached(void);
+bool boot_mp_release_cpu(uint32_t index, limine_goto_address entry,
+                         uint64_t extra_argument);
+void boot_mp_detach(void);
 
 void boot_report(void);
 

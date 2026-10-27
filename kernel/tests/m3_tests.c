@@ -167,19 +167,38 @@ void m3_test_acpi_tables(void)
 void m3_test_acpi_madt(void)
 {
     const struct acpi_info *info = acpi_get_info();
+    const struct apic_info *apic = apic_get_info();
+    const struct boot_mp_info *mp = boot_mp();
     bool found_irq0 = false;
     bool found_nmi = false;
+    bool found_bsp = false;
 
     KTEST_ASSERT(info->madt_present);
     KTEST_ASSERT(info->local_apic_address != 0);
     KTEST_ASSERT((info->local_apic_address & (KERNEL_PAGE_SIZE - 1u)) == 0);
-    KTEST_ASSERT(info->lapic_count == 1);
-    KTEST_ASSERT(info->enabled_lapic_count == 1);
-    KTEST_ASSERT(info->lapics[0].flags & 1u);
+    KTEST_ASSERT(info->lapic_count >= 1);
+    KTEST_ASSERT(info->lapic_count <= ACPI_MAX_LAPICS);
+    KTEST_ASSERT(info->enabled_lapic_count >= 1);
+    KTEST_ASSERT(info->enabled_lapic_count <= info->lapic_count);
+    if (mp != NULL && mp->available) {
+        /*
+         * Every CPU the bootloader released must have an enabled MADT entry.
+         * This cross-checks the two independent firmware descriptions.
+         */
+        KTEST_ASSERT(info->enabled_lapic_count == mp->cpu_count);
+    }
     KTEST_ASSERT(info->ioapic_count == 1);
     KTEST_ASSERT(info->ioapics[0].address != 0);
     KTEST_ASSERT((info->ioapics[0].address & (KERNEL_PAGE_SIZE - 1u)) == 0);
     KTEST_ASSERT(info->iso_count >= 1);
+
+    for (uint32_t i = 0; i < info->lapic_count; i++) {
+        if ((info->lapics[i].flags & 1u) != 0 &&
+            info->lapics[i].apic_id == apic->lapic_id) {
+            found_bsp = true;
+        }
+    }
+    KTEST_ASSERT(found_bsp);
 
     for (uint32_t i = 0; i < info->iso_count; i++) {
         if (info->isos[i].bus == 0 && info->isos[i].source == 0) {
@@ -191,7 +210,7 @@ void m3_test_acpi_madt(void)
 
     for (uint32_t i = 0; i < info->nmi_count; i++) {
         if (info->nmis[i].processor_id == 0xFF ||
-            info->nmis[i].processor_id == info->lapics[0].apic_id) {
+            info->nmis[i].processor_id == apic->lapic_id) {
             found_nmi = true;
         }
     }
@@ -310,6 +329,22 @@ void m3_test_irq_registry(void)
     KTEST_ASSERT(irq_get_stats()->handled == before.handled + 1);
     KTEST_ASSERT(irq_get_stats()->dispatched == before.dispatched + 1);
     KTEST_ASSERT(irq_get_stats()->eoi == before.eoi + 1);
+
+    /*
+     * The spurious vector must be counted once and must not be EOI'd or
+     * dispatched to a handler. This is a dispatch-path unit check; no virtual
+     * APIC injection is claimed.
+     */
+    uint32_t calls = m3_dummy_calls;
+    uint64_t dispatched = irq_get_stats()->dispatched;
+    uint64_t eoi = irq_get_stats()->eoi;
+    uint64_t spurious = irq_get_stats()->spurious;
+    frame.vector = APIC_SPURIOUS_VECTOR;
+    irq_dispatch(&frame);
+    KTEST_ASSERT(m3_dummy_calls == calls);
+    KTEST_ASSERT(irq_get_stats()->dispatched == dispatched);
+    KTEST_ASSERT(irq_get_stats()->eoi == eoi);
+    KTEST_ASSERT(irq_get_stats()->spurious == spurious + 1u);
 
     KTEST_ASSERT(irq_unregister(0x41, m3_dummy_handler));
     KTEST_ASSERT(irq_handler(0x41) == NULL);

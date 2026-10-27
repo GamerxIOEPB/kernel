@@ -9,7 +9,10 @@
 #include <kernel/mm.h>
 #include <kernel/paging.h>
 #include <kernel/panic.h>
+#include <kernel/percpu.h>
 #include <kernel/pmm.h>
+#include <kernel/smp.h>
+#include <kernel/spinlock.h>
 #include <kernel/string.h>
 
 #define PAGE_TABLE_ENTRIES 512u
@@ -42,6 +45,7 @@ static uint64_t pml4_physical;
 static uint64_t kernel_physical_base;
 static uint64_t kernel_virtual_base;
 static bool paging_active;
+static struct spinlock paging_lock = SPINLOCK_INITIALIZER;
 
 static uint64_t *pml4_virtual(void)
 {
@@ -178,17 +182,22 @@ bool paging_map_page(uint64_t virtual_address, uint64_t physical_address,
                                   physical_address, flags);
     }
 
+    uint64_t lock_flags = spinlock_lock_irqsave(&paging_lock);
     uint64_t *entry = paging_leaf_entry(pml4_virtual(), virtual_address, true);
     if (entry == NULL) {
+        spinlock_unlock_irqrestore(&paging_lock, lock_flags);
         return false;
     }
     if ((*entry & PAGE_PRESENT) != 0) {
+        spinlock_unlock_irqrestore(&paging_lock, lock_flags);
         kpanic("paging: page 0x%llx is already mapped",
                (unsigned long long)virtual_address);
     }
 
     *entry = (physical_address & ENTRY_ADDRESS) | flags | PAGE_PRESENT;
     paging_flush_page(virtual_address);
+    smp_tlb_shootdown();
+    spinlock_unlock_irqrestore(&paging_lock, lock_flags);
     return true;
 }
 
@@ -251,26 +260,34 @@ bool paging_map_range(uint64_t virtual_address, uint64_t physical_address,
 
 bool paging_unmap_page(uint64_t virtual_address)
 {
+    uint64_t lock_flags = spinlock_lock_irqsave(&paging_lock);
     uint64_t *entry = paging_leaf_entry(pml4_virtual(), virtual_address, false);
     if (entry == NULL || (*entry & PAGE_PRESENT) == 0) {
+        spinlock_unlock_irqrestore(&paging_lock, lock_flags);
         return false;
     }
 
     *entry = 0;
     paging_flush_page(virtual_address);
+    smp_tlb_shootdown();
+    spinlock_unlock_irqrestore(&paging_lock, lock_flags);
     return true;
 }
 
 bool paging_protect_page(uint64_t virtual_address, uint64_t flags)
 {
+    uint64_t lock_flags = spinlock_lock_irqsave(&paging_lock);
     uint64_t *entry = paging_leaf_entry(pml4_virtual(), virtual_address, false);
     if (entry == NULL || (*entry & PAGE_PRESENT) == 0) {
+        spinlock_unlock_irqrestore(&paging_lock, lock_flags);
         return false;
     }
 
     uint64_t physical = *entry & ENTRY_ADDRESS;
     *entry = physical | flags | PAGE_PRESENT;
     paging_flush_page(virtual_address);
+    smp_tlb_shootdown();
+    spinlock_unlock_irqrestore(&paging_lock, lock_flags);
     return true;
 }
 
@@ -475,6 +492,7 @@ void paging_init(void)
     if (!paging_unmap_page(guard)) {
         kpanic("paging: failed to unmap kernel stack guard");
     }
+    percpu_unmap_guards();
 
     paging_active = true;
     paging_flush_tlb();

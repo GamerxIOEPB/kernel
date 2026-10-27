@@ -7,6 +7,7 @@
 #   ISO         ISO path (default: $BUILD_DIR/kernel.iso)
 #   TIMEOUT     seconds before the run is killed (default: 180)
 #   OVMF_FD     combined OVMF firmware image for UEFI
+#   SMP_CPUS    application-processor count (default: 4)
 #
 # Exit status: 0 on PASS, 1 on failure, 2 on invalid arguments, 77 if KVM is
 # requested but unavailable.
@@ -25,6 +26,12 @@ build_dir=${BUILD_DIR:-build/selftest}
 iso=${ISO:-$build_dir/kernel.iso}
 timeout_seconds=${TIMEOUT:-180}
 ovmf_fd=${OVMF_FD:-/usr/share/edk2/x64/OVMF.4m.fd}
+smp_cpus=${SMP_CPUS:-4}
+
+if ! [[ "$smp_cpus" =~ ^[1-9][0-9]*$ ]]; then
+    echo "error: SMP_CPUS must be a positive integer" >&2
+    exit 2
+fi
 
 case "$mode" in
     bios|uefi) ;;
@@ -65,7 +72,7 @@ log="$build_dir/logs/${mode}-${accel}${log_suffix}.log"
 qemu_args=(
     -M q35
     -m 512M
-    -smp 1
+    -smp "$smp_cpus"
     -display none
     -monitor none
     -serial stdio
@@ -86,7 +93,7 @@ if [[ "$mode" == "uefi" ]]; then
     qemu_args+=(-drive "if=pflash,format=raw,file=$firmware_copy")
 fi
 
-echo "boot: mode=$mode accel=$accel expect=$expect iso=$iso"
+echo "boot: mode=$mode accel=$accel expect=$expect smp=$smp_cpus iso=$iso"
 set +e
 timeout --foreground "$timeout_seconds" \
     qemu-system-x86_64 "${accel_args[@]}" "${qemu_args[@]}" \

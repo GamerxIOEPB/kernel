@@ -28,10 +28,13 @@ struct timer_info {
 
 bool timer_init(void);
 bool timer_start(void);
+bool timer_start_ap(uint32_t cpu_index);
 void timer_report(void);
 const struct timer_info *timer_get_info(void);
 
 uint64_t timer_ticks(void);
+uint64_t timer_cpu_ticks(uint32_t cpu_index);
+bool timer_cpu_started(uint32_t cpu_index);
 uint64_t clock_monotonic_ns(void);
 
 #endif /* KERNEL_TIMER_H */

@@ -1,60 +1,64 @@
 # Kernel Status
 
-**Stage 1 / milestone M3: COMPLETE**
-**Stage 2: PARTIAL — ACPI, APIC, HPET, IRQ dispatch, and the LAPIC timer are complete; SMP and scheduling are planned**
-**Next: M4 (application processors, IPIs, SMP synchronization, preemptive scheduler): PLANNED**
+**Stage 1 / milestone M4: COMPLETE**
+**Stage 2: COMPLETE — ACPI, APIC, HPET, IRQ dispatch, LAPIC timer, AP startup, IPIs, SMP synchronization, and a preemptive scheduler**
+**Next: Stage 3 (ring 3, syscalls, ELF loader, init process): PLANNED**
 
-Last verified: 2026-10-27 (Asia/Kolkata); the M3 evidence builds are stamped
+Last verified: 2026-10-27 (Asia/Kolkata); the M4 evidence builds are stamped
 2026-10-27 in UTC.
 
 This is a living status document. A feature is listed as **complete** only
 when it is implemented in this tree and has executable evidence. A successful
 compile, a code review, or a roadmap entry is never sufficient. Items that are
 implemented only in part, or tested only in a narrower configuration, are
-listed under [Partial / limited](#partial--limited). Stage 2 is only partially
-implemented; Stages 3–11 are plans, not implemented features.
+listed under [Partial / limited](#partial--limited). Stage 2 is complete as of
+M4; Stages 3–11 are plans, not implemented features.
 
 ## Current snapshot
 
 | Item | Value |
 | --- | --- |
-| Architecture | x86-64, 4-level paging; bootstrap processor only; xAPIC with one I/O APIC |
-| Bootloader | Limine 12.9.4, Limine boot protocol base revision 6 |
+| Architecture | x86-64, 4-level paging; 4 CPUs tested, 8-CPU static limit; xAPIC with one I/O APIC |
+| Bootloader | Limine 12.9.4, Limine boot protocol base revision 6, Limine MP request with x2APIC disabled |
 | Firmware | x86 BIOS and UEFI64 |
-| CPU mode | Long mode, ring 0 only; interrupts enabled only for the LAPIC timer in the timer tests and the release idle loop |
+| CPU mode | Long mode, ring 0 only; no user mode. Interrupts are enabled for the LAPIC timer, IPIs, and the scheduler |
 | ACPI | RSDP/RSDT/XSDT/FADT/MADT/HPET validated through the HHDM; tables below 4 GiB |
 | MMIO | Fixed three-page window at `0xffffe00000000000` for LAPIC, I/O APIC, and HPET, mapped PCD/PWT/NX/global |
-| Interrupts | LAPIC enabled; 100 Hz LAPIC timer is the only enabled source; legacy PIC and every I/O APIC redirection masked |
-| Clock | Monotonic 10 ms tick counter from the LAPIC timer; HPET initialized but not used as the clock source |
+| SMP | Limine MP startup; per-CPU state via `%gs:0`; per-CPU GDT/TSS/IST/boot/idle stacks; 4/4 APs online |
+| IPIs | Reschedule `0xE0`, TLB `0xE1`, call `0xE2`, ping `0xE3`; ICR serialized by a spinlock |
+| Synchronization | Interrupt-safe spinlocks, atomics, TLB shootdown on page map/unmap/protect |
+| Scheduler | Per-CPU run queues, pinned threads, round-robin quantum of 2 ticks, IRQ-exit preemption, idle/boot/worker threads |
+| Interrupts | LAPIC enabled; per-CPU 100 Hz LAPIC timer; all IPI vectors; legacy PIC and every I/O APIC redirection masked |
+| Clock | Monotonic 10 ms BSP tick counter for the global clock; per-CPU timer ticks used as scheduler statistics |
 | Physical memory | 4 GiB allocator window, 4 KiB frames, 128 KiB used + 128 KiB allocated bitmaps |
 | Page tables | Kernel-owned PML4; HHDM `0..4 GiB` as 2 MiB RW/NX pages; W^X kernel image; fixed MMIO window |
 | Heap and slab | 8 MiB first-fit heap at `0xffffc00000000000`; page-backed slab caches |
-| Self-test build | `m3-dev`, `2026-10-27T10:17:48Z` |
-| Self-test kernel | `build/selftest/kernel.elf`, 990,960 bytes |
-| Self-test ISO | `build/selftest/kernel.iso`, 5,306,368 bytes |
-| Panic-test build | `m3-dev`, `2026-10-27T10:21:28Z` |
-| Panic-test kernel | `build/panic-test/kernel.elf`, 991,096 bytes |
-| Panic-test ISO | `build/panic-test/kernel.iso`, 5,306,368 bytes |
-| Release/idle build | `m3-dev`, `2026-10-27T10:21:38Z` |
-| Release/idle kernel | `build/release/kernel.elf`, 807,480 bytes |
-| Release/idle ISO | `build/release/kernel.iso`, 5,124,096 bytes |
-| In-kernel tests | 57 (13 M0 + 15 M1 + 19 M2 + 10 M3) |
-| Runtime symbols | 625 in self-test/panic builds; 546 in release builds |
+| Self-test build | `m4-dev`, `2026-10-27T11:51:31Z` |
+| Self-test kernel | `build/selftest/kernel.elf`, 2,881,784 bytes |
+| Self-test ISO | `build/selftest/kernel.iso`, 7,198,720 bytes |
+| Panic-test build | `m4-dev`, `2026-10-27T11:52:54Z` |
+| Panic-test kernel | `build/panic-test/kernel.elf`, 2,886,016 bytes |
+| Panic-test ISO | `build/panic-test/kernel.iso`, 7,202,816 bytes |
+| Release/idle build | `m4-dev`, `2026-10-27T11:53:12Z` |
+| Release/idle kernel | `build/release/kernel.elf`, 2,649,752 bytes |
+| Release/idle ISO | `build/release/kernel.iso`, 6,965,248 bytes |
+| In-kernel tests | 67 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4) |
+| Runtime symbols | 749 in self-test/panic builds; 638 in release builds |
 
 The self-test ELF and ISO hashes for the recorded matrix are:
 
 ```text
-ELF  d91a8153a8b433abeefef633ebdcd9f61c3565a9d39e5d13c6fecbd209302272
-ISO  b02dc2f16f036d64a76d5003e9ae8289eb666e35ca66069b26cc1585be21cbad
+ELF  611944ed7d315bf5c8968d6902f2cbe0c5f6e191cb7a708729e1aab3a2f05c51
+ISO  021795e3d23850357c2257715b43f34a12a14bcfb39ed0f28a004da20074f061
 ```
 
 The recorded deliberate panic build is
-`33b8793980c5dbe07939660e55c5f96047de0ffb964796bd9414548c0063f8cc`
-(ELF) and `f79c4345bd490fa5bb72999f596c0c7b243eb7f8995f12a1aa9281470e16dfc5`
+`8bed7de58b2f88161bb6edd46eb4ec75326f2f37eedfe02b1ef71dbb7a568a05`
+(ELF) and `5acb0ef04b173dbbe0502774de2826979cf15892fde4bd31456d3eda5d85fd57`
 (ISO). The release/idle build is
-`dfe9a19b3a9989df602803e1c04caa108ae5128a954846d3e4c158bd4fea3260`
-(ELF) and `9a2835fbbf1ba8a71ad879dbc6a1ea503062a7bb897553f452424c9b392b601b`
-(ISO). See [`docs/evidence/stage1/m3-environment.txt`](docs/evidence/stage1/m3-environment.txt)
+`352675850f2baa58d01bcf91e4107bb61be7f4ab362fdb6d4ab5d27d1ad5f070`
+(ELF) and `c9e0ba06ab4e1f4aae40c7d14f790971f3a6def5881230b5c82d6b9d0eb12e70`
+(ISO). See [`docs/evidence/stage1/m4-environment.txt`](docs/evidence/stage1/m4-environment.txt)
 for sizes, section layout, log hashes, toolchain details, and the full capture
 procedure.
 
@@ -71,29 +75,50 @@ requires exit 35 and the structured panic markers.
 
 | Firmware | Acceleration | Result | Evidence |
 | --- | --- | --- | --- |
-| BIOS | QEMU TCG | **PASS**, 57/57 | [`m3-bios-tcg.log`](docs/evidence/stage1/m3-bios-tcg.log) |
-| UEFI64 | QEMU TCG | **PASS**, 57/57 | [`m3-uefi-tcg.log`](docs/evidence/stage1/m3-uefi-tcg.log) |
-| BIOS | QEMU KVM | **PASS**, 57/57 | [`m3-bios-kvm.log`](docs/evidence/stage1/m3-bios-kvm.log) |
-| UEFI64 | QEMU KVM | **PASS**, 57/57 | [`m3-uefi-kvm.log`](docs/evidence/stage1/m3-uefi-kvm.log) |
-| BIOS | QEMU TCG | **PANIC PASS**, deliberate `#PF`, exit 35 | [`m3-panic-bios-tcg.log`](docs/evidence/stage1/m3-panic-bios-tcg.log) |
-| BIOS | QEMU TCG | **IDLE**, release build, timer running, timeout 124 expected | [`m3-release-idle.log`](docs/evidence/stage1/m3-release-idle.log) |
+| BIOS | QEMU TCG | **PASS**, 67/67 | [`m4-bios-tcg.log`](docs/evidence/stage1/m4-bios-tcg.log) |
+| UEFI64 | QEMU TCG | **PASS**, 67/67 | [`m4-uefi-tcg.log`](docs/evidence/stage1/m4-uefi-tcg.log) |
+| BIOS | QEMU KVM | **PASS**, 67/67 | [`m4-bios-kvm.log`](docs/evidence/stage1/m4-bios-kvm.log) |
+| UEFI64 | QEMU KVM | **PASS**, 67/67 | [`m4-uefi-kvm.log`](docs/evidence/stage1/m4-uefi-kvm.log) |
+| BIOS | QEMU TCG | **PANIC PASS**, deliberate `#PF`, exit 35 | [`m4-panic-bios-tcg.log`](docs/evidence/stage1/m4-panic-bios-tcg.log) |
+| BIOS | QEMU TCG | **IDLE**, release build, SMP scheduler active, timeout 124 expected | [`m4-release-idle.log`](docs/evidence/stage1/m4-release-idle.log) |
 
-All four normal logs contain `M3 build m3-dev (2026-10-27T10:17:48Z)` and
-`[TEST] summary: 57 passed, 0 failed`. The UEFI logs prefix the banner with
-ANSI positioning escapes from Limine/OVMF, but the build marker and summary are
+All four normal logs contain `M4 build m4-dev (2026-10-27T11:51:31Z)` and
+`[TEST] summary: 67 passed, 0 failed`. Every boot used QEMU `-smp 4`, and each
+log reports `smp: detected=4 online=4` and
+`sched: scheduler active on 4 CPUs`. The UEFI logs prefix the banner with ANSI
+positioning escapes from Limine/OVMF, but the build marker and summary are
 present. The supplementary framebuffer image is
-[`m3-framebuffer.png`](docs/evidence/stage1/m3-framebuffer.png), captured from
-the release build at 1280×800 through QEMU's QMP `screendump` command. The
-framebuffer gate itself is satisfied independently by the in-kernel
+[`m4-framebuffer.png`](docs/evidence/stage1/m4-framebuffer.png), captured from
+the release build at 1280×800 with `-smp 4` through QEMU's QMP `screendump`
+command; its serial capture is
+[`m4-framebuffer-serial.log`](docs/evidence/stage1/m4-framebuffer-serial.log).
+The framebuffer gate itself is satisfied independently by the in-kernel
 `fb.pixels` and `fb.console` readback tests.
 
-The M2 evidence remains unchanged and still records 47/47 in all four
-configurations from build `m2-dev (2026-10-27T09:22:32Z)`; see
-[`docs/evidence/stage1/README.md`](docs/evidence/stage1/README.md). M1 remains
-28/28 in its original logs and M0 remains 13/13. None of the historical
-matrices is rewritten by M3.
+The M3 evidence remains unchanged and still records 57/57 in all four
+configurations from build `m3-dev (2026-10-27T10:17:48Z)`; the M2 matrix remains
+47/47, M1 28/28, and M0 13/13. None of the historical matrices is rewritten by
+M4; see [`docs/evidence/stage1/README.md`](docs/evidence/stage1/README.md).
 
-### M3 gate
+### M4 gate
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Limine MP response and all APs online | **PASS** | `smp.online`; 4/4 CPUs online, BSP index 0, MP records detached after startup, x2APIC off |
+| Per-CPU state and `%gs` self pointer | **PASS** | `smp.online`; every `percpu` self pointer matches its index, LAPIC IDs agree, per-CPU stacks are installed |
+| IPI ping delivery | **PASS** | `smp.ping`; per-target IPI counts and delivered acknowledgements advance by exactly one |
+| Synchronous cross-CPU calls | **PASS** | `smp.call`; a call runs on each target with that CPU's `percpu` pointer, invalid CPU indexes fail |
+| Asynchronous call plus wait | **PASS** | `smp.call`; `smp_call_async` followed by `smp_call_wait` executes on the target CPU |
+| TLB shootdown on remote CPUs | **PASS** | `smp.tlb`; remote reads observe remapped page contents after map/unmap, proving the shootdown completed |
+| Per-CPU timer startup | **PASS** | `sched.init`, `sched.ticks`; every CPU reports its timer started and advances both timer and scheduler ticks |
+| Scheduler startup on every CPU | **PASS** | `sched.init`; every CPU has an enabled current thread, BSP adopts its boot context, APs park theirs and enter the scheduler |
+| Pinned thread execution and completion | **PASS** | `sched.thread`, `sched.cross_cpu`; worker threads run on the requested CPU and their counters reach the expected totals |
+| Preemption at IRQ exit | **PASS** | `sched.preempt`; two CPU-bound threads both run and the kernel records additional preemptions/switches while round-robin quantum 2 is active |
+| SMP spinlock stress | **PASS** | `sched.spinlock`; four CPUs perform 2,000 locked increments each with no lost updates |
+| Release build reaches SMP idle | **PASS** | [`m4-release-idle.log`](docs/evidence/stage1/m4-release-idle.log); `M4 boot complete; SMP scheduler active on 4 CPUs, idling`, expected timeout 124 |
+| Deliberate panic after all tests | **PASS** | [`m4-panic-bios-tcg.log`](docs/evidence/stage1/m4-panic-bios-tcg.log); all 67 tests pass, real `#PF`, resolved trace, exit 35 |
+
+### M3 gate (retained)
 
 | Gate item | Result | Evidence |
 | --- | --- | --- |
@@ -122,10 +147,15 @@ matrices is rewritten by M3.
 
 The reclaim test is deliberate about ordering: `pmm_reclaim_bootloader()` runs
 before `kernel_selftests_run()`, so every M2 test executes with the
-bootloader ranges already released. M3 inserts ACPI/APIC/MMIO/timer
+bootloader ranges already released. M3 inserted ACPI/APIC/MMIO/timer
 initialization ahead of reclamation; those paths allocate page-table frames,
-so the first reclaimed frames remain `0x1000` (BIOS) and `0x87000` (UEFI), and
-`pmm.reclaim` passes in all four M3 logs. The test then reads `boot_memmap()`,
+so M3's first reclaimed frames were `0x1000` (BIOS) and `0x87000` (UEFI), and
+`pmm.reclaim` passed in all four M3 logs. M4 additionally starts every AP from
+the Limine MP response before reclamation. Limine's MP trampoline adds
+reclaimable low memory under UEFI, so the first reclaimed frame is now
+`0x1000` in every M4 configuration. The contract is unchanged and passes:
+the first reclaimed frame is free, outside the kernel image, and writable
+through the HHDM. The test then reads `boot_memmap()`,
 `boot_framebuffer()`, and `boot_cmdline()` again, proving those accessors
 resolve to kernel copies rather than reclaimed Limine memory.
 
@@ -159,10 +189,10 @@ M0 remains complete and its original logs are retained unchanged. It provides:
   entering C.
 - Nine Limine request structures (bootloader, firmware, command line, HHDM,
   paging mode, memory map, executable address, RSDP, TSC frequency) plus the
-  base-revision marker. M1 adds the framebuffer request, bringing the current
-  tree to ten.
+  base-revision marker. M1 adds the framebuffer request and M4 adds the MP
+  request, bringing the current tree to eleven.
 - Boot validation and reporting for loader/version, firmware, command line
-  (`m3` in the current tree; the historical M0 logs recorded their own value),
+  (`m4` in the current tree; the historical M0 logs recorded their own value),
   HHDM, kernel physical/virtual addresses, paging mode, TSC frequency,
   physical memory map, and RSDP checksums.
 - COM1 serial output at 115200 8N1 with polling transmit and a custom
@@ -177,7 +207,7 @@ M0 evidence (unchanged): [`bios-tcg.log`](docs/evidence/stage1/bios-tcg.log),
 [`uefi-tcg.log`](docs/evidence/stage1/uefi-tcg.log),
 [`bios-kvm.log`](docs/evidence/stage1/bios-kvm.log),
 [`uefi-kvm.log`](docs/evidence/stage1/uefi-kvm.log). M0 was 13/13 in each
-configuration; the current 57-test matrix is in the table above. The M0
+configuration; the current 67-test matrix is in the table above. The M0
 failure-injection logs and release-idle log are also preserved in the evidence
 directory.
 
@@ -209,11 +239,14 @@ copy helpers rather than raw dereferences.
 
 #### GDT, TSS, and IST stacks
 
-- Seven GDT entries: null, kernel code (`0x08`), kernel data (`0x10`), user
-  data (`0x18`), user code (`0x20`), and a two-slot 64-bit TSS descriptor at
-  selector `0x28`.
+- Seven GDT entries per CPU: null, kernel code (`0x08`), kernel data (`0x10`),
+  user data (`0x18`), user code (`0x20`), and a two-slot 64-bit TSS descriptor
+  at selector `0x28`. M1–M3 install one GDT on the BSP; M4 installs a
+  per-CPU GDT/TSS/IST set (see the M4 section).
 - A 104-byte TSS with `rsp0` pointing at the main kernel stack top and IST1,
-  IST2, and IST3 pointing at separate 16 KiB stacks in `.bss`.
+  IST2, and IST3 pointing at separate 16 KiB stacks in `.bss`. In M4 these
+  become per-CPU TSS images and per-CPU IST stacks; `rsp0` still points at the
+  per-CPU boot stack and remains unused until ring 3 exists.
 - `lgdt`, a far return to reload CS, reload of DS/ES/FS/GS/SS, and `ltr`.
 - `KASSERT` checks after installation for CS, SS, and the task register.
 - `arch.gdt` validates the SGDT pointer, descriptor configuration bits,
@@ -298,8 +331,9 @@ exercised by a privilege transition.
   self-test link, first-pass and final addresses for `__kernel_start`, `_start`,
   `kmain`, `__ksymtab_start`, and `__kernel_end` match exactly. M2's larger
   image used a `.ksymtab` at `0xffffffff8007c000` and 575 runtime symbols; M3
-  uses `0xffffffff80083000` and 625 symbols, and the exact current layout is in
-  the M3 environment record.
+  used `0xffffffff80083000` and 625; M4 uses `0xffffffff80232000` and 749
+  symbols in self-test/panic links. The exact current layout is in the M4
+  environment record.
 - `debug.symbols` checks symbol count, lookup of `kmain` and `_start`, exact
   symbol addresses/offsets, and formatted output.
 
@@ -355,9 +389,9 @@ exercised by a privilege transition.
 | 27 | `fb.pixels` | Framebuffer rectangle fill and pixel readback |
 | 28 | `fb.console` | Glyph cell contains both foreground and background ink |
 
-The 13 M0 tests are unchanged in intent; `boot.cmdline` now expects the M3
-command line `m3`. See [`docs/TESTING.md`](docs/TESTING.md) for the complete
-57-test inventory and assertions.
+The 13 M0 tests are unchanged in intent; `boot.cmdline` now expects the M4
+command line `m4`. See [`docs/TESTING.md`](docs/TESTING.md) for the complete
+67-test inventory and assertions.
 
 ### M2: physical memory, page tables, heap, and slab
 
@@ -575,16 +609,20 @@ initialization before reclamation; see the M3 integration note below.
   dispatched/handled/unhandled/EOI/spurious counters. Vectors 32–254 are
   registrable; NULL handlers, out-of-range vectors, and duplicate
   registrations are rejected, and unregister requires the exact registered
-  handler.
+  handler. M4 installs and clears handlers with compare-exchange atomics so
+  IPI registration and dispatch are safe with multiple CPUs online.
 - `exception_dispatch()` routes every vector ≥ 32 to `irq_dispatch()` instead
   of the exception/panic path. The spurious vector `0xFF` increments the
   spurious counter and returns without EOI. A registered handler increments
-  handled and runs; an unregistered vector increments unhandled. Every
-  non-spurious dispatch sends a LAPIC EOI and increments the EOI counter.
+  handled and runs; an unregistered vector increments unhandled. M4 sends the
+  LAPIC EOI and increments the EOI counter before invoking the handler, so a
+  handler that context-switches cannot leave the vector in service on the old
+  thread's stack.
 - IDT gates are interrupt gates, so IF is clear during dispatch and handlers do
   not nest. Handlers receive the vector and saved frame. There is no deferred
   bottom half, IRQ threading, per-vector affinity, or dynamic vector
-  allocation.
+  allocation. M4 uses the same path for IPIs and the timer, and only asks the
+  scheduler to preempt at IRQ exit.
 
 #### Timer and monotonic clock
 
@@ -598,17 +636,21 @@ initialization before reclamation; see the M3 integration note below.
   at the computed count. Accepted frequencies are 100 kHz–1 GHz; zero counts,
   overflow, and out-of-range results fail initialization.
 - `timer_start()` unmasks the LVT timer in periodic mode and starts the 100 Hz
-  (10 ms) tick. The release build starts it, enables interrupts, prints
-  `M3 boot complete; APIC timer clock running, idling`, and idles. The
-  self-test build enables interrupts only inside the timer tests and disables
-  them again before returning.
-- `timer_ticks()` is a 64-bit count of 10 ms periods; `clock_monotonic_ns()`
-  returns `ticks * 10,000,000`. There is no wall clock, TSC clocksource,
-  one-shot/deadline mode, NTP-style adjustment, high-resolution timer, or
-  per-CPU timer. The HPET counter is not read by the clock.
+  (10 ms) tick. M4 starts a timer on every CPU through `timer_start_ap()`:
+  each CPU keeps its own `timer_ticks`, and the BSP's per-CPU count also
+  advances the global monotonic tick. The release build starts all CPUs,
+  enables interrupts, prints
+  `M4 boot complete; SMP scheduler active on 4 CPUs, idling`, and idles. The
+  self-test build starts the BSP timer for the timer tests and the full
+  per-CPU timer set during scheduler tests.
+- `timer_ticks()` returns the calling CPU's 64-bit count of 10 ms periods;
+  `timer_cpu_ticks(cpu)` reads another CPU's count; `clock_monotonic_ns()`
+  returns the BSP `tick_count * 10,000,000`. There is no wall clock, TSC
+  clocksource, one-shot/deadline mode, NTP-style adjustment, high-resolution
+  timer, or deadline scheduling. The HPET counter is not read by the clock.
 - The legacy PIC remains remapped and fully masked (`0xFFFF`), the LAPIC timer
-  is the only enabled interrupt source, and all I/O APIC redirections stay
-  masked.
+  and IPI vectors are the only enabled interrupt sources, and all I/O APIC
+  redirections stay masked.
 
 #### Integration
 
@@ -638,25 +680,178 @@ bootloader memory has been released.
 | 56 | `timer.interrupts` | Timer starts; enabling interrupts delivers at least 10 ticks/dispatches/EOIs; handled and EOI deltas match dispatch; unhandled and spurious do not change; monotonic time advances by at least 100 ms; elapsed TSC is within 2× of the tick-derived expectation; ISR bit clears and current count stays within the period |
 | 57 | `timer.monotonic` | Timer is started and at least 10 ticks have elapsed; `clock_monotonic_ns()` equals `ticks * 10 ms`; after waiting for two more ticks, ticks and monotonic time advance and dispatch/EOI counts remain equal |
 
+### M4: application processors, IPIs, SMP synchronization, and scheduler
+
+#### MP startup and per-CPU state
+
+- `kernel/boot.c` requests and snapshots the Limine MP response with x2APIC
+  disabled. The snapshot records the CPU count, BSP index, per-CPU LAPIC IDs,
+  and whether the bootloader marked x2APIC enabled. `boot_mp_detach()` releases
+  the live Limine pointers after every AP has switched to kernel-owned state.
+- `kernel/smp.c:smp_init()` requires an available MP response, a CPU count of
+  1–8 (`KERNEL_MAX_CPUS`), a BSP index inside that set, and a BSP LAPIC ID that
+  matches the one already detected through the local APIC. It rejects a
+  per-CPU layout that disagrees with the MP response.
+- Each AP receives a small `struct ap_bootstrap` containing the top of its
+  kernel stack, the kernel PML4 physical address, its CPU index, and its LAPIC
+  ID. Limine's MP trampoline jumps to `ap_entry`, which loads the kernel CR3 and
+  stack, calls `ap_main`, and never returns to the bootloader.
+- `ap_main` installs per-CPU state, a per-CPU GDT/TSS/IST set, the shared IDT,
+  the CPU control settings, and its local APIC. It restores the per-CPU GS base
+  after the GDT reload, marks the CPU online, and parks with interrupts enabled
+  and `hlt` until `smp_scheduler_ready` is published. It then calls
+  `sched_ap_enter()`. AP startup has a 5-second TSC deadline; failure to bring
+  every CPU online fails `smp_init()`.
+- `struct percpu` is a static, page-aligned array of eight entries. The first
+  member is the self pointer, and `%gs:0` always resolves to the current entry.
+  Each entry holds the CPU index, LAPIC ID/version, online/timer flags, kernel
+  stack top, exception nesting depth, timer and IPI counters, GDT entries and
+  pointer, TSS, and dedicated boot (32 KiB), idle (32 KiB), double-fault, NMI,
+  and machine-check (16 KiB each) stacks. Every stack has its own unmapped
+  4 KiB guard page.
+- The MP request and AP startup run before `pmm_reclaim_bootloader()`. APs
+  allocate no PMM frames; `boot_mp_detach()` runs before reclamation, so no AP
+  retains a pointer into bootloader memory. `ap_entry` and the AP scheduler
+  entry are part of this tree, not copied bootloader code.
+
+#### IPIs and TLB shootdown
+
+- Four fixed IPI vectors are registered through the normal IRQ registry:
+  reschedule `0xE0`, TLB `0xE1`, call `0xE2`, and ping `0xE3`. The ICR is a
+  single per-CPU register pair, so `apic_send_ipi()` and
+  `apic_send_ipi_all_but_self()` serialize programming it with the `ipi_lock`
+  spinlock and interrupt disabling, then wait for delivery.
+- Ping increments the target's per-CPU `ipi_count`. Reschedule sets the
+  target's `need_resched` flag. The TLB handler flushes the local TLB and
+  increments a global acknowledgement counter. The call handler executes the
+  function stored in that target's single call slot in interrupt context, then
+  publishes completion and clears the slot.
+- `smp_call_async()` accepts one outstanding request per target CPU and rejects
+  a second request rather than queueing it. `smp_call_wait()` waits up to five
+  seconds for the completion flag; `smp_call_on_cpu()` is asynchronous call
+  plus wait, with direct execution when the target is the current CPU.
+- `smp_tlb_shootdown()` broadcasts to all other online CPUs and waits for
+  `online - 1` acknowledgements under a five-second deadline, panicking on
+  timeout or IPI failure. `paging_map_page()`, `paging_unmap_page()`, and
+  `paging_protect_page()` flush the local TLB and then invoke the shootdown, so
+  remote CPUs cannot retain a stale translation after a remap. The M4 test
+  proves this by remapping one virtual address to a different frame and
+  reading it from every CPU.
+
+#### Synchronization primitives
+
+- `include/kernel/spinlock.h` provides an atomic-exchange spinlock with relaxed
+  polling and `pause`, release-store unlock, and `irqsave`/`irqrestore`
+  variants. `include/kernel/atomic.h` wraps the compiler atomics used by the
+  scheduler, SMP, IRQ registry, timers, and tests.
+- The IRQ registry installs and clears handlers with compare-exchange, so IPI
+  registration and dispatch are safe while other CPUs run. The scheduler,
+  console, IPI send path, and TLB shootdown use their own locks.
+- The M4 stress test runs four pinned threads, one per CPU, each performing
+  2,000 locked increments; the final counter is exactly 8,000, so no update is
+  lost in the recorded matrix.
+- These locks are not ticket locks and provide no fairness, priority
+  inheritance, or lockdep instrumentation. The heap, PMM, and slab allocators do
+  not take locks and are not safe for concurrent allocation; the scheduler
+  preempts only at IRQ exit, and no test allocates from two CPUs at once.
+
+#### Scheduler
+
+- `kernel/sched.c` implements per-CPU run queues over a fixed table of 32
+  threads (`SCHED_MAX_THREADS`). Each CPU has one idle thread, adopted boot
+  threads, and test/worker threads pinned at creation to one CPU.
+- Each non-idle thread has a static 16 KiB stack with an unmapped guard page.
+  Idle threads use the per-CPU idle stack; boot threads adopt the stack they
+  are already executing on. The BSP boot context is adopted in place with
+  `rsp = 0`; AP boot contexts are parked and never resumed after switching to
+  idle or a queued thread.
+- Scheduling is round-robin with `SCHED_QUANTUM_TICKS = 2`. A per-CPU timer
+  tick decrements the running thread's quantum and sets `need_resched` only
+  when another thread is queued. A reschedule IPI sets the same flag.
+- Preemption happens only at IRQ exit. The timer and IPI handlers send EOI
+  before invoking handlers and only record a request; `exception_dispatch()`
+  decrements the per-CPU exception depth, then `sched_irq_exit()` runs
+  `sched_schedule(true)`. Interrupts stay disabled through the stack switch
+  and are restored from the flags saved by the resuming thread. This avoids
+  switching away with the interrupt frame still live on the old stack.
+- `sched_yield()` requeues the current thread and schedules; `sched_exit()`
+  marks the thread finished and schedules away; `sched_enter_idle()` blocks the
+  current non-idle thread and enters the per-CPU idle loop, which enables
+  interrupts and halts.
+- The release path calls `sched_init()`, adopts the BSP boot context in
+  `sched_start()`, starts the BSP timer, publishes `smp_scheduler_ready`, sends
+  reschedule IPIs to the APs, and waits up to five seconds for every online CPU
+  to report an enabled scheduler. Each AP starts its own timer, parks its boot
+  context, and enters the scheduler. The self-test path does the same from
+  `sched.init`, after which the M4 tests create and wait for threads.
+- There is no load balancing, CPU affinity change after creation, priority or
+  deadline scheduling, sleep/wakeup queue, blocking wait with a timeout,
+  accounting beyond counters, or migration of runnable threads. A thread can
+  wait by spinning with interrupts enabled (as the tests do), not by sleeping.
+
+#### Integration
+
+The M4 boot order is: boot snapshot, symbol validation, CPU controls,
+GDT/TSS/IDT/PIC, PMM, page tables and CR3 switch, heap, framebuffer console,
+boot report, `irq_init`, ACPI discovery, APIC/HPET initialization, timer
+calibration, `smp_init` and AP startup, bootloader reclamation, then self-tests
+or scheduler start and idle. AP startup precedes reclamation because the
+Limine MP trampoline and per-CPU initialization must complete while the MP
+response is live; `boot_mp_detach()` drops those pointers before the PMM frees
+bootloader ranges. Since Limine's MP trampoline adds reclaimable low memory
+under UEFI, the first reclaimed frame is `0x1000` in every recorded M4
+configuration, including UEFI, rather than M3's `0x87000`. The general
+`pmm.reclaim` contract still passes: the first reclaimed frame is free,
+outside the kernel image, and writable through the HHDM.
+
+In the self-test build, the APs are parked with their timers masked while the
+M0–M3 tests run. `sched.init` then starts the per-CPU timers and scheduler on
+all four CPUs; the remaining scheduler tests run with SMP active and APs
+idling or executing pinned worker threads. The release build never runs the
+tests: it starts the scheduler on every CPU and idles with the LAPIC timer
+running.
+
+### M4 test inventory
+
+| # | Test | What it establishes |
+| ---: | --- | --- |
+| 58 | `smp.online` | MP response is available and x2APIC is off; CPU count is 1–8 with a valid BSP index; `smp_cpu_count()`/`smp_online_count()` equal the MP count; the BSP's `percpu` is current and every CPU has a matching self pointer, index, and LAPIC ID; every CPU is online; the BSP timer is running and AP timers are still masked; a cross-CPU call records each CPU's own `percpu`; invalid CPU indexes fail |
+| 59 | `smp.ping` | A ping IPI to every online CPU increments that CPU's delivery count by exactly one, including the local CPU path |
+| 60 | `smp.call` | Synchronous calls execute on every CPU with the correct per-CPU pointer; an asynchronous call plus `smp_call_wait()` executes on a remote CPU and increments its counter a second time |
+| 61 | `smp.tlb` | A page mapped with magic A is observed as A on every CPU; after unmap and remap to a different frame with magic B, every CPU observes B, proving the all-but-self TLB shootdown invalidated stale translations; the final unmap leaves the address unmapped and frames are freed |
+| 62 | `sched.init` | `sched_init()`, BSP adoption, per-CPU start, and AP scheduler entry succeed; every CPU reports enabled with a current thread and a nonempty name; every CPU reports its timer started; the switch counter does not go backwards |
+| 63 | `sched.thread` | A 5,000-iteration worker created on the BSP starts, runs to completion entirely on the BSP, increments its counter exactly 5,000 times, and reports finished |
+| 64 | `sched.cross_cpu` | One 10,000-iteration worker per AP is created pinned to that AP; each starts, reports the expected CPU, increments its own counter exactly 10,000 times, and finishes |
+| 65 | `sched.preempt` | Two CPU-bound threads created on the BSP both make progress while interrupts are enabled; the scheduler records additional preemptions and switches under the two-tick round-robin quantum; both finish |
+| 66 | `sched.spinlock` | One 2,000-iteration locked-increment thread per CPU runs concurrently; the shared counter ends at exactly `cpus * 2,000` with no lost updates; all threads finish |
+| 67 | `sched.ticks` | With interrupts enabled, every CPU's per-CPU timer count and scheduler tick count advance by at least two within the test deadline, proving per-CPU timer delivery and scheduler accounting on all four CPUs |
+
 ## Partial / limited
 
 These items are real code but are deliberately not claimed as complete
 features:
 
-- **Interrupts:** the LAPIC and one I/O APIC are initialized, and the LAPIC
-  timer interrupts at 100 Hz. The legacy PIC remains fully masked and every
+- **Interrupts:** the LAPIC and one I/O APIC are initialized, and every CPU
+  runs a 100 Hz LAPIC timer. The legacy PIC remains fully masked and every
   I/O APIC redirection remains masked, so there are no device interrupts, MSI/
   MSI-X, interrupt routing, affinity, or bottom halves. IDT gates are
-  interrupt gates, so handlers do not nest. The heap, PMM, slab, console, and
-  IRQ registry are not interrupt-safe; interrupts are enabled only in the
-  timer tests and the release idle loop. There is no spinlock or deferred-work
-  mechanism.
-- **SMP:** M3 runs on one bootstrap processor only. There is no AP trampoline,
-  per-CPU state, IPI, TLB shootdown, or cross-CPU synchronization. MADT LAPIC
-  records for other processors may be parsed but are not started or used.
-- **Processes and user mode:** no ring 3, syscall entry, scheduler, process
-  table, address-space switch, or ELF loader. The user GDT entries are
-  reserved for a later stage and are not exercised.
+  interrupt gates, so handlers do not nest. Console output is serialized by a
+  global spinlock, but the heap, PMM, slab, and most other subsystems are not
+  interrupt-safe or thread-safe; no interrupt handler allocates, and the
+  scheduler performs no allocation after boot. There is no deferred-work or
+  IRQ-thread mechanism.
+- **SMP:** application-processor startup, per-CPU state, IPIs, TLB shootdown,
+  and cross-CPU calls are implemented and tested with four CPUs. The static
+  limit is eight CPUs (`KERNEL_MAX_CPUS`), only four have been exercised, and
+  x2APIC is deliberately unsupported: firmware that leaves it enabled makes
+  APIC initialization fail. There is one outstanding `smp_call_async()` per
+  target CPU; a second request is rejected rather than queued. TLB shootdowns
+  are synchronous and wait for every online peer before returning.
+- **Processes and user mode:** no ring 3, syscall entry, process table,
+  address-space switch, or ELF loader. The scheduler manages kernel threads
+  only; there is no user/kernel boundary and no user pointer to validate. The
+  user GDT entries and TSS `rsp0` are reserved for a later stage and are not
+  exercised by a privilege transition.
 - **Memory management:** the PMM manages only physical memory below 4 GiB
   with 4 KiB frames, fixed 128 KiB bitmaps, and a linear first-fit scan. There
   is no NUMA, memory hotplug, or frame-count scaling beyond the static bitmap.
@@ -668,15 +863,25 @@ features:
   address-space switching, PCID/INVPCID use, KPTI, 5-level paging, demand
   paging, COW, file-backed mappings, swap, or page-table-frame reclamation.
   Unmapping a leaf does not free its intermediate tables. W^X/NX is enforced
-  for the kernel image; user mappings do not exist. Guard pages exist only for
-  the main kernel stack and the heap; the IST stacks have none.
+  for the kernel image; user mappings do not exist. Guard pages exist for the
+  main kernel stack, each per-CPU boot/idle/IST stack, each scheduler thread
+  stack, and both sides of the heap.
 - **Allocators:** the heap is a fixed 8 MiB first-fit free list that never
-  grows and is not thread-safe. The kernel is single-CPU, but interrupts can
-  be enabled in the timer tests and the release idle loop; no interrupt
-  handler allocates. The slab cache supports objects up to 2 KiB and
-  page-aligned slab pages only; it has no constructors/destructors or reclaim
-  path. Allocation failure returns `NULL` and records diagnostics; it does not
-  recover memory from anywhere.
+  grows and has no lock. The PMM and slab caches likewise have no concurrency
+  control, so they are safe only on one CPU at a time. Boot-time initialization
+  and the tests allocate from the BSP; the scheduler does not allocate after
+  startup, and no interrupt handler allocates. The slab cache supports objects
+  up to 2 KiB and page-aligned slab pages only; it has no
+  constructors/destructors or reclaim path. Allocation failure returns `NULL`
+  and records diagnostics; it does not recover memory from anywhere.
+- **Scheduler:** kernel threads only, at most 32, pinned to the CPU chosen at
+  creation, with static 16 KiB stacks and a two-tick round-robin quantum.
+  Preemption occurs only at IRQ exit. There is no load balancing, migration,
+  priority/deadline policy, EEVDF fairness, sleep queue, blocking wait,
+  wakeup, per-thread floating-point state, or address-space context. The idle
+  thread halts with interrupts enabled. The boot threads are adopted in place
+  rather than created with a fresh context, which keeps their original stack
+  and unwind chain.
 - **Boot snapshot:** fixed capacities of 512 memory-map entries and 256-byte
   strings; only the first framebuffer descriptor is copied; EDID and video
   modes are dropped. The RSDP response is copied and M3 parses ACPI tables
@@ -695,19 +900,21 @@ features:
   trace; reads are bounded but not otherwise recoverable.
 - **Framebuffer:** first framebuffer only, RGB memory model only, ASCII
   0x20–0x7E only, no cursor, no double buffering, no dirty-rectangle
-  optimization, and no hardware acceleration. The M3 screenshot was captured
+  optimization, and no hardware acceleration. The M4 screenshot was captured
   under QEMU BIOS/TCG; the pixel-readback tests run in all four matrix
-  configurations.
+  configurations. Serialized console output prevents character interleaving,
+  but AP startup and report ordering can still vary between boots.
 - **Symbols:** static linked symbols only, fixed 64 KiB table, no modules, no
-  dynamic symbol resolution, and 625 versus 546 symbols depending on whether
+  dynamic symbol resolution, and 749 versus 638 symbols depending on whether
   test objects are linked.
 - **Formatter and strings:** the M0 limitations still apply: no floating
   point, `%n`, `*` width/precision, wide characters, or locale; several
   formatter conversion/narrowing paths are implemented but not directly
   tested. `strcpy`, `strlcpy`, and `strchr` are implemented but not directly
   exercised.
-- **Serial:** COM1 polling only, no input, no missing-UART detection, and no
-  locking. Output before `serial_init()` is dropped.
+- **Serial:** COM1 polling only, no input, and no missing-UART detection.
+  Console output is serialized by a global spinlock from M4 onward; panic
+  output bypasses it. Output before `serial_init()` is dropped.
 - **ACPI:** RSDP, RSDT/XSDT, FADT, MADT, and HPET are parsed and validated; at
   most 32 tables (1 MiB each) are retained, with exactly one FADT and MADT and
   at most one HPET. All ACPI tables and all ACPI-described MMIO must be below
@@ -718,28 +925,30 @@ features:
 - **APIC:** xAPIC only. x2APIC is unsupported; firmware that leaves x2APIC
   enabled makes APIC initialization fail rather than misprogram the interrupt
   hardware. Exactly one I/O APIC is required, and a MADT describing additional
-  controllers is rejected. The parser can retain up to eight LAPIC entries but
-  M3 starts and uses only the bootstrap processor.
+  controllers is rejected. The parser can retain up to eight LAPIC entries;
+  M4 starts every CPU in the Limine MP response, up to the eight-CPU limit.
 - **MMIO:** one fixed three-page window at `0xffffe00000000000` for the LAPIC,
   I/O APIC, and HPET. There is no general `ioremap`/`vmalloc`, no per-device
   mapping API, no PAT policy beyond PCD/PWT, and no cache-coherent DMA
   management.
-- **Timer and clock:** one 100 Hz LAPIC periodic timer with 10 ms resolution.
-  There is no one-shot/deadline mode, TSC clocksource, HPET clock source,
-  wall clock/RTC, NTP-style adjustment, high-resolution timer, or per-CPU
-  timer. Monotonic time is `ticks * 10 ms`; the HPET is initialized but not
-  read as a clocksource.
+- **Timer and clock:** one 100 Hz LAPIC periodic timer per CPU with 10 ms
+  resolution. There is no one-shot/deadline mode, TSC clocksource, HPET clock
+  source, wall clock/RTC, NTP-style adjustment, high-resolution timer, or
+  deadline scheduling. Each CPU keeps its own timer tick count for scheduler
+  statistics; the global monotonic clock is advanced only by the BSP's count.
+  The HPET is initialized but not read as a clocksource.
 - **Build portability:** ISO creation depends on host-installed Limine
   12.9.4 assets, `xorriso`, `nasm`, and OVMF. Only Linux/QEMU has been
   exercised. Build timestamps make links non-reproducible.
 - **Test automation:** in-kernel tests plus QEMU exit-code/marker checks.
   There are no host-side unit tests, coverage measurements, or CI runners.
-- **Historical environment flake:** earlier M1 and M3 UEFI/KVM attempts stalled
+- **Historical environment flake:** M1, M3, and M4 UEFI/KVM attempts stalled
   inside Limine before kernel entry. The M1 stall produced a 183-byte
   terminal-escape-only log; the M3 stalls ended at
-  `limine: Loading executable ...`. Immediate retries passed, and the final
-  frozen M3 matrix passed 57/57 in all four configurations. This remains an
-  OVMF/QEMU/Limine boot observation, not a kernel result.
+  `limine: Loading executable ...`; two M4 UEFI/KVM attempts stalled the same
+  way before a third passed 67/67. Immediate retries passed every time, and
+  the final frozen matrices are complete. This remains an OVMF/QEMU/Limine
+  boot observation, not a kernel result.
 
 ## Compatibility and provenance
 
@@ -750,9 +959,10 @@ general operating-system concepts are used directly; compatibility with Linux
 is not claimed.
 
 Future user-mode work must use checked `copy_from_user`/`copy_to_user`-style
-helpers that validate ranges and handle SMAP with `stac`/`clac`. M3 has no
-user mode and no user pointers, so that boundary is not yet exercised. It must
-not be replaced by unchecked dereferences when ring 3 arrives.
+helpers that validate ranges and handle SMAP with `stac`/`clac`. The current
+tree has no user mode and no user pointers, so that boundary is not yet
+exercised. It must not be replaced by unchecked dereferences when ring 3
+arrives.
 
 Vendored third-party material is pinned and licensed; see
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The Limine protocol header
@@ -761,10 +971,9 @@ binaries are build dependencies rather than vendored files.
 
 ## Stage 1–11 roadmap
 
-The roadmap below is the target architecture in stages. Stage 1 M0, M1, M2, and
-M3 are complete. Stage 2 is partially implemented: M3 covers ACPI, APIC,
-HPET, IRQ dispatch, and the timer; SMP and the scheduler remain M4. Stages 3–11
-are plans, not implemented features.
+The roadmap below is the target architecture in stages. Stage 1 M0, M1, M2,
+M3, and M4 are complete, and Stage 2 is complete. Stages 3–11 are plans, not
+implemented features.
 
 | Stage | Scope | Status |
 | --- | --- | --- |
@@ -772,8 +981,8 @@ are plans, not implemented features.
 | 1 M1 | CPU controls, GDT/TSS/IST, IDT/exceptions, PIC masking, panic/unwinder/symbols, framebuffer | **COMPLETE** |
 | 1 M2 | Physical memory, kernel-owned page tables, heap/slab | **COMPLETE** |
 | 1 M3 | ACPI, LAPIC/I/O APIC/HPET, IRQ dispatch, LAPIC timer, monotonic clock | **COMPLETE** |
-| 2 M4 | Application processors, per-CPU state, IPIs, SMP synchronization, preemptive scheduler | **PLANNED** |
-| 2 | Stage 2 overall (M3 + M4) | **PARTIAL** |
+| 2 M4 | Application processors, per-CPU state, IPIs, SMP synchronization, preemptive scheduler | **COMPLETE** |
+| 2 | Stage 2 overall (M3 + M4) | **COMPLETE** |
 | 3 | Ring 3, syscalls, ELF loader, init process | **PLANNED** |
 | 4 | VMAs, COW, reclaim, swap | **PLANNED** |
 | 5 | VFS and filesystems | **PLANNED** |
@@ -832,24 +1041,35 @@ interrupt source. The deliberate panic and release/idle runs are recorded in
 hashes, and procedures are in
 [`docs/evidence/stage1/m3-environment.txt`](docs/evidence/stage1/m3-environment.txt).
 
-### Stage 2: SMP and the scheduler (M4; Stage 2 partial)
+### Stage 2: SMP and scheduling (M3 + M4; complete)
 
 Delivered in M3: ACPI discovery, xAPIC and one I/O APIC, HPET initialization,
 IRQ dispatch with LAPIC EOI, LAPIC timer calibration and 100 Hz periodic
 interrupts, and a monotonic 10 ms clock.
 
-Remaining planned deliverables:
+Delivered in M4:
 
-- Start application processors with INIT/SIPI and a trampoline; per-CPU GDT,
-  IDT, TSS, stacks, and state; IPIs, TLB shootdowns, and cross-CPU
-  synchronization.
-- Spinlocks, atomic operations, wait queues, and a preemptive scheduler with
-  idle, sleep, wakeup, priorities, and context switching.
+- Application-processor startup through the Limine MP response, per-CPU state
+  addressed through `%gs:0`, per-CPU GDT/TSS/IST boot/idle stacks and guard
+  pages, and x2APIC-disabled bring-up.
+- Fixed reschedule, TLB, call, and ping IPI vectors; ICR serialization; an
+  all-but-self TLB shootdown wired into page map/unmap/protect; synchronous and
+  single-outstanding asynchronous cross-CPU calls.
+- Spinlocks with IRQ-save variants, atomic helpers, CAS-based IRQ registration,
+  and a console lock.
+- A per-CPU round-robin scheduler with idle/boot/worker threads, pinned
+  threads, early-boot context adoption, two-tick quanta, IRQ-exit preemption,
+  and cross-CPU dispatch.
 
-Exit evidence for the full stage is not yet met: all APs online, timer
-interrupts counted on every CPU, scheduler switches tasks under load, SMP
-stress runs without lost interrupts or corruption, and the interrupt path
-remains diagnostic under deliberate faults.
+Gate evidence: `smp.*` and `sched.*` pass in all four normal configurations
+(`m4-bios-tcg.log`, `m4-uefi-tcg.log`, `m4-bios-kvm.log`,
+`m4-uefi-kvm.log`); all four report `smp: detected=4 online=4` and
+`sched: scheduler active on 4 CPUs`. The deliberate panic and release/idle
+runs are recorded in `m4-panic-bios-tcg.log` and `m4-release-idle.log`. The
+exact artifacts, hashes, per-CPU timer values, and procedures are in
+[`docs/evidence/stage1/m4-environment.txt`](docs/evidence/stage1/m4-environment.txt).
+The tested behavior still excludes device interrupts, user mode, processes,
+and all later-stage services; those remain **PLANNED**.
 
 ### Stage 3: ring 3, syscalls, ELF, init
 
@@ -991,12 +1211,13 @@ hardening does not break the normal boot/test matrix.
    evidence.
 5. A new milestone must update this file, the test inventory, the evidence
    README, and the artifact/environment record in the same change.
-6. M0, M1, and M2 evidence is retained byte-for-byte. M3 evidence uses the
-   `m3-` prefix, and future milestones must use their own prefix, so historical
-   matrices remain distinguishable.
-7. A milestone may complete only part of a stage. M3 completes Stage 2's
-   interrupt and timekeeping portion; Stage 2 remains **PARTIAL** until the M4
-   SMP and scheduler exit evidence exists.
+6. M0, M1, and M2 evidence is retained byte-for-byte. M3 and M4 evidence use
+   the `m3-` and `m4-` prefixes, and future milestones must use their own
+   prefix, so historical matrices remain distinguishable. No earlier prefixed
+   file may be overwritten.
+7. A milestone may complete only part of a stage. M3 completed Stage 2's
+   interrupt and timekeeping portion; M4 completed its SMP and scheduler
+   portion, so Stage 2 is **COMPLETE**. Stage 3 remains **PLANNED**.
 
 ## Reproduce
 
@@ -1007,7 +1228,8 @@ make clean
 make -j"$(nproc)" iso
 ```
 
-Run the four configurations directly so they share one link:
+Run the four configurations directly so they share one link. The harness
+defaults to QEMU `-smp 4`; `SMP_CPUS` overrides it:
 
 ```bash
 BUILD_DIR=build/selftest ISO=build/selftest/kernel.iso TIMEOUT=240 \
@@ -1037,18 +1259,19 @@ Release/idle:
 ```bash
 make SELFTEST=0 -j"$(nproc)" iso
 timeout --foreground 20 qemu-system-x86_64 \
-    -accel tcg,thread=single -cpu max -M q35 -m 512M -smp 1 \
+    -accel tcg,thread=single -cpu max -M q35 -m 512M -smp 4 \
     -display none -monitor none -serial stdio -no-reboot \
     -device isa-debug-exit,iobase=0x501,iosize=4 \
     -cdrom build/release/kernel.iso -boot order=d -net none
 ```
 
-The release run is expected to time out with status 124 after printing the
-idle message. The M3 framebuffer screenshot procedure, including the QMP
-`screendump` call, is documented in
-[`docs/evidence/stage1/m3-environment.txt`](docs/evidence/stage1/m3-environment.txt).
-The M2 and M1 capture procedures remain in
-[`docs/evidence/stage1/m2-environment.txt`](docs/evidence/stage1/m2-environment.txt)
+The release run is expected to time out with status 124 after printing
+`M4 boot complete; SMP scheduler active on 4 CPUs, idling`. The M4 framebuffer
+screenshot procedure, including the QMP `screendump` call, is documented in
+[`docs/evidence/stage1/m4-environment.txt`](docs/evidence/stage1/m4-environment.txt).
+The M3, M2, and M1 capture procedures remain in
+[`docs/evidence/stage1/m3-environment.txt`](docs/evidence/stage1/m3-environment.txt),
+[`docs/evidence/stage1/m2-environment.txt`](docs/evidence/stage1/m2-environment.txt),
 and
 [`docs/evidence/stage1/m1-environment.txt`](docs/evidence/stage1/m1-environment.txt)
 as historical evidence.
