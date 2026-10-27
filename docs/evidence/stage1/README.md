@@ -1,9 +1,9 @@
-# Stage 1 evidence (M0, M1, and M2)
+# Stage 1 evidence (M0, M1, M2, and M3)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
-their original bytes, M1 files use the `m1-` prefix, and M2 files use the `m2-`
-prefix.
+their original bytes, M1 files use the `m1-` prefix, M2 files use the `m2-`
+prefix, and M3 files use the `m3-` prefix.
 
 ## M0 (unchanged)
 
@@ -186,6 +186,105 @@ release    ELF  740,584 bytes  afdb34efe3dac73ae02aa3260061e2a58cb7b5bbbb7acfa6a
            ISO  5,056,512 bytes  b1f43f3a58782c87faa6f1d3e0762e80de390ac36b34ee34a6d8d5d849d68416
 ```
 
+## M3
+
+The four positive M3 logs share one frozen self-test build,
+`m3-dev (2026-10-27T10:17:48Z)`. No `make` invocation was run between the four
+boots and the hash capture. All four logs contain
+`[TEST] summary: 57 passed, 0 failed` and `[TEST] exit: PASS`.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m3-bios-tcg.log` | BIOS | QEMU TCG | 57 passed, 0 failed, exit PASS | `17b3c3c9f765f8c66bf3e008385d1c6bb7cba3302953e96dc25dae24fa9c4698` |
+| `m3-uefi-tcg.log` | UEFI64 | QEMU TCG | 57 passed, 0 failed, exit PASS | `339729de944528cadd00f284c8c675320114f7d08e3cadd1869c423d723b2845` |
+| `m3-bios-kvm.log` | BIOS | QEMU KVM | 57 passed, 0 failed, exit PASS | `91c3b20e7e3a8e2089c20dfc0efb0cc2eab9a568874ef69865f16c086fa728e4` |
+| `m3-uefi-kvm.log` | UEFI64 | QEMU KVM | 57 passed, 0 failed, exit PASS | `0ba964cf515b7ecd3a18affec769b393ba10010f9fa6307cf6eb04c07b339bb8` |
+
+The M3 gate is covered by these tests:
+
+- RSDP, RSDT/XSDT, FADT, MADT, and HPET discovery and validation, with tables
+  below 4 GiB (`acpi.rsdp`, `acpi.tables`, `acpi.madt`);
+- LAPIC enablement and MMIO readback, exactly one I/O APIC with every
+  redirection masked, and HPET capability/counter validation (`apic.local`,
+  `apic.ioapic`, `apic.hpet`);
+- IRQ registry validation, real handler dispatch, dispatch/handled/EOI counter
+  agreement, and LAPIC EOI (`irq.registry`);
+- ACPI-PM-timer calibration of the LAPIC timer, 100 Hz periodic programming,
+  real timer interrupt delivery, and the monotonic clock
+  (`timer.calibration`, `timer.interrupts`, `timer.monotonic`);
+- the retained M0/M1/M2 CPU, exception, memory, allocator, and framebuffer
+  tests, which still run after bootloader reclamation.
+
+The recorded diagnostics are consistent across the matrix. BIOS uses `RSDT` at
+`0x1ffe2334` with 5 tables; UEFI uses `XSDT` at `0x1fe6a0e8` with 6 tables.
+Both report PM timer port `0x608` (24-bit), LAPIC `0xfee00000`, I/O APIC
+`0xfec00000`, and HPET `0xfed00000`. The I/O APIC version is `0x20` under TCG
+and `0x11` under KVM, a QEMU accelerator/model difference; all 24 redirections
+read back masked in every run. Timer calibration reports an ACPI-PM reference of
+3,579,545 Hz and a LAPIC frequency of roughly 62.5 MHz; the timer tests observe
+10–11 ticks, dispatches, and EOIs over about 100–110 ms. The four positive logs
+contain no unexpected `FAIL`, panic, or error; the expected negative-path PMM
+and heap warnings remain.
+
+M3 initialization runs before `pmm_reclaim_bootloader()`. The three page-table
+frames and three MMIO leaf mappings it allocates therefore do not change the
+first reclaimed frame: the logs still report `0x1000` under BIOS and `0x87000`
+under UEFI, and `pmm.reclaim` passes in all four runs.
+
+### M3 deliberate panic
+
+`m3-panic-bios-tcg.log` comes from a separate `PANIC_TEST=1` build,
+`m3-dev (2026-10-27T10:21:28Z)`. All 57 tests pass first; the build then arms a
+real unmapped read at `0xffffffffc0000000`, produces the structured `#PF` panic
+report and a resolved trace, and exits QEMU with status 35. The panic record
+shows the kernel-owned CR3 (`0x7e000`) and resolves `panic_fault_leaf`,
+`m1_panic_injection`, `kernel_selftests_run`, `kmain`, and `_start.hang`. Log
+SHA-256:
+`b247f20d1b7b37a3dee6aeb242e333bd03f6bf011327807e0decbdea150263ae`.
+
+### M3 release idle
+
+`m3-release-idle.log` comes from a `SELFTEST=0` build,
+`m3-dev (2026-10-27T10:21:38Z)`, booted with a 20-second QEMU timeout. It starts
+the LAPIC timer (`vector=0x40 period=626218 ticks frequency=62621787 Hz`), prints
+`M3 boot complete; APIC timer clock running, idling`, and continues halting with
+interrupts enabled; exit 124 is expected. Log SHA-256:
+`b81c6b0fa1d153d5cfe7a0e44033add66bdda40951bb44e0e794dedd1375243b`.
+
+### M3 framebuffer screenshot
+
+`m3-framebuffer.png` is a 1280×800 screenshot captured from the release build
+through QEMU's QMP `screendump` command. SHA-256:
+`7db4bac8ae6580ce5d384e8146c7ada8d767c3aa7a4a5690e35aa5e2274c7fd6`.
+
+The framebuffer gate is satisfied independently by the in-kernel `fb.pixels`
+and `fb.console` readback tests in all four self-test configurations. The
+screenshot is supplementary visual evidence.
+
+### M3 environment and artifacts
+
+[`m3-environment.txt`](m3-environment.txt) records:
+
+- final artifact sizes and hashes for the self-test, panic, and release builds;
+- the 625/625/546 runtime symbol counts;
+- ELF segment/section layout, key symbol addresses, and the entry point;
+- the log, screenshot, and historical-evidence hashes;
+- ACPI/APIC/timer diagnostics and PMM counts before and after reclamation;
+- toolchain versions and host asset hashes;
+- the exact build, boot, panic, idle, and screenshot procedures;
+- the scope limits and the recorded OVMF/QEMU/Limine UEFI/KVM flake.
+
+Recorded M3 artifacts:
+
+```text
+self-test  ELF  990,960 bytes  d91a8153a8b433abeefef633ebdcd9f61c3565a9d39e5d13c6fecbd209302272
+           ISO  5,306,368 bytes  b02dc2f16f036d64a76d5003e9ae8289eb666e35ca66069b26cc1585be21cbad
+panic      ELF  991,096 bytes  33b8793980c5dbe07939660e55c5f96047de0ffb964796bd9414548c0063f8cc
+           ISO  5,306,368 bytes  f79c4345bd490fa5bb72999f596c0c7b243eb7f8995f12a1aa9281470e16dfc5
+release    ELF  807,480 bytes  dfe9a19b3a9989df602803e1c04caa108ae5128a954846d3e4c158bd4fea3260
+           ISO  5,124,096 bytes  9a2835fbbf1ba8a71ad879dbc6a1ea503062a7bb897553f452424c9b392b601b
+```
+
 ## Log format notes
 
 - Serial output uses CRLF, so lines end with `\r`.
@@ -194,10 +293,10 @@ release    ELF  740,584 bytes  afdb34efe3dac73ae02aa3260061e2a58cb7b5bbbb7acfa6a
 - Kernel build timestamps in each log identify the link that produced it.
   Because `build_info.o` is rebuilt on every `make`, later rebuilds will have a
   different timestamp and hash even with identical sources.
-- M0 logs and `environment.txt` are retained byte-for-byte; M1 and M2 records
-  are additive and use the `m1-` and `m2-` prefixes. Earlier logs were not
-  rewritten.
+- M0 logs and `environment.txt` are retained byte-for-byte; M1, M2, and M3
+  records are additive and use the `m1-`, `m2-`, and `m3-` prefixes. Earlier
+  logs were not rewritten.
 
-The full matrix, M1/M2 gates, and limitations are summarized in
+The full matrix, M3 gate, and limitations are summarized in
 [`../../../KERNEL_STATUS.md`](../../../KERNEL_STATUS.md). Test procedures are in
 [`../../TESTING.md`](../../TESTING.md).

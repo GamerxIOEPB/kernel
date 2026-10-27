@@ -1,4 +1,4 @@
-# Testing — Stage 1, M2
+# Testing — Stage 1, M3
 
 ## Tested environment
 
@@ -14,11 +14,12 @@
 | ISO tool | xorriso 1.5.8.pl02 |
 | UEFI firmware | `/usr/share/edk2/x64/OVMF.4m.fd` |
 
-The exact artifact, log, screenshot, toolchain, and host-asset hashes for M2 are
-in [`evidence/stage1/m2-environment.txt`](evidence/stage1/m2-environment.txt).
-The M0 and M1 environment records remain at
-[`evidence/stage1/environment.txt`](evidence/stage1/environment.txt) and
-[`evidence/stage1/m1-environment.txt`](evidence/stage1/m1-environment.txt).
+The exact artifact, log, screenshot, toolchain, and host-asset hashes for M3 are
+in [`evidence/stage1/m3-environment.txt`](evidence/stage1/m3-environment.txt).
+The M0, M1, and M2 environment records remain at
+[`evidence/stage1/environment.txt`](evidence/stage1/environment.txt),
+[`evidence/stage1/m1-environment.txt`](evidence/stage1/m1-environment.txt), and
+[`evidence/stage1/m2-environment.txt`](evidence/stage1/m2-environment.txt).
 
 ## Build
 
@@ -47,8 +48,8 @@ The symbol table is produced by two links. `tools/gen-symbols.py` reads the
 first-pass `nm` output and generates assembly for the reserved `.ksymtab`
 region. If the table exceeds 64 KiB, the build fails rather than silently
 truncating symbols. `debug.symbols` checks lookup and formatting at runtime. The
-recorded M2 self-test/panic links carry 575 symbols and the release link carries
-511.
+recorded M3 self-test/panic links carry 625 symbols and the release link carries
+546.
 
 ## Running QEMU
 
@@ -144,14 +145,18 @@ Expected self-test tail:
 [TEST] boot.snapshot ... PASS
 ...
 [TEST] slab.grow ... PASS
-[TEST] summary: 47 passed, 0 failed
+[INFO] selftest: starting M3 ACPI/APIC/IRQ/timer tests
+[TEST] acpi.rsdp ... PASS
+...
+[TEST] timer.monotonic ... PASS
+[TEST] summary: 57 passed, 0 failed
 [TEST] exit: PASS
 ```
 
 The normal logs also contain expected negative-path warnings: PMM rejection of
 zero, free+1, and max+1 frame requests; heap rejection of zero size, invalid
 alignment, size overflow, and exhaustion; and a note that physical memory above
-4 GiB is outside the M2 allocator. These are test inputs, not regressions.
+4 GiB is outside the allocator. These are test inputs, not regressions.
 
 ## ISO layout
 
@@ -166,7 +171,7 @@ alignment, size overflow, and exhaustion; and a note that physical memory above
 
 `tools/make-iso.sh` creates the directory tree, runs `xorriso` with both El
 Torito boot images, then runs `limine bios-install` on the resulting image. The
-image has a protective MBR and a GPT. The recorded self-test ISO is 5,197,824
+image has a protective MBR and a GPT. The recorded self-test ISO is 5,306,368
 bytes and reports:
 
 ```text
@@ -176,14 +181,14 @@ El Torito boot img :   2  UEFI  y   none  0x0000  0x00   6144          35
 
 ## M0 test cases
 
-The M0 tests remain in the suite. `boot.cmdline` now expects the M2 command
-line `m2`.
+The M0 tests remain in the suite. `boot.cmdline` now expects the M3 command
+line `m3`.
 
 | # | Name | Main assertions |
 | ---: | --- | --- |
 | 1 | `boot.protocol` | Limine supports the requested base revision; requested and loaded revisions are both 6 |
 | 2 | `boot.loader` | Loader name and version responses exist and are non-empty |
-| 3 | `boot.cmdline` | Executable command line is exactly `m2` |
+| 3 | `boot.cmdline` | Executable command line is exactly `m3` |
 | 4 | `boot.firmware` | Firmware is x86 BIOS or UEFI64 |
 | 5 | `boot.hhdm` | HHDM offset is non-zero, page-aligned, and above `0xffff000000000000` |
 | 6 | `boot.kernel_address` | Kernel physical/virtual bases exist; virtual base equals `__kernel_start`; both page-aligned |
@@ -222,7 +227,7 @@ host has no way to fake those responses without changing the boot image.
 
 | # | Name | Main assertions |
 | ---: | --- | --- |
-| 29 | `boot.snapshot` | Memory-map response, entry array, and every entry lie inside the kernel image; entry count is 1–512; command line is exactly `m2` and kernel-owned; loader name/version are non-empty and kernel-owned; RSDP response and address exist and the response is kernel-owned; framebuffer descriptor and address exist and the descriptor is kernel-owned |
+| 29 | `boot.snapshot` | Memory-map response, entry array, and every entry lie inside the kernel image; entry count is 1–512; command line is exactly `m3` and kernel-owned; loader name/version are non-empty and kernel-owned; RSDP response and address exist and the response is kernel-owned; framebuffer descriptor and address exist and the descriptor is kernel-owned |
 | 30 | `pmm.stats` | Total frames are nonzero and equal `align_up(max_physical) / 4096`; max physical is nonzero and ≤ 4 GiB; free, allocated, and reserved counts are nonzero; deferred frames are zero; usable ≥ allocated; frame 0 is not free; free + allocated + reserved equals total; `pmm_max_physical()` matches the stats |
 | 31 | `pmm.alloc` | An allocated frame is nonzero, page-aligned, below max physical, and not free; the first and last qwords read as zero through the HHDM; sentinel writes read back; free count drops and allocated count rises by one; freeing restores every statistic exactly |
 | 32 | `pmm.contiguous` | An 8-frame request is nonzero, aligned, and inside the managed range; every page is zero and accepts a distinct value through the HHDM; accounting changes by exactly 8 frames; freeing restores every statistic exactly |
@@ -242,7 +247,44 @@ host has no way to fake those responses without changing the boot image.
 | 46 | `slab.basic` | A 48-byte/16-byte cache validates with zero in-use; three allocations are unique, aligned, and two keep their patterns while `zalloc` is zero; in-use is 3, allocations 3, with at least one slab and capacity ≥ 3; frees, validation, and destroy restore the heap; NULL/empty names, size 1, size 4096, alignment 24, and alignment 4096 are rejected |
 | 47 | `slab.grow` | An 128-byte/64-byte cache serves 80 live aligned objects across at least three slabs; every pattern survives; in-use and peak-in-use are both 80 and capacity ≥ 80; all frees validate; a 10-object reallocation works; destroy restores the heap to zero allocated bytes and the full 8 MiB free |
 
-## M2 gate verification
+## M3 test cases
+
+| # | Name | Main assertions |
+| ---: | --- | --- |
+| 48 | `acpi.rsdp` | RSDP matches the boot response and validates; physical address is below 4 GiB and matches the page-table translation; root is RSDT or XSDT with a valid checksum; root choice agrees with RSDP revision; 1–32 tables and zero invalid tables |
+| 49 | `acpi.tables` | Every retained table has a valid header, length, checksum, NUL-terminated signature, and physical translation below 4 GiB; FADT, MADT, and HPET are found and cached; absent and NULL lookups fail; FADT PM timer and aligned HPET address are usable |
+| 50 | `acpi.madt` | LAPIC address is aligned; exactly one LAPIC and one enabled LAPIC; exactly one aligned I/O APIC; at least one interrupt override; ISA IRQ0 maps to GSI 2; an NMI source exists for the BSP or all processors |
+| 51 | `apic.local` | LAPIC is initialized, x2APIC is off, MMIO mapping is RW/NX/supervisor/4 KiB and matches the physical base; LAPIC/CPUID IDs agree; version is valid; SVR is enabled with vector `0xFF`; TPR and ESR are zero; LVT timer is masked with vector `0x40` |
+| 52 | `apic.ioapic` | I/O APIC is initialized and mapped; physical base matches ACPI; ID/version/max-redirection agree with MMIO; at least 16 redirections exist; every redirection reads back masked |
+| 53 | `apic.hpet` | HPET is present and mapped; revision is nonzero, at least one timer, counter is 32- or 64-bit, period nonzero, main counter enabled and advancing |
+| 54 | `irq.registry` | Invalid, out-of-range, NULL, and duplicate registrations fail; a test vector registers and dispatches; dispatch, handled, and EOI counters advance by exactly one; unregister requires the exact handler |
+| 55 | `timer.calibration` | ACPI-PM calibration was used (not the TSC fallback); vector `0x40`, divide-by-16, frequency in 100 kHz–1 GHz, period is rounded `frequency / 100`; calibration counts are nonzero; PM timer advances; LVT is still masked |
+| 56 | `timer.interrupts` | Timer starts; enabling interrupts delivers at least 10 ticks/dispatches/EOIs; handled and EOI deltas match dispatch; unhandled and spurious do not change; monotonic time advances by at least 100 ms; elapsed TSC is within 2× of the tick-derived expectation; ISR bit clears and current count stays within the period |
+| 57 | `timer.monotonic` | Timer is started and at least 10 ticks have elapsed; `clock_monotonic_ns()` equals `ticks * 10 ms`; after waiting for two more ticks, ticks and monotonic time advance and dispatch/EOI counts remain equal |
+
+## M3 gate verification
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| ACPI discovery and checksum validation | **PASS** | `acpi.rsdp`, `acpi.tables`, `acpi.madt`; validated RSDP, RSDT/XSDT, FADT, MADT, and HPET tables |
+| xAPIC setup | **PASS** | `apic.local`; LAPIC ID agrees with CPUID and MMIO readback, SVR is enabled, TPR/ESR are clear, all LVT entries are masked |
+| I/O APIC setup and masking | **PASS** | `apic.ioapic`; exactly one controller, ID/version readback, all 24 redirections read back masked |
+| HPET initialization | **PASS** | `apic.hpet`; capabilities validated, main counter enabled and observed advancing |
+| IRQ registry, dispatch, and EOI | **PASS** | `irq.registry`; invalid/duplicate registration rejected, handler invoked, dispatch/handled/EOI counters advance together |
+| Timer calibration | **PASS** | `timer.calibration`; ACPI-PM reference measured, LAPIC frequency derived, period matches 100 Hz, LVT remains masked before start |
+| Real timer interrupt delivery | **PASS** | `timer.interrupts`; at least 10 ticks with matching dispatch/EOI counts, elapsed time within 2× of the expected 100 ms, ISR bit clear |
+| Monotonic clock | **PASS** | `timer.monotonic`; tick count and `clock_monotonic_ns()` advance together under live timer interrupts |
+| Single interrupt source | **PASS** | `arch.pic`, `apic.ioapic`; PIC masks read `0xFFFF`, every I/O APIC redirection is masked, no device IRQ is unmasked |
+| Release build reaches idle with timer running | **PASS** | [`m3-release-idle.log`](evidence/stage1/m3-release-idle.log); `M3 boot complete; APIC timer clock running, idling`, expected timeout 124 |
+
+M3 initialization is ordered deliberately. `irq_init`, ACPI discovery, APIC/HPET
+setup, and timer calibration run before `pmm_reclaim_bootloader()`. Those paths
+allocate three page-table frames and three MMIO leaf mappings, so reclamation
+sees the post-setup allocator state. The M2 `pmm.reclaim` contract still holds:
+the first reclaimed frame is `0x1000` under BIOS and `0x87000` under UEFI, and
+all 57 tests run after bootloader memory has been released.
+
+## M2 gate verification (retained)
 
 | Gate item | Result | Evidence |
 | --- | --- | --- |
@@ -272,11 +314,11 @@ Limine pointer or a use-after-free remained.
 | Deliberate page-fault panic report | **PASS** | [`m1-panic-bios-tcg.log`](evidence/stage1/m1-panic-bios-tcg.log), QEMU exit 35 |
 | Framebuffer output verified | **PASS** | `fb.pixels`, `fb.console`, plus the M1 screenshot |
 
-The M1 evidence is historical and is not rewritten by the M2 run.
+The M1 evidence is historical and is not rewritten by the M2 or M3 runs.
 
-## M2 panic procedure
+## M3 panic procedure
 
-The panic build runs all 47 tests and, only if they pass, arms the deliberate
+The panic build runs all 57 tests and, only if they pass, arms the deliberate
 unmapped read at `0xffffffffc0000000`.
 
 ```bash
@@ -285,35 +327,35 @@ BUILD_DIR=build/panic-test ISO=build/panic-test/kernel.iso TIMEOUT=180 \
     tools/test-qemu.sh bios tcg panic
 ```
 
-The recorded panic build is `m2-dev (2026-10-27T09:22:58Z)`. The harness
+The recorded panic build is `m3-dev (2026-10-27T10:21:28Z)`. The harness
 accepts it only with QEMU exit 35 and the markers listed under
 [Result contract](#result-contract). Selected output:
 
 ```text
-[TEST] slab.grow ... PASS
+[TEST] timer.monotonic ... PASS
 [TEST] panic.injection ... ARMED (deliberate page fault)
 
 *** KERNEL PANIC ***
-build: m2-dev (2026-10-27T09:22:58Z)
+build: m3-dev (2026-10-27T10:21:28Z)
 reason: unhandled CPU exception
-[EXC] fatal vector=14 (page fault) error=0x0 rip=0xffffffff800098a0
-state: cs=0x8 rflags=0x10046 rsp=0xffffffff8007bf90 ss=0x10
+[EXC] fatal vector=14 (page fault) error=0x0 rip=0xffffffff8000bda0
+state: cs=0x8 rflags=0x10046 rsp=0xffffffff80082f90 ss=0x10
 fault: cr2=0xffffffffc0000000 cr3=0x7e000 cr0=0x80010011 cr4=0x3000a0 efer=0xd00
 page-fault flags: present=0 write=0 user=0 reserved=0 instruction=0 pk=0 shadow_stack=0 sgx=0
-registers: rax=0x39 rbx=0xffffffff800113eb rcx=0x500 rdx=0x4
-registers: rsi=0x13fc rdi=0xffffffff80015210 rbp=0xffffffff8007bfb0
+registers: rax=0x39 rbx=0xffffffff80015458 rcx=0x500 rdx=0x4
+registers: rsi=0x13fc rdi=0xffffffff8001a8c0 rbp=0xffffffff80082fb0
 registers: r8=0x0 r9=0x320 r10=0x320 r11=0x0
 registers: r12=0x0 r13=0x0 r14=0x0 r15=0x0
 [TRACE] exception stack
-[TRACE] #0 0xffffffff800098a0 panic_fault_leaf+0x0
-[TRACE] #1 0xffffffff8000b53e m1_panic_injection+0x1e
-[TRACE] #2 0xffffffff8000f848 kernel_selftests_run+0x3c8
-[TRACE] #3 0xffffffff800067c6 kmain+0x1a6
-[TRACE] #4 0xffffffff8000f873 _start.hang+0x0
+[TRACE] #0 0xffffffff8000bda0 panic_fault_leaf+0x0
+[TRACE] #1 0xffffffff8000da3e m1_panic_injection+0x1e
+[TRACE] #2 0xffffffff80014209 kernel_selftests_run+0x499
+[TRACE] #3 0xffffffff80008d13 kmain+0x233
+[TRACE] #4 0xffffffff80014243 _start.hang+0x0
 *** SYSTEM HALTED ***
 ```
 
-CR3 is now the kernel PML4 physical address (`0x7e000` in this run), not a
+CR3 is the kernel PML4 physical address (`0x7e000` in this run), not a
 Limine-owned table. The panic stack is the main kernel stack, which is what the
 frame-pointer unwinder supports; IST-stack tracing is not implemented.
 
@@ -323,16 +365,15 @@ frame-pointer unwinder supports; IST-stack tracing is not implemented.
 BIOS/TCG run timed out as expected (exit 124) after printing:
 
 ```text
-[INFO] pmm: total=1048576 frames free=128748 allocated=2064 reserved=917764 deferred=0
-[INFO] pmm: usable=130812 frames max_physical=4096 MiB reclaimed=432 frames first=0x1000
-[INFO] kernel: M2 boot complete; no work is queued, idling
+[INFO] timer: started vector=0x40 period=626218 ticks frequency=62621787 Hz
+[INFO] kernel: M3 boot complete; APIC timer clock running, idling
 ```
 
 Timeout is the expected outcome for this run; the kernel is intentionally
-idling with interrupts disabled. The frame counts differ from the self-test
-build because the release image is smaller and its physical reservations differ.
-Evidence:
-[`m2-release-idle.log`](evidence/stage1/m2-release-idle.log).
+idling with interrupts enabled and the LAPIC timer running. The frame counts
+differ from the self-test build because the release image is smaller and its
+physical reservations differ. Evidence:
+[`m3-release-idle.log`](evidence/stage1/m3-release-idle.log).
 
 ## Framebuffer screenshot
 
@@ -341,18 +382,18 @@ tests. A screenshot is supplementary visual evidence captured from the release
 build with QEMU's QMP `screendump` command.
 
 ```bash
-rm -f /tmp/opencode/qmp.sock /tmp/opencode/m2-fb.ppm /tmp/opencode/m2-fb.png
+rm -f /tmp/opencode/qmp.sock /tmp/opencode/m3-fb.ppm /tmp/opencode/m3-fb.png
 qemu-system-x86_64 \
     -accel tcg,thread=single -cpu max -M q35 -m 512M -smp 1 \
     -display none -monitor none \
-    -serial file:/tmp/opencode/m2-fb-serial.log -no-reboot \
+    -serial file:/tmp/opencode/m3-fb-serial.log -no-reboot \
     -device isa-debug-exit,iobase=0x501,iosize=4 \
     -cdrom build/release/kernel.iso -boot order=d -net none \
     -qmp unix:/tmp/opencode/qmp.sock,server=on,wait=off &
 qpid=$!
 sleep 8
 
-python3 - /tmp/opencode/qmp.sock /tmp/opencode/m2-fb.ppm <<'PY'
+python3 - /tmp/opencode/qmp.sock /tmp/opencode/m3-fb.ppm <<'PY'
 import json, socket, sys
 
 sock_path, output = sys.argv[1], sys.argv[2]
@@ -387,15 +428,15 @@ PY
 
 kill "$qpid" 2>/dev/null || true
 wait "$qpid" 2>/dev/null || true
-ffmpeg -y -loglevel error -i /tmp/opencode/m2-fb.ppm /tmp/opencode/m2-fb.png
-sha256sum /tmp/opencode/m2-fb.png
+ffmpeg -y -loglevel error -i /tmp/opencode/m3-fb.ppm /tmp/opencode/m3-fb.png
+sha256sum /tmp/opencode/m3-fb.png
 ```
 
 The recorded image is
-[`m2-framebuffer.png`](evidence/stage1/m2-framebuffer.png), 1280×800, SHA-256
-`eae35e0e0ad7f06d914867937922ee0215b02c93586b46d9f6789285cbfdb9e4`. Its release
+[`m3-framebuffer.png`](evidence/stage1/m3-framebuffer.png), 1280×800, SHA-256
+`7db4bac8ae6580ce5d384e8146c7ada8d767c3aa7a4a5690e35aa5e2274c7fd6`. Its release
 serial log reported `fb: 1280x800 pitch=5120 bpp=32 scale=2 console=80x50` and
-the M2 banner. The screenshot is captured under QEMU BIOS/TCG.
+the M3 banner. The screenshot is captured under QEMU BIOS/TCG.
 
 ## Failure-path verification
 
@@ -420,16 +461,62 @@ grep -R "TEMPORARY FAULT INJECTION\|KTEST_ASSERT(0)" kernel || true
 ```
 
 The current tree contains the intentional `m1_panic_injection()` path, but it is
-compiled only under `CONFIG_PANIC_TEST` and is reached only after all 47 tests
+compiled only under `CONFIG_PANIC_TEST` and is reached only after all 57 tests
 pass. It is the panic-mode test, not a hidden self-test failure.
 
 ### M1 panic mode
 
 The M1 panic evidence remains in
 [`m1-panic-bios-tcg.log`](evidence/stage1/m1-panic-bios-tcg.log). That run was
-captured from the M1 build and is not replaced by the M2 panic log.
+captured from the M1 build and is not replaced by the M3 panic log.
 
-## Recorded M2 matrix
+## Recorded M3 matrix
+
+Self-test build: `m3-dev (2026-10-27T10:17:48Z)`.
+
+| Firmware | Acceleration | Result | Log | SHA-256 |
+| --- | --- | --- | --- | --- |
+| BIOS | TCG | PASS, 57/57 | [`m3-bios-tcg.log`](evidence/stage1/m3-bios-tcg.log) | `17b3c3c9f765f8c66bf3e008385d1c6bb7cba3302953e96dc25dae24fa9c4698` |
+| UEFI64 | TCG | PASS, 57/57 | [`m3-uefi-tcg.log`](evidence/stage1/m3-uefi-tcg.log) | `339729de944528cadd00f284c8c675320114f7d08e3cadd1869c423d723b2845` |
+| BIOS | KVM | PASS, 57/57 | [`m3-bios-kvm.log`](evidence/stage1/m3-bios-kvm.log) | `91c3b20e7e3a8e2089c20dfc0efb0cc2eab9a568874ef69865f16c086fa728e4` |
+| UEFI64 | KVM | PASS, 57/57 | [`m3-uefi-kvm.log`](evidence/stage1/m3-uefi-kvm.log) | `0ba964cf515b7ecd3a18affec769b393ba10010f9fa6307cf6eb04c07b339bb8` |
+
+Supplementary runs:
+
+| Kind | Build | Result | Log/image | SHA-256 |
+| --- | --- | --- | --- | --- |
+| Deliberate `#PF` panic | `10:21:28Z` | QEMU exit 35, panic PASS | [`m3-panic-bios-tcg.log`](evidence/stage1/m3-panic-bios-tcg.log) | `b247f20d1b7b37a3dee6aeb242e333bd03f6bf011327807e0decbdea150263ae` |
+| Release idle | `10:21:38Z` | timeout 124 expected, timer running | [`m3-release-idle.log`](evidence/stage1/m3-release-idle.log) | `b81c6b0fa1d153d5cfe7a0e44033add66bdda40951bb44e0e794dedd1375243b` |
+| Framebuffer screenshot | release ISO | 1280×800 PNG | [`m3-framebuffer.png`](evidence/stage1/m3-framebuffer.png) | `7db4bac8ae6580ce5d384e8146c7ada8d767c3aa7a4a5690e35aa5e2274c7fd6` |
+
+Artifacts:
+
+```text
+self-test  ELF  990,960 bytes  d91a8153a8b433abeefef633ebdcd9f61c3565a9d39e5d13c6fecbd209302272
+           ISO  5,306,368 bytes  b02dc2f16f036d64a76d5003e9ae8289eb666e35ca66069b26cc1585be21cbad
+panic      ELF  991,096 bytes  33b8793980c5dbe07939660e55c5f96047de0ffb964796bd9414548c0063f8cc
+           ISO  5,306,368 bytes  f79c4345bd490fa5bb72999f596c0c7b243eb7f8995f12a1aa9281470e16dfc5
+release    ELF  807,480 bytes  dfe9a19b3a9989df602803e1c04caa108ae5128a954846d3e4c158bd4fea3260
+           ISO  5,124,096 bytes  9a2835fbbf1ba8a71ad879dbc6a1ea503062a7bb897553f452424c9b392b601b
+```
+
+UEFI serial logs contain ANSI positioning escapes from Limine/OVMF before the
+kernel banner. They do not affect the marker checks. To read them comfortably:
+
+```bash
+sed 's/\x1b\[[0-9;]*[A-Za-z]//g' docs/evidence/stage1/m3-uefi-tcg.log
+```
+
+The recorded M3 runs all completed at 57/57. Several earlier M3 UEFI/KVM
+attempts stalled inside Limine at `limine: Loading executable ...` before kernel
+entry; immediate retries passed, and the frozen matrix above is complete. This
+is recorded as an OVMF/QEMU/Limine environment flake, not a kernel result. M1
+recorded a similar pre-kernel UEFI/KVM stall.
+
+## Recorded M2 matrix (retained)
+
+This section records the earlier M2 evidence and is retained byte-for-byte in
+the evidence directory. It is not the current milestone matrix.
 
 Self-test build: `m2-dev (2026-10-27T09:22:32Z)`.
 
@@ -481,12 +568,15 @@ remains documented in the M1 evidence; it is not a current M2 result.
   pinned.
 - KVM results depend on the host CPU features and kernel; TCG `-cpu max`
   provides a software model independent of the host.
-- M2 has only been exercised under QEMU, not physical hardware.
-- The recorded M2 evidence was captured from the source tree before the M2
-  commit. M0 and M1 evidence files were not modified.
+- M3 has only been exercised under QEMU, not physical hardware.
+- The recorded M3 evidence was captured from the source tree before the M3
+  commit. M0, M1, and M2 evidence files were not modified.
 - The allocator is tested with 512 MiB of guest RAM. The 4 GiB bitmap covers the
   full managed window regardless of installed memory, and the logs note physical
   memory above 4 GiB when present.
+- UEFI/KVM runs can occasionally stall inside Limine before kernel entry, as
+  recorded for M1 and M3. Retry before treating such a stall as a kernel
+  failure; the frozen M3 matrix completed on retry.
 
 ## Troubleshooting
 
@@ -505,10 +595,17 @@ remains documented in the M1 evidence; it is not a current M2 result.
 | `paging.guards` fails | Confirm the stack guard is exactly one page below `kernel_stack_bottom` and both heap guards remain unmapped |
 | `heap.exhaustion` reports no failure | The heap must be fixed-size 8 MiB; check that the test actually consumes it with 64 KiB allocations |
 | `slab.grow` uses fewer than three slabs | Check the object/alignment calculation and the one-page slab size |
-| UEFI run does not reach the kernel | Check the OVMF path and that the ISO has `/EFI/BOOT/BOOTX64.EFI` |
+| `acpi.rsdp` or `acpi.tables` fails | Check the RSDP signature/checksums, that tables are below 4 GiB, and that FADT/MADT/HPET headers and lengths are valid |
+| `acpi.madt` fails | Check the LAPIC/IO APIC addresses, ISO mapping for ISA IRQ0, and NMI source records |
+| `apic.local` fails | Check that firmware did not leave x2APIC enabled, that `IA32_APIC_BASE` is valid, and that the MMIO window maps the LAPIC page |
+| `apic.ioapic` fails | M3 requires exactly one I/O APIC; verify the MADT count and that every redirection reads back masked |
+| `apic.hpet` fails | Check the HPET address alignment, revision, timer count, counter width, and period |
+| `timer.calibration` fails | Check the PM timer port/width, timer access, and that the LVT timer is masked during calibration; the TSC fallback path is not reachable while ACPI requires a PM timer |
+| `timer.interrupts` or `timer.monotonic` fails | Confirm vector `0x40` is registered, the timer is started before `sti`, EOI is sent, and dispatch ticks continue |
+| UEFI run does not reach the kernel | Check the OVMF path and that the ISO has `/EFI/BOOT/BOOTX64.EFI`; retry a Limine pre-kernel stall |
 | BIOS run does not reach the kernel | Verify `limine bios-install` ran and `/boot/limine/limine-bios.sys` exists |
 | KVM run exits 77 | `/dev/kvm` is not accessible; use TCG |
-| QEMU times out in a self-test run | Inspect the log; the M2 tests should finish well inside 240 seconds |
+| QEMU times out in a self-test run | Inspect the log; the 57 tests should finish well inside 240 seconds |
 | Panic mode does not exit 35 | Build with `PANIC_TEST=1`; a normal self-test build exits 35 only on failure |
 | No serial output | Confirm `-serial stdio` (or the screenshot command's serial file) and that COM1 is not disabled in QEMU |
 | `fb.pixels` or `fb.console` fails | Inspect the reported framebuffer geometry/format; QEMU BIOS/TCG uses 1280×800, 32 bpp here |

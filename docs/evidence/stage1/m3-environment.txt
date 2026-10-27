@@ -1,0 +1,367 @@
+Stage 1 M3 verification environment
+Captured: 2026-10-27 (Asia/Kolkata); evidence builds stamped 2026-10-27 UTC
+Working tree: /home/abhinav/Projects/test
+Parent commit at capture: 5fa8bcb
+M3 source state at capture: uncommitted working tree; this record describes the
+captured build timestamps and hashes, not a commit hash.
+
+Host
+  uname:        Linux archlinux 7.2.11-arch1-1 #1 SMP PREEMPT_DYNAMIC
+                Fri, 16 Oct 2026 00:28:58 +0000 x86_64 GNU/Linux
+  CPU:          Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+  Topology:     4 logical CPUs, VT-x enabled
+  /dev/kvm:     character device 10,232, readable/writable
+
+Toolchain
+  gcc:          gcc (GCC) 16.2.1 20260810
+  ld:           GNU ld (GNU Binutils) 2.47
+  nasm:         NASM version 3.02 compiled on Jun 30 2026
+  qemu:         QEMU emulator version 11.1.2
+  xorriso:      xorriso 1.5.8.pl02
+  limine:       Limine 12.9.4
+  ffmpeg:       ffmpeg version n9.0.2
+
+Host build assets
+  /usr/share/limine:
+                BOOTX64.EFI              385024 bytes
+                sha256 8a7214bfd8b9a044b780f1e71b2752dc12ecc25c06b9cf39ac6a0a341c802282
+                limine-bios.sys          339788 bytes
+                sha256 8167ab529f6fc75f4212548ad65e1ed945b69a299f59f65ac13a8219fd2d92cc
+                limine-bios-cd.bin        26624 bytes
+                sha256 e47e2f9a04ed0c0019ec7ba9c65b70587ae822b55dbb61da62e26e92f08e077b
+                limine-uefi-cd.bin      3145728 bytes
+                sha256 c4af5ec1d9f6f0aa4a51bb3bffcb59176b885cb936fd0c6e9d7e8651b64404fb
+  OVMF:         /usr/share/edk2/x64/OVMF.4m.fd
+                4194304 bytes
+                sha256 2a489a243844bc210f46c6d2093766830a97763ee1456ef83f8b3ae033f41f4c
+
+  These are host-installed build assets, not vendored files.
+
+Vendored third-party pins
+  third_party/limine/limine.h
+  source:       https://github.com/Limine-Bootloader/limine-protocol
+  commit:       3a0526b700e356f0eac1b71a77697b3fd1c707a3
+  file:         include/limine.h
+  sha256:       0aadf2633c85d8cb145344c968add158aeb1deb68af567d55ba8431c492b6d4c
+  license:      0BSD (SPDX header preserved)
+  requested base revision: 6
+
+  third_party/fonts/font8x8_basic.h
+  source:       https://github.com/dhepper/font8x8
+  commit:       8e279d2d864e79128e96188a6b9526cfa3fbfef9
+  file:         font8x8_basic.h
+  sha256:       49d8df366296b203ca3211bc0672cf2a762135bf12710735b6292756b19dffd5
+  license:      Public Domain
+  author:       Daniel Hepper, based on Marcel Sondaar / IBM public-domain VGA
+                fonts
+
+Recorded builds and artifacts
+
+  Self-test build: m3-dev (2026-10-27T10:17:48Z)
+    kernel.elf  build/selftest/kernel.elf   990960 bytes on disk
+                sha256 d91a8153a8b433abeefef633ebdcd9f61c3565a9d39e5d13c6fecbd209302272
+                text 117092, data 67296, bss 409600, total 593988 bytes
+                entry point 0xffffffff80014200
+    kernel.iso  build/selftest/kernel.iso   5306368 bytes
+                sha256 b02dc2f16f036d64a76d5003e9ae8289eb666e35ca66069b26cc1585be21cbad
+    runtime symbols: 625
+
+  Panic-test build: m3-dev (2026-10-27T10:21:28Z)
+    kernel.elf  build/panic-test/kernel.elf 991096 bytes on disk
+                sha256 33b8793980c5dbe07939660e55c5f96047de0ffb964796bd9414548c0063f8cc
+                text 117204, data 67296, bss 409600, total 594100 bytes
+                entry point 0xffffffff80014230
+    kernel.iso  build/panic-test/kernel.iso 5306368 bytes
+                sha256 f79c4345bd490fa5bb72999f596c0c7b243eb7f8995f12a1aa9281470e16dfc5
+    runtime symbols: 625
+
+  Release/idle build: m3-dev (2026-10-27T10:21:38Z)
+    kernel.elf  build/release/kernel.elf   807480 bytes on disk
+                sha256 dfe9a19b3a9989df602803e1c04caa108ae5128a954846d3e4c158bd4fea3260
+                text 59588, data 67296, bss 409600, total 536484 bytes
+                entry point 0xffffffff8000af40
+    kernel.iso  build/release/kernel.iso   5124096 bytes
+                sha256 9a2835fbbf1ba8a71ad879dbc6a1ea503062a7bb897553f452424c9b392b601b
+    runtime symbols: 546
+
+  All three ELFs:
+    undefined symbols: none
+    runtime relocations: none
+    4 PT_LOAD segments
+
+ELF layout (recorded self-test ELF)
+  4 PT_LOAD segments:
+    RW  off 0x001000 vaddr 0xffffffff80000000 filesz 0x0002e0 memsz 0x0002e0
+    RX  off 0x002000 vaddr 0xffffffff80001000 filesz 0x013ce4 memsz 0x013ce4
+    R   off 0x016000 vaddr 0xffffffff80015000 filesz 0x008c80 memsz 0x008c80
+    RW  off 0x01f000 vaddr 0xffffffff8001e000 filesz 0x075000 memsz 0x075000
+
+  Sections:
+    .limine_requests  vaddr 0xffffffff80000000 offset 0x001000 size 0x0002e0 WA
+    .text             vaddr 0xffffffff80001000 offset 0x002000 size 0x013ce4 AX
+    .rodata           vaddr 0xffffffff80015000 offset 0x016000 size 0x008c80 A
+    .data             vaddr 0xffffffff8001e000 offset 0x01f000 size 0x000400 WA
+    .bss              vaddr 0xffffffff8001f000 offset 0x01f400 size 0x064000 WA NOBITS
+    .ksymtab          vaddr 0xffffffff80083000 offset 0x084000 size 0x010000 WA
+    __kernel_end      0xffffffff80093000
+
+  Key symbols:
+    __kernel_start        0xffffffff80000000
+    kmain                 0xffffffff80008ae0
+    _start                0xffffffff80014200
+    __text_end            0xffffffff80014ce4
+    __rodata_start        0xffffffff80015000
+    __rodata_end          0xffffffff8001dc80
+    __data_start          0xffffffff8001e000
+    __bss_start           0xffffffff8001e400
+    kernel_stack_guard    0xffffffff80072000
+    kernel_stack_bottom   0xffffffff80073000
+    kernel_stack_top      0xffffffff80083000
+    __ksymtab_start       0xffffffff80083000
+    __ksymtab_end         0xffffffff80093000
+    __kernel_end          0xffffffff80093000
+
+Self-test result
+  Build marker:  [INFO] kernel: M3 build m3-dev (2026-10-27T10:17:48Z)
+  Summary:       [TEST] summary: 57 passed, 0 failed
+  Harness:       [TEST] exit: PASS, QEMU exit 33
+
+  Inventory: 13 M0 + 15 M1 + 19 M2 + 10 M3 tests.
+  M3 tests: acpi.rsdp, acpi.tables, acpi.madt, apic.local, apic.ioapic,
+            apic.hpet, irq.registry, timer.calibration, timer.interrupts,
+            timer.monotonic.
+
+Evidence matrix (same self-test build, 2026-10-27T10:17:48Z)
+  BIOS / TCG    PASS 57/57  docs/evidence/stage1/m3-bios-tcg.log
+                sha256 17b3c3c9f765f8c66bf3e008385d1c6bb7cba3302953e96dc25dae24fa9c4698
+  UEFI64 / TCG  PASS 57/57  docs/evidence/stage1/m3-uefi-tcg.log
+                sha256 339729de944528cadd00f284c8c675320114f7d08e3cadd1869c423d723b2845
+  BIOS / KVM    PASS 57/57  docs/evidence/stage1/m3-bios-kvm.log
+                sha256 91c3b20e7e3a8e2089c20dfc0efb0cc2eab9a568874ef69865f16c086fa728e4
+  UEFI64 / KVM  PASS 57/57  docs/evidence/stage1/m3-uefi-kvm.log
+                sha256 0ba964cf515b7ecd3a18affec769b393ba10010f9fa6307cf6eb04c07b339bb8
+
+  The self-test ELF and ISO hashes were recorded before the matrix and checked
+  before and after each boot. They did not change during the four runs.
+
+M3 diagnostics (from the four positive logs)
+
+  BIOS/TCG:
+    ACPI:   root=RSDT at 0x1ffe2334, 5 tables, 0 invalid
+            FADT rev=3 flags=0x84a5, PM timer port=0x608, 4-byte, 24-bit
+            MADT LAPIC=0xfee00000, 1/1 LAPIC, 1 I/O APIC, 5 ISOs, 1 NMI, 0 x2APIC
+    APIC:   LAPIC id=0 version=0x50014 base=0xfee00000 SVR=0x1ff, x2APIC=0
+            IOAPIC base=0xfec00000, version=0x20, 24 redirections, all masked
+            HPET base=0xfed00000, caps=0x9896808086a201, 3 timers, 64-bit,
+            period=10000000 fs, main counter running
+    Timer:  source=ACPI-PM reference=3579545 Hz, LAPIC=62619727 Hz, divide=0x3
+            period=626197 ticks, observed 11 ticks/11 dispatches/11 EOIs,
+            elapsed=110462983 ns for expected=110000000 ns
+
+  UEFI64/TCG:
+    ACPI:   root=XSDT at 0x1fe6a0e8, 6 tables, 0 invalid
+            same FADT/MADT/HPET values as BIOS/TCG
+    APIC:   same LAPIC/IOAPIC/HPET addresses; IOAPIC version=0x20
+    Timer:  LAPIC=62626267 Hz, period=626263 ticks, observed 11/11/11 ticks,
+            elapsed=109918745 ns for expected=110000000 ns
+
+  BIOS/KVM:
+    ACPI:   same RSDT/FADT/MADT/HPET values as BIOS/TCG
+    APIC:   LAPIC id=0 version=0x50014, IOAPIC version=0x11, all masked
+    Timer:  LAPIC=62526383 Hz, period=625264 ticks, observed 10/10/10 ticks,
+            elapsed=100076835 ns for expected=100000000 ns
+
+  UEFI64/KVM:
+    ACPI:   root=XSDT, 6 tables, 0 invalid
+    APIC:   LAPIC id=0 version=0x50014, IOAPIC version=0x11, all masked
+    Timer:  LAPIC=62535638 Hz, period=625356 ticks, observed 10/10/10 ticks,
+            elapsed=99987565 ns for expected=100000000 ns
+
+  The I/O APIC version difference (0x20 under TCG, 0x11 under KVM) is a QEMU
+  accelerator/hardware-model difference. Every redirection was read back
+  masked in both cases.
+
+Memory diagnostics (recorded self-test logs)
+  BIOS/TCG initial PMM:
+    total=1048576 frames free=130301 allocated=0 reserved=917782 deferred=493
+    usable=130794 frames max_physical=4096 MiB
+  BIOS/TCG after ACPI/APIC/timer and reclamation:
+    released 493 bootloader-reclaimable frames
+    free=128727 allocated=2067 reserved=917782 deferred=0
+    reclaimed=493 frames first=0x1000
+  UEFI/TCG initial PMM:
+    total=1048576 frames free=119004 allocated=0 reserved=919241 deferred=10331
+    usable=129336 frames max_physical=4096 MiB
+  UEFI/TCG after ACPI/APIC/timer and reclamation:
+    released 10331 bootloader-reclaimable frames
+    free=127268 allocated=2067 reserved=919241 deferred=0
+    reclaimed=10331 frames first=0x87000
+
+  ACPI discovery, MMIO page tables, and timer calibration now run before
+  bootloader reclamation. This keeps the M2 pmm.reclaim contract intact: the
+  first reclaimed frame is still 0x1000 under BIOS and 0x87000 under UEFI, and
+  pmm.reclaim passes in all four logs.
+
+  Page flags reported by paging_report: text RXS, rodata R-S, data W-S, and
+  bss/heap/HHDM NX; stack and heap guards are not present.
+
+Scope exercised by these logs
+  - Discovery and checksum validation of RSDP, RSDT/XSDT, FADT, MADT, and HPET.
+  - xAPIC MMIO mapping at 0xfee00000 and Local APIC enable/configuration.
+  - One I/O APIC mapped, identified, and every redirection masked and verified.
+  - HPET mapped, capabilities validated, and the main counter enabled.
+  - IRQ registry, dispatch, handler invocation, stats, and LAPIC EOI.
+  - LAPIC timer calibration against the ACPI PM timer, 100 Hz periodic mode,
+    10 ms monotonic tick clock, and real timer interrupt delivery.
+  - The legacy 8259 PIC remains remapped and fully masked.
+  - Test runs use one CPU (-smp 1) and the bootstrap processor only.
+
+Not exercised or claimed by M3
+  - Application-processor startup, IPIs, SMP synchronization, or scheduling.
+  - I/O APIC-routed device interrupts; every redirection is intentionally
+    masked and the LAPIC timer is the only unmasked interrupt source.
+  - HPET as the clock source. The HPET is initialized and running, but the
+    monotonic clock is derived from LAPIC timer ticks.
+  - x2APIC. Firmware that leaves x2APIC enabled makes APIC initialization fail
+    rather than silently misprogramming the interrupt hardware.
+  - ACPI tables or an RSDP located at or above 4 GiB. Such entries are rejected
+    by the current physical-window checks.
+  - More than one I/O APIC. M3 requires exactly one controller and rejects a
+    MADT that describes additional controllers.
+  - Processes, user mode, filesystems, networking, containers, or virtual
+    machines.
+
+Supplementary runs
+  Deliberate page-fault panic, PANIC_TEST=1
+    build m3-dev (2026-10-27T10:21:28Z)
+    all 57 tests pass, then panic.injection arms a real unmapped read
+    QEMU exit 35; harness panic mode PASS
+    fault: cr2=0xffffffffc0000000 cr3=0x7e000
+    trace resolves panic_fault_leaf, m1_panic_injection, kernel_selftests_run,
+    kmain, and _start.hang
+    docs/evidence/stage1/m3-panic-bios-tcg.log
+    sha256 b247f20d1b7b37a3dee6aeb242e333bd03f6bf011327807e0decbdea150263ae
+
+  Release/idle, SELFTEST=0, BIOS/TCG, 20-second timeout
+    build m3-dev (2026-10-27T10:21:38Z)
+    expected timeout status 124 after the idle message
+    timer started at vector 0x40, period 626218 ticks, 62621787 Hz
+    docs/evidence/stage1/m3-release-idle.log
+    sha256 b81c6b0fa1d153d5cfe7a0e44033add66bdda40951bb44e0e794dedd1375243b
+
+  Framebuffer screenshot from the release build, 1280x800
+    serial log reported fb 1280x800 pitch=5120 bpp=32 scale=2 console=80x50
+    docs/evidence/stage1/m3-framebuffer.png
+    sha256 7db4bac8ae6580ce5d384e8146c7ada8d767c3aa7a4a5690e35aa5e2274c7fd6
+
+Procedure
+
+  1. Build one self-test ISO:
+       make -j"$(nproc)" iso
+
+  2. Record the ELF/ISO hashes, then run the four configurations directly
+     against that ISO, without any intervening make invocation:
+       BUILD_DIR=build/selftest ISO=build/selftest/kernel.iso TIMEOUT=240 \
+           tools/test-qemu.sh bios tcg
+       BUILD_DIR=build/selftest ISO=build/selftest/kernel.iso TIMEOUT=240 \
+           tools/test-qemu.sh uefi tcg
+       BUILD_DIR=build/selftest ISO=build/selftest/kernel.iso TIMEOUT=240 \
+           tools/test-qemu.sh bios kvm
+       BUILD_DIR=build/selftest ISO=build/selftest/kernel.iso TIMEOUT=240 \
+           tools/test-qemu.sh uefi kvm
+
+     Re-check the hashes after each boot. The final four logs above all contain
+     `[TEST] summary: 57 passed, 0 failed` and `[TEST] exit: PASS`.
+
+  3. Build and run the deliberate panic:
+       make test-panic
+
+     The harness must see the injection marker, the panic banner, the structured
+     vector-14 report, and QEMU exit 35.
+
+  4. Build the release/idle kernel:
+       make SELFTEST=0 -j"$(nproc)" iso
+       timeout --foreground 20 qemu-system-x86_64 \
+           -accel tcg,thread=single -cpu max -M q35 -m 512M -smp 1 \
+           -display none -monitor none -serial stdio -no-reboot \
+           -device isa-debug-exit,iobase=0x501,iosize=4 \
+           -cdrom build/release/kernel.iso -boot order=d -net none
+
+     Status 124 is expected after the idle message.
+
+  5. Capture the framebuffer screenshot from the release ISO with QEMU's QMP
+     `screendump` command:
+       rm -f /tmp/opencode/m3-qmp.sock /tmp/opencode/m3-fb.ppm \
+             /tmp/opencode/m3-fb.png /tmp/opencode/m3-fb-serial.log
+       qemu-system-x86_64 \
+           -accel tcg,thread=single -cpu max -M q35 -m 512M -smp 1 \
+           -display none -monitor none \
+           -serial file:/tmp/opencode/m3-fb-serial.log -no-reboot \
+           -device isa-debug-exit,iobase=0x501,iosize=4 \
+           -cdrom build/release/kernel.iso -boot order=d -net none \
+           -qmp unix:/tmp/opencode/m3-qmp.sock,server=on,wait=off &
+       qpid=$!
+
+     Wait for `M3 boot complete` in the serial log, connect to the QMP socket,
+     issue `qmp_capabilities` followed by
+     `screendump {"filename": "/tmp/opencode/m3-fb.ppm"}`, then run:
+       kill "$qpid" 2>/dev/null || true
+       wait "$qpid" 2>/dev/null || true
+       ffmpeg -y -loglevel error -i /tmp/opencode/m3-fb.ppm \
+           /tmp/opencode/m3-fb.png
+
+     The recorded capture's serial log reported:
+       [INFO] kernel: M3 build m3-dev (2026-10-27T10:21:38Z)
+       [INFO] fb: 1280x800 pitch=5120 bpp=32 scale=2 console=80x50
+       [INFO] kernel: M3 boot complete; APIC timer clock running, idling
+
+Environment flake
+  Several earlier UEFI/KVM attempts stalled inside Limine before the kernel
+  started (serial output ended at `limine: Loading executable ...`). Immediate
+  retries passed, and the final frozen matrix passed 57/57 in all four
+  configurations. This is recorded as an OVMF/QEMU/Limine boot flake, not a
+  kernel result. M1 recorded a similar pre-kernel UEFI/KVM stall.
+
+Historical evidence
+  M0, M1, and M2 evidence files under docs/evidence/stage1/ were not modified.
+  Their recorded hashes remain:
+    bios-tcg.log          2ba847ff668b9743a5d1cd2ef923aee64aaa8c03a38d53347b507893a7bfd5a9
+    uefi-tcg.log          73ca36f4fec57d2afa840ad7bbb51bc17ce8960299b6c8cb079f9b35f0afe92b
+    bios-kvm.log          6e36abb72b6662a944ab8cf6d368eed05c5eb6406ab757d5f3ac4f69dc062eea
+    uefi-kvm.log          bf199643ff4df46cea5f507cd13ddc2611f23cebd8e58477e85ce49fc04fbe91
+    failure-ktest.log     471562dcd6dd3eb599a715becb685ec0eb5d7b07a4e83669fea75d1a19a32acb
+    failure-panic.log     882387b7cbf87ae0377fff8dd5608dedc5b8133a31e9f3c45f66b8e63e61d331
+    release-idle.log      32d268288559f9003663197e5e46283c1c62b5cd44200c78bb08bd794bc67ad9
+    environment.txt       e45aa70265b8d21cec4f2619bfcbe80cbf2f2ee0ec81605f3cb88b12e1551f3a
+    m1-bios-tcg.log       aab0f874d46679aa057381730ce5e23ffda5ee3ed2bfbcbc6d8de757411afd46
+    m1-uefi-tcg.log       c0fe4fab9cbc5c3756683f245922ce87ef293ab346946e13ad7f4c3b2ce6e4e6
+    m1-bios-kvm.log       41381d90c906a519fa6abb4452e81d9351250429258b88b9d90db2c8a7464d05
+    m1-uefi-kvm.log       e6cd0fbdad38fec3b30ae31ff6911bf9f0df2d0f14e0ef59eaf68371996ce240
+    m1-panic-bios-tcg.log 069535306750eaf318728df19acb331bbb939c8a3a332ef9e4d9f1e827a2e107
+    m1-release-idle.log   4138987c6f0e074af06babd16d01e24d9a27f33b7c44314dab16e94828f8a010
+    m1-framebuffer.png    0ac8fe565a73f00f94ca0b434232af25a1e6ca8f83e2ed8370d588328371feb0
+    m1-environment.txt    40b0932d25d0fbdeb6b971ed8d36de2b301cb11702ec44bef3f05e2d77d13629
+    m2-bios-tcg.log       6820d5ef0e0af2cccde2d98adea066eeadfebd9471b30d51221a28fad6ff38ca
+    m2-uefi-tcg.log       df327e433d4518c918ed0aeced09a4ebab8e68e5635120372ee1c55315686bd3
+    m2-bios-kvm.log       b430cf4040144b951f44a4a5f79ddc0795a16f7d311ed3b0c38bae07a53925a0
+    m2-uefi-kvm.log       0d930b4a287703c47edfb131b71a3fd251c6591afed8b526e7bf849b3ee4d35f
+    m2-panic-bios-tcg.log 97d3409635cbc5926a0c53390945ed90f528ba2a208b4e247dcc6d5e7234ac06
+    m2-release-idle.log   0ae720832ba74dd5b65b340c61726aaeb0428cfe70a949b9d66c5ea135a58b08
+    m2-framebuffer.png    eae35e0e0ad7f06d914867937922ee0215b02c93586b46d9f6789285cbfdb9e4
+    m2-environment.txt    da5ac59979c56523a931387f1bfd5e9dc13bf50320bc37e7c293def173cb5328
+
+Notes
+  - make regenerates build_info.o and relinks on every invocation; the hashes
+    above identify the recorded snapshot, not future rebuilds.
+  - No make invocation was run between the four positive boots and the final
+    hash check. Panic and release use separate build directories.
+  - UEFI logs contain ANSI terminal-positioning escapes from Limine/OVMF before
+    the kernel banner. The summary and exit markers are still present.
+  - Normal logs contain only expected negative-path warnings: PMM over-limit
+    rejection diagnostics, heap invalid-alignment/size/overflow/exhaustion
+    diagnostics, and the physical-memory-above-4-GiB note. No ERROR, FATAL,
+    unexpected WARN, or panic line appears in the four positive logs.
+  - The M2 self-test suite still triggers real read-only, NX, unmapped,
+    stack-guard, and heap-guard page faults through the exception probe path.
+    The M3 panic run additionally performs a real unmapped read after all 57
+    tests pass.

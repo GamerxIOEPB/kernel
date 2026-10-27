@@ -1,4 +1,4 @@
-# Architecture — Stage 1, M2
+# Architecture — Stage 1, M3
 
 ## Scope
 
@@ -7,17 +7,24 @@ needed for controlled fault handling — the GDT, TSS, IST stacks, IDT, and the
 exception entry path — plus structured diagnostics, a frame-pointer unwinder, a
 generated runtime symbol table, and a framebuffer text console.
 
-M2 keeps that work and adds kernel-owned memory management: a physical frame
-allocator over the Limine map, kernel-owned 4-level page tables with W^X/NX
-policy and guard pages, an 8 MiB heap, and page-backed slab caches. It also
-snapshots bootloader data before reclaiming bootloader memory.
+M2 added kernel-owned memory management: a physical frame allocator over the
+Limine map, kernel-owned 4-level page tables with W^X/NX policy and guard pages,
+an 8 MiB heap, and page-backed slab caches. It also snapshots bootloader data
+before reclaiming bootloader memory.
 
-M2 still **does not** own interrupts, application processors, timers, or user
-mode. The CPU runs on one bootstrap processor in ring 0 with interrupts
-disabled. The allocator covers only physical memory below 4 GiB, there is one
+M3 keeps that work and adds interrupt and time ownership: validated ACPI
+discovery, a fixed LAPIC/I/O APIC/HPET MMIO window, xAPIC enablement, I/O APIC
+masking, HPET initialization, an IRQ registry and dispatch path with LAPIC EOI,
+a calibrated 100 Hz LAPIC timer, and a monotonic 10 ms clock.
+
+M3 still **does not** own application processors, SMP synchronization, or
+scheduling, and it has no user mode. The CPU runs on one bootstrap processor in
+ring 0. Interrupts are enabled only for the LAPIC timer in the timer tests and
+the release idle loop; the legacy PIC and every I/O APIC redirection remain
+masked. The allocator covers only physical memory below 4 GiB, there is one
 supervisor-only address space, and the heap does not grow. Those boundaries are
-part of the M2 result: passing the M2 gate is not a claim that the kernel is a
-general-purpose or Linux-compatible system.
+part of the M3 result: passing the M3 gate is not a claim that Stage 2 is
+complete or that the kernel is a general-purpose or Linux-compatible system.
 
 ## Boot path
 
@@ -36,7 +43,7 @@ BIOS or UEFI firmware
                           +-- entry.asm: cli, cld, switch to the kernel stack
                           +-- kmain:
                                 serial_init
-                                print the M2 build banner
+                                print the M3 build banner
                                 validate Limine base revision 6
                                 boot_snapshot (copy and detach Limine data)
                                 symbols_init (generated .ksymtab)
@@ -49,19 +56,27 @@ BIOS or UEFI firmware
                                 heap_init
                                 fb_console_init
                                 boot_report
+                                irq_init
+                                acpi_init + acpi_report
+                                apic_init + apic_report
+                                timer_init + timer_report
                                 pmm_reclaim_bootloader
                                 self-tests -> QEMU exit 33/35
-                                  or release idle loop
+                                  or timer_start + interrupts_enable
+                                     + release idle loop
 ```
 
 The order matters: boot data is copied before any allocator can hand out
 bootloader-reclaimable memory; the symbol table is validated before any panic
 or trace can use it; CPU controls are applied before the kernel relies on them;
-the IDT is installed before the self-tests deliberately fault; and the page
-tables are active before the heap is mapped. Bootloader memory is reclaimed only
-after the snapshot is complete, the new CR3 is active, the framebuffer and RSDP
-addresses have been consumed, and the boot report is finished. The self-tests
-therefore run in the post-reclamation state.
+the IDT is installed before the self-tests deliberately fault or the timer can
+deliver; and the page tables are active before the heap or MMIO window is
+mapped. ACPI/APIC/HPET/timer initialization runs while bootloader memory is
+still reserved because those paths allocate page-table frames for the fixed
+MMIO window, and because the timer must be calibrated before interrupts are
+enabled. Bootloader memory is reclaimed only after the snapshot, new CR3,
+framebuffer/RSDP consumption, boot report, and interrupt-hardware setup are
+complete. The self-tests therefore run in the post-reclamation state.
 
 The Limine configuration uses `timeout: 0`, so the sole entry is selected
 immediately. The menu is still available by holding a key during boot.
@@ -69,29 +84,29 @@ immediately. The menu is still available by holding a key during boot.
 ## Linker and runtime layout
 
 The kernel is a non-PIE ELF64 executable linked in the topmost 2 GiB, as
-required by the Limine protocol. The recorded M2 self-test build has this
+required by the Limine protocol. The recorded M3 self-test build has this
 layout:
 
 | Virtual address | Section | Size | Permissions | Purpose |
 | --- | --- | ---: | --- | --- |
 | `0xffffffff80000000` | `.limine_requests` | `0x2e0` | RW | Base revision, markers, ten requests |
-| `0xffffffff80001000` | `.text` | `0xf324` | RX | Entry, CPU, memory, architecture code, tests |
-| `0xffffffff80011000` | `.rodata` | `0x6440` | R | Strings, tables, constant data |
-| `0xffffffff80018000` | `.data` | `0x400` | RW | Initialized writable state |
-| `0xffffffff80019000` | `.bss` | `0x63000` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, stacks, GDT/IDT/TSS |
-| `0xffffffff8007c000` | `.ksymtab` | `0x10000` | RW | Fixed-size runtime symbol table |
-| `0xffffffff8008c000` | `__kernel_end` | — | — | End of the loaded image |
+| `0xffffffff80001000` | `.text` | `0x13ce4` | RX | Entry, CPU, memory, interrupt, architecture code, tests |
+| `0xffffffff80015000` | `.rodata` | `0x8c80` | R | Strings, tables, constant data |
+| `0xffffffff8001e000` | `.data` | `0x400` | RW | Initialized writable state |
+| `0xffffffff8001f000` | `.bss` | `0x64000` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, stacks, GDT/IDT/TSS |
+| `0xffffffff80083000` | `.ksymtab` | `0x10000` | RW | Fixed-size runtime symbol table |
+| `0xffffffff80093000` | `__kernel_end` | — | — | End of the loaded image |
 
 `__kernel_start` is exactly `0xffffffff80000000`; the recorded self-test entry
-point is `0xffffffff8000f840` (`_start`). The physical load address is chosen
+point is `0xffffffff80014200` (`_start`). The physical load address is chosen
 by Limine; the recorded BIOS/TCG self-test run loaded the image at
-`0x1fdea000`. Release builds omit the test objects, so their section sizes and
+`0x1fdc9000`. Release builds omit the test objects, so their section sizes and
 addresses differ; the fixed `.ksymtab` reservation and layout rules are the
 same.
 
 The linker script defines `__bss_start` at `__data_end`
-(`0xffffffff80018400`), while the `.bss` output section begins at the next
-4 KiB boundary, `0xffffffff80019000`. The 0x0c00-byte gap is inside the RW
+(`0xffffffff8001e400`), while the `.bss` output section begins at the next
+4 KiB boundary, `0xffffffff8001f000`. The 0x0c00-byte gap is inside the RW
 segment and is covered by the zero-filled BSS mapping. The four program headers
 separate the request block (writable because Limine stores response pointers
 there), executable text, read-only data, and writable data/BSS. `.bss` is
@@ -114,7 +129,7 @@ bootloader-reclaimable memory. `entry.asm` immediately switches `rsp` to
 - `xor ebp, ebp` terminates the initial frame-pointer chain.
 
 The TSS `rsp0` field points at the same main stack top for a future privilege
-transition. M2 has no ring-3 transition, so `rsp0` is configured and validated
+transition. M3 has no ring-3 transition, so `rsp0` is configured and validated
 but not exercised. Three separate 16 KiB stacks in `.bss` are wired to the
 double-fault, NMI, and machine-check IST slots. The main stack has a dedicated
 unmapped page immediately below `kernel_stack_bottom`, proven by
@@ -134,7 +149,7 @@ requests:
 | --- | --- |
 | `limine_bootloader_info_request` | Loader name and version |
 | `limine_firmware_type_request` | BIOS vs UEFI64 |
-| `limine_executable_cmdline_request` | Kernel command line (`m2`) |
+| `limine_executable_cmdline_request` | Kernel command line (`m3`) |
 | `limine_hhdm_request` | Higher-half direct-map offset |
 | `limine_paging_mode_request` | Force and verify 4-level paging |
 | `limine_memmap_request` | Physical memory map |
@@ -187,13 +202,20 @@ report, skipping any frame that overlaps the kernel image.
 The HHDM maps physical `0..4 GiB` at `hhdm_offset` with 2 MiB RW/NX/global
 pages. A framebuffer-overlapping chunk gets `PAGE_PCD`; framebuffer chunks above
 4 GiB are mapped separately with `PAGE_PCD` as well. No other memory above
-4 GiB is direct-mapped.
+4 GiB is direct-mapped, so ACPI tables and the LAPIC/I/O APIC/HPET blocks must
+be below 4 GiB.
 
 The kernel image is mapped with 4 KiB pages: RX text, read-only NX rodata, and
 RW NX data/BSS, all supervisor-only. The page at `kernel_stack_guard` is
 unmapped before the CR3 switch, and `paging_init()` verifies the
 `__kernel_start` translation afterward. `paging_flush_tlb()` toggles CR4.PGE
 around the CR3 reload so global inherits from Limine cannot survive.
+
+M3 adds one non-HHDM mapping region: `APIC_MMIO_WINDOW_BASE =
+0xffffe00000000000` with three 4 KiB pages for the LAPIC, I/O APIC, and HPET.
+Those leaves are writable, supervisor-only, NX, global, and cache-disabled
+(`PAGE_PCD | PAGE_PWT`). There is no general `ioremap` or device-mapping
+allocator; the window is fixed and mapped once during APIC initialization.
 
 `paging_query` walks 1 GiB/2 MiB/4 KiB entries and reports present, writable,
 user, executable, huge, and physical address. `paging_map_page`,
@@ -279,7 +301,7 @@ TSC-deadline support. MSR helpers use `rdmsr`/`wrmsr`; control-register and
 `cpu.controls` repeats the readback in the test suite. `cpu.msr` saves,
 writes, verifies, and restores `MSR_IA32_LSTAR`.
 
-NX is enabled at the CPU level, and M2 installs kernel-owned page tables that
+NX is enabled at the CPU level, and M3 retains the kernel-owned page tables that
 apply W^X/NX policy to the kernel image (see [Kernel page tables](#kernel-page-tables)).
 SMEP/SMAP are enabled when available. There are still no user pointers; future
 user access must use checked copy helpers rather than raw dereferences.
@@ -311,7 +333,7 @@ The CPU owns the accessed bit on loaded segment descriptors and the busy bit on
 the loaded TSS. The test masks those hardware-updated bits when checking the
 configured attributes, then checks the live selectors and task register
 separately. The user code/data descriptors are present so the layout is ready
-for a later ring-3 stage, but M2 does not enter ring 3.
+for a later ring-3 stage, but M3 does not enter ring 3.
 
 ### IDT, exception stubs, and dispatch
 
@@ -337,10 +359,14 @@ dispatch uses a separate reporting copy (below).
 
 Gates are `0x8E` (present, DPL0, 64-bit interrupt gate) except `int3` (3) and
 overflow (4), which are `0xEE` DPL3 gates. Double fault, NMI, and machine check
-are wired to IST1, IST2, and IST3 respectively. Vectors 32–255 have stubs but no
-external interrupt handler, EOI path, or device source; every external IRQ is
-masked. If such a vector arrives anyway, it is treated as an unhandled
-exception.
+are wired to IST1, IST2, and IST3 respectively. All 256 gates are interrupt
+gates, so IF is cleared on entry and external handlers do not nest.
+
+`exception_dispatch()` treats vectors 0–31 as CPU exceptions and vectors 32–255
+as external interrupts. The external range is routed to `irq_dispatch()` (see
+[IRQ dispatch](#irq-dispatch)); the exception probe and panic paths do not see
+external vectors. Vector `0xFF` is the LAPIC spurious vector and is not given an
+EOI. Every other external dispatch ends with a LAPIC EOI.
 
 ### Exception reporting and test probes
 
@@ -381,9 +407,109 @@ The two 8259 PICs are remapped from the legacy vectors to `0x20`/`0x28`,
 configured for cascade and 8086 mode, and then fully masked. `arch.pic` reads
 back `0xFFFF` from both mask registers.
 
-There is no APIC/IOAPIC setup, no interrupt unmask, no EOI path, and no timer.
-`cli` is executed at entry and the kernel never executes `sti`, so this is not
-an interrupt-driven system.
+M3 retains the remap-and-mask state but adds the LAPIC timer. The PIC remains
+fully masked, so it cannot deliver an interrupt; the LAPIC timer is the only
+enabled interrupt source. `sti` is executed only inside the timer tests and the
+release idle path, after the timer has been calibrated and started.
+
+### ACPI discovery
+
+`kernel/acpi.c` validates the RSDP response captured by the boot snapshot. It
+checks the signature, the 20-byte v1 checksum, and, for revision 2 or later, the
+36-byte minimum length, the declared length (20–4096 bytes), and the extended
+checksum. It then follows XSDT when the RSDP is revision 2+ and the XSDT address
+is nonzero; otherwise it follows RSDT.
+
+The root table must have the expected `RSDT`/`XSDT` signature, a valid standard
+checksum, an entry-aligned length, no more than 32 entries, and every entry
+below 4 GiB. Zero entries are skipped. Each table header is validated for
+signature, length (at least 36 bytes, at most 1 MiB), and checksum before it is
+retained. A table that fails validation is counted invalid and does not become
+usable. Exactly one FADT (`FACP`) and one MADT (`APIC`) are required; at most one
+HPET is allowed. A missing, duplicated, or unparsable critical table fails ACPI
+initialization.
+
+FADT parsing requires at least `0x50` bytes and a usable PM timer port, using
+the extended address when the legacy field is zero. The timer is 24-bit or
+32-bit according to the FADT flags. MADT parsing accepts processor LAPIC
+(type 0), I/O APIC (type 1), interrupt source override (type 2), NMI source
+(type 4), LAPIC address override (type 5), and x2APIC (type 9) records. Every
+record is bounds-checked; LAPIC and I/O APIC addresses must be aligned, and
+multiple LAPIC address overrides are rejected. The parser retains up to eight
+LAPICs, four I/O APICs, sixteen interrupt overrides, and four NMI sources.
+
+HPET parsing requires a system-memory address below 4 GiB, 4 KiB alignment,
+and a body of at least 56 bytes, and records the block ID, address, timer
+count, minimum tick, and page-protection field. Tables are read through the HHDM
+and remain mapped for the kernel lifetime. There is no ACPI table copy, AML
+interpreter, MCFG/SRAT/other consumer, hotplug handling, or table unmap.
+
+### LAPIC, I/O APIC, HPET, and MMIO
+
+`kernel/arch/x86_64/apic.c` maps three 4 KiB pages at the fixed window
+`0xffffe00000000000`: LAPIC at offset 0, I/O APIC at `+0x1000`, and HPET at
+`+0x2000`. The leaves are writable, supervisor-only, NX, global, and
+cache-disabled (`PAGE_PCD | PAGE_PWT`). There is no general `ioremap`.
+
+LAPIC setup reads `IA32_APIC_BASE`, rejects firmware-left-enabled x2APIC, writes
+the ACPI/current base with the enable bit, verifies the enable bit, and maps the
+page. It records the LAPIC ID and version, compares the ID with the CPUID APIC
+ID (recording a warning on a mismatch; the test requires agreement), masks the
+timer, thermal, performance, LINT0, LINT1, and error LVTs, clears TPR, writes
+the spurious-vector register as `0xFF | (1 << 8)` to enable the APIC, and clears
+ESR with the required two reads.
+
+M3 requires exactly one I/O APIC; a MADT describing any other count fails
+initialization rather than leaving an unexamined controller. The driver maps
+the controller, validates a nonzero version and a maximum redirection not above
+`0x77`, masks every redirection register, and reads each one back to prove the
+mask stuck. No redirection is ever routed or unmasked.
+
+HPET setup validates a nonzero revision, at least one timer, a 32- or 64-bit
+counter encoding, and a nonzero femtosecond period. It enables the main counter
+if firmware left it stopped, reads the configuration back, and reads the
+main-counter register once; the `apic.hpet` test later confirms the counter
+advances. The HPET is not used as the clock source.
+
+### IRQ dispatch
+
+`kernel/irq.c` owns a 256-entry handler table and counters for dispatched,
+handled, unhandled, EOI, and spurious events. Vectors 32–254 are registrable.
+Registration rejects NULL handlers, out-of-range vectors, and duplicate
+vectors; unregister requires the exact registered function.
+
+`exception_dispatch()` routes every vector ≥ 32 to `irq_dispatch()`. The
+spurious vector increments `spurious` and returns without EOI. A registered
+handler increments `handled` and runs; an unregistered vector increments
+`unhandled`. Every other dispatch sends a LAPIC EOI and increments `eoi`.
+Handlers receive the vector and the saved frame. There is no deferred bottom
+half, IRQ threading, per-vector affinity, dynamic vector allocation, or
+interrupt-safe allocator.
+
+### Timer and monotonic clock
+
+`kernel/arch/x86_64/timer.c` calibrates the LAPIC timer over 50 ms against the
+ACPI PM timer at 3,579,545 Hz. A TSC-frequency calibration path exists, but ACPI
+discovery currently rejects a FADT without a usable PM timer, so the boot path
+and every recorded test use the PM timer. Calibration programs divide-by-16 and
+a one-shot `0xFFFFFFFF` count while the LVT timer is masked, measures the
+elapsed LAPIC and reference ticks, derives the LAPIC frequency with rounding,
+and computes a 100 Hz period. Accepted frequencies are 100 kHz–1 GHz; zero
+counts, overflow, and out-of-range results fail initialization.
+
+The calibrated timer is then programmed in periodic mode but left masked, so
+boot-time tests and CPU fault probes cannot take an asynchronous interrupt.
+`timer_start()` clears and reloads the counter, unmasks the LVT timer with the
+periodic bit, and marks the timer started. The release build starts it, executes
+`sti`, prints `M3 boot complete; APIC timer clock running, idling`, and idles in
+`hlt`. The self-test build starts it only inside `timer.interrupts` and
+`timer.monotonic`, and disables interrupts again before returning.
+
+`timer_ticks()` is a 64-bit count of 10 ms periods and
+`clock_monotonic_ns()` returns `ticks * 10,000,000`. There is no wall clock, RTC,
+TSC clocksource, one-shot/deadline mode, high-resolution timer, NTP-style
+adjustment, or per-CPU timer. The HPET is initialized but never read by the
+clock.
 
 ### Panic reports, unwinder, and symbols
 
@@ -411,12 +537,12 @@ address is resolved through the generated symbol table. The build uses
 3. The second link fills the reservation. Because the reservation size is
    fixed, no code or data address moves.
 
-The recorded M2 self-test table is at `0xffffffff8007c000`, size `0x10000`;
-`__kernel_end` is `0xffffffff8008c000`. First-pass and final addresses match
+The recorded M3 self-test table is at `0xffffffff80083000`, size `0x10000`;
+`__kernel_end` is `0xffffffff80093000`. First-pass and final addresses match
 for `__kernel_start`, `__kernel_end`, `__ksymtab_start`, `__ksymtab_end`,
 `_start`, and `kmain`. `symbols_init()` validates ordering, names, and the
-terminator; lookup is a binary search. The table holds 575 symbols in
-self-test/panic builds and 511 in release builds. The exact M1 link values
+terminator; lookup is a binary search. The table holds 625 symbols in
+self-test/panic builds and 546 in release builds. The exact M1 link values
 remain in the M1 evidence record.
 
 The unwinder is frame-pointer-only and covers only the main kernel stack. It
@@ -448,7 +574,8 @@ the gate.
 
 - `_Static_assert` covers GDT entry size (8), TSS size (104), GDT entry count
   (7), IDT entry size (16), IDT entry count (256), exception-frame size and
-  offsets, and symbol-record size (16).
+  offsets, symbol-record size (16), RSDP v2 size (36), and ACPI SDT header size
+  (36).
 - `KASSERT` checks the live CS, SS, and task register immediately after the
   GDT/TSS load.
 - The strict build uses `-Wall -Wextra -Werror -Wformat=2
@@ -492,13 +619,16 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/arch/x86_64/idt.c` | 256-entry IDT and IST wiring |
 | `kernel/arch/x86_64/exceptions.c` | Dispatch, probes, page-fault decode |
 | `kernel/arch/x86_64/pic.c` | 8259 remap and mask |
+| `kernel/arch/x86_64/apic.c` | MMIO window, LAPIC, I/O APIC, HPET |
+| `kernel/arch/x86_64/timer.c` | LAPIC timer calibration, 100 Hz tick, monotonic clock |
 | `kernel/arch/x86_64/paging.c` | Kernel PML4, HHDM/image maps, walk/map/protect/unmap |
 | `kernel/arch/x86_64/qemu_exit.c` | `isa-debug-exit` protocol |
 | `kernel/mm/pmm.c` | Physical frame allocator, reservations, reclamation |
 | `kernel/mm/heap.c` | Fixed 8 MiB first-fit heap |
 | `kernel/mm/slab.c` | Page-backed slab caches |
 | `kernel/boot.c` | Limine requests, boot snapshot/accessors, boot report |
-| `kernel/acpi.c` | RSDP validation |
+| `kernel/acpi.c` | RSDP/RSDT/XSDT/FADT/MADT/HPET discovery |
+| `kernel/irq.c` | External IRQ registry, dispatch, stats, LAPIC EOI |
 | `kernel/debug/console.c` | Serial-first console multiplexer |
 | `kernel/debug/log.c` | Log-level prefixing |
 | `kernel/debug/panic.c` | Panic report and halt/exit |
@@ -508,27 +638,32 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/lib/string.c` | Freestanding memory/string routines |
 | `kernel/lib/printf.c` | Formatter |
 | `kernel/tests/ktest.c` | Test registration, reporting, exit |
-| `kernel/tests/selftests.c` | M0/M1/M2 test order and panic injection hook |
+| `kernel/tests/selftests.c` | M0/M1/M2/M3 test order and panic injection hook |
 | `kernel/tests/m0_tests.c` | Thirteen M0 boot/library tests |
 | `kernel/tests/m1_tests.c` | Fifteen M1 CPU/exception/diagnostic tests |
 | `kernel/tests/m2_tests.c` | Nineteen PMM/paging/heap/slab tests |
-| `kernel/main.c` | Boot orchestration and M2 ordering |
+| `kernel/tests/m3_tests.c` | Ten ACPI/APIC/IRQ/timer tests |
+| `kernel/main.c` | Boot orchestration and M3 ordering |
 | `kernel/linker.lds` | High-half layout, program headers, `.ksymtab` reservation |
 | `tools/gen-symbols.py` | Two-pass runtime symbol table generator |
 | `include/` | Kernel headers and freestanding C headers |
 | `third_party/limine/limine.h` | Pinned 0BSD Limine protocol header |
 | `third_party/fonts/font8x8_basic.h` | Pinned public-domain 8×8 font |
 
-## Ownership boundary after M2
+## Ownership boundary after M3
 
 The kernel owns:
 
 - its loaded image, `.bss` main stack, and the three IST stacks;
 - the live GDT, TSS, and IDT;
 - the CPU control bits it explicitly enables;
-- the PIC remap/mask state;
+- the PIC remap/mask state, the LAPIC, one I/O APIC with every redirection
+  masked, and the initialized HPET;
+- the fixed LAPIC/I/O APIC/HPET MMIO window and the page tables backing it;
+- the IRQ registry, dispatch counters, and LAPIC EOI path;
+- the calibrated 100 Hz LAPIC timer and the monotonic 10 ms clock;
 - the kernel-owned PML4 and all page tables built for the HHDM, kernel image,
-  and heap;
+  heap, and MMIO window;
 - the physical frame allocator over Limine's memory map, including the
   kernel image, frame 0, ACPI, framebuffer, and non-usable reservations;
 - the 8 MiB heap and its slab caches;
@@ -536,13 +671,16 @@ The kernel owns:
   and the generated symbol table.
 
 Limine's boot data no longer owns anything the kernel needs: the values are
-copied into `.bss` before `bootloader-reclaimable` frames are released. The ACPI
-tables themselves are still not parsed or mapped; only the RSDP response is
-retained. The bootloader stack is abandoned and its reclaimable pages are
-returned to the PMM.
+copied into `.bss` before `bootloader-reclaimable` frames are released. ACPI
+tables, the LAPIC, the I/O APIC, and the HPET are accessed through the HHDM or
+the fixed MMIO window; the bootloader stack is abandoned and its reclaimable
+pages are returned to the PMM.
 
-Interrupts remain disabled, there is one CPU, and no ring-3 path exists. There
-is one supervisor-only address space; per-process address spaces, demand
-paging, COW, file-backed mappings, swap, and page-table-frame reclamation are
-later work. The heap is fixed-size, and the HHDM covers `0..4 GiB` plus
-framebuffer chunks rather than all physical memory.
+The kernel is still single-CPU. Interrupts are enabled only for the LAPIC timer
+in the timer tests and the release idle loop; device interrupts remain masked,
+and no interrupt handler allocates memory. There is one supervisor-only address
+space; per-process address spaces, demand paging, COW, file-backed mappings,
+swap, and page-table-frame reclamation are later work. The heap is fixed-size,
+and the HHDM covers `0..4 GiB` plus framebuffer chunks rather than all physical
+memory. Stage 2 remains partial until M4 starts the application processors and
+adds SMP synchronization and a scheduler.

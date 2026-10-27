@@ -1,3 +1,5 @@
+#include <kernel/acpi.h>
+#include <kernel/apic.h>
 #include <kernel/boot.h>
 #include <kernel/build_info.h>
 #include <kernel/config.h>
@@ -7,6 +9,7 @@
 #include <kernel/heap.h>
 #include <kernel/idt.h>
 #include <kernel/io.h>
+#include <kernel/irq.h>
 #include <kernel/log.h>
 #include <kernel/main.h>
 #include <kernel/panic.h>
@@ -16,12 +19,13 @@
 #include <kernel/serial.h>
 #include <kernel/symbols.h>
 #include <kernel/tests.h>
+#include <kernel/timer.h>
 
 void kmain(void)
 {
     serial_init();
 
-    pr_info("kernel: M2 build %s (%s)", kernel_build_id(), kernel_build_date());
+    pr_info("kernel: M3 build %s (%s)", kernel_build_id(), kernel_build_date());
     pr_info("kernel: entered on the bootstrap processor");
 
     /*
@@ -89,6 +93,26 @@ void kmain(void)
     boot_report();
 
     /*
+     * Discover ACPI and bring up the interrupt hardware while bootloader
+     * memory is still reserved. These paths allocate page-table frames, and
+     * keeping them before reclamation leaves the deferred bootloader ranges as
+     * one final, well-defined memory transition.
+     */
+    irq_init();
+    if (!acpi_init()) {
+        kpanic("ACPI table discovery failed");
+    }
+    acpi_report();
+    if (!apic_init()) {
+        kpanic("Local APIC/I/O APIC/HPET initialization failed");
+    }
+    apic_report();
+    if (!timer_init()) {
+        kpanic("LAPIC timer calibration failed");
+    }
+    timer_report();
+
+    /*
      * All Limine responses and strings have been copied, the new page tables
      * are active, and the framebuffer/RSDP addresses are outside reclaimable
      * ranges. It is now safe to return bootloader memory to the PMM.
@@ -102,7 +126,11 @@ void kmain(void)
     pr_info("selftest: starting self-tests");
     kernel_selftests_run();
 #else
-    pr_info("kernel: M2 boot complete; no work is queued, idling");
+    if (!timer_start()) {
+        kpanic("failed to start the periodic timer");
+    }
+    interrupts_enable();
+    pr_info("kernel: M3 boot complete; APIC timer clock running, idling");
     cpu_idle();
 #endif
 }

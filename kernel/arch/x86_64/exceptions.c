@@ -9,6 +9,7 @@
 #include <kernel/cpu.h>
 #include <kernel/exceptions.h>
 #include <kernel/io.h>
+#include <kernel/irq.h>
 #include <kernel/panic.h>
 #include <kernel/printf.h>
 #include <kernel/qemu.h>
@@ -260,6 +261,17 @@ void exception_dispatch(struct exception_frame *frame)
     }
 
     exception_depth++;
+
+    /*
+     * Vectors 32-255 are external interrupts delivered by the Local APIC or
+     * I/O APIC. The IDT stubs already save the full frame; route those vectors
+     * through the registered IRQ handlers and acknowledge in the APIC.
+     */
+    if (frame->vector >= 32) {
+        irq_dispatch(frame);
+        exception_depth--;
+        return;
+    }
 
     if (active_probe.armed) {
         if (frame->vector != active_probe.expected_vector) {

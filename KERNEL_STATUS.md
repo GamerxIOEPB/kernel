@@ -1,55 +1,60 @@
 # Kernel Status
 
-**Stage 1 / milestone M2: COMPLETE**
-**Next: Stage 2 (ACPI, APIC, SMP, timers, scheduler): PLANNED**
+**Stage 1 / milestone M3: COMPLETE**
+**Stage 2: PARTIAL — ACPI, APIC, HPET, IRQ dispatch, and the LAPIC timer are complete; SMP and scheduling are planned**
+**Next: M4 (application processors, IPIs, SMP synchronization, preemptive scheduler): PLANNED**
 
-Last verified: 2026-10-27 (Asia/Kolkata); the M2 evidence builds are stamped
+Last verified: 2026-10-27 (Asia/Kolkata); the M3 evidence builds are stamped
 2026-10-27 in UTC.
 
 This is a living status document. A feature is listed as **complete** only
 when it is implemented in this tree and has executable evidence. A successful
 compile, a code review, or a roadmap entry is never sufficient. Items that are
 implemented only in part, or tested only in a narrower configuration, are
-listed under [Partial / limited](#partial--limited). Stage 2–11 are plans, not
-implemented features.
+listed under [Partial / limited](#partial--limited). Stage 2 is only partially
+implemented; Stages 3–11 are plans, not implemented features.
 
 ## Current snapshot
 
 | Item | Value |
 | --- | --- |
-| Architecture | x86-64, 4-level paging; bootstrap processor only |
+| Architecture | x86-64, 4-level paging; bootstrap processor only; xAPIC with one I/O APIC |
 | Bootloader | Limine 12.9.4, Limine boot protocol base revision 6 |
 | Firmware | x86 BIOS and UEFI64 |
-| CPU mode | Long mode, ring 0 only, interrupts disabled |
+| CPU mode | Long mode, ring 0 only; interrupts enabled only for the LAPIC timer in the timer tests and the release idle loop |
+| ACPI | RSDP/RSDT/XSDT/FADT/MADT/HPET validated through the HHDM; tables below 4 GiB |
+| MMIO | Fixed three-page window at `0xffffe00000000000` for LAPIC, I/O APIC, and HPET, mapped PCD/PWT/NX/global |
+| Interrupts | LAPIC enabled; 100 Hz LAPIC timer is the only enabled source; legacy PIC and every I/O APIC redirection masked |
+| Clock | Monotonic 10 ms tick counter from the LAPIC timer; HPET initialized but not used as the clock source |
 | Physical memory | 4 GiB allocator window, 4 KiB frames, 128 KiB used + 128 KiB allocated bitmaps |
-| Page tables | Kernel-owned PML4; HHDM `0..4 GiB` as 2 MiB RW/NX pages; W^X kernel image |
+| Page tables | Kernel-owned PML4; HHDM `0..4 GiB` as 2 MiB RW/NX pages; W^X kernel image; fixed MMIO window |
 | Heap and slab | 8 MiB first-fit heap at `0xffffc00000000000`; page-backed slab caches |
-| Self-test build | `m2-dev`, `2026-10-27T09:22:32Z` |
-| Self-test kernel | `build/selftest/kernel.elf`, 881,216 bytes |
-| Self-test ISO | `build/selftest/kernel.iso`, 5,197,824 bytes |
-| Panic-test build | `m2-dev`, `2026-10-27T09:22:58Z` |
-| Panic-test kernel | `build/panic-test/kernel.elf`, 881,360 bytes |
-| Panic-test ISO | `build/panic-test/kernel.iso`, 5,197,824 bytes |
-| Release/idle build | `m2-dev`, `2026-10-27T09:23:16Z` |
-| Release/idle kernel | `build/release/kernel.elf`, 740,584 bytes |
-| Release/idle ISO | `build/release/kernel.iso`, 5,056,512 bytes |
-| In-kernel tests | 47 (13 M0 + 15 M1 + 19 M2) |
-| Runtime symbols | 575 in self-test/panic builds; 511 in release builds |
+| Self-test build | `m3-dev`, `2026-10-27T10:17:48Z` |
+| Self-test kernel | `build/selftest/kernel.elf`, 990,960 bytes |
+| Self-test ISO | `build/selftest/kernel.iso`, 5,306,368 bytes |
+| Panic-test build | `m3-dev`, `2026-10-27T10:21:28Z` |
+| Panic-test kernel | `build/panic-test/kernel.elf`, 991,096 bytes |
+| Panic-test ISO | `build/panic-test/kernel.iso`, 5,306,368 bytes |
+| Release/idle build | `m3-dev`, `2026-10-27T10:21:38Z` |
+| Release/idle kernel | `build/release/kernel.elf`, 807,480 bytes |
+| Release/idle ISO | `build/release/kernel.iso`, 5,124,096 bytes |
+| In-kernel tests | 57 (13 M0 + 15 M1 + 19 M2 + 10 M3) |
+| Runtime symbols | 625 in self-test/panic builds; 546 in release builds |
 
 The self-test ELF and ISO hashes for the recorded matrix are:
 
 ```text
-ELF  a5e153c515bf8a86fc116a170c77aff9817033835d9895a0a832d876e89a4418
-ISO  8c720ce956963e901f81f1874e6cf5c3d6b2f957ca81e342c3b378970832c72c
+ELF  d91a8153a8b433abeefef633ebdcd9f61c3565a9d39e5d13c6fecbd209302272
+ISO  b02dc2f16f036d64a76d5003e9ae8289eb666e35ca66069b26cc1585be21cbad
 ```
 
 The recorded deliberate panic build is
-`eb0984b288d52724056f3d50cacc74478e6ce8c0b813f1a0841dfb771b83aac9`
-(ELF) and `ad1e0d5d6d8e5b477de04e5c919590ef0a0c8c9196e4230a2ca146b452ac55e1`
+`33b8793980c5dbe07939660e55c5f96047de0ffb964796bd9414548c0063f8cc`
+(ELF) and `f79c4345bd490fa5bb72999f596c0c7b243eb7f8995f12a1aa9281470e16dfc5`
 (ISO). The release/idle build is
-`afdb34efe3dac73ae02aa3260061e2a58cb7b5bbbb7acfa6a87d52ee2229859f`
-(ELF) and `b1f43f3a58782c87faa6f1d3e0762e80de390ac36b34ee34a6d8d5d849d68416`
-(ISO). See [`docs/evidence/stage1/m2-environment.txt`](docs/evidence/stage1/m2-environment.txt)
+`dfe9a19b3a9989df602803e1c04caa108ae5128a954846d3e4c158bd4fea3260`
+(ELF) and `9a2835fbbf1ba8a71ad879dbc6a1ea503062a7bb897553f452424c9b392b601b`
+(ISO). See [`docs/evidence/stage1/m3-environment.txt`](docs/evidence/stage1/m3-environment.txt)
 for sizes, section layout, log hashes, toolchain details, and the full capture
 procedure.
 
@@ -66,28 +71,44 @@ requires exit 35 and the structured panic markers.
 
 | Firmware | Acceleration | Result | Evidence |
 | --- | --- | --- | --- |
-| BIOS | QEMU TCG | **PASS**, 47/47 | [`m2-bios-tcg.log`](docs/evidence/stage1/m2-bios-tcg.log) |
-| UEFI64 | QEMU TCG | **PASS**, 47/47 | [`m2-uefi-tcg.log`](docs/evidence/stage1/m2-uefi-tcg.log) |
-| BIOS | QEMU KVM | **PASS**, 47/47 | [`m2-bios-kvm.log`](docs/evidence/stage1/m2-bios-kvm.log) |
-| UEFI64 | QEMU KVM | **PASS**, 47/47 | [`m2-uefi-kvm.log`](docs/evidence/stage1/m2-uefi-kvm.log) |
-| BIOS | QEMU TCG | **PANIC PASS**, deliberate `#PF`, exit 35 | [`m2-panic-bios-tcg.log`](docs/evidence/stage1/m2-panic-bios-tcg.log) |
-| BIOS | QEMU TCG | **IDLE**, release build, timeout 124 expected | [`m2-release-idle.log`](docs/evidence/stage1/m2-release-idle.log) |
+| BIOS | QEMU TCG | **PASS**, 57/57 | [`m3-bios-tcg.log`](docs/evidence/stage1/m3-bios-tcg.log) |
+| UEFI64 | QEMU TCG | **PASS**, 57/57 | [`m3-uefi-tcg.log`](docs/evidence/stage1/m3-uefi-tcg.log) |
+| BIOS | QEMU KVM | **PASS**, 57/57 | [`m3-bios-kvm.log`](docs/evidence/stage1/m3-bios-kvm.log) |
+| UEFI64 | QEMU KVM | **PASS**, 57/57 | [`m3-uefi-kvm.log`](docs/evidence/stage1/m3-uefi-kvm.log) |
+| BIOS | QEMU TCG | **PANIC PASS**, deliberate `#PF`, exit 35 | [`m3-panic-bios-tcg.log`](docs/evidence/stage1/m3-panic-bios-tcg.log) |
+| BIOS | QEMU TCG | **IDLE**, release build, timer running, timeout 124 expected | [`m3-release-idle.log`](docs/evidence/stage1/m3-release-idle.log) |
 
-All four normal logs contain `M2 build m2-dev (2026-10-27T09:22:32Z)` and
-`[TEST] summary: 47 passed, 0 failed`. The UEFI logs prefix the banner with
+All four normal logs contain `M3 build m3-dev (2026-10-27T10:17:48Z)` and
+`[TEST] summary: 57 passed, 0 failed`. The UEFI logs prefix the banner with
 ANSI positioning escapes from Limine/OVMF, but the build marker and summary are
 present. The supplementary framebuffer image is
-[`m2-framebuffer.png`](docs/evidence/stage1/m2-framebuffer.png), captured from
+[`m3-framebuffer.png`](docs/evidence/stage1/m3-framebuffer.png), captured from
 the release build at 1280×800 through QEMU's QMP `screendump` command. The
 framebuffer gate itself is satisfied independently by the in-kernel
 `fb.pixels` and `fb.console` readback tests.
 
-The M1 evidence remains unchanged and still records 28/28 in all four
-configurations from build `m1-dev (2026-10-26T18:57:29Z)`; see
-[`docs/evidence/stage1/README.md`](docs/evidence/stage1/README.md). M0 remains
-13/13 in its original logs. Neither historical matrix is rewritten by M2.
+The M2 evidence remains unchanged and still records 47/47 in all four
+configurations from build `m2-dev (2026-10-27T09:22:32Z)`; see
+[`docs/evidence/stage1/README.md`](docs/evidence/stage1/README.md). M1 remains
+28/28 in its original logs and M0 remains 13/13. None of the historical
+matrices is rewritten by M3.
 
-### M2 gate
+### M3 gate
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| ACPI discovery and checksum validation | **PASS** | `acpi.rsdp`, `acpi.tables`, `acpi.madt`; validated RSDP, RSDT/XSDT, FADT, MADT, and HPET tables |
+| xAPIC setup | **PASS** | `apic.local`; LAPIC ID agrees with CPUID and MMIO readback, SVR is enabled, TPR/ESR are clear, all LVT entries are masked |
+| I/O APIC setup and masking | **PASS** | `apic.ioapic`; exactly one controller, ID/version readback, all 24 redirections read back masked |
+| HPET initialization | **PASS** | `apic.hpet`; capabilities validated, main counter enabled and observed advancing |
+| IRQ registry, dispatch, and EOI | **PASS** | `irq.registry`; invalid/duplicate registration rejected, handler invoked, dispatch/handled/EOI counters advance together |
+| Timer calibration | **PASS** | `timer.calibration`; ACPI-PM reference measured, LAPIC frequency derived, period matches 100 Hz, LVT remains masked before start |
+| Real timer interrupt delivery | **PASS** | `timer.interrupts`; at least 10 ticks with matching dispatch/EOI counts, elapsed time within 2× of the expected 100 ms, ISR bit clear |
+| Monotonic clock | **PASS** | `timer.monotonic`; tick count and `clock_monotonic_ns()` advance together under live timer interrupts |
+| Single interrupt source | **PASS** | `arch.pic`, `apic.ioapic`; PIC masks read `0xFFFF`, every I/O APIC redirection is masked, no device IRQ is unmasked |
+| Release build reaches idle with timer running | **PASS** | [`m3-release-idle.log`](docs/evidence/stage1/m3-release-idle.log); `M3 boot complete; APIC timer clock running, idling`, expected timeout 124 |
+
+### M2 gate (retained)
 
 | Gate item | Result | Evidence |
 | --- | --- | --- |
@@ -95,13 +116,16 @@ configurations from build `m1-dev (2026-10-26T18:57:29Z)`; see
 | Heap/slab invariants under stress | **PASS** | `heap.basic`, `heap.aligned`, `heap.stress` (128 blocks), `heap.exhaustion`, `slab.basic`, `slab.grow` (80 objects); validation after each phase |
 | Page-table permission tests | **PASS** | `paging.wx` (text RX, rodata R/NX, data/BSS RW/NX, supervisor), `paging.readonly`, `paging.nx`, `paging.map`, `paging.layout` |
 | Provable guard-page fault | **PASS** | `paging.guards`; real writes to the unmapped stack guard and heap low/high guards produce not-present `#PF` records |
-| Bootloader-memory reclamation without use-after-free | **PASS** | `pmm.reclaim` checks the snapshot copies after reclaim and writes/reads the first reclaimed frame through the HHDM; all 47 tests run after reclamation |
+| Bootloader-memory reclamation without use-after-free | **PASS** | `pmm.reclaim` checks the snapshot copies after reclaim and writes/reads the first reclaimed frame through the HHDM; all 47 M2-era tests ran after reclamation |
 | Release build reaches idle | **PASS** | [`m2-release-idle.log`](docs/evidence/stage1/m2-release-idle.log); `M2 boot complete; no work is queued, idling`, expected timeout 124 |
 | Real page-fault evidence | **PASS** | probe records for read-only (`error=0x3`), NX (`error=0x11`), and guard/unmapped (`error=0x2`) faults; no synthetic pass markers |
 
 The reclaim test is deliberate about ordering: `pmm_reclaim_bootloader()` runs
-before `kernel_selftests_run()`, so every M2 test executes with the bootloader
-ranges already released. The test then reads `boot_memmap()`,
+before `kernel_selftests_run()`, so every M2 test executes with the
+bootloader ranges already released. M3 inserts ACPI/APIC/MMIO/timer
+initialization ahead of reclamation; those paths allocate page-table frames,
+so the first reclaimed frames remain `0x1000` (BIOS) and `0x87000` (UEFI), and
+`pmm.reclaim` passes in all four M3 logs. The test then reads `boot_memmap()`,
 `boot_framebuffer()`, and `boot_cmdline()` again, proving those accessors
 resolve to kernel copies rather than reclaimed Limine memory.
 
@@ -138,7 +162,7 @@ M0 remains complete and its original logs are retained unchanged. It provides:
   base-revision marker. M1 adds the framebuffer request, bringing the current
   tree to ten.
 - Boot validation and reporting for loader/version, firmware, command line
-  (`m2` in the current tree; the historical M0 logs recorded their own value),
+  (`m3` in the current tree; the historical M0 logs recorded their own value),
   HHDM, kernel physical/virtual addresses, paging mode, TSC frequency,
   physical memory map, and RSDP checksums.
 - COM1 serial output at 115200 8N1 with polling transmit and a custom
@@ -153,7 +177,7 @@ M0 evidence (unchanged): [`bios-tcg.log`](docs/evidence/stage1/bios-tcg.log),
 [`uefi-tcg.log`](docs/evidence/stage1/uefi-tcg.log),
 [`bios-kvm.log`](docs/evidence/stage1/bios-kvm.log),
 [`uefi-kvm.log`](docs/evidence/stage1/uefi-kvm.log). M0 was 13/13 in each
-configuration; the current 47-test matrix is in the table above. The M0
+configuration; the current 57-test matrix is in the table above. The M0
 failure-injection logs and release-idle log are also preserved in the evidence
 directory.
 
@@ -246,9 +270,9 @@ exercised by a privilege transition.
 - The two 8259 PICs are remapped from the legacy vectors to `0x20`/`0x28`,
   configured for cascade and 8086 mode, and then fully masked.
 - `arch.pic` reads back `0xFFFF` from both mask registers.
-- There is no APIC/IOAPIC setup, no interrupt unmask, no EOI path, and no
-  timer. `cli` is executed at entry and the kernel never executes `sti`, so
-  this is not an interrupt-driven system.
+- M1 itself had no APIC/IOAPIC setup, interrupt unmask, EOI path, or timer;
+  `cli` was executed at entry and the kernel never executed `sti`. M3 retains
+  the PIC masking and adds the LAPIC timer described below.
 
 #### Panic reports, unwinder, and symbols
 
@@ -273,8 +297,9 @@ exercised by a privilege transition.
   different addresses because their text sizes differ. For the recorded M1
   self-test link, first-pass and final addresses for `__kernel_start`, `_start`,
   `kmain`, `__ksymtab_start`, and `__kernel_end` match exactly. M2's larger
-  image uses a `.ksymtab` at `0xffffffff8007c000` and 575 runtime symbols; the
-  exact current layout is in the M2 environment record.
+  image used a `.ksymtab` at `0xffffffff8007c000` and 575 runtime symbols; M3
+  uses `0xffffffff80083000` and 625 symbols, and the exact current layout is in
+  the M3 environment record.
 - `debug.symbols` checks symbol count, lookup of `kmain` and `_start`, exact
   symbol addresses/offsets, and formatted output.
 
@@ -330,9 +355,9 @@ exercised by a privilege transition.
 | 27 | `fb.pixels` | Framebuffer rectangle fill and pixel readback |
 | 28 | `fb.console` | Glyph cell contains both foreground and background ink |
 
-The 13 M0 tests are unchanged in intent; `boot.cmdline` now expects the M2
-command line `m2`. See [`docs/TESTING.md`](docs/TESTING.md) for the complete
-47-test inventory and assertions.
+The 13 M0 tests are unchanged in intent; `boot.cmdline` now expects the M3
+command line `m3`. See [`docs/TESTING.md`](docs/TESTING.md) for the complete
+57-test inventory and assertions.
 
 ### M2: physical memory, page tables, heap, and slab
 
@@ -460,19 +485,20 @@ command line `m2`. See [`docs/TESTING.md`](docs/TESTING.md) for the complete
 
 #### Integration
 
-The M2 boot order is: boot snapshot, symbol validation, CPU controls,
+The M2 boot order was: boot snapshot, symbol validation, CPU controls,
 GDT/TSS/IDT/PIC, PMM, page tables and CR3 switch, heap, framebuffer console,
 boot report, bootloader reclamation, then self-tests or the release idle loop.
-The build ID is `m2-dev`, the command line is `m2`, and the kernel banner is
-`M2`. All 47 tests execute after reclamation, so a stale bootloader pointer or
-a broken reclamation path would fail the suite rather than hide in an earlier
-phase.
+The M2 build ID was `m2-dev`, the command line was `m2`, and the banner was
+`M2`. All 47 M2-era tests executed after reclamation, so a stale bootloader
+pointer or a broken reclamation path would fail the suite rather than hide in
+an earlier phase. M3 retains the same ordering and inserts interrupt-hardware
+initialization before reclamation; see the M3 integration note below.
 
 ### M2 test inventory
 
 | # | Test | What it establishes |
 | ---: | --- | --- |
-| 29 | `boot.snapshot` | Every boot accessor returns kernel-owned memory, including map entries, framebuffer, RSDP, strings, and `m2` command line |
+| 29 | `boot.snapshot` | Every boot accessor returns kernel-owned memory, including map entries, framebuffer, RSDP, strings, and the M2-era command line |
 | 30 | `pmm.stats` | Frame accounting sums to the total; usable/reserved/free/allocated/deferred values are consistent; frame 0 is not free |
 | 31 | `pmm.alloc` | A frame is aligned, zeroed, writable/readable through the HHDM, and exactly accounted; free restores the prior stats |
 | 32 | `pmm.contiguous` | An 8-frame contiguous run is aligned, individually writable through the HHDM, and fully restored on free |
@@ -492,16 +518,142 @@ phase.
 | 46 | `slab.basic` | 48/16 cache allocations, zeroing, patterns, stats, frees, destroy, heap restoration, and invalid-create rejection |
 | 47 | `slab.grow` | 80 live 128/64 objects across at least three slabs; all patterns survive; free and reallocation work; destroy restores the heap |
 
+### M3: ACPI, APIC, HPET, interrupts, and timer
+
+#### ACPI discovery
+
+- `kernel/acpi.c` validates the bootloader-provided RSDP: signature, the
+  20-byte v1 checksum, and for revision 2+ the 36-byte minimum length, the
+  declared length (20–4096 bytes), and the extended checksum.
+- It follows XSDT when the RSDP is revision 2+ and the XSDT address is
+  nonzero; otherwise it follows RSDT. The root table must have the expected
+  signature, a valid standard checksum, an entry-aligned length, no more than
+  32 entries, and every entry must be below 4 GiB. Zero entries are skipped.
+  A table that fails header, length, checksum, or physical-window validation is
+  counted as invalid and does not become a usable table; a critical table that
+  is missing, duplicated, or unparsable fails initialization.
+- Exactly one FADT (`FACP`) and one MADT (`APIC`) are required; at most one
+  HPET is allowed. FADT must be at least `0x50` bytes and provide a usable PM
+  timer port (with the extended address path used when the legacy port is
+  zero). Timer width is 24-bit or 32-bit according to the FADT flags.
+- MADT parsing accepts processor LAPIC (type 0), I/O APIC (type 1), interrupt
+  source override (type 2), NMI source (type 4), LAPIC address override
+  (type 5), and x2APIC (type 9) records. Every record is bounds-checked, the
+  LAPIC address must be aligned and nonzero, I/O APIC addresses are validated,
+  and multiple LAPIC address overrides are rejected. It records up to 8
+  LAPICs, 4 I/O APICs, 16 interrupt overrides, and 4 NMI sources.
+- HPET parsing requires a system-memory address below 4 GiB, 4 KiB alignment,
+  and a body of at least 56 bytes; it records the event-timer block ID,
+  address, number, minimum tick, and page-protection field.
+- Tables are accessed through the existing HHDM. There is no separate ACPI
+  table copy, AML interpreter, MCFG/SRAT/other table consumer, or table unmap
+  path. The physical-window checks reject any table, LAPIC, I/O APIC, or HPET
+  address at or above 4 GiB.
+
+#### LAPIC, I/O APIC, HPET, and MMIO
+
+- `kernel/arch/x86_64/apic.c` allocates three 4 KiB PCD/PWT/NX/global mappings
+  at `0xffffe00000000000`: LAPIC, I/O APIC, and HPET. The MMIO window is fixed;
+  there is no general `ioremap`.
+- Local APIC: reads `IA32_APIC_BASE`, rejects x2APIC when firmware left it
+  enabled, programs the LAPIC base, verifies the enable bit, maps the page,
+  validates ID/version, and compares the LAPIC ID with CPUID. It masks the
+  timer, thermal, performance, LINT0, LINT1, and error LVTs, clears TPR and
+  ESR, and enables the APIC through SVR `0xFF | (1 << 8)`.
+- I/O APIC: M3 requires exactly one controller. It maps the page, validates
+  ID/version/max-redirection (capped at `0x77`), masks every redirection, and
+  reads every redirection register back to prove the mask stuck. No
+  redirection is ever routed or unmasked.
+- HPET: maps the block, validates nonzero revision, timer count,
+  counter-size encoding, and nonzero femtosecond period, then enables the main
+  counter if stopped, reads it once, and records that it is running. The HPET
+  is not used as the clock source; it is initialized and observed only.
+
+#### IRQ registry and dispatch
+
+- `kernel/irq.c` owns a 256-entry handler table and
+  dispatched/handled/unhandled/EOI/spurious counters. Vectors 32–254 are
+  registrable; NULL handlers, out-of-range vectors, and duplicate
+  registrations are rejected, and unregister requires the exact registered
+  handler.
+- `exception_dispatch()` routes every vector ≥ 32 to `irq_dispatch()` instead
+  of the exception/panic path. The spurious vector `0xFF` increments the
+  spurious counter and returns without EOI. A registered handler increments
+  handled and runs; an unregistered vector increments unhandled. Every
+  non-spurious dispatch sends a LAPIC EOI and increments the EOI counter.
+- IDT gates are interrupt gates, so IF is clear during dispatch and handlers do
+  not nest. Handlers receive the vector and saved frame. There is no deferred
+  bottom half, IRQ threading, per-vector affinity, or dynamic vector
+  allocation.
+
+#### Timer and monotonic clock
+
+- `kernel/arch/x86_64/timer.c` calibrates the LAPIC timer over 50 ms against
+  the ACPI PM timer at 3,579,545 Hz. A TSC-frequency calibration path exists,
+  but ACPI discovery currently rejects a FADT without a usable PM timer, so the
+  recorded path is always the PM timer.
+- It programs divide-by-16, a one-shot `0xFFFFFFFF` calibration count with the
+  LVT timer masked, derives the LAPIC frequency from the reference count,
+  rounds the period to 100 Hz, and leaves a masked periodic timer programmed
+  at the computed count. Accepted frequencies are 100 kHz–1 GHz; zero counts,
+  overflow, and out-of-range results fail initialization.
+- `timer_start()` unmasks the LVT timer in periodic mode and starts the 100 Hz
+  (10 ms) tick. The release build starts it, enables interrupts, prints
+  `M3 boot complete; APIC timer clock running, idling`, and idles. The
+  self-test build enables interrupts only inside the timer tests and disables
+  them again before returning.
+- `timer_ticks()` is a 64-bit count of 10 ms periods; `clock_monotonic_ns()`
+  returns `ticks * 10,000,000`. There is no wall clock, TSC clocksource,
+  one-shot/deadline mode, NTP-style adjustment, high-resolution timer, or
+  per-CPU timer. The HPET counter is not read by the clock.
+- The legacy PIC remains remapped and fully masked (`0xFFFF`), the LAPIC timer
+  is the only enabled interrupt source, and all I/O APIC redirections stay
+  masked.
+
+#### Integration
+
+The M3 boot order is: boot snapshot, symbol validation, CPU controls,
+GDT/TSS/IDT/PIC, PMM, page tables and CR3 switch, heap, framebuffer console,
+boot report, `irq_init`, ACPI discovery, APIC/HPET initialization, timer
+calibration, bootloader reclamation, then self-tests or the release timer/idle
+path. ACPI/APIC/HPET/timer initialization runs before reclamation because the
+MMIO mappings allocate page-table frames. This preserves the M2 `pmm.reclaim`
+contract: the recorded logs reclaim the same first frames (`0x1000` under BIOS,
+`0x87000` under UEFI) even though M3 allocates three page-table frames and
+three MMIO leaf mappings before reclamation. Every M3 test then executes after
+bootloader memory has been released.
+
+### M3 test inventory
+
+| # | Test | What it establishes |
+| ---: | --- | --- |
+| 48 | `acpi.rsdp` | RSDP matches the boot response and validates; physical address is below 4 GiB and matches the page-table translation; root is RSDT or XSDT with a valid checksum; root choice agrees with RSDP revision; 1–32 tables and zero invalid tables |
+| 49 | `acpi.tables` | Every retained table has a valid header, length, checksum, NUL-terminated signature, and physical translation below 4 GiB; FADT, MADT, and HPET are found and cached; absent and NULL lookups fail; FADT PM timer and aligned HPET address are usable |
+| 50 | `acpi.madt` | LAPIC address is aligned; exactly one LAPIC and one enabled LAPIC; exactly one aligned I/O APIC; at least one interrupt override; ISA IRQ0 maps to GSI 2; an NMI source exists for the BSP or all processors |
+| 51 | `apic.local` | LAPIC is initialized, x2APIC is off, MMIO mapping is RW/NX/supervisor/4 KiB and matches the physical base; LAPIC/CPUID IDs agree; version is valid; SVR is enabled with vector `0xFF`; TPR and ESR are zero; LVT timer is masked with vector `0x40` |
+| 52 | `apic.ioapic` | I/O APIC is initialized and mapped; physical base matches ACPI; ID/version/max-redirection agree with MMIO; at least 16 redirections exist; every redirection reads back masked |
+| 53 | `apic.hpet` | HPET is present and mapped; revision is nonzero, at least one timer, counter is 32- or 64-bit, period nonzero, main counter enabled and advancing |
+| 54 | `irq.registry` | Invalid, out-of-range, NULL, and duplicate registrations fail; a test vector registers and dispatches; dispatch, handled, and EOI counters advance by exactly one; unregister requires the exact handler |
+| 55 | `timer.calibration` | ACPI-PM calibration was used (not the TSC fallback); vector `0x40`, divide-by-16, frequency in 100 kHz–1 GHz, period is rounded `frequency / 100`; calibration counts are nonzero; PM timer advances; LVT is still masked |
+| 56 | `timer.interrupts` | Timer starts; enabling interrupts delivers at least 10 ticks/dispatches/EOIs; handled and EOI deltas match dispatch; unhandled and spurious do not change; monotonic time advances by at least 100 ms; elapsed TSC is within 2× of the tick-derived expectation; ISR bit clears and current count stays within the period |
+| 57 | `timer.monotonic` | Timer is started and at least 10 ticks have elapsed; `clock_monotonic_ns()` equals `ticks * 10 ms`; after waiting for two more ticks, ticks and monotonic time advance and dispatch/EOI counts remain equal |
+
 ## Partial / limited
 
 These items are real code but are deliberately not claimed as complete
 features:
 
-- **Interrupts:** all external interrupts are masked. The PIC is remapped and
-  masked, but no APIC/IOAPIC, timer, device IRQ, EOI, or interrupt-driven work
-  exists. The CPU stays in a `cli` state.
-- **SMP:** one bootstrap processor only. There is no AP trampoline, per-CPU
-  state, IPI, or cross-CPU synchronization.
+- **Interrupts:** the LAPIC and one I/O APIC are initialized, and the LAPIC
+  timer interrupts at 100 Hz. The legacy PIC remains fully masked and every
+  I/O APIC redirection remains masked, so there are no device interrupts, MSI/
+  MSI-X, interrupt routing, affinity, or bottom halves. IDT gates are
+  interrupt gates, so handlers do not nest. The heap, PMM, slab, console, and
+  IRQ registry are not interrupt-safe; interrupts are enabled only in the
+  timer tests and the release idle loop. There is no spinlock or deferred-work
+  mechanism.
+- **SMP:** M3 runs on one bootstrap processor only. There is no AP trampoline,
+  per-CPU state, IPI, TLB shootdown, or cross-CPU synchronization. MADT LAPIC
+  records for other processors may be parsed but are not started or used.
 - **Processes and user mode:** no ring 3, syscall entry, scheduler, process
   table, address-space switch, or ELF loader. The user GDT entries are
   reserved for a later stage and are not exercised.
@@ -509,24 +661,27 @@ features:
   with 4 KiB frames, fixed 128 KiB bitmaps, and a linear first-fit scan. There
   is no NUMA, memory hotplug, or frame-count scaling beyond the static bitmap.
   The HHDM covers `0..4 GiB` with 2 MiB pages plus framebuffer chunks above
-  that range; it is not a general map of all physical memory. The kernel owns
-  one supervisor-only address space: there are no per-process page tables,
+  that range; it is not a general map of all physical memory. ACPI tables and
+  the LAPIC/I/O APIC/HPET blocks must also be below 4 GiB; the only non-HHDM
+  MMIO mapping is the fixed three-page window. The kernel owns one
+  supervisor-only address space: there are no per-process page tables,
   address-space switching, PCID/INVPCID use, KPTI, 5-level paging, demand
   paging, COW, file-backed mappings, swap, or page-table-frame reclamation.
   Unmapping a leaf does not free its intermediate tables. W^X/NX is enforced
   for the kernel image; user mappings do not exist. Guard pages exist only for
   the main kernel stack and the heap; the IST stacks have none.
 - **Allocators:** the heap is a fixed 8 MiB first-fit free list that never
-  grows and is not thread-safe (the kernel is single-CPU with interrupts
-  disabled). The slab cache supports objects up to 2 KiB and page-aligned slab
-  pages only; it has no constructors/destructors or reclaim path. Allocation
-  failure returns `NULL` and records diagnostics; it does not recover memory
-  from anywhere.
+  grows and is not thread-safe. The kernel is single-CPU, but interrupts can
+  be enabled in the timer tests and the release idle loop; no interrupt
+  handler allocates. The slab cache supports objects up to 2 KiB and
+  page-aligned slab pages only; it has no constructors/destructors or reclaim
+  path. Allocation failure returns `NULL` and records diagnostics; it does not
+  recover memory from anywhere.
 - **Boot snapshot:** fixed capacities of 512 memory-map entries and 256-byte
   strings; only the first framebuffer descriptor is copied; EDID and video
-  modes are dropped. The RSDP response is copied, but ACPI tables themselves
-  are not parsed or mapped. Reclamation covers only
-  `LIMINE_MEMMAP_BOOTLOADER_RECLAIMABLE` ranges.
+  modes are dropped. The RSDP response is copied and M3 parses ACPI tables
+  through the HHDM; the table contents are not copied into the snapshot.
+  Reclamation covers only `LIMINE_MEMMAP_BOOTLOADER_RECLAIMABLE` ranges.
 - **Fatal-vector testing:** double fault, NMI, and machine check have IDT IST
   wiring and TSS stacks that are checked by `arch.gdt`/`arch.idt`, but they are
   not fault-injected. Only vectors 3, 6, 13, and 14 are exercised as real
@@ -540,11 +695,11 @@ features:
   trace; reads are bounded but not otherwise recoverable.
 - **Framebuffer:** first framebuffer only, RGB memory model only, ASCII
   0x20–0x7E only, no cursor, no double buffering, no dirty-rectangle
-  optimization, and no hardware acceleration. The M2 screenshot was captured
+  optimization, and no hardware acceleration. The M3 screenshot was captured
   under QEMU BIOS/TCG; the pixel-readback tests run in all four matrix
   configurations.
 - **Symbols:** static linked symbols only, fixed 64 KiB table, no modules, no
-  dynamic symbol resolution, and 575 versus 511 symbols depending on whether
+  dynamic symbol resolution, and 625 versus 546 symbols depending on whether
   test objects are linked.
 - **Formatter and strings:** the M0 limitations still apply: no floating
   point, `%n`, `*` width/precision, wide characters, or locale; several
@@ -553,19 +708,38 @@ features:
   exercised.
 - **Serial:** COM1 polling only, no input, no missing-UART detection, and no
   locking. Output before `serial_init()` is dropped.
-- **ACPI:** RSDP validation and RSDT/XSDT address reporting only. No MADT,
-  FADT, HPET, MCFG, table mapping, or AML. ACPI memory ranges are reserved in
-  the PMM but are not otherwise managed.
+- **ACPI:** RSDP, RSDT/XSDT, FADT, MADT, and HPET are parsed and validated; at
+  most 32 tables (1 MiB each) are retained, with exactly one FADT and MADT and
+  at most one HPET. All ACPI tables and all ACPI-described MMIO must be below
+  4 GiB. There is no AML interpreter, no MCFG/SRAT/other table consumer, no
+  ACPI hotplug, no S3/S4, no ACPI interrupt/event handling, and no table
+  unmap. Root and child tables stay mapped through the HHDM for the kernel
+  lifetime.
+- **APIC:** xAPIC only. x2APIC is unsupported; firmware that leaves x2APIC
+  enabled makes APIC initialization fail rather than misprogram the interrupt
+  hardware. Exactly one I/O APIC is required, and a MADT describing additional
+  controllers is rejected. The parser can retain up to eight LAPIC entries but
+  M3 starts and uses only the bootstrap processor.
+- **MMIO:** one fixed three-page window at `0xffffe00000000000` for the LAPIC,
+  I/O APIC, and HPET. There is no general `ioremap`/`vmalloc`, no per-device
+  mapping API, no PAT policy beyond PCD/PWT, and no cache-coherent DMA
+  management.
+- **Timer and clock:** one 100 Hz LAPIC periodic timer with 10 ms resolution.
+  There is no one-shot/deadline mode, TSC clocksource, HPET clock source,
+  wall clock/RTC, NTP-style adjustment, high-resolution timer, or per-CPU
+  timer. Monotonic time is `ticks * 10 ms`; the HPET is initialized but not
+  read as a clocksource.
 - **Build portability:** ISO creation depends on host-installed Limine
   12.9.4 assets, `xorriso`, `nasm`, and OVMF. Only Linux/QEMU has been
   exercised. Build timestamps make links non-reproducible.
 - **Test automation:** in-kernel tests plus QEMU exit-code/marker checks.
   There are no host-side unit tests, coverage measurements, or CI runners.
-- **Historical environment flake:** one earlier M1 UEFI/KVM attempt stalled
-  before Limine and produced a 183-byte log containing only terminal escapes.
-  An immediate retry and the final 240-second M1 UEFI/KVM run passed 28/28.
-  The four final M2 runs all completed at 47/47. This remains an OVMF/QEMU boot
-  observation, not a kernel result.
+- **Historical environment flake:** earlier M1 and M3 UEFI/KVM attempts stalled
+  inside Limine before kernel entry. The M1 stall produced a 183-byte
+  terminal-escape-only log; the M3 stalls ended at
+  `limine: Loading executable ...`. Immediate retries passed, and the final
+  frozen M3 matrix passed 57/57 in all four configurations. This remains an
+  OVMF/QEMU/Limine boot observation, not a kernel result.
 
 ## Compatibility and provenance
 
@@ -576,9 +750,9 @@ general operating-system concepts are used directly; compatibility with Linux
 is not claimed.
 
 Future user-mode work must use checked `copy_from_user`/`copy_to_user`-style
-helpers that validate ranges and handle SMAP with `stac`/`clac`. M2 has no user
-mode and no user pointers, so that boundary is not yet exercised. It must not
-be replaced by unchecked dereferences when ring 3 arrives.
+helpers that validate ranges and handle SMAP with `stac`/`clac`. M3 has no
+user mode and no user pointers, so that boundary is not yet exercised. It must
+not be replaced by unchecked dereferences when ring 3 arrives.
 
 Vendored third-party material is pinned and licensed; see
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The Limine protocol header
@@ -587,16 +761,19 @@ binaries are build dependencies rather than vendored files.
 
 ## Stage 1–11 roadmap
 
-The roadmap below is the target architecture in stages. Stage 1 M0, M1, and M2
-are complete. Stages 2–11 have no implementation in this tree unless a row
-explicitly says otherwise.
+The roadmap below is the target architecture in stages. Stage 1 M0, M1, M2, and
+M3 are complete. Stage 2 is partially implemented: M3 covers ACPI, APIC,
+HPET, IRQ dispatch, and the timer; SMP and the scheduler remain M4. Stages 3–11
+are plans, not implemented features.
 
 | Stage | Scope | Status |
 | --- | --- | --- |
 | 1 M0 | Limine boot, high-half kernel, serial diagnostics, M0 tests | **COMPLETE** |
 | 1 M1 | CPU controls, GDT/TSS/IST, IDT/exceptions, PIC masking, panic/unwinder/symbols, framebuffer | **COMPLETE** |
 | 1 M2 | Physical memory, kernel-owned page tables, heap/slab | **COMPLETE** |
-| 2 | ACPI, APIC, SMP, timers, interrupt-driven scheduler | **PLANNED** |
+| 1 M3 | ACPI, LAPIC/I/O APIC/HPET, IRQ dispatch, LAPIC timer, monotonic clock | **COMPLETE** |
+| 2 M4 | Application processors, per-CPU state, IPIs, SMP synchronization, preemptive scheduler | **PLANNED** |
+| 2 | Stage 2 overall (M3 + M4) | **PARTIAL** |
 | 3 | Ring 3, syscalls, ELF loader, init process | **PLANNED** |
 | 4 | VMAs, COW, reclaim, swap | **PLANNED** |
 | 5 | VFS and filesystems | **PLANNED** |
@@ -632,22 +809,47 @@ in `m2-panic-bios-tcg.log` and `m2-release-idle.log`. The exact artifacts,
 hashes, and procedures are in
 [`docs/evidence/stage1/m2-environment.txt`](docs/evidence/stage1/m2-environment.txt).
 
-### Stage 2: ACPI, APIC, SMP, timers, scheduler
+### Stage 1 M3: ACPI, APIC, timer
 
-Planned deliverables:
+Delivered:
 
-- Walk RSDP → RSDT/XSDT with full checksum validation; parse at least MADT
-  (LAPIC/IOAPIC), FADT, and HPET; map ACPI tables safely.
-- Initialize the local APIC/x2APIC and I/O APIC; route and acknowledge
-  interrupts; add a calibrated APIC timer and a monotonic clock.
+- Validated RSDP, RSDT/XSDT, FADT, MADT, and HPET discovery below 4 GiB, with
+  exactly one FADT and MADT, at most one HPET, and up to 32 retained tables.
+- A fixed three-page LAPIC/I/O APIC/HPET MMIO window, xAPIC enablement,
+  exactly-one-I/O-APIC enforcement, and all I/O APIC redirections masked.
+- An IRQ registry and dispatch path for vectors 32–254 with LAPIC EOI,
+  spurious-vector accounting, and handlers for external interrupts.
+- ACPI-PM-timer calibration of the LAPIC timer, a masked 100 Hz periodic
+  timer, a monotonic 10 ms clock, real timer interrupt delivery, and a release
+  idle path with the timer running.
+
+Gate evidence: `acpi.*`, `apic.*`, `irq.registry`, and `timer.*` pass in all
+four normal configurations (`m3-bios-tcg.log`, `m3-uefi-tcg.log`,
+`m3-bios-kvm.log`, `m3-uefi-kvm.log`). The PIC remains masked, all I/O APIC
+redirections read back masked, and the LAPIC timer is the only enabled
+interrupt source. The deliberate panic and release/idle runs are recorded in
+`m3-panic-bios-tcg.log` and `m3-release-idle.log`. The exact artifacts,
+hashes, and procedures are in
+[`docs/evidence/stage1/m3-environment.txt`](docs/evidence/stage1/m3-environment.txt).
+
+### Stage 2: SMP and the scheduler (M4; Stage 2 partial)
+
+Delivered in M3: ACPI discovery, xAPIC and one I/O APIC, HPET initialization,
+IRQ dispatch with LAPIC EOI, LAPIC timer calibration and 100 Hz periodic
+interrupts, and a monotonic 10 ms clock.
+
+Remaining planned deliverables:
+
 - Start application processors with INIT/SIPI and a trampoline; per-CPU GDT,
-  IDT, TSS, stacks, and state; IPIs and cross-CPU synchronization.
+  IDT, TSS, stacks, and state; IPIs, TLB shootdowns, and cross-CPU
+  synchronization.
 - Spinlocks, atomic operations, wait queues, and a preemptive scheduler with
   idle, sleep, wakeup, priorities, and context switching.
 
-Exit evidence: all APs online, timer interrupts counted, scheduler switches
-tasks under load, SMP stress runs without lost interrupts or corruption, and
-the interrupt path remains diagnostic under deliberate faults.
+Exit evidence for the full stage is not yet met: all APs online, timer
+interrupts counted on every CPU, scheduler switches tasks under load, SMP
+stress runs without lost interrupts or corruption, and the interrupt path
+remains diagnostic under deliberate faults.
 
 ### Stage 3: ring 3, syscalls, ELF, init
 
@@ -789,9 +991,12 @@ hardening does not break the normal boot/test matrix.
    evidence.
 5. A new milestone must update this file, the test inventory, the evidence
    README, and the artifact/environment record in the same change.
-6. M0 and M1 evidence is retained byte-for-byte. New M2 evidence uses the
-   `m2-` prefix, and future milestones must use their own prefix, so historical
+6. M0, M1, and M2 evidence is retained byte-for-byte. M3 evidence uses the
+   `m3-` prefix, and future milestones must use their own prefix, so historical
    matrices remain distinguishable.
+7. A milestone may complete only part of a stage. M3 completes Stage 2's
+   interrupt and timekeeping portion; Stage 2 remains **PARTIAL** until the M4
+   SMP and scheduler exit evidence exists.
 
 ## Reproduce
 
@@ -839,10 +1044,12 @@ timeout --foreground 20 qemu-system-x86_64 \
 ```
 
 The release run is expected to time out with status 124 after printing the
-idle message. The framebuffer screenshot procedure, including the QMP
+idle message. The M3 framebuffer screenshot procedure, including the QMP
 `screendump` call, is documented in
-[`docs/evidence/stage1/m2-environment.txt`](docs/evidence/stage1/m2-environment.txt).
-The M1 capture procedure remains in
+[`docs/evidence/stage1/m3-environment.txt`](docs/evidence/stage1/m3-environment.txt).
+The M2 and M1 capture procedures remain in
+[`docs/evidence/stage1/m2-environment.txt`](docs/evidence/stage1/m2-environment.txt)
+and
 [`docs/evidence/stage1/m1-environment.txt`](docs/evidence/stage1/m1-environment.txt)
 as historical evidence.
 

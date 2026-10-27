@@ -4,6 +4,7 @@
 #include <kernel/m0_tests.h>
 #include <kernel/m1_tests.h>
 #include <kernel/m2_tests.h>
+#include <kernel/m3_tests.h>
 #include <kernel/tests.h>
 
 void kernel_selftests_run(void)
@@ -60,6 +61,18 @@ void kernel_selftests_run(void)
     ktest_run("heap.exhaustion", m2_test_heap_exhaustion);
     ktest_run("slab.basic", m2_test_slab_basic);
     ktest_run("slab.grow", m2_test_slab_grow);
+
+    pr_info("selftest: starting M3 ACPI/APIC/timer tests");
+    ktest_run("acpi.rsdp", m3_test_acpi_rsdp);
+    ktest_run("acpi.tables", m3_test_acpi_tables);
+    ktest_run("acpi.madt", m3_test_acpi_madt);
+    ktest_run("apic.local", m3_test_apic_local);
+    ktest_run("apic.ioapic", m3_test_apic_ioapic);
+    ktest_run("apic.hpet", m3_test_apic_hpet);
+    ktest_run("irq.registry", m3_test_irq_registry);
+    ktest_run("timer.calibration", m3_test_timer_calibration);
+    ktest_run("timer.interrupts", m3_test_timer_interrupts);
+    ktest_run("timer.monotonic", m3_test_timer_monotonic);
 
 #if CONFIG_PANIC_TEST
     if (ktest_failed_count() == 0) {
