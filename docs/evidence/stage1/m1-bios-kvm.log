@@ -1,0 +1,133 @@
+vbe: Initialising...
+vbe: Version: 3.0
+vbe: OEM: SeaBIOS VBE(C) 2011
+vbe: Graphics vendor: SeaBIOS Developers
+vbe: Product name: SeaBIOS VBE Adapter
+vbe: Product revision: Rev. 1
+edid: Success.
+vbe: EDID detected screen resolution of 1280x800
+vbe: Found matching mode 0x17a, attempting to set...
+vbe: Framebuffer address: 0xfd000000
+edid: Success.
+limine: Loading executable `boot():/boot/kernel.elf`...
+limine: Physical base:   0x1feab000
+limine: Virtual base:    0xffffffff80000000
+limine: Slide:           0x0
+limine: ELF entry point: 0xffffffff80008520
+limine: Base revision:   6
+limine: Requests count:  10
+limine: Top of HHDM:     0x40000000
+acpi: Found RSDP at 0xf6500
+vbe: Initialising...
+vbe: Version: 3.0
+vbe: OEM: SeaBIOS VBE(C) 2011
+vbe: Graphics vendor: SeaBIOS Developers
+vbe: Product name: SeaBIOS VBE Adapter
+vbe: Product revision: Rev. 1
+edid: Success.
+vbe: EDID detected screen resolution of 1280x800
+vbe: Found matching mode 0x17a, attempting to set...
+vbe: Mode was already set, perfect!
+vbe: Framebuffer address: 0xfd000000
+edid: Success.
+acpi: Found RSDP at 0xf6500
+acpi: Found RSDP at 0xf6500
+acpi: Found "FACP" at 0x1ffe212c
+acpi: Found SMBIOS 32-bit entry point at 0xf6520
+paging: 1GiB pages are supported!
+acpi: Found RSDP at 0xf6500
+acpi: "DMAR" not found
+acpi: Found RSDP at 0xf6500
+acpi: "IVRS" not found
+acpi: Found RSDP at 0xf6500
+acpi: Found "APIC" at 0x1ffe2220
+[INFO] kernel: M1 build m1-dev (2026-10-26T18:57:29Z)
+[INFO] kernel: entered on the bootstrap processor
+[INFO] symbols: 449 runtime symbols
+[INFO] cpu: vendor="GenuineIntel" brand="Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz"
+[INFO] cpu: family=6 model=142 stepping=9 max_basic=0x16 max_extended=0x80000008
+[INFO] cpu: msr=yes tsc=yes pse=yes pge=yes pcid=yes invpcid=yes fsgsbase=yes
+[INFO] cpu: apic=yes x2apic=yes nx=yes smep=yes smap=yes la57=no rdtscp=yes tsc_deadline=yes
+[INFO] cpu: tsc_frequency=2711182778 Hz
+[INFO] cpu: controls nx=yes wp=yes pge=yes smep=yes smap=yes
+[INFO] cpu: cr0=0x80010011 cr2=0x0 cr3=0x1ff82000 cr4=0x3000a0 efer=0xd00
+[INFO] arch: GDT loaded selectors kernel=0x8/0x10 user=0x20/0x18 tss=0x28
+[INFO] arch: IDT loaded entries=256 IST: double-fault=1 NMI=2 machine-check=3
+[INFO] arch: 8259 PIC remapped to 0x20/0x28; all IRQs masked
+[INFO] fb: 1280x800 pitch=5120 bpp=32 scale=2 console=80x50
+[INFO] boot: loader="Limine" version="12.9.4"
+[INFO] boot: firmware=BIOS requested_base_revision=6 loaded_base_revision=6
+[INFO] boot: cmdline="m1"
+[INFO] boot: HHDM offset=0xffff800000000000
+[INFO] boot: kernel physical=0x1feab000 virtual=0xffffffff80000000 size=239184 bytes
+[INFO] boot: paging_mode=4-level
+[INFO] boot: tsc_frequency=2711182778 Hz (2711 MHz)
+[INFO] acpi: RSDP at 0xffff8000000f6500 revision=0 oem="BOCHS "
+[INFO] acpi: RSDT physical=0x1ffe2334
+[INFO] memmap[0]: type=bootloader-reclaimable base=0x1000 length=0x7d000
+[INFO] memmap[1]: type=usable base=0x7e000 length=0x21000
+[INFO] memmap[2]: type=reserved base=0x9fc00 length=0x400
+[INFO] memmap[3]: type=reserved base=0xf0000 length=0x6000
+[INFO] memmap[4]: type=reserved-mapped base=0xf6000 length=0x1000
+[INFO] memmap[5]: type=reserved base=0xf7000 length=0x9000
+[INFO] memmap[6]: type=usable base=0x100000 length=0x1fda2000
+[INFO] memmap[7]: type=bootloader-reclaimable base=0x1fea2000 length=0x9000
+[INFO] memmap[8]: type=executable-and-modules base=0x1feab000 length=0x3b000
+[INFO] memmap[9]: type=bootloader-reclaimable base=0x1fee6000 length=0x6a000
+[INFO] memmap[10]: type=usable base=0x1ff50000 length=0x1c000
+[INFO] memmap[11]: type=bootloader-reclaimable base=0x1ff6c000 length=0x73000
+[INFO] memmap[12]: type=reserved base=0x1ffdf000 length=0x1000
+[INFO] memmap[13]: type=reserved-mapped base=0x1ffe0000 length=0x3000
+[INFO] memmap[14]: type=reserved base=0x1ffe3000 length=0x1d000
+[INFO] memmap[15]: type=reserved base=0xb0000000 length=0x10000000
+[INFO] memmap[16]: type=framebuffer base=0xfd000000 length=0x3e8000
+[INFO] memmap[17]: type=reserved base=0xfed1c000 length=0x4000
+[INFO] memmap[18]: type=reserved base=0xfeffc000 length=0x4000
+[INFO] memmap[19]: type=reserved base=0xfffc0000 length=0x40000
+[INFO] memmap: entries=20 usable=509 MiB covered=771 MiB overflow_entries=0
+[INFO] selftest: starting self-tests
+[INFO] selftest: starting M0 boot/library tests
+[TEST] boot.protocol ... PASS
+[TEST] boot.loader ... PASS
+[TEST] boot.cmdline ... PASS
+[TEST] boot.firmware ... PASS
+[TEST] boot.hhdm ... PASS
+[TEST] boot.kernel_address ... PASS
+[TEST] boot.paging_mode ... PASS
+[TEST] boot.memmap ... PASS
+[TEST] boot.rsdp ... PASS
+[TEST] cpu.identify ... PASS
+[TEST] cpu.paging_state ... PASS
+[TEST] lib.string ... PASS
+[TEST] lib.printf ... PASS
+[INFO] selftest: starting M1 CPU/exception/diagnostic tests
+[TEST] cpu.cpuid ... PASS
+[TEST] cpu.msr ... PASS
+[TEST] cpu.controls ... PASS
+[TEST] arch.gdt ... PASS
+[TEST] arch.idt ... PASS
+[TEST] arch.pic ... PASS
+[EXC] probe vector=3 (breakpoint) error=0x0 rip=0xffffffff80008fed cs=0x8 rflags=0x46
+[EXC] state rsp=0xffffffff8002a560 ss=0x10 cr2=0x0 cr3=0x1ff82000
+[EXC] registers rax=0xffffffff8002a580 rbx=0xffffffff80009f3d rcx=0x0 rdx=0xffffffff8002a5f0 rsi=0x0 rdi=0xffffffff8002a580 rbp=0xffffffff8002a5f0 r15=0x0
+[TEST] exc.breakpoint ... PASS
+[EXC] probe vector=6 (invalid opcode) error=0x0 rip=0xffffffff80008fee cs=0x8 rflags=0x10046
+[EXC] state rsp=0xffffffff8002a560 ss=0x10 cr2=0x0 cr3=0x1ff82000
+[EXC] registers rax=0xffffffff8002a580 rbx=0xffffffff80009f4c rcx=0x0 rdx=0xffffffff8002a5f0 rsi=0x0 rdi=0xffffffff8002a580 rbp=0xffffffff8002a5f0 r15=0x0
+[TEST] exc.invalid_opcode ... PASS
+[EXC] probe vector=13 (general protection) error=0x28 rip=0xffffffff80008ff5 cs=0x8 rflags=0x10046
+[EXC] state rsp=0xffffffff8002a560 ss=0x10 cr2=0x0 cr3=0x1ff82000
+[EXC] registers rax=0xffffffff80020028 rbx=0xffffffff80009f5f rcx=0x0 rdx=0xffffffff8002a5f0 rsi=0x0 rdi=0xffffffff8002a580 rbp=0xffffffff8002a5f0 r15=0x0
+[TEST] exc.general_protection ... PASS
+[EXC] probe vector=14 (page fault) error=0x0 rip=0xffffffff80008ff8 cs=0x8 rflags=0x10046
+[EXC] state rsp=0xffffffff8002a550 ss=0x10 cr2=0xffffffffc0000000 cr3=0x1ff82000
+[EXC] registers rax=0xffffffff8002a580 rbx=0xffffffff80009f76 rcx=0x0 rdx=0xffffffff8002a5f0 rsi=0x0 rdi=0xffffffffc0000000 rbp=0xffffffff8002a5f0 r15=0x0
+[EXC] page-fault flags=present=0 write=0 user=0 reserved=0 instruction=0 pk=0 shadow_stack=0 sgx=0
+[TEST] exc.page_fault ... PASS
+[TEST] exc.page_fault_decode ... PASS
+[TEST] debug.symbols ... PASS
+[TEST] debug.unwind ... PASS
+[TEST] fb.pixels ... PASS
+[TEST] fb.console ... PASS
+[TEST] summary: 28 passed, 0 failed
+[TEST] exit: PASS

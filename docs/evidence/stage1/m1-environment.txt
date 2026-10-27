@@ -1,0 +1,285 @@
+Stage 1 M1 verification environment
+Captured: 2026-10-27 (Asia/Kolkata); evidence builds stamped 2026-10-26 UTC
+Working tree: /home/abhinav/Projects/test
+Parent commit at capture: 1670449
+M1 source state at capture: uncommitted working tree; this record describes the
+captured build timestamps and hashes, not a commit hash.
+
+Host
+  uname:        Linux archlinux 7.2.11-arch1-1 #1 SMP PREEMPT_DYNAMIC
+                Fri, 16 Oct 2026 00:28:58 +0000 x86_64 GNU/Linux
+  CPU:          Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+  Topology:     4 logical CPUs, VT-x enabled
+  /dev/kvm:     character device 10,232, readable/writable
+
+Toolchain
+  gcc:          gcc (GCC) 16.2.1 20260810
+  ld:           GNU ld (GNU Binutils) 2.47
+  nasm:         NASM version 3.02 compiled on Jun 30 2026
+  qemu:         QEMU emulator version 11.1.2
+  xorriso:      xorriso 1.5.8.pl02
+  limine:       Limine 12.9.4
+
+Host build assets
+  /usr/share/limine:
+                BOOTX64.EFI              385024 bytes
+                sha256 8a7214bfd8b9a044b780f1e71b2752dc12ecc25c06b9cf39ac6a0a341c802282
+                limine-bios.sys          339788 bytes
+                sha256 8167ab529f6fc75f4212548ad65e1ed945b69a299f59f65ac13a8219fd2d92cc
+                limine-bios-cd.bin        26624 bytes
+                sha256 e47e2f9a04ed0c0019ec7ba9c65b70587ae822b55dbb61da62e26e92f08e077b
+                limine-uefi-cd.bin      3145728 bytes
+                sha256 c4af5ec1d9f6f0aa4a51bb3bffcb59176b885cb936fd0c6e9d7e8651b64404fb
+  OVMF:         /usr/share/edk2/x64/OVMF.4m.fd
+                4194304 bytes
+                sha256 2a489a243844bc210f46c6d2093766830a97763ee1456ef83f8b3ae033f41f4c
+
+  These are host-installed build assets, not vendored files.
+
+Vendored third-party pins
+  third_party/limine/limine.h
+  source:       https://github.com/Limine-Bootloader/limine-protocol
+  commit:       3a0526b700e356f0eac1b71a77697b3fd1c707a3
+  file:         include/limine.h
+  sha256:       0aadf2633c85d8cb145344c968add158aeb1deb68af567d55ba8431c492b6d4c
+  license:      0BSD (SPDX header preserved)
+  requested base revision: 6
+
+  third_party/fonts/font8x8_basic.h
+  source:       https://github.com/dhepper/font8x8
+  commit:       8e279d2d864e79128e96188a6b9526cfa3fbfef9
+  file:         font8x8_basic.h
+  sha256:       49d8df366296b203ca3211bc0672cf2a762135bf12710735b6292756b19dffd5
+  license:      Public Domain
+  author:       Daniel Hepper, based on Marcel Sondaar / IBM public-domain VGA
+                fonts
+
+Recorded builds and artifacts
+
+  Self-test build: m1-dev (2026-10-26T18:57:29Z)
+    kernel.elf  build/selftest/kernel.elf   425320 bytes on disk
+                sha256 1909d6e6f2cdaee5331f4fa0b1670905f57e3da34185cbef6b9008bd4e4821a5
+                text 47613, data 67296, bss 119376, total 234285 bytes
+                entry point 0xffffffff80008520
+    kernel.iso  build/selftest/kernel.iso   4741120 bytes
+                sha256 ef44f2a8fa6728f1e07c485c196f660bf48cae205b1668cdb12029853a4ed61c
+    runtime symbols: 449
+
+  Panic-test build: m1-dev (2026-10-26T18:58:06Z)
+    kernel.elf  build/panic-test/kernel.elf 429560 bytes on disk
+                sha256 120aaff0dddfa9596f60905f96a853a7a76dd4fbc43f01a9e06cf662125107fe
+                text 47709, data 67296, bss 119376, total 234381 bytes
+                entry point 0xffffffff80008540
+    kernel.iso  build/panic-test/kernel.iso 4745216 bytes
+                sha256 8fa912f960209290236eaa5114a4ffcf3f682d1db15f5b822e24aed9cbe21294
+    runtime symbols: 449
+
+  Release/idle build: m1-dev (2026-10-26T18:59:22Z)
+    kernel.elf  build/release/kernel.elf   363208 bytes on disk
+                sha256 7002dd0b2380f3260a3a2636057a47b9d0d712f2c958f711813c56f91dff4063
+                text 29181, data 67296, bss 119344, total 215821 bytes
+                entry point 0xffffffff80005780
+    kernel.iso  build/release/kernel.iso   4679680 bytes
+                sha256 3890ad6e08acc2c4e0237f6eace4b6d3a1da539b5cd77427d1c60af6c128588f
+    runtime symbols: 406
+
+  All three ELFs:
+    undefined symbols: none
+    runtime relocations: none
+    4 PT_LOAD segments
+
+ELF layout (recorded self-test ELF)
+  4 PT_LOAD segments:
+    RW  off 0x001000 vaddr 0xffffffff80000000 filesz 0x0002e0 memsz 0x0002e0
+    RX  off 0x002000 vaddr 0xffffffff80001000 filesz 0x007ffd memsz 0x007ffd
+    R   off 0x00a000 vaddr 0xffffffff80009000 filesz 0x003a00 memsz 0x003a00
+    RW  off 0x00e000 vaddr 0xffffffff8000d000 filesz 0x02d650 memsz 0x02d650
+
+  Sections:
+    .limine_requests  vaddr 0xffffffff80000000 offset 0x001000 size 0x0002e0 WA
+    .text             vaddr 0xffffffff80001000 offset 0x002000 size 0x007ffd AX
+    .rodata           vaddr 0xffffffff80009000 offset 0x00a000 size 0x003a00 A
+    .data             vaddr 0xffffffff8000d000 offset 0x00e000 size 0x000400 WA
+    .bss              vaddr 0xffffffff8000d400 offset 0x00e400 size 0x01d250 WA NOBITS
+    .ksymtab          vaddr 0xffffffff8002a650 offset 0x02b650 size 0x010000 WA
+    __kernel_end      0xffffffff8003a650
+
+  The final RW segment's file size spans .data, the .bss virtual range, and
+  .ksymtab. .bss itself is NOBITS, but because .ksymtab is a PROGBITS section
+  after it, the ELF file image includes zero padding over the .bss range (a
+  sparse hole on this filesystem). The loader still maps the range writable and
+  zero-filled.
+
+  Key symbols:
+    __kernel_start        0xffffffff80000000
+    kmain                 0xffffffff800055e0
+    _start                0xffffffff80008520
+    isr_stub_table        0xffffffff8000c200
+    machine_check_stack   0xffffffff8000d4c0
+    nmi_stack             0xffffffff800114c0
+    double_fault_stack    0xffffffff800154c0
+    kernel_tss            0xffffffff800194c0
+    gdt_entries           0xffffffff80019540
+    idt_entries           0xffffffff800195a0
+    kernel_stack_bottom   0xffffffff8001a650
+    kernel_stack_top      0xffffffff8002a650
+    __ksymtab_start       0xffffffff8002a650
+    __ksymtab_end         0xffffffff8003a650
+    __kernel_end          0xffffffff8003a650
+
+  First-pass versus final addresses (selftest):
+    __kernel_start        pre=ffffffff80000000 final=ffffffff80000000 MATCH
+    __kernel_end          pre=ffffffff8003a650 final=ffffffff8003a650 MATCH
+    __ksymtab_start       pre=ffffffff8002a650 final=ffffffff8002a650 MATCH
+    __ksymtab_end         pre=ffffffff8003a650 final=ffffffff8003a650 MATCH
+    _start                pre=ffffffff80008520 final=ffffffff80008520 MATCH
+    kmain                 pre=ffffffff800055e0 final=ffffffff800055e0 MATCH
+
+  ISO boot records (self-test ISO):
+    El Torito boot img :   1  BIOS  y   none  0x0000  0x00      4        1573
+    El Torito boot img :   2  UEFI  y   none  0x0000  0x00   6144          35
+
+Evidence matrix (same self-test build, 2026-10-26T18:57:29Z)
+  BIOS / TCG    PASS 28/28  docs/evidence/stage1/m1-bios-tcg.log
+                sha256 aab0f874d46679aa057381730ce5e23ffda5ee3ed2bfbcbc6d8de757411afd46
+  UEFI64 / TCG  PASS 28/28  docs/evidence/stage1/m1-uefi-tcg.log
+                sha256 c0fe4fab9cbc5c3756683f245922ce87ef293ab346946e13ad7f4c3b2ce6e4e6
+  BIOS / KVM    PASS 28/28  docs/evidence/stage1/m1-bios-kvm.log
+                sha256 41381d90c906a519fa6abb4452e81d9351250429258b88b9d90db2c8a7464d05
+  UEFI64 / KVM  PASS 28/28  docs/evidence/stage1/m1-uefi-kvm.log
+                sha256 e6cd0fbdad38fec3b30ae31ff6911bf9f0df2d0f14e0ef59eaf68371996ce240
+
+  The harness required QEMU exit 33 and [TEST] exit: PASS for each run. Each
+  log contains [TEST] summary: 28 passed, 0 failed. UEFI logs prefix the kernel
+  banner with ANSI positioning escapes from Limine/OVMF; the M1 build marker
+  and summary are present.
+
+Supplementary runs
+  Deliberate page-fault panic, PANIC_TEST=1
+    build m1-dev (2026-10-26T18:58:06Z)
+    QEMU exit 35; harness panic mode PASS
+    docs/evidence/stage1/m1-panic-bios-tcg.log
+    sha256 069535306750eaf318728df19acb331bbb939c8a3a332ef9e4d9f1e827a2e107
+
+  Release/idle, SELFTEST=0, BIOS/TCG, 20-second timeout
+    build m1-dev (2026-10-26T18:59:22Z)
+    expected timeout status 124 after the idle message
+    docs/evidence/stage1/m1-release-idle.log
+    sha256 4138987c6f0e074af06babd16d01e24d9a27f33b7c44314dab16e94828f8a010
+
+  Framebuffer screenshot from the release build, 1280x800
+    docs/evidence/stage1/m1-framebuffer.png
+    sha256 0ac8fe565a73f00f94ca0b434232af25a1e6ca8f83e2ed8370d588328371feb0
+
+M0 evidence (retained byte-for-byte, unchanged)
+  bios-tcg.log        sha256 2ba847ff668b9743a5d1cd2ef923aee64aaa8c03a38d53347b507893a7bfd5a9
+  uefi-tcg.log        sha256 73ca36f4fec57d2afa840ad7bbb51bc17ce8960299b6c8cb079f9b35f0afe92b
+  bios-kvm.log        sha256 6e36abb72b6662a944ab8cf6d368eed05c5eb6406ab757d5f3ac4f69dc062eea
+  uefi-kvm.log        sha256 bf199643ff4df46cea5f507cd13ddc2611f23cebd8e58477e85ce49fc04fbe91
+  failure-ktest.log   sha256 471562dcd6dd3eb599a715becb685ec0eb5d7b07a4e83669fea75d1a19a32acb
+  failure-panic.log   sha256 882387b7cbf87ae0377fff8dd5608dedc5b8133a31e9f3c45f66b8e63e61d331
+  release-idle.log    sha256 32d268288559f9003663197e5e46283c1c62b5cd44200c78bb08bd794bc67ad9
+  environment.txt     sha256 e45aa70265b8d21cec4f2619bfcbe80cbf2f2ee0ec81605f3cb88b12e1551f3a
+
+Procedure
+
+  1. Build one self-test ISO:
+       make clean
+       make -j"$(nproc)" iso
+
+  2. Run the four configurations directly against that ISO, without any
+     intervening make invocation:
+       BUILD_DIR=build/selftest ISO=build/selftest/kernel.iso TIMEOUT=240 \
+           tools/test-qemu.sh bios tcg
+       BUILD_DIR=build/selftest ISO=build/selftest/kernel.iso TIMEOUT=240 \
+           tools/test-qemu.sh uefi tcg
+       BUILD_DIR=build/selftest ISO=build/selftest/kernel.iso TIMEOUT=240 \
+           tools/test-qemu.sh bios kvm
+       BUILD_DIR=build/selftest ISO=build/selftest/kernel.iso TIMEOUT=240 \
+           tools/test-qemu.sh uefi kvm
+
+  3. Build and run the deliberate panic:
+       make PANIC_TEST=1 -j"$(nproc)" iso
+       BUILD_DIR=build/panic-test ISO=build/panic-test/kernel.iso TIMEOUT=180 \
+           tools/test-qemu.sh bios tcg panic
+
+  4. Build the release/idle kernel:
+       make SELFTEST=0 -j"$(nproc)" iso
+       timeout --foreground 20 qemu-system-x86_64 \
+           -accel tcg,thread=single -cpu max -M q35 -m 512M -smp 1 \
+           -display none -monitor none -serial stdio -no-reboot \
+           -device isa-debug-exit,iobase=0x501,iosize=4 \
+           -cdrom build/release/kernel.iso -boot order=d -net none
+
+     Status 124 is expected after the idle message.
+
+  5. Capture the framebuffer screenshot from the release ISO:
+       rm -f /tmp/opencode/qmp.sock /tmp/opencode/m1-fb.ppm /tmp/opencode/m1-fb.png
+       qemu-system-x86_64 \
+           -accel tcg,thread=single -cpu max -M q35 -m 512M -smp 1 \
+           -display none -monitor none \
+           -serial file:/tmp/opencode/m1-fb-serial.log -no-reboot \
+           -device isa-debug-exit,iobase=0x501,iosize=4 \
+           -cdrom build/release/kernel.iso -boot order=d -net none \
+           -qmp unix:/tmp/opencode/qmp.sock,server=on,wait=off &
+       qpid=$!
+       sleep 8
+
+       python3 - /tmp/opencode/qmp.sock /tmp/opencode/m1-fb.ppm <<'PY'
+       import json, socket, sys
+
+       sock_path, output = sys.argv[1], sys.argv[2]
+       sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+       sock.connect(sock_path)
+       stream = sock.makefile("rwb", buffering=0)
+
+       def read_message():
+           line = stream.readline()
+           if not line:
+               raise SystemExit("QMP closed the connection")
+           return json.loads(line)
+
+       def command(name, arguments=None):
+           request = {"execute": name}
+           if arguments is not None:
+               request["arguments"] = arguments
+           stream.write((json.dumps(request) + "\n").encode())
+           while True:
+               message = read_message()
+               if "event" in message:
+                   continue
+               if "error" in message:
+                   raise SystemExit(message["error"])
+               return message.get("return", {})
+
+       read_message()
+       command("qmp_capabilities")
+       command("screendump", {"filename": output})
+       sock.close()
+       PY
+
+       kill "$qpid" 2>/dev/null || true
+       wait "$qpid" 2>/dev/null || true
+       ffmpeg -y -loglevel error -i /tmp/opencode/m1-fb.ppm /tmp/opencode/m1-fb.png
+       sha256sum /tmp/opencode/m1-fb.png
+
+     The recorded capture's serial log reported:
+       [INFO] kernel: M1 build m1-dev (2026-10-26T18:59:22Z)
+       [INFO] fb: 1280x800 pitch=5120 bpp=32 scale=2 console=80x50
+       [INFO] kernel: M1 boot complete; no work is queued, idling
+
+Environment flake
+  One earlier UEFI/KVM attempt stalled before Limine and produced a 183-byte
+  log containing only terminal escapes. An immediate retry and the final
+  240-second UEFI/KVM matrix run passed 28/28. This is recorded as an
+  OVMF/QEMU boot flake, not a kernel result.
+
+Notes
+  - make regenerates build_info.o and relinks on every invocation; the hashes
+    above identify the recorded snapshot, not future rebuilds.
+  - No make invocation was run between the four positive boots and the hash
+    capture.
+  - The fundamental evidence is the in-kernel tests plus harness exit/marker
+    checks. The screenshot is supplementary visual evidence for the
+    framebuffer console.
+  - M0 evidence was not modified by the M1 capture.

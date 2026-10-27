@@ -76,6 +76,12 @@ static volatile struct limine_rsdp_request rsdp_request
         .revision = 0,
 };
 
+static volatile struct limine_framebuffer_request framebuffer_request
+    KERNEL_SECTION(".limine_requests") = {
+        .id = LIMINE_FRAMEBUFFER_REQUEST_ID,
+        .revision = 0,
+};
+
 static volatile struct limine_tsc_frequency_request tsc_frequency_request
     KERNEL_SECTION(".limine_requests") = {
         .id = LIMINE_TSC_FREQUENCY_REQUEST_ID,
@@ -220,6 +226,18 @@ const struct limine_memmap_response *boot_memmap(void)
 const struct limine_rsdp_response *boot_rsdp(void)
 {
     return rsdp_request.response;
+}
+
+const struct limine_framebuffer *boot_framebuffer(void)
+{
+    const struct limine_framebuffer_response *response = framebuffer_request.response;
+
+    if (response == NULL || response->framebuffer_count == 0 ||
+        response->framebuffers == NULL) {
+        return NULL;
+    }
+
+    return response->framebuffers[0];
 }
 
 static const char *memmap_type_name(uint64_t type)
@@ -379,7 +397,7 @@ void boot_report(void)
 
     uint64_t paging_mode = boot_paging_mode();
     if (paging_mode != LIMINE_PAGING_MODE_X86_64_4LVL) {
-        kpanic("unsupported paging mode %llu; M0 requires 4-level paging",
+        kpanic("unsupported paging mode %llu; this kernel requires 4-level paging",
                (unsigned long long)paging_mode);
     }
     pr_info("boot: paging_mode=4-level");

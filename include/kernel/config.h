@@ -5,8 +5,12 @@
 #define CONFIG_SELFTEST 0
 #endif
 
+#ifndef CONFIG_PANIC_TEST
+#define CONFIG_PANIC_TEST 0
+#endif
+
 #ifndef KERNEL_BUILD_ID
-#define KERNEL_BUILD_ID "m0-dev"
+#define KERNEL_BUILD_ID "m1-dev"
 #endif
 
 #ifndef KERNEL_BUILD_DATE

@@ -25,6 +25,7 @@ bool boot_paging_mode_available(void);
 
 const struct limine_memmap_response *boot_memmap(void);
 const struct limine_rsdp_response *boot_rsdp(void);
+const struct limine_framebuffer *boot_framebuffer(void);
 
 void boot_report(void);
 

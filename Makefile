@@ -5,11 +5,12 @@
 #   make iso             build the BIOS/UEFI hybrid ISO
 #   make test            boot under BIOS and UEFI with QEMU TCG
 #   make test-kvm        boot under BIOS and UEFI with QEMU KVM (if available)
+#   make test-panic      build and boot the deliberate page-fault panic test
 #   make inspect         print ELF headers, program headers, and symbols
 #   make clean           remove all generated artifacts
 #
 # SELFTEST=0 builds a kernel that reports diagnostics and idles instead of
-# running the M0 self-tests and exiting QEMU.
+# running the self-tests and exiting QEMU.
 
 .SUFFIXES:
 .DELETE_ON_ERROR:
@@ -18,13 +19,19 @@ SHELL := /bin/bash
 CC       ?= gcc
 LD       ?= ld
 NASM     ?= nasm
+NM       ?= nm
 XORRISO  ?= xorriso
 LIMINE   ?= limine
 LIMINE_DIR ?= /usr/share/limine
 
 SELFTEST ?= 1
+PANIC_TEST ?= 0
+ifeq ($(PANIC_TEST),1)
+KERNEL_BUILD_KIND := panic-test
+else
 KERNEL_BUILD_KIND := $(if $(filter 1,$(SELFTEST)),selftest,release)
-BUILD_DIR := build/$(KERNEL_BUILD_KIND)
+endif
+BUILD_DIR ?= build/$(KERNEL_BUILD_KIND)
 KERNEL    := $(BUILD_DIR)/kernel.elf
 ISO       := $(BUILD_DIR)/kernel.iso
 
@@ -32,32 +39,41 @@ CFLAGS := \
     -std=gnu17 -O2 -g \
     -ffreestanding -fno-stack-protector -fno-pic -fno-pie \
     -fno-omit-frame-pointer -fno-asynchronous-unwind-tables -fno-unwind-tables \
+    -fno-optimize-sibling-calls \
     -fcf-protection=none \
     -mcmodel=kernel -mno-red-zone -mno-sse -mno-mmx -mno-80387 \
     -Wall -Wextra -Werror -Wformat=2 -Wmissing-prototypes \
     -Wstrict-prototypes -Wold-style-definition -Wvla -Wpointer-arith \
     -Wwrite-strings -Wshadow -Wundef \
-    -Iinclude -Ithird_party/limine \
-    -DCONFIG_SELFTEST=$(SELFTEST)
+    -Iinclude -Ithird_party -Ithird_party/limine \
+    -DCONFIG_SELFTEST=$(SELFTEST) -DCONFIG_PANIC_TEST=$(PANIC_TEST)
 
-LDFLAGS := \
+LDFLAGS_COMMON := \
     -m elf_x86_64 -nostdlib -static -no-pie \
     -z noexecstack -z max-page-size=0x1000 --build-id=none \
-    -T kernel/linker.lds \
-    -Map $(BUILD_DIR)/kernel.map
+    -T kernel/linker.lds
+
+LDFLAGS := $(LDFLAGS_COMMON) -Map $(BUILD_DIR)/kernel.map
 
 ASMFLAGS := -f elf64 -g -F dwarf
 
-C_SOURCES   := $(sort $(shell find kernel -type f -name '*.c' ! -path 'kernel/tests/*'))
-ASM_SOURCES := $(sort $(shell find kernel -type f -name '*.asm'))
+BASE_C_SOURCES   := $(sort $(shell find kernel -type f -name '*.c' ! -path 'kernel/tests/*'))
+BASE_ASM_SOURCES := $(sort $(shell find kernel -type f -name '*.asm'))
 ifeq ($(SELFTEST),1)
-C_SOURCES += $(sort $(shell find kernel/tests -type f -name '*.c'))
+BASE_C_SOURCES += $(sort $(shell find kernel/tests -type f -name '*.c'))
 endif
-OBJECTS     := $(patsubst %.c,$(BUILD_DIR)/%.o,$(C_SOURCES)) \
-               $(patsubst %.asm,$(BUILD_DIR)/%.o,$(ASM_SOURCES))
-DEPS        := $(OBJECTS:.o=.d)
 
-.PHONY: all iso test test-bios test-uefi test-kvm inspect clean FORCE
+BASE_OBJECTS := $(patsubst %.c,$(BUILD_DIR)/%.o,$(BASE_C_SOURCES)) \
+                $(patsubst %.asm,$(BUILD_DIR)/%.o,$(BASE_ASM_SOURCES))
+
+SYMBOLS_ASM   := $(BUILD_DIR)/generated/symbols.asm
+SYMBOLS_OBJECT := $(BUILD_DIR)/generated/symbols.o
+SYMBOLS_STAGE := $(BUILD_DIR)/generated/kernel.pre-symbols.elf
+OBJECTS       := $(BASE_OBJECTS) $(SYMBOLS_OBJECT)
+DEPS          := $(BASE_OBJECTS:.o=.d)
+
+.PHONY: all iso test test-bios test-uefi test-kvm test-bios-kvm test-uefi-kvm \
+        test-panic test-panic-run test-panic-kvm inspect clean FORCE
 
 all: $(KERNEL)
 
@@ -77,6 +93,19 @@ $(BUILD_DIR)/kernel/build_info.o: kernel/build_info.c FORCE
 	$(CC) $(CFLAGS) -MMD -MP \
 	    -DKERNEL_BUILD_DATE='"$(shell date -u +%Y-%m-%dT%H:%M:%SZ)"' \
 	    -c $< -o $@
+
+# The first link establishes code/data addresses. Its fixed-size .ksymtab
+# reservation means the generated symbol object cannot move those addresses
+# on the final link.
+$(SYMBOLS_ASM): $(BASE_OBJECTS) kernel/linker.lds tools/gen-symbols.py FORCE
+	@mkdir -p $(dir $@)
+	$(LD) $(LDFLAGS_COMMON) -Map $(BUILD_DIR)/generated/symbols-stage.map \
+	    -o $(SYMBOLS_STAGE) $(BASE_OBJECTS)
+	NM=$(NM) tools/gen-symbols.py $(SYMBOLS_STAGE) $(SYMBOLS_ASM)
+
+$(SYMBOLS_OBJECT): $(SYMBOLS_ASM)
+	@mkdir -p $(dir $@)
+	$(NASM) $(ASMFLAGS) $(SYMBOLS_ASM) -o $@
 
 $(KERNEL): $(OBJECTS) kernel/linker.lds
 	@mkdir -p $(dir $@)
@@ -105,6 +134,18 @@ test-bios-kvm: $(ISO)
 test-uefi-kvm: $(ISO)
 	BUILD_DIR=$(BUILD_DIR) ISO=$(ISO) tools/test-qemu.sh uefi kvm
 
+test-panic:
+	$(MAKE) PANIC_TEST=1 test-panic-run
+
+test-panic-run: $(ISO)
+	BUILD_DIR=$(BUILD_DIR) ISO=$(ISO) tools/test-qemu.sh bios tcg panic
+
+test-panic-kvm:
+	$(MAKE) PANIC_TEST=1 test-panic-kvm-run
+
+test-panic-kvm-run: $(ISO)
+	BUILD_DIR=$(BUILD_DIR) ISO=$(ISO) tools/test-qemu.sh bios kvm panic
+
 inspect: $(KERNEL)
 	@echo "== ELF header =="
 	readelf -h $(KERNEL)
@@ -113,7 +154,7 @@ inspect: $(KERNEL)
 	@echo "== Limine request section =="
 	readelf -x .limine_requests $(KERNEL)
 	@echo "== Kernel symbols =="
-	nm -n $(KERNEL) | grep -E '__kernel_(start|end)|kernel_stack_top|_start|kmain'
+	nm -n $(KERNEL) | grep -E '__kernel_(start|end)|__ksymtab_|kernel_stack_(bottom|top)|_start|kmain'
 	@echo "== Size =="
 	size $(KERNEL)
 

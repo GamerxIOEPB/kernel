@@ -37,7 +37,7 @@ void m0_test_cmdline(void)
     const char *cmdline = boot_cmdline();
 
     KTEST_ASSERT(cmdline != NULL);
-    KTEST_ASSERT(strcmp(cmdline, "m0") == 0);
+    KTEST_ASSERT(strcmp(cmdline, "m1") == 0);
 }
 
 void m0_test_firmware(void)

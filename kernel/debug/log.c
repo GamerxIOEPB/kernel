@@ -1,9 +1,9 @@
 #include <stdarg.h>
 #include <stddef.h>
 
+#include <kernel/console.h>
 #include <kernel/log.h>
 #include <kernel/printf.h>
-#include <kernel/serial.h>
 
 static const char *log_level_name(enum log_level level)
 {
@@ -57,5 +57,5 @@ void log_write(enum log_level level, const char *format, ...)
         }
     }
 
-    serial_write_len(buffer, used);
+    console_write(buffer, used);
 }

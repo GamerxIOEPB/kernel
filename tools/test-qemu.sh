@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Boot the hybrid ISO in QEMU and validate the kernel self-test result.
 #
-# Usage: test-qemu.sh <bios|uefi> <tcg|kvm>
+# Usage: test-qemu.sh <bios|uefi> <tcg|kvm> [normal|panic]
 # Environment:
 #   BUILD_DIR   build kind directory (default: build/selftest)
 #   ISO         ISO path (default: $BUILD_DIR/kernel.iso)
@@ -13,13 +13,14 @@
 
 set -euo pipefail
 
-if [[ $# -ne 2 ]]; then
-    echo "usage: $0 <bios|uefi> <tcg|kvm>" >&2
+if [[ $# -lt 2 || $# -gt 3 ]]; then
+    echo "usage: $0 <bios|uefi> <tcg|kvm> [normal|panic]" >&2
     exit 2
 fi
 
 mode=$1
 accel=$2
+expect=${3:-normal}
 build_dir=${BUILD_DIR:-build/selftest}
 iso=${ISO:-$build_dir/kernel.iso}
 timeout_seconds=${TIMEOUT:-180}
@@ -47,13 +48,19 @@ case "$accel" in
         ;;
 esac
 
+case "$expect" in
+    normal) log_suffix="" ;;
+    panic) log_suffix="-panic" ;;
+    *) echo "error: expectation must be normal or panic" >&2; exit 2 ;;
+esac
+
 if [[ ! -f "$iso" ]]; then
     echo "error: ISO not found: $iso (run make iso first)" >&2
     exit 1
 fi
 
 mkdir -p "$build_dir/logs"
-log="$build_dir/logs/${mode}-${accel}.log"
+log="$build_dir/logs/${mode}-${accel}${log_suffix}.log"
 
 qemu_args=(
     -M q35
@@ -79,7 +86,7 @@ if [[ "$mode" == "uefi" ]]; then
     qemu_args+=(-drive "if=pflash,format=raw,file=$firmware_copy")
 fi
 
-echo "boot: mode=$mode accel=$accel iso=$iso"
+echo "boot: mode=$mode accel=$accel expect=$expect iso=$iso"
 set +e
 timeout --foreground "$timeout_seconds" \
     qemu-system-x86_64 "${accel_args[@]}" "${qemu_args[@]}" \
@@ -89,28 +96,76 @@ set -e
 
 if [[ $rc -eq 124 ]]; then
     echo "FAIL: QEMU timed out after ${timeout_seconds}s; log: $log" >&2
-    tail -n 80 "$log" >&2 || true
+    tail -n 100 "$log" >&2 || true
     exit 1
+fi
+
+if [[ "$expect" == "panic" ]]; then
+    if [[ $rc -ne 35 ]]; then
+        echo "FAIL: expected QEMU exit 35 for the deliberate panic, got $rc; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[TEST\] panic.injection ... ARMED' "$log"; then
+        echo "FAIL: panic injection marker missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\*\*\* KERNEL PANIC \*\*\*' "$log"; then
+        echo "FAIL: kernel panic banner missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[EXC\] fatal vector=14 (page fault)' "$log"; then
+        echo "FAIL: structured page-fault exception report missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^page-fault flags:' "$log"; then
+        echo "FAIL: page-fault error-code decode missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[TRACE\]' "$log"; then
+        echo "FAIL: panic stack trace missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q 'panic_fault_leaf' "$log"; then
+        echo "FAIL: panic stack trace did not resolve panic_fault_leaf; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if grep -q '^\[TEST\].*FAIL' "$log"; then
+        echo "FAIL: a self-test failed before the panic injection; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+
+    echo "PASS: $mode/$accel deliberate page-fault panic"
+    grep -E '^\[TEST\]|^\[EXC\] fatal|^page-fault|^\[TRACE\]|^\*\*\* KERNEL PANIC' "$log" \
+        | tail -n 30 || true
+    exit 0
 fi
 
 if [[ $rc -eq 35 ]]; then
     echo "FAIL: kernel reported a self-test failure (QEMU exit 35); log: $log" >&2
-    tail -n 80 "$log" >&2 || true
+    tail -n 100 "$log" >&2 || true
     exit 1
 fi
 
 if [[ $rc -ne 33 ]]; then
     echo "FAIL: QEMU exit status $rc (expected 33 for kernel PASS); log: $log" >&2
-    tail -n 80 "$log" >&2 || true
+    tail -n 100 "$log" >&2 || true
     exit 1
 fi
 
 if ! grep -q '^\[TEST\] exit: PASS' "$log"; then
     echo "FAIL: QEMU reported success but the kernel log has no PASS marker; log: $log" >&2
-    tail -n 80 "$log" >&2 || true
+    tail -n 100 "$log" >&2 || true
     exit 1
 fi
 
 echo "PASS: $mode/$accel"
-grep -E '^\[(INFO|WARN|ERROR|FATAL)\] (boot|kernel|cpu|selftest)|^\[TEST\]' "$log" \
-    | tail -n 25 || true
+grep -E '^\[(INFO|WARN|ERROR|FATAL)\] (boot|kernel|cpu|arch|fb|symbols|selftest)|^\[TEST\]' "$log" \
+    | tail -n 40 || true

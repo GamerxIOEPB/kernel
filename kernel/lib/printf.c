@@ -4,8 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <kernel/console.h>
 #include <kernel/printf.h>
-#include <kernel/serial.h>
 #include <kernel/string.h>
 
 struct output_buffer {
@@ -427,7 +427,7 @@ int kprintf(const char *format, ...)
     if (length >= sizeof(buffer)) {
         length = sizeof(buffer) - 1;
     }
-    serial_write_len(buffer, length);
+    console_write(buffer, length);
 
     return result;
 }

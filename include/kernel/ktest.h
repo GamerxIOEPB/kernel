@@ -7,6 +7,7 @@ typedef void (*ktest_function_t)(void);
 
 void ktest_run(const char *name, ktest_function_t function);
 void ktest_fail(const char *expression, const char *file, int line);
+int ktest_failed_count(void);
 void ktest_summary_and_exit(void) __attribute__((noreturn));
 
 #define KTEST_ASSERT(condition)                                              \

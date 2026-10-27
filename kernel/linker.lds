@@ -58,6 +58,20 @@ SECTIONS
         *(COMMON)
     } :data
 
+    /*
+     * Runtime address-to-symbol table. The first-pass link reserves the full
+     * region before __kernel_end; tools/gen-symbols.py then fills it from the
+     * first-pass nm output, so no code or data address moves on the second
+     * link. The fixed size is a build-time contract.
+     */
+    . = ALIGN(16);
+    .ksymtab : {
+        __ksymtab_start = .;
+        KEEP(*(.ksymtab))
+        . = __ksymtab_start + 0x10000;
+        __ksymtab_end = .;
+    } :data
+
     . = ALIGN(16);
     __kernel_end = .;
 
