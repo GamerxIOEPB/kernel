@@ -6,6 +6,7 @@
 #include <kernel/m2_tests.h>
 #include <kernel/m3_tests.h>
 #include <kernel/m4_tests.h>
+#include <kernel/m5_tests.h>
 #include <kernel/tests.h>
 
 void kernel_selftests_run(void)
@@ -86,6 +87,13 @@ void kernel_selftests_run(void)
     ktest_run("sched.preempt", m4_test_sched_preempt);
     ktest_run("sched.spinlock", m4_test_sched_spinlock);
     ktest_run("sched.ticks", m4_test_sched_ticks);
+
+    pr_info("selftest: starting M5 ELF/ring-3/syscall tests");
+    ktest_run("elf.validate", m5_test_elf_validate);
+    ktest_run("elf.load", m5_test_elf_load);
+    ktest_run("syscall.copy", m5_test_syscall_copy);
+    ktest_run("syscall.table", m5_test_syscall_table);
+    ktest_run("user.init", m5_test_user_init);
 
 #if CONFIG_PANIC_TEST
     if (ktest_failed_count() == 0) {

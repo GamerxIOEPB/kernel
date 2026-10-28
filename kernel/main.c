@@ -12,6 +12,7 @@
 #include <kernel/irq.h>
 #include <kernel/log.h>
 #include <kernel/main.h>
+#include <kernel/module.h>
 #include <kernel/panic.h>
 #include <kernel/paging.h>
 #include <kernel/pic.h>
@@ -23,12 +24,13 @@
 #include <kernel/symbols.h>
 #include <kernel/tests.h>
 #include <kernel/timer.h>
+#include <kernel/user.h>
 
 void kmain(void)
 {
     serial_init();
 
-    pr_info("kernel: M4 build %s (%s)", kernel_build_id(), kernel_build_date());
+    pr_info("kernel: M5 build %s (%s)", kernel_build_id(), kernel_build_date());
     pr_info("kernel: entered on the bootstrap processor");
 
     /*
@@ -92,6 +94,16 @@ void kmain(void)
     heap_init();
     heap_report();
 
+    /*
+     * Limine's module contents are bootloader-owned. Copy every module into
+     * the kernel-owned static arena before pmm_reclaim_bootloader(); the ELF
+     * loader later consumes only these kernel-owned snapshots.
+     */
+    if (!module_init()) {
+        kpanic("boot module snapshot failed");
+    }
+    module_report();
+
     if (fb_console_init()) {
         const struct fb_info *fb = fb_get_info();
         pr_info("fb: %llux%llu pitch=%llu bpp=%u scale=%u console=%llux%llu",
@@ -103,6 +115,15 @@ void kmain(void)
     }
 
     boot_report();
+
+    /*
+     * Ring-3 entry needs the GDT/TSS and syscall MSRs. The userland image is
+     * not linked into the kernel; it is only available as the boot module
+     * snapshot taken above.
+     */
+    if (!user_init()) {
+        kpanic("ring-3 and syscall initialization failed");
+    }
 
     /*
      * Discover ACPI and bring up the interrupt hardware while bootloader
@@ -158,7 +179,26 @@ void kmain(void)
     }
     sched_report();
     interrupts_enable();
-    pr_info("kernel: M4 boot complete; SMP scheduler active on %u CPUs, idling",
+
+    /*
+     * Release builds launch the same separate init module used by the M5
+     * tests. The init process is one pinned ring-3 thread on the BSP; the
+     * boot thread waits for it, reports the exit status, then idles.
+     */
+    if (!user_start_init()) {
+        kpanic("ring-3 init process could not be started");
+    }
+    {
+        int status = -1;
+
+        if (!user_wait_init(30u, &status)) {
+            kpanic("ring-3 init process did not exit");
+        }
+        if (status != 0) {
+            kpanic("ring-3 init exited with status %d", status);
+        }
+    }
+    pr_info("kernel: M5 boot complete; ring-3 init exited status=0; SMP scheduler active on %u CPUs, idling",
             (unsigned int)percpu_online_count());
     sched_enter_idle();
 #endif

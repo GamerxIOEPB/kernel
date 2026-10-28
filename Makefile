@@ -34,6 +34,12 @@ endif
 BUILD_DIR ?= build/$(KERNEL_BUILD_KIND)
 KERNEL    := $(BUILD_DIR)/kernel.elf
 ISO       := $(BUILD_DIR)/kernel.iso
+USER_DIR  := user
+USER_BUILD_DIR := $(BUILD_DIR)/user
+USER_ELF  := $(USER_BUILD_DIR)/init.elf
+USER_SOURCES := $(shell find $(USER_DIR) -type f \
+    \( -name '*.c' -o -name '*.h' -o -name '*.asm' -o -name '*.lds' \
+       -o -name 'Makefile' \) | sort) uapi/syscall.h
 
 CFLAGS := \
     -std=gnu17 -O2 -g \
@@ -45,7 +51,7 @@ CFLAGS := \
     -Wall -Wextra -Werror -Wformat=2 -Wmissing-prototypes \
     -Wstrict-prototypes -Wold-style-definition -Wvla -Wpointer-arith \
     -Wwrite-strings -Wshadow -Wundef \
-    -Iinclude -Ithird_party -Ithird_party/limine \
+    -I. -Iinclude -Ithird_party -Ithird_party/limine \
     -DCONFIG_SELFTEST=$(SELFTEST) -DCONFIG_PANIC_TEST=$(PANIC_TEST)
 
 LDFLAGS_COMMON := \
@@ -72,10 +78,18 @@ SYMBOLS_STAGE := $(BUILD_DIR)/generated/kernel.pre-symbols.elf
 OBJECTS       := $(BASE_OBJECTS) $(SYMBOLS_OBJECT)
 DEPS          := $(BASE_OBJECTS:.o=.d)
 
-.PHONY: all iso test test-bios test-uefi test-kvm test-bios-kvm test-uefi-kvm \
-        test-panic test-panic-run test-panic-kvm inspect clean FORCE
+.PHONY: all user iso test test-bios test-uefi test-kvm test-bios-kvm \
+        test-uefi-kvm test-panic test-panic-run test-panic-kvm inspect \
+        clean FORCE
 
-all: $(KERNEL)
+all: $(KERNEL) $(USER_ELF)
+
+user: $(USER_ELF)
+
+# The userland is a completely separate build. It shares only the uapi header
+# with the kernel; no user object is ever linked into kernel.elf.
+$(USER_ELF): $(USER_SOURCES)
+	$(MAKE) -C $(USER_DIR) BUILD_DIR=$(abspath $(USER_BUILD_DIR))
 
 $(BUILD_DIR)/%.o: %.c
 	@mkdir -p $(dir $@)
@@ -114,9 +128,9 @@ $(KERNEL): $(OBJECTS) kernel/linker.lds
 
 iso: $(ISO)
 
-$(ISO): $(KERNEL) limine.conf tools/make-iso.sh
-	BUILD_DIR=$(BUILD_DIR) LIMINE=$(LIMINE) LIMINE_DIR=$(LIMINE_DIR) \
-	    tools/make-iso.sh $(KERNEL) $@
+$(ISO): $(KERNEL) $(USER_ELF) limine.conf tools/make-iso.sh
+	BUILD_DIR=$(BUILD_DIR) USER_ELF=$(abspath $(USER_ELF)) LIMINE=$(LIMINE) \
+	    LIMINE_DIR=$(LIMINE_DIR) tools/make-iso.sh $(KERNEL) $@
 
 test: test-bios test-uefi
 

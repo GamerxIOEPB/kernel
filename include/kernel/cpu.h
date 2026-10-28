@@ -8,6 +8,7 @@
 #define MSR_IA32_TSC_AUX   0xC0000103u
 #define MSR_IA32_GS_BASE   0xC0000101u
 #define MSR_EFER           0xC0000080u
+#define MSR_IA32_STAR      0xC0000081u
 #define MSR_IA32_LSTAR     0xC0000082u
 #define MSR_IA32_FMASK     0xC0000084u
 
@@ -16,6 +17,7 @@
 #define CR4_SMEP (1ull << 20)
 #define CR4_SMAP (1ull << 21)
 
+#define EFER_SCE (1ull << 0)
 #define EFER_LME (1ull << 8)
 #define EFER_LMA (1ull << 10)
 #define EFER_NXE (1ull << 11)

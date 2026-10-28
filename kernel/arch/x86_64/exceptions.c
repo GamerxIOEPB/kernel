@@ -17,6 +17,7 @@
 #include <kernel/qemu.h>
 #include <kernel/sched.h>
 #include <kernel/string.h>
+#include <kernel/user.h>
 
 struct exception_probe {
     bool armed;
@@ -289,6 +290,18 @@ void exception_dispatch(struct exception_frame *frame)
 
     if (cpu->exception_depth != 0 || panic_in_progress()) {
         exception_emergency_halt(&normalized);
+    }
+
+    /*
+     * A fault raised while CPL3 was active belongs to the user process. It
+     * must terminate that process rather than panic the kernel. The handler
+     * never returns: it marks the process failed and schedules away. This
+     * check runs before exception_depth is incremented because the abandoned
+     * frame never returns to decrement it; a nonzero depth would turn the
+     * next timer interrupt on this CPU into a false nested-exception panic.
+     */
+    if ((frame->cs & 3u) != 0) {
+        user_terminate_from_exception(&normalized);
     }
 
     cpu->exception_depth++;

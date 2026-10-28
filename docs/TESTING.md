@@ -1,4 +1,4 @@
-# Testing — Stage 1, M4
+# Testing — Stage 3, M5
 
 ## Tested environment
 
@@ -14,19 +14,21 @@
 | ISO tool | xorriso 1.5.8.pl02 |
 | UEFI firmware | `/usr/share/edk2/x64/OVMF.4m.fd` |
 
-The exact artifact, log, screenshot, toolchain, and host-asset hashes for M4 are
-in [`evidence/stage1/m4-environment.txt`](evidence/stage1/m4-environment.txt).
-The M0–M3 environment records remain at
+The exact artifact, log, screenshot, toolchain, and host-asset hashes for M5 are
+in [`evidence/stage1/m5-environment.txt`](evidence/stage1/m5-environment.txt).
+The M0–M4 environment records remain at
 [`evidence/stage1/environment.txt`](evidence/stage1/environment.txt),
 [`evidence/stage1/m1-environment.txt`](evidence/stage1/m1-environment.txt),
-[`evidence/stage1/m2-environment.txt`](evidence/stage1/m2-environment.txt), and
-[`evidence/stage1/m3-environment.txt`](evidence/stage1/m3-environment.txt).
+[`evidence/stage1/m2-environment.txt`](evidence/stage1/m2-environment.txt),
+[`evidence/stage1/m3-environment.txt`](evidence/stage1/m3-environment.txt), and
+[`evidence/stage1/m4-environment.txt`](evidence/stage1/m4-environment.txt).
 
 ## Build
 
 ```bash
 make                     # self-test kernel: build/selftest/kernel.elf
-make iso                 # hybrid ISO:     build/selftest/kernel.iso
+make iso                 # hybrid ISO (also builds user/init.elf):
+                         #   build/selftest/kernel.iso
 make PANIC_TEST=1 iso    # deliberate page-fault build: build/panic-test/
 make SELFTEST=0 iso      # release/idle kernel: build/release/
 ```
@@ -34,6 +36,14 @@ make SELFTEST=0 iso      # release/idle kernel: build/release/
 The build is strict: all warnings are errors. Self-test, panic-test, and release
 builds use separate object directories and ISO paths, so switching modes cannot
 reuse a stale image.
+
+`make iso` builds the separate userland first. `user/Makefile` produces
+`build/<kind>/user/init.elf` from `user/` and `uapi/syscall.h`; no user object
+is linked into `kernel.elf`. `tools/make-iso.sh` installs the result as
+`/boot/init.elf`, and `limine.conf` selects it with
+`module_path: boot():/boot/init.elf`. The kernel command line intentionally
+remains `m4` because the frozen M2 `boot.snapshot` test asserts that exact
+string.
 
 `make inspect` prints the ELF header, program headers, Limine request bytes,
 key kernel symbols, and size. A healthy self-test build has:
@@ -43,14 +53,16 @@ key kernel symbols, and size. A healthy self-test build has:
 - no undefined symbols (`nm -u` empty);
 - no runtime relocations (`readelf -r` empty);
 - no SSE/x87 instructions;
-- a fixed 64 KiB `.ksymtab` ending at `__kernel_end`.
+- a fixed 128 KiB `.ksymtab` ending at `__kernel_end`;
+- a separate `user/init.elf` at `0x400000` with two PT_LOAD segments, and no
+  `user_main`/`user_start_c`/`init_data_marker` symbol in `kernel.elf`.
 
 The symbol table is produced by two links. `tools/gen-symbols.py` reads the
 first-pass `nm` output and generates assembly for the reserved `.ksymtab`
-region. If the table exceeds 64 KiB, the build fails rather than silently
+region. If the table exceeds 128 KiB, the build fails rather than silently
 truncating symbols. `debug.symbols` checks lookup and formatting at runtime. The
-recorded M4 self-test/panic links carry 749 symbols and the release link carries
-638.
+recorded M5 self-test/panic links carry 813 symbols and the release link carries
+511.
 
 ## Running QEMU
 
@@ -74,7 +86,7 @@ The harness boots with:
 -cdrom <iso> -boot order=d -net none
 ```
 
-The M4 harness defaults to four CPUs; `SMP_CPUS` overrides the count. TCG uses
+The M5 harness defaults to four CPUs; `SMP_CPUS` overrides the count. TCG uses
 `-accel tcg,thread=single -cpu max`. KVM uses `-accel kvm -cpu host` and is
 skipped with exit 77 if `/dev/kvm` is not readable and writable.
 
@@ -155,20 +167,32 @@ Expected self-test tail:
 [TEST] smp.online ... PASS
 ...
 [TEST] sched.ticks ... PASS
-[TEST] summary: 67 passed, 0 failed
+[INFO] selftest: starting M5 ELF/ring-3/syscall tests
+[TEST] elf.validate ... PASS
+[TEST] elf.load ... PASS
+[TEST] syscall.copy ... PASS
+[TEST] syscall.table ... PASS
+[TEST] user.init ... PASS
+[TEST] summary: 72 passed, 0 failed
 [TEST] exit: PASS
 ```
 
+The M5 tests run after the scheduler is active. Their log includes the module
+snapshot, the ring-3 init lines, and
+`m5: init pid=1 exited status=0; syscalls ...` before the summary.
+
 The normal logs also contain expected negative-path warnings: PMM rejection of
 zero, free+1, and max+1 frame requests; heap rejection of zero size, invalid
-alignment, size overflow, and exhaustion; and a note that physical memory above
-4 GiB is outside the allocator. These are test inputs, not regressions.
+alignment, size overflow, and exhaustion; a note that physical memory above
+4 GiB is outside the allocator; and the init program's intentional invalid-user
+pointer `-EFAULT`. These are test inputs, not regressions.
 
 ## ISO layout
 
 ```text
 /EFI/BOOT/BOOTX64.EFI
 /boot/kernel.elf
+/boot/init.elf
 /boot/limine/limine.conf
 /boot/limine/limine-bios.sys
 /boot/limine/limine-bios-cd.bin
@@ -177,24 +201,20 @@ alignment, size overflow, and exhaustion; and a note that physical memory above
 
 `tools/make-iso.sh` creates the directory tree, runs `xorriso` with both El
 Torito boot images, then runs `limine bios-install` on the resulting image. The
-image has a protective MBR and a GPT. The recorded self-test ISO is 7,198,720
-bytes and reports:
-
-```text
-El Torito boot img :   1  BIOS  y   none  0x0000  0x00      4        1573
-El Torito boot img :   2  UEFI  y   none  0x0000  0x00   6144          35
-```
+image has a protective MBR and a GPT. The recorded M5 self-test ISO is
+9,486,336 bytes, contains two El Torito boot images (BIOS and UEFI), and
+includes the separate `/boot/init.elf` module alongside the kernel.
 
 ## M0 test cases
 
-The M0 tests remain in the suite. `boot.cmdline` now expects the M4 command
-line `m4`.
+The M0 tests remain in the suite. `boot.cmdline` expects the current command
+line `m4`, which is intentionally unchanged since M2.
 
 | # | Name | Main assertions |
 | ---: | --- | --- |
 | 1 | `boot.protocol` | Limine supports the requested base revision; requested and loaded revisions are both 6 |
 | 2 | `boot.loader` | Loader name and version responses exist and are non-empty |
-| 3 | `boot.cmdline` | Executable command line is exactly `m3` |
+| 3 | `boot.cmdline` | Executable command line is exactly `m4` |
 | 4 | `boot.firmware` | Firmware is x86 BIOS or UEFI64 |
 | 5 | `boot.hhdm` | HHDM offset is non-zero, page-aligned, and above `0xffff000000000000` |
 | 6 | `boot.kernel_address` | Kernel physical/virtual bases exist; virtual base equals `__kernel_start`; both page-aligned |
@@ -283,7 +303,47 @@ host has no way to fake those responses without changing the boot image.
 | 66 | `sched.spinlock` | One 2,000-iteration locked-increment thread per CPU runs concurrently; the shared counter ends at exactly `cpus * 2,000` with no lost updates; all threads finish |
 | 67 | `sched.ticks` | With interrupts enabled, every CPU's per-CPU timer count and scheduler tick count advance by at least two within the test deadline, proving per-CPU timer delivery and scheduler accounting on all four CPUs |
 
-## M4 gate verification
+## M5 test cases
+
+| # | Name | Main assertions |
+| ---: | --- | --- |
+| 68 | `elf.validate` | The boot module parses as ELF64 `ET_EXEC`/`EM_X86_64` with entry `0x400000`, at least two PT_LOAD segments, at least one RX and one RW segment, no W+X, in-window ranges, and an entry inside an executable segment; corrupted magic, `ET_REL`, zero program-header count, and W+X copies are rejected with non-NULL diagnostics |
+| 69 | `elf.load` | A user process loads without starting: entry and data mappings are present, user, RX or RW/NX as appropriate; the 16 KiB stack is writable/NX; `argv[0]`/argc are readable; code bytes match the module; page count is bounded; teardown unmaps every page and frees every frame |
+| 70 | `syscall.copy` | Code bytes round-trip through `copy_from_user`; unmapped, kernel-space, overflowing, and non-writable destinations are rejected without faulting; a writable stack range round-trips a 64-bit value; zero-length validation succeeds |
+| 71 | `syscall.table` | Exactly five syscall numbers are valid; names are nonempty and match `write`/`exit`/`getpid`/`yield`/`gettid`; 0, 6, and `UINT64_MAX` are invalid and return `-ENOSYS`; invalid names are NULL |
+| 72 | `user.init` | The separate init module enters ring 3 at `0x400000`, prints three lines, receives pid 1, gets `-EFAULT` for an unmapped pointer, survives 1,000 `getpid` calls and 10 yields, gets a positive tid, exits 0, and leaves `loaded>=3`, `started>=1`, `entered>=1`, `exited>=1`, `faults==0`, `rejected_user_ranges>=2`, and syscall stats `getpid>=1000`, `yields>=10`, `writes>=3`, `gettid>=1`, `exits>=1` |
+
+## M5 gate verification
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Separate userland build | **PASS** | `user/` is built by its own Makefile; `kernel.elf` contains no user object and no `user_main`/`user_start_c`/`init_data_marker` symbol |
+| Module snapshot before reclamation | **PASS** | All four logs show `module: copied=1 ... path="/boot/init.elf" size=20008` and `arena=20016/2097152 bytes` before `pmm: released ...` |
+| ELF64 validation and malformed rejection | **PASS** | `elf.validate`; the real module has entry `0x400000` and two PT_LOAD segments; bad magic, `ET_REL`, zero phnum, and W+X are rejected |
+| ELF loading, W^X/NX, stack, and teardown | **PASS** | `elf.load`; entry is user/RX, data is RW/NX, stack is RW/NX, argv is readable, and every tracked page/frame is released |
+| Checked copies and EFAULT | **PASS** | `syscall.copy`; round-trip succeeds; unmapped, kernel, overflow, and read-only destinations are rejected without faulting |
+| Syscall table and error convention | **PASS** | `syscall.table`; five valid numbers, names match, invalid numbers return `-ENOSYS`, invalid names are NULL |
+| Ring-3 init and syscall stress | **PASS** | `user.init`; all four logs show `init: hello from ring 3`, the rejected pointer, the passed checks, `exited status=0`, and `getpid=1001 yield=10 write=4 exit=1` |
+| Full matrix | **PASS** | 72/72 on BIOS/UEFI64 with TCG/KVM from one frozen self-test build |
+| Deliberate panic after all tests | **PASS** | [`m5-panic-bios-tcg.log`](evidence/stage1/m5-panic-bios-tcg.log); all 72 pass, real `#PF`, resolved trace, exit 35 |
+| Release build runs ring-3 init | **PASS** | [`m5-release-idle.log`](evidence/stage1/m5-release-idle.log); init exits 0, then the M5 idle banner; timeout 124 is expected |
+| CPL3 fault terminates only the process | **PASS** | supplementary [`m5-user-fault-sanity.log`](evidence/stage1/m5-user-fault-sanity.log); intentional user `#PF` at `0xdead00`, no nested panic, 71/72 with only the expected `user.init` failure |
+
+All four positive M5 logs report `-smp 4`, `smp: detected=4 online=4`,
+`sched: scheduler active on 4 CPUs`, the module snapshot, the three `init:`
+lines, `user: pid=1 tid=19 exited status=0`, and 72 passing tests. The M5 tests
+run after `pmm_reclaim_bootloader()`, so the module snapshot must have copied
+the init ELF into the static arena before reclamation. The init thread is pinned
+to the BSP; the other CPUs remain in the scheduler but do not execute user code.
+
+The supplementary fault run is **not** part of the 72-test gate. It builds a
+throwaway init outside the tree with an intentional read of `0xdead00`, installs
+it around the frozen self-test kernel, and expects `user.init` to be the only
+failure (71 passed, 1 failed, exit 35). Its purpose is to exercise the CPL3
+fault path and the `exception_depth` ordering that the positive gate cannot
+exercise.
+
+## M4 gate verification (retained)
 
 | Gate item | Result | Evidence |
 | --- | --- | --- |
@@ -365,9 +425,9 @@ Limine pointer or a use-after-free remained.
 
 The M1 evidence is historical and is not rewritten by the M2 or M3 runs.
 
-## M4 panic procedure
+## M5 panic procedure
 
-The panic build runs all 67 tests and, only if they pass, arms the deliberate
+The panic build runs all 72 tests and, only if they pass, arms the deliberate
 unmapped read at `0xffffffffc0000000`.
 
 ```bash
@@ -376,27 +436,27 @@ BUILD_DIR=build/panic-test ISO=build/panic-test/kernel.iso TIMEOUT=240 \
     tools/test-qemu.sh bios tcg panic
 ```
 
-The recorded panic build is `m4-dev (2026-10-27T11:52:54Z)`. The harness
-accepts it only with QEMU exit 35 and the markers listed under
+The recorded panic build is `m5-dev (2026-10-27T12:42:02Z)`. The harness accepts
+it only with QEMU exit 35 and the markers listed under
 [Result contract](#result-contract). Selected output:
 
 ```text
-[TEST] sched.ticks ... PASS
+[TEST] user.init ... PASS
 [TEST] panic.injection ... ARMED (deliberate page fault)
 
 *** KERNEL PANIC ***
-build: m4-dev (2026-10-27T11:52:54Z)
+build: m5-dev (2026-10-27T12:42:02Z)
 reason: unhandled CPU exception
-[EXC] fatal vector=14 (page fault) error=0x0 rip=0xffffffff8000f260
-state: cs=0x8 rflags=0x10046 rsp=0xffffffff80232f90 ss=0x10
-fault: cr2=0xffffffffc0000000 cr3=0x7f000 cr0=0x80010011 cr4=0x3000a0 efer=0xd00
+[EXC] fatal vector=14 (page fault) error=0x0 rip=0xffffffff80010f80
+state: cs=0x8 rflags=0x10046 rsp=0xffffffff80438f90 ss=0x10
+fault: cr2=0xffffffffc0000000 cr3=0x7f000 cr0=0x80010011 cr4=0x3000a0 efer=0xd01
 page-fault flags: present=0 write=0 user=0 reserved=0 instruction=0 pk=0 shadow_stack=0 sgx=0
 [TRACE] exception stack
-[TRACE] #0 0xffffffff8000f260 panic_fault_leaf+0x0
-[TRACE] #1 0xffffffff80010efe m1_panic_injection+0x1e
-[TRACE] #2 0xffffffff8001948a kernel_selftests_run+0x56a
-[TRACE] #3 0xffffffff800098d7 kmain+0x277
-[TRACE] #4 0xffffffff80019533 _start.hang+0x0
+[TRACE] #0 0xffffffff80010f80 panic_fault_leaf+0x0
+[TRACE] #1 0xffffffff80012c1e m1_panic_injection+0x1e
+[TRACE] #2 0xffffffff8001cd4c kernel_selftests_run+0x5dc
+[TRACE] #3 0xffffffff80009e8a kmain+0x2aa
+[TRACE] #4 0xffffffff8001cdf3 _start.hang+0x0
 *** SYSTEM HALTED ***
 ```
 
@@ -404,37 +464,40 @@ CR3 is the kernel PML4 physical address (`0x7f000` in this run), not a
 Limine-owned table. The panic occurs with all four CPUs online and the scheduler
 started by the M4 tests; the stack is the main kernel stack, which is what the
 frame-pointer unwinder supports. IST-stack tracing is not implemented. Evidence:
-[`m4-panic-bios-tcg.log`](evidence/stage1/m4-panic-bios-tcg.log), SHA-256
-`a1cabfd28789a1709c5d4aa0b5a7384d79dcb83a9d9500015d1a2179daeda079`.
+[`m5-panic-bios-tcg.log`](evidence/stage1/m5-panic-bios-tcg.log), SHA-256
+`b7e771b0e10696adce54ac8c58073ad0c80c241bd9cc11fa11039f1208aa1e22`.
 
-The earlier M3 panic run (`m3-panic-bios-tcg.log`, build `10:21:28Z`, 57
+The earlier M4 panic run (`m4-panic-bios-tcg.log`, build `11:52:54Z`, 67
 tests) remains byte-for-byte unchanged as historical evidence.
 
 ## Release/idle verification
 
-`make SELFTEST=0 iso` builds a kernel with no test objects linked. A 20-second
-BIOS/TCG run with `-smp 4` timed out as expected (exit 124) after printing:
+`make SELFTEST=0 iso` builds a kernel with no test objects linked. A BIOS/TCG
+run with `-smp 4` timed out as expected (exit 124) after launching the separate
+init module and printing:
 
 ```text
-[INFO] timer: started vector=0x40 period=626269 ticks frequency=62626907 Hz
-[INFO] sched: cpu[1] boot context id=5 parked; entering scheduler
-[INFO] sched: cpu[2] boot context id=6 parked; entering scheduler
-[INFO] sched: cpu[3] boot context id=7 parked; entering scheduler
+[INFO] module: copied=1 capacity=8 arena=20016/2097152 bytes
+[INFO] module: [0] path="/boot/init.elf" size=20008
+[INFO] syscall: ABI=1..5 count=5 entry=0xffffffff80010cd0
+[INFO] smp: detected=4 online=4 bsp_index=0 bsp_lapic=0 max_cpus=8
+[INFO] timer: started vector=0x40 period=626654 ticks frequency=62665448 Hz
 [INFO] sched: scheduler active on 4 CPUs
-[INFO] sched: created=0 finished=0 switches=3 preemptions=0 yields=0 idle=3
-[INFO] sched: cpu[0] enabled=1 current=4 name=cpu0-boot ready=0 switches=0 preemptions=0 ticks=0
-[INFO] sched: cpu[1] enabled=1 current=1 name=cpu1-idle ready=0 switches=1 preemptions=0 ticks=13
-[INFO] sched: cpu[2] enabled=1 current=2 name=cpu2-idle ready=0 switches=1 preemptions=0 ticks=14
-[INFO] sched: cpu[3] enabled=1 current=3 name=cpu3-idle ready=0 switches=1 preemptions=0 ticks=16
-[INFO] kernel: M4 boot complete; SMP scheduler active on 4 CPUs, idling
+[INFO] user: pid=1 scheduled as thread=8 on cpu[0]
+[INFO] user: entering pid=1 tid=9 entry=0x400000 rsp=0x7fffefffd0
+init: hello from ring 3
+init: invalid user pointer rejected
+init: ring 3 syscall checks passed
+[INFO] user: pid=1 tid=9 exited status=0
+[INFO] kernel: M5 boot complete; ring-3 init exited status=0; SMP scheduler active on 4 CPUs, idling
 ```
 
 Timeout is the expected outcome for this run; the kernel is intentionally
 idling in its per-CPU idle threads with interrupts enabled and the LAPIC timers
 running. The frame counts differ from the self-test build because the release
 image is smaller and its physical reservations differ. Evidence:
-[`m4-release-idle.log`](evidence/stage1/m4-release-idle.log), SHA-256
-`cd9f66f683c9706c1d94cac3d3a35eb71a40cf4e9aa177cc7870e0a67ab5ebe1`.
+[`m5-release-idle.log`](evidence/stage1/m5-release-idle.log), SHA-256
+`9b913cb188e1acd09325ae6a2dab1441398eb702b3d9f2adc01ded723cfdb971`.
 
 ## Framebuffer screenshot
 
@@ -443,28 +506,28 @@ tests. A screenshot is supplementary visual evidence captured from the release
 build with QEMU's QMP `screendump` command.
 
 ```bash
-rm -f /tmp/opencode/m4-qmp.sock /tmp/opencode/m4-fb.ppm \
-      /tmp/opencode/m4-fb.png /tmp/opencode/m4-fb-serial.log
+rm -f /tmp/opencode/m5-qmp.sock /tmp/opencode/m5-fb.ppm \
+      /tmp/opencode/m5-fb.png /tmp/opencode/m5-fb-serial.log
 qemu-system-x86_64 \
     -accel tcg,thread=single -cpu max -M q35 -m 512M -smp 4 \
     -display none -monitor none \
-    -serial file:/tmp/opencode/m4-fb-serial.log -no-reboot \
+    -serial file:/tmp/opencode/m5-fb-serial.log -no-reboot \
     -device isa-debug-exit,iobase=0x501,iosize=4 \
     -cdrom build/release/kernel.iso -boot order=d -net none \
-    -qmp unix:/tmp/opencode/m4-qmp.sock,server=on,wait=off &
+    -qmp unix:/tmp/opencode/m5-qmp.sock,server=on,wait=off &
 qpid=$!
 
 for i in $(seq 1 240); do
-    if grep -q 'M4 boot complete; SMP scheduler active' \
-        /tmp/opencode/m4-fb-serial.log 2>/dev/null; then
+    if grep -q 'M5 boot complete' \
+        /tmp/opencode/m5-fb-serial.log 2>/dev/null; then
         break
     fi
     sleep 0.25
 done
-grep -q 'M4 boot complete; SMP scheduler active' \
-    /tmp/opencode/m4-fb-serial.log
+grep -q 'M5 boot complete' \
+    /tmp/opencode/m5-fb-serial.log
 
-python3 - /tmp/opencode/m4-qmp.sock /tmp/opencode/m4-fb.ppm <<'PY'
+python3 - /tmp/opencode/m5-qmp.sock /tmp/opencode/m5-fb.ppm <<'PY'
 import json, socket, sys, time
 
 sock_path, output = sys.argv[1], sys.argv[2]
@@ -506,18 +569,19 @@ PY
 
 kill "$qpid" 2>/dev/null || true
 wait "$qpid" 2>/dev/null || true
-ffmpeg -y -loglevel error -i /tmp/opencode/m4-fb.ppm /tmp/opencode/m4-fb.png
-sha256sum /tmp/opencode/m4-fb.png
+ffmpeg -y -loglevel error -i /tmp/opencode/m5-fb.ppm /tmp/opencode/m5-fb.png
+sha256sum /tmp/opencode/m5-fb.png
 ```
 
 The recorded image is
-[`m4-framebuffer.png`](evidence/stage1/m4-framebuffer.png), 1280×800, SHA-256
-`55f9626834096326cd758d0ca835d49f56cdfc3f3b1d80d717b2b2526308b98b`. Its release
+[`m5-framebuffer.png`](evidence/stage1/m5-framebuffer.png), 1280×800, SHA-256
+`4437e995957d2eaf9ac9750eb593c1aa8f1c43975d55bebf04ef670eb1b9d8b8`. Its release
 serial log reported `fb: 1280x800 pitch=5120 bpp=32 scale=2 console=80x50`,
-`sched: scheduler active on 4 CPUs`, and the M4 idle banner. The screenshot is
-captured under QEMU BIOS/TCG. The matching serial capture is
-[`m4-framebuffer-serial.log`](evidence/stage1/m4-framebuffer-serial.log),
-SHA-256 `e8e8782b45064d802952c0a9e187bd493a1fc39f4e285e490d407c77bf8388f4`.
+`smp: detected=4 online=4`, `sched: scheduler active on 4 CPUs`, the three
+ring-3 `init:` lines, and the M5 idle banner. The screenshot is captured under
+QEMU BIOS/TCG. The matching serial capture is
+[`m5-framebuffer-serial.log`](evidence/stage1/m5-framebuffer-serial.log),
+SHA-256 `55c5a995e41440b3c74df7fb73a15e9c0714a0d3194663a6255257021bac4be7`.
 
 ## Failure-path verification
 
@@ -542,16 +606,62 @@ grep -R "TEMPORARY FAULT INJECTION\|KTEST_ASSERT(0)" kernel || true
 ```
 
 The current tree contains the intentional `m1_panic_injection()` path, but it is
-compiled only under `CONFIG_PANIC_TEST` and is reached only after all 67 tests
+compiled only under `CONFIG_PANIC_TEST` and is reached only after all 72 tests
 pass. It is the panic-mode test, not a hidden self-test failure.
 
 ### M1 panic mode
 
 The M1 panic evidence remains in
 [`m1-panic-bios-tcg.log`](evidence/stage1/m1-panic-bios-tcg.log). That run was
-captured from the M1 build and is not replaced by the M4 panic log.
+captured from the M1 build and is not replaced by the M5 panic log.
 
-## Recorded M4 matrix
+## Recorded M5 matrix
+
+Self-test build: `m5-dev (2026-10-27T12:37:08Z)`. Every boot used `-smp 4`.
+
+| Firmware | Acceleration | Result | Log | SHA-256 |
+| --- | --- | --- | --- | --- |
+| BIOS | TCG | PASS, 72/72 | [`m5-bios-tcg.log`](evidence/stage1/m5-bios-tcg.log) | `4819cf67bdb655dfb54b9e2f957c1ca46aa53ecf597f4acbbac90eaffab3c5b9` |
+| UEFI64 | TCG | PASS, 72/72 | [`m5-uefi-tcg.log`](evidence/stage1/m5-uefi-tcg.log) | `ace254de3f0349daf2ed2648c1cd667685c96398849917147f1cb6b85a592116` |
+| BIOS | KVM | PASS, 72/72 | [`m5-bios-kvm.log`](evidence/stage1/m5-bios-kvm.log) | `e0401b5aafd405fa16a6fbccfb01cf5a66084f9f300dca6f297426f7a4c0e385` |
+| UEFI64 | KVM | PASS, 72/72 | [`m5-uefi-kvm.log`](evidence/stage1/m5-uefi-kvm.log) | `e9a9ff2c758e1aa4325cb5a0679c9ddccaa625d768c37ea1a832a2ba9c429c73` |
+
+Supplementary runs:
+
+| Kind | Build | Result | Log/image | SHA-256 |
+| --- | --- | --- | --- | --- |
+| Deliberate `#PF` panic | `12:42:02Z` | all 72 pass, QEMU exit 35, panic PASS | [`m5-panic-bios-tcg.log`](evidence/stage1/m5-panic-bios-tcg.log) | `b7e771b0e10696adce54ac8c58073ad0c80c241bd9cc11fa11039f1208aa1e22` |
+| Release idle | `12:42:17Z` | timeout 124 expected, init status 0, scheduler idle | [`m5-release-idle.log`](evidence/stage1/m5-release-idle.log) | `9b913cb188e1acd09325ae6a2dab1441398eb702b3d9f2adc01ded723cfdb971` |
+| Framebuffer screenshot | release ISO | 1280×800 PNG | [`m5-framebuffer.png`](evidence/stage1/m5-framebuffer.png) | `4437e995957d2eaf9ac9750eb593c1aa8f1c43975d55bebf04ef670eb1b9d8b8` |
+| Framebuffer serial | release ISO | M5 idle banner present | [`m5-framebuffer-serial.log`](evidence/stage1/m5-framebuffer-serial.log) | `55c5a995e41440b3c74df7fb73a15e9c0714a0d3194663a6255257021bac4be7` |
+| CPL3 fault sanity | frozen self-test kernel + throwaway init | 71/72, only `user.init` fails as expected, exit 35 | [`m5-user-fault-sanity.log`](evidence/stage1/m5-user-fault-sanity.log) | `ee680a2328533db13ffa84c05a943284fe818ebd57f58c9bbe6d07c62f04aa11` |
+
+Artifacts:
+
+```text
+self-test  ELF  5,149,056 bytes  1efb168e99825264850a8f4eab01eec7457596c7a5e21ed524d5dea87526d5e8
+           ISO  9,486,336 bytes  e211ebc53e0d1d728cc5159beb7a8c2bc2ddb7a8bb362c9840205e0f443c482a
+user       ELF     20,008 bytes  0aaf04f169a10559c485ef1acbbb25080fe664e25ba765019130c090f0d2784b
+panic      ELF  5,149,200 bytes  42ba94019a7e2532a2559b3342df924490203ee50471bb8346bc430a8bb045f9
+           ISO  9,486,336 bytes  7f52bf1cba47b6792b7c54d144b5d96284cdb121d7dce635296f645663188555
+release    ELF  4,889,784 bytes  d9a5b37920d150b611bd012354a79c2e8c229b1972335c16f9643162de1cee0e
+           ISO  9,226,240 bytes  b4e1f4d0d3678bb830166e91657bf4704ce736b76bcf0c0a036e3e718be6c3dc
+```
+
+UEFI serial logs contain ANSI positioning escapes from Limine/OVMF before the
+kernel banner. They do not affect the marker checks. To read them comfortably:
+
+```bash
+sed 's/\x1b\[[0-9;]*[A-Za-z]//g' docs/evidence/stage1/m5-uefi-tcg.log
+```
+
+The recorded M5 runs all completed at 72/72. The first UEFI/KVM attempt stalled
+inside Limine at `limine: Loading executable ...` before kernel entry; the
+immediate retry passed, and the frozen matrix above is complete. This is
+recorded as an OVMF/QEMU/Limine environment flake, not a kernel result. M1, M3,
+and M4 recorded similar pre-kernel UEFI/KVM stalls.
+
+## Recorded M4 matrix (retained)
 
 Self-test build: `m4-dev (2026-10-27T11:51:31Z)`. Every boot used `-smp 4`.
 
@@ -693,16 +803,18 @@ remains documented in the M1 evidence; it is not a current M2 result.
   pinned.
 - KVM results depend on the host CPU features and kernel; TCG `-cpu max`
   provides a software model independent of the host.
-- M4 has only been exercised under QEMU, not physical hardware. The recorded
+- M5 has only been exercised under QEMU, not physical hardware. The recorded
   matrix uses four emulated CPUs; the static limit is eight.
-- The recorded M4 evidence was captured from the source tree before the M4
-  commit. M0, M1, M2, and M3 evidence files were not modified.
+- The recorded M5 evidence was captured from the source tree before the M5
+  commit. M0, M1, M2, M3, and M4 evidence files were not modified. The frozen
+  self-test logs record `/boot/init.elf` at 20,008 bytes and its SHA-256; a
+  change to the userland requires rebuilding and re-running the matrix.
 - The allocator is tested with 512 MiB of guest RAM. The 4 GiB bitmap covers the
   full managed window regardless of installed memory, and the logs note physical
   memory above 4 GiB when present.
 - UEFI/KVM runs can occasionally stall inside Limine before kernel entry, as
-  recorded for M1, M3, and M4. Retry before treating such a stall as a kernel
-  failure; the frozen M4 matrix completed on the third attempt.
+  recorded for M1, M3, M4, and M5. Retry before treating such a stall as a
+  kernel failure; the frozen M5 matrix passed on the immediate retry.
 
 ## Troubleshooting
 
@@ -710,7 +822,7 @@ remains documented in the M1 evidence; it is not a current M2 result.
 | --- | --- |
 | `make` fails with a warning error | Fix the warning; the build intentionally uses `-Werror` |
 | `Limine does not support the requested base revision` | Use Limine 12.9.4 or newer; verify the ISO contains the current `limine.conf` |
-| Build fails in `gen-symbols.py` | The generated table exceeded the fixed 64 KiB `.ksymtab` reservation or the first-pass ELF lacks `__kernel_start`/`__ksymtab_start` |
+| Build fails in `gen-symbols.py` | The generated table exceeded the fixed 128 KiB `.ksymtab` reservation or the first-pass ELF lacks `__kernel_start`/`__ksymtab_start` |
 | `debug.symbols` fails | Verify the two-pass link and that `.ksymtab` was not moved or truncated |
 | `debug.unwind` misses a frame | Check `-fno-optimize-sibling-calls`, the test barriers, and that the stack is the main kernel stack |
 | `boot.snapshot` or `pmm.reclaim` fails | Check that `boot_snapshot()` runs before allocator/page-table setup and that the live Limine response pointers are cleared after copying |
@@ -722,7 +834,7 @@ remains documented in the M1 evidence; it is not a current M2 result.
 | `heap.exhaustion` reports no failure | The heap must be fixed-size 8 MiB; check that the test actually consumes it with 64 KiB allocations |
 | `slab.grow` uses fewer than three slabs | Check the object/alignment calculation and the one-page slab size |
 | `acpi.rsdp` or `acpi.tables` fails | Check the RSDP signature/checksums, that tables are below 4 GiB, and that FADT/MADT/HPET headers and lengths are valid |
-| `apic.ioapic` fails | Both M3 and M4 require exactly one I/O APIC; verify the MADT count and that every redirection reads back masked |
+| `apic.ioapic` fails | M3, M4, and M5 require exactly one I/O APIC; verify the MADT count and that every redirection reads back masked |
 | `acpi.madt` fails | Check the LAPIC/IO APIC addresses, ISO mapping for ISA IRQ0, and NMI source records |
 | `apic.local` fails | Check that firmware did not leave x2APIC enabled, that `IA32_APIC_BASE` is valid, and that the MMIO window maps the LAPIC page |
 | `apic.hpet` fails | Check the HPET address alignment, revision, timer count, counter width, and period |
@@ -735,10 +847,15 @@ remains documented in the M1 evidence; it is not a current M2 result.
 | `sched.thread`, `sched.cross_cpu`, or `sched.preempt` fails | Check thread pinning, quantum 2, IRQ-exit preemption, and that interrupts are enabled while waiting |
 | `sched.spinlock` loses updates | Check the atomic exchange/release path and that all four CPU workers ran; the final count must be `cpus * 2,000` |
 | `sched.ticks` does not advance | Confirm each AP started its LAPIC timer in `sched_ap_enter()` and `sched_tick()` sees an enabled CPU |
+| `elf.validate` or `elf.load` fails | Check the module snapshot, ELF64 header/PT_LOAD constraints, the user window, and that `/boot/init.elf` is the separately built userland |
+| `syscall.copy` fails | Confirm `user_range_valid` checks U/S and writable bits page by page and that SMAP `stac`/`clac` are balanced |
+| `syscall.table` fails | Check the five-number ABI in `uapi/syscall.h` and the syscall name table |
+| `user.init` fails | Inspect the module snapshot, ring-3 entry line, the three `init:` lines, the syscall statistics, and the exit status; verify the syscall frame push order and `swapgs` path |
+| User fault panics or triggers a nested-exception panic | Confirm CPL3 fault routing runs before `exception_depth++` and terminates only the process |
 | UEFI run does not reach the kernel | Check the OVMF path and that the ISO has `/EFI/BOOT/BOOTX64.EFI`; retry a Limine pre-kernel stall |
 | BIOS run does not reach the kernel | Verify `limine bios-install` ran and `/boot/limine/limine-bios.sys` exists |
 | KVM run exits 77 | `/dev/kvm` is not accessible; use TCG |
-| QEMU times out in a self-test run | Inspect the log; the 67 tests should finish well inside 240 seconds |
+| QEMU times out in a self-test run | Inspect the log; the 72 tests should finish well inside 240 seconds |
 | Panic mode does not exit 35 | Build with `PANIC_TEST=1`; a normal self-test build exits 35 only on failure |
 | No serial output | Confirm `-serial stdio` (or the screenshot command's serial file) and that COM1 is not disabled in QEMU |
 | `fb.pixels` or `fb.console` fails | Inspect the reported framebuffer geometry/format; QEMU BIOS/TCG uses 1280×800, 32 bpp here |

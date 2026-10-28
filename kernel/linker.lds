@@ -78,7 +78,7 @@ SECTIONS
     .ksymtab : {
         __ksymtab_start = .;
         KEEP(*(.ksymtab))
-        . = __ksymtab_start + 0x10000;
+        . = __ksymtab_start + 0x20000;
         __ksymtab_end = .;
     } :data
 

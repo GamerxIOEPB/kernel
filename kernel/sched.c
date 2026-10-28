@@ -838,6 +838,32 @@ int sched_current_thread_id(void)
     return atomic_load_acquire(&cpu_states[cpu].current);
 }
 
+/*
+ * The top of the current thread's kernel stack. User-mode entry uses this as
+ * the privilege-transition stack: interrupts from CPL3 load TSS.rsp0 and the
+ * syscall entry stub loads %gs:syscall_stack_top. Both must name the same
+ * per-thread stack so a signal/syscall frame cannot land on another thread.
+ */
+uint64_t sched_current_stack_top(void)
+{
+    uint32_t cpu = percpu_index();
+    uint64_t flags;
+    uint64_t top = 0;
+    int id;
+
+    if (!sched_initialized || cpu >= sched_cpus) {
+        return 0;
+    }
+
+    flags = spinlock_lock_irqsave(&sched_lock);
+    id = cpu_states[cpu].current;
+    if (id >= 0) {
+        top = threads[id].stack_top;
+    }
+    spinlock_unlock_irqrestore(&sched_lock, flags);
+    return top;
+}
+
 void sched_report(void)
 {
     const struct sched_stats *stats = &statistics;

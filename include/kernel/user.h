@@ -1,0 +1,83 @@
+#ifndef KERNEL_USER_H
+#define KERNEL_USER_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <kernel/compiler.h>
+#include <kernel/elf.h>
+
+struct exception_frame;
+
+#define USER_IMAGE_BASE 0x400000ull
+#define USER_ADDRESS_LIMIT 0x0000800000000000ull
+#define USER_STACK_TOP 0x7ffff00000ull
+#define USER_STACK_SIZE (16u * 1024u)
+#define USER_STACK_PAGES (USER_STACK_SIZE / 4096u)
+#define USER_PROCESS_MAX_PAGES 64u
+#define USER_ARG_MAX 256u
+
+struct user_page {
+    uint64_t virtual_address;
+    uint64_t physical_address;
+};
+
+struct user_process {
+    int pid;
+    int tid;
+    int thread_id;
+
+    bool loaded;
+    bool started;
+    volatile bool completed;
+    volatile bool failed;
+    int exit_status;
+
+    uint64_t entry;
+    uint64_t initial_rsp;
+    uint64_t stack_bottom;
+
+    struct user_page pages[USER_PROCESS_MAX_PAGES];
+    uint32_t page_count;
+};
+
+struct user_stats {
+    uint64_t loaded;
+    uint64_t started;
+    uint64_t entered;
+    uint64_t exited;
+    uint64_t faults;
+    uint64_t rejected_user_ranges;
+};
+
+bool user_init(void);
+const struct user_stats *user_get_stats(void);
+
+bool user_process_load(struct user_process *process, const void *elf,
+                       size_t size, const char *argument0, const char **error);
+bool user_process_load_module(struct user_process *process,
+                              const char **error);
+bool user_process_start(struct user_process *process);
+bool user_process_wait(struct user_process *process, uint32_t timeout_seconds);
+void user_process_destroy(struct user_process *process);
+
+bool user_start_init(void);
+bool user_wait_init(uint32_t timeout_seconds, int *status);
+void user_destroy_init(void);
+
+struct user_process *user_current_process(void);
+void user_exit_current(int status) KERNEL_NORETURN;
+void user_terminate_from_exception(const struct exception_frame *frame)
+    KERNEL_NORETURN;
+
+/*
+ * User pointers must never be dereferenced directly. These helpers validate
+ * every page (including the U/S and writable bits) and use SMAP's AC flag
+ * around the actual copy. They return false without faulting on bad ranges.
+ */
+bool user_range_valid(uint64_t address, size_t length, bool write);
+bool copy_from_user(void *destination, const void *source, size_t length);
+bool copy_to_user(void *destination, const void *source, size_t length);
+
+#endif /* KERNEL_USER_H */

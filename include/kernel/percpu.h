@@ -34,6 +34,16 @@ enum percpu_stack_kind {
  */
 struct percpu {
     struct percpu *self;
+
+    /*
+     * Syscall entry reads these two fields through %gs before it has a C
+     * stack. They must stay at fixed offsets: 8 is the top of the kernel
+     * stack to use for the syscall frame, and 16 receives the interrupted
+     * user RSP. See kernel/arch/x86_64/usermode.asm.
+     */
+    uint64_t syscall_stack_top;
+    uint64_t syscall_user_rsp;
+
     uint32_t index;
     uint32_t lapic_id;
     uint32_t apic_version;

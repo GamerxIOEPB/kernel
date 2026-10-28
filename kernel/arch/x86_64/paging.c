@@ -92,14 +92,23 @@ static uint64_t *paging_table_pointer(uint64_t entry)
     return (uint64_t *)paging_phys_to_virt(entry & ENTRY_ADDRESS);
 }
 
+/*
+ * U/S is checked at every level, not just at the leaf. A mapping created for
+ * user mode therefore propagates PAGE_USER through newly allocated
+ * intermediates and upgrades an existing shared intermediate when necessary.
+ * Supervisor mappings keep the original supervisor-only intermediates.
+ */
 static uint64_t *paging_next_table(uint64_t *table, uint64_t index,
-                                   bool create)
+                                   bool create, uint64_t flags)
 {
     uint64_t entry = table[index];
 
     if ((entry & PAGE_PRESENT) != 0) {
         if ((entry & PAGE_HUGE) != 0) {
             kpanic("paging: huge entry at an intermediate table level");
+        }
+        if ((flags & PAGE_USER) != 0 && (entry & PAGE_USER) == 0) {
+            table[index] = entry | PAGE_USER;
         }
         return paging_table_pointer(entry);
     }
@@ -112,25 +121,28 @@ static uint64_t *paging_next_table(uint64_t *table, uint64_t index,
     if (physical == 0) {
         kpanic("paging: out of frames while building page tables");
     }
-    table[index] = physical | PAGE_PRESENT | PAGE_WRITE;
+    table[index] = physical | PAGE_PRESENT | PAGE_WRITE |
+                   (flags & PAGE_USER);
     return paging_table_pointer(table[index]);
 }
 
 static uint64_t *paging_leaf_entry(uint64_t *root, uint64_t virtual_address,
-                                   bool create)
+                                   bool create, uint64_t flags)
 {
     uint64_t *pdpt =
-        paging_next_table(root, PML4_INDEX(virtual_address), create);
+        paging_next_table(root, PML4_INDEX(virtual_address), create, flags);
     if (pdpt == NULL) {
         return NULL;
     }
 
-    uint64_t *pd = paging_next_table(pdpt, PDPT_INDEX(virtual_address), create);
+    uint64_t *pd = paging_next_table(pdpt, PDPT_INDEX(virtual_address), create,
+                                     flags);
     if (pd == NULL) {
         return NULL;
     }
 
-    uint64_t *pt = paging_next_table(pd, PD_INDEX(virtual_address), create);
+    uint64_t *pt = paging_next_table(pd, PD_INDEX(virtual_address), create,
+                                     flags);
     if (pt == NULL) {
         return NULL;
     }
@@ -148,12 +160,13 @@ static bool paging_map_huge_2m(uint64_t virtual_address, uint64_t physical,
 
     uint64_t *root = pml4_virtual();
     uint64_t *pdpt =
-        paging_next_table(root, PML4_INDEX(virtual_address), true);
+        paging_next_table(root, PML4_INDEX(virtual_address), true, flags);
     if (pdpt == NULL) {
         return false;
     }
 
-    uint64_t *pd = paging_next_table(pdpt, PDPT_INDEX(virtual_address), true);
+    uint64_t *pd = paging_next_table(pdpt, PDPT_INDEX(virtual_address), true,
+                                     flags);
     if (pd == NULL) {
         return false;
     }
@@ -183,7 +196,8 @@ bool paging_map_page(uint64_t virtual_address, uint64_t physical_address,
     }
 
     uint64_t lock_flags = spinlock_lock_irqsave(&paging_lock);
-    uint64_t *entry = paging_leaf_entry(pml4_virtual(), virtual_address, true);
+    uint64_t *entry =
+        paging_leaf_entry(pml4_virtual(), virtual_address, true, flags);
     if (entry == NULL) {
         spinlock_unlock_irqrestore(&paging_lock, lock_flags);
         return false;
@@ -212,7 +226,7 @@ static bool paging_map_page_in(uint64_t root_physical,
     }
 
     uint64_t *root = paging_phys_to_virt(root_physical);
-    uint64_t *entry = paging_leaf_entry(root, virtual_address, true);
+    uint64_t *entry = paging_leaf_entry(root, virtual_address, true, flags);
     if (entry == NULL) {
         return false;
     }
@@ -261,7 +275,8 @@ bool paging_map_range(uint64_t virtual_address, uint64_t physical_address,
 bool paging_unmap_page(uint64_t virtual_address)
 {
     uint64_t lock_flags = spinlock_lock_irqsave(&paging_lock);
-    uint64_t *entry = paging_leaf_entry(pml4_virtual(), virtual_address, false);
+    uint64_t *entry =
+        paging_leaf_entry(pml4_virtual(), virtual_address, false, 0);
     if (entry == NULL || (*entry & PAGE_PRESENT) == 0) {
         spinlock_unlock_irqrestore(&paging_lock, lock_flags);
         return false;
@@ -277,7 +292,8 @@ bool paging_unmap_page(uint64_t virtual_address)
 bool paging_protect_page(uint64_t virtual_address, uint64_t flags)
 {
     uint64_t lock_flags = spinlock_lock_irqsave(&paging_lock);
-    uint64_t *entry = paging_leaf_entry(pml4_virtual(), virtual_address, false);
+    uint64_t *entry =
+        paging_leaf_entry(pml4_virtual(), virtual_address, false, 0);
     if (entry == NULL || (*entry & PAGE_PRESENT) == 0) {
         spinlock_unlock_irqrestore(&paging_lock, lock_flags);
         return false;

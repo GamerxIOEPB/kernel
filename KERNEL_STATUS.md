@@ -1,10 +1,11 @@
 # Kernel Status
 
-**Stage 1 / milestone M4: COMPLETE**
+**Stage 1: COMPLETE (M0–M3)**
 **Stage 2: COMPLETE — ACPI, APIC, HPET, IRQ dispatch, LAPIC timer, AP startup, IPIs, SMP synchronization, and a preemptive scheduler**
-**Next: Stage 3 (ring 3, syscalls, ELF loader, init process): PLANNED**
+**Stage 3: COMPLETE (M5) — ring 3, custom syscalls, ELF64 loader, and a separate init process**
+**Next: Stage 4 (VMAs, COW, reclaim, swap): PLANNED**
 
-Last verified: 2026-10-27 (Asia/Kolkata); the M4 evidence builds are stamped
+Last verified: 2026-10-27 (Asia/Kolkata); the M5 evidence builds are stamped
 2026-10-27 in UTC.
 
 This is a living status document. A feature is listed as **complete** only
@@ -12,55 +13,64 @@ when it is implemented in this tree and has executable evidence. A successful
 compile, a code review, or a roadmap entry is never sufficient. Items that are
 implemented only in part, or tested only in a narrower configuration, are
 listed under [Partial / limited](#partial--limited). Stage 2 is complete as of
-M4; Stages 3–11 are plans, not implemented features.
+M4, Stage 3 is complete as of M5, and Stages 4–11 are plans, not implemented
+features.
 
 ## Current snapshot
 
 | Item | Value |
 | --- | --- |
 | Architecture | x86-64, 4-level paging; 4 CPUs tested, 8-CPU static limit; xAPIC with one I/O APIC |
-| Bootloader | Limine 12.9.4, Limine boot protocol base revision 6, Limine MP request with x2APIC disabled |
+| Bootloader | Limine 12.9.4, Limine boot protocol base revision 6, Limine MP request with x2APIC disabled, Limine module request for init |
 | Firmware | x86 BIOS and UEFI64 |
-| CPU mode | Long mode, ring 0 only; no user mode. Interrupts are enabled for the LAPIC timer, IPIs, and the scheduler |
+| CPU mode | Long mode, ring 0 and ring 3; the CPL3 init thread runs on the BSP in the kernel PML4 |
+| Userland | Separate `user/` build producing `init.elf`; not linked into the kernel; installed as `/boot/init.elf` and snapshotted from the Limine module response |
+| Syscalls | Custom ABI (`rax` number, `rdi/rsi/rdx/r10/r8/r9`, negative `UAPI_E*`); `write`, `exit`, `getpid`, `yield`, `gettid` |
+| ELF loader | ELF64 `ET_EXEC`, x86-64, at most 8 PT_LOAD segments, W^X validation, contiguous page mapping, fixed 16 KiB user stack |
 | ACPI | RSDP/RSDT/XSDT/FADT/MADT/HPET validated through the HHDM; tables below 4 GiB |
 | MMIO | Fixed three-page window at `0xffffe00000000000` for LAPIC, I/O APIC, and HPET, mapped PCD/PWT/NX/global |
 | SMP | Limine MP startup; per-CPU state via `%gs:0`; per-CPU GDT/TSS/IST/boot/idle stacks; 4/4 APs online |
 | IPIs | Reschedule `0xE0`, TLB `0xE1`, call `0xE2`, ping `0xE3`; ICR serialized by a spinlock |
 | Synchronization | Interrupt-safe spinlocks, atomics, TLB shootdown on page map/unmap/protect |
-| Scheduler | Per-CPU run queues, pinned threads, round-robin quantum of 2 ticks, IRQ-exit preemption, idle/boot/worker threads |
+| Scheduler | Per-CPU run queues, pinned threads, round-robin quantum of 2 ticks, IRQ-exit preemption, idle/boot/worker threads, one ring-3 init thread |
 | Interrupts | LAPIC enabled; per-CPU 100 Hz LAPIC timer; all IPI vectors; legacy PIC and every I/O APIC redirection masked |
 | Clock | Monotonic 10 ms BSP tick counter for the global clock; per-CPU timer ticks used as scheduler statistics |
 | Physical memory | 4 GiB allocator window, 4 KiB frames, 128 KiB used + 128 KiB allocated bitmaps |
-| Page tables | Kernel-owned PML4; HHDM `0..4 GiB` as 2 MiB RW/NX pages; W^X kernel image; fixed MMIO window |
+| Page tables | Kernel-owned PML4 shared by user mode; HHDM `0..4 GiB` as 2 MiB RW/NX pages; W^X kernel image; fixed MMIO window; U/S propagated through user page-table levels |
 | Heap and slab | 8 MiB first-fit heap at `0xffffc00000000000`; page-backed slab caches |
-| Self-test build | `m4-dev`, `2026-10-27T11:51:31Z` |
-| Self-test kernel | `build/selftest/kernel.elf`, 2,881,784 bytes |
-| Self-test ISO | `build/selftest/kernel.iso`, 7,198,720 bytes |
-| Panic-test build | `m4-dev`, `2026-10-27T11:52:54Z` |
-| Panic-test kernel | `build/panic-test/kernel.elf`, 2,886,016 bytes |
-| Panic-test ISO | `build/panic-test/kernel.iso`, 7,202,816 bytes |
-| Release/idle build | `m4-dev`, `2026-10-27T11:53:12Z` |
-| Release/idle kernel | `build/release/kernel.elf`, 2,649,752 bytes |
-| Release/idle ISO | `build/release/kernel.iso`, 6,965,248 bytes |
-| In-kernel tests | 67 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4) |
-| Runtime symbols | 749 in self-test/panic builds; 638 in release builds |
+| Module storage | Static 2 MiB kernel arena, up to 8 modules; copied before bootloader reclamation; not heap-backed |
+| Self-test build | `m5-dev`, `2026-10-27T12:37:08Z` |
+| Self-test kernel | `build/selftest/kernel.elf`, 5,149,056 bytes |
+| Self-test ISO | `build/selftest/kernel.iso`, 9,486,336 bytes |
+| User init ELF | `build/selftest/user/init.elf`, 20,008 bytes; `0x400000`, 2 PT_LOAD segments |
+| Panic-test build | `m5-dev`, `2026-10-27T12:42:02Z` |
+| Panic-test kernel | `build/panic-test/kernel.elf`, 5,149,200 bytes |
+| Panic-test ISO | `build/panic-test/kernel.iso`, 9,486,336 bytes |
+| Release/idle build | `m5-dev`, `2026-10-27T12:42:17Z` |
+| Release/idle kernel | `build/release/kernel.elf`, 4,889,784 bytes |
+| Release/idle ISO | `build/release/kernel.iso`, 9,226,240 bytes |
+| In-kernel tests | 72 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5) |
+| Runtime symbols | 813 in self-test/panic builds; 511 in release builds |
 
 The self-test ELF and ISO hashes for the recorded matrix are:
 
 ```text
-ELF  611944ed7d315bf5c8968d6902f2cbe0c5f6e191cb7a708729e1aab3a2f05c51
-ISO  021795e3d23850357c2257715b43f34a12a14bcfb39ed0f28a004da20074f061
+ELF  1efb168e99825264850a8f4eab01eec7457596c7a5e21ed524d5dea87526d5e8
+ISO  e211ebc53e0d1d728cc5159beb7a8c2bc2ddb7a8bb362c9840205e0f443c482a
 ```
 
-The recorded deliberate panic build is
-`8bed7de58b2f88161bb6edd46eb4ec75326f2f37eedfe02b1ef71dbb7a568a05`
-(ELF) and `5acb0ef04b173dbbe0502774de2826979cf15892fde4bd31456d3eda5d85fd57`
+The separate userland artifact is
+`0aaf04f169a10559c485ef1acbbb25080fe664e25ba765019130c090f0d2784b`
+(`build/selftest/user/init.elf`, 20,008 bytes). The recorded deliberate panic
+build is
+`42ba94019a7e2532a2559b3342df924490203ee50471bb8346bc430a8bb045f9`
+(ELF) and `7f52bf1cba47b6792b7c54d144b5d96284cdb121d7dce635296f645663188555`
 (ISO). The release/idle build is
-`352675850f2baa58d01bcf91e4107bb61be7f4ab362fdb6d4ab5d27d1ad5f070`
-(ELF) and `c9e0ba06ab4e1f4aae40c7d14f790971f3a6def5881230b5c82d6b9d0eb12e70`
-(ISO). See [`docs/evidence/stage1/m4-environment.txt`](docs/evidence/stage1/m4-environment.txt)
-for sizes, section layout, log hashes, toolchain details, and the full capture
-procedure.
+`d9a5b37920d150b611bd012354a79c2e8c229b1972335c16f9643162de1cee0e`
+(ELF) and `b4e1f4d0d3678bb830166e91657bf4704ce736b76bcf0c0a036e3e718be6c3dc`
+(ISO). See [`docs/evidence/stage1/m5-environment.txt`](docs/evidence/stage1/m5-environment.txt)
+for sizes, section layout, userland layout, log hashes, toolchain details, and
+the full capture procedure.
 
 `make` regenerates `build_info.o` and relinks on every invocation, so these
 hashes identify the recorded snapshot, not every future build. The four
@@ -75,32 +85,58 @@ requires exit 35 and the structured panic markers.
 
 | Firmware | Acceleration | Result | Evidence |
 | --- | --- | --- | --- |
-| BIOS | QEMU TCG | **PASS**, 67/67 | [`m4-bios-tcg.log`](docs/evidence/stage1/m4-bios-tcg.log) |
-| UEFI64 | QEMU TCG | **PASS**, 67/67 | [`m4-uefi-tcg.log`](docs/evidence/stage1/m4-uefi-tcg.log) |
-| BIOS | QEMU KVM | **PASS**, 67/67 | [`m4-bios-kvm.log`](docs/evidence/stage1/m4-bios-kvm.log) |
-| UEFI64 | QEMU KVM | **PASS**, 67/67 | [`m4-uefi-kvm.log`](docs/evidence/stage1/m4-uefi-kvm.log) |
-| BIOS | QEMU TCG | **PANIC PASS**, deliberate `#PF`, exit 35 | [`m4-panic-bios-tcg.log`](docs/evidence/stage1/m4-panic-bios-tcg.log) |
-| BIOS | QEMU TCG | **IDLE**, release build, SMP scheduler active, timeout 124 expected | [`m4-release-idle.log`](docs/evidence/stage1/m4-release-idle.log) |
+| BIOS | QEMU TCG | **PASS**, 72/72 | [`m5-bios-tcg.log`](docs/evidence/stage1/m5-bios-tcg.log) |
+| UEFI64 | QEMU TCG | **PASS**, 72/72 | [`m5-uefi-tcg.log`](docs/evidence/stage1/m5-uefi-tcg.log) |
+| BIOS | QEMU KVM | **PASS**, 72/72 | [`m5-bios-kvm.log`](docs/evidence/stage1/m5-bios-kvm.log) |
+| UEFI64 | QEMU KVM | **PASS**, 72/72 | [`m5-uefi-kvm.log`](docs/evidence/stage1/m5-uefi-kvm.log) |
+| BIOS | QEMU TCG | **PANIC PASS**, deliberate `#PF`, exit 35 | [`m5-panic-bios-tcg.log`](docs/evidence/stage1/m5-panic-bios-tcg.log) |
+| BIOS | QEMU TCG | **IDLE**, release build, ring-3 init status 0, SMP scheduler active, timeout 124 expected | [`m5-release-idle.log`](docs/evidence/stage1/m5-release-idle.log) |
+| BIOS | QEMU TCG | **SANITY PASS**, intentional ring-3 `#PF`, process terminated without panic | [`m5-user-fault-sanity.log`](docs/evidence/stage1/m5-user-fault-sanity.log) |
 
-All four normal logs contain `M4 build m4-dev (2026-10-27T11:51:31Z)` and
-`[TEST] summary: 67 passed, 0 failed`. Every boot used QEMU `-smp 4`, and each
+All four normal logs contain `M5 build m5-dev (2026-10-27T12:37:08Z)` and
+`[TEST] summary: 72 passed, 0 failed`. Every boot used QEMU `-smp 4`, and each
 log reports `smp: detected=4 online=4` and
-`sched: scheduler active on 4 CPUs`. The UEFI logs prefix the banner with ANSI
+`sched: scheduler active on 4 CPUs`, followed by the ring-3 init output and
+`user: pid=1 tid=19 exited status=0`. The UEFI logs prefix the banner with ANSI
 positioning escapes from Limine/OVMF, but the build marker and summary are
 present. The supplementary framebuffer image is
-[`m4-framebuffer.png`](docs/evidence/stage1/m4-framebuffer.png), captured from
+[`m5-framebuffer.png`](docs/evidence/stage1/m5-framebuffer.png), captured from
 the release build at 1280×800 with `-smp 4` through QEMU's QMP `screendump`
 command; its serial capture is
-[`m4-framebuffer-serial.log`](docs/evidence/stage1/m4-framebuffer-serial.log).
+[`m5-framebuffer-serial.log`](docs/evidence/stage1/m5-framebuffer-serial.log).
 The framebuffer gate itself is satisfied independently by the in-kernel
 `fb.pixels` and `fb.console` readback tests.
 
-The M3 evidence remains unchanged and still records 57/57 in all four
-configurations from build `m3-dev (2026-10-27T10:17:48Z)`; the M2 matrix remains
-47/47, M1 28/28, and M0 13/13. None of the historical matrices is rewritten by
-M4; see [`docs/evidence/stage1/README.md`](docs/evidence/stage1/README.md).
+The intentional user-fault sanity run uses a throwaway init that reads
+unmapped address `0xdead00`; the kernel reports
+`user: pid=1 terminated vector=14 (page fault)` and continues the remaining
+tests. The `user.init` assertion fails only because that program deliberately
+did not exit with status 0 (71 passed, 1 failed, QEMU exit 35). It is not part
+of the 72-test gate; it is the negative-path evidence for CPL3 fault routing.
 
-### M4 gate
+The M4 evidence remains unchanged and still records 67/67 in all four
+configurations from build `m4-dev (2026-10-27T11:51:31Z)`; the M3 matrix remains
+57/57, M2 47/47, M1 28/28, and M0 13/13. None of the historical matrices is
+rewritten by M5; see
+[`docs/evidence/stage1/README.md`](docs/evidence/stage1/README.md).
+
+### M5 gate
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Userland is separate from the kernel | **PASS** | `user/` has its own Makefile and ELF; no user object or `user_main`/`user_start_c`/`init_data_marker` symbol appears in `kernel.elf`; the kernel only knows the module path and generic ABI |
+| Limine module snapshot before reclamation | **PASS** | `module_init` copies `/boot/init.elf` into a static 2 MiB arena before `pmm_reclaim_bootloader()`; all four logs print `module: copied=1 ... size=20008` |
+| ELF64 validation and malformed-image rejection | **PASS** | `elf.validate`; real module parses with entry `0x400000`, two PT_LOAD segments, RX/RW flags; bad magic, ET_REL, zero phnum, and W+X are rejected with diagnostics |
+| ELF loading, W^X/NX, stack, and teardown | **PASS** | `elf.load`; entry is present, user, executable, non-writable; data is writable/NX; stack is writable/NX; argv is readable; teardown unmaps every tracked page and frees every frame |
+| Checked user copies and EFAULT | **PASS** | `syscall.copy`; code bytes round-trip; unmapped, kernel, overflow, and non-writable destinations are rejected; writable stack round-trips |
+| Syscall table and error convention | **PASS** | `syscall.table`; exactly five valid numbers, names match, 0/max+1/UINT64_MAX return `-ENOSYS`, invalid names are NULL |
+| Ring-3 init and syscall stress | **PASS** | `user.init`; prints from CPL3, `getpid()==1`, bad pointer returns `-EFAULT`, 1,000 `getpid` calls, 10 yields, `gettid()>0`, status 0; `faults == 0` |
+| Full matrix | **PASS** | 72/72 on BIOS/UEFI TCG/KVM from one frozen build |
+| Deliberate panic after all tests | **PASS** | [`m5-panic-bios-tcg.log`](docs/evidence/stage1/m5-panic-bios-tcg.log); all 72 tests pass, real `#PF`, resolved trace, exit 35 |
+| Release build runs ring-3 init | **PASS** | [`m5-release-idle.log`](docs/evidence/stage1/m5-release-idle.log); init exits 0, then `M5 boot complete; ring-3 init exited status=0`, expected timeout 124 |
+| CPL3 fault terminates only the process | **PASS** | supplementary [`m5-user-fault-sanity.log`](docs/evidence/stage1/m5-user-fault-sanity.log); intentional user `#PF` at `0xdead00` terminates pid 1, no nested panic, remaining tests run |
+
+### M4 gate (retained)
 
 | Gate item | Result | Evidence |
 | --- | --- | --- |
@@ -189,8 +225,9 @@ M0 remains complete and its original logs are retained unchanged. It provides:
   entering C.
 - Nine Limine request structures (bootloader, firmware, command line, HHDM,
   paging mode, memory map, executable address, RSDP, TSC frequency) plus the
-  base-revision marker. M1 adds the framebuffer request and M4 adds the MP
-  request, bringing the current tree to eleven.
+  base-revision marker. M1 adds the framebuffer request, M4 adds the MP
+  request, and M5 adds the module request, bringing the current tree to
+  twelve.
 - Boot validation and reporting for loader/version, firmware, command line
   (`m4` in the current tree; the historical M0 logs recorded their own value),
   HHDM, kernel physical/virtual addresses, paging mode, TSC frequency,
@@ -207,7 +244,7 @@ M0 evidence (unchanged): [`bios-tcg.log`](docs/evidence/stage1/bios-tcg.log),
 [`uefi-tcg.log`](docs/evidence/stage1/uefi-tcg.log),
 [`bios-kvm.log`](docs/evidence/stage1/bios-kvm.log),
 [`uefi-kvm.log`](docs/evidence/stage1/uefi-kvm.log). M0 was 13/13 in each
-configuration; the current 67-test matrix is in the table above. The M0
+configuration; the current 72-test matrix is in the table above. The M0
 failure-injection logs and release-idle log are also preserved in the evidence
 directory.
 
@@ -233,9 +270,9 @@ the M1 memory-ownership boundary with kernel-owned page tables and allocators.
 
 In M1 the kernel still ran on Limine's page tables, so NX was enabled at the
 CPU level without a kernel-owned NX/W^X policy. M2 replaces those tables and
-enforces the policy described below. SMEP/SMAP are enabled when available;
-there are no user pointers yet, and any future user access must use checked
-copy helpers rather than raw dereferences.
+enforces the policy described below. SMEP/SMAP are enabled when available; at
+M2 there were no user pointers. M5 adds user mappings and routes every user
+access through checked copy helpers rather than raw dereferences.
 
 #### GDT, TSS, and IST stacks
 
@@ -323,17 +360,18 @@ exercised by a privilege transition.
   (the build uses `-fno-optimize-sibling-calls` and test barriers) and checks
   that both plus `m1_test_unwind` appear.
 - `tools/gen-symbols.py` performs a two-pass link: the first link reserves a
-  fixed 64 KiB `.ksymtab`, `nm` output generates assembly, and the second link
-  fills the reservation without moving code or data. In the recorded M1
-  self-test link the section was at `0xffffffff8002a650`, size `0x10000`, and
-  `__kernel_end` was `0xffffffff8003a650`; panic and release links place it at
-  different addresses because their text sizes differ. For the recorded M1
-  self-test link, first-pass and final addresses for `__kernel_start`, `_start`,
-  `kmain`, `__ksymtab_start`, and `__kernel_end` match exactly. M2's larger
-  image used a `.ksymtab` at `0xffffffff8007c000` and 575 runtime symbols; M3
-  used `0xffffffff80083000` and 625; M4 uses `0xffffffff80232000` and 749
-  symbols in self-test/panic links. The exact current layout is in the M4
-  environment record.
+  fixed `.ksymtab` (64 KiB through M4, 128 KiB in M5), `nm` output generates
+  assembly, and the second link fills the reservation without moving code or
+  data. In the recorded M1 self-test link the section was at
+  `0xffffffff8002a650`, size `0x10000`, and `__kernel_end` was
+  `0xffffffff8003a650`; panic and release links place it at different addresses
+  because their text sizes differ. For the recorded M1 self-test link,
+  first-pass and final addresses for `__kernel_start`, `_start`, `kmain`,
+  `__ksymtab_start`, and `__kernel_end` match exactly. M2's larger image used a
+  `.ksymtab` at `0xffffffff8007c000` and 575 runtime symbols; M3
+  used `0xffffffff80083000` and 625; M4 used `0xffffffff80232000` and 749
+  symbols in self-test/panic links; M5 uses `0xffffffff80439000` and 813.
+  The exact current layout is in the M5 environment record.
 - `debug.symbols` checks symbol count, lookup of `kmain` and `_start`, exact
   symbol addresses/offsets, and formatted output.
 
@@ -389,9 +427,10 @@ exercised by a privilege transition.
 | 27 | `fb.pixels` | Framebuffer rectangle fill and pixel readback |
 | 28 | `fb.console` | Glyph cell contains both foreground and background ink |
 
-The 13 M0 tests are unchanged in intent; `boot.cmdline` now expects the M4
-command line `m4`. See [`docs/TESTING.md`](docs/TESTING.md) for the complete
-67-test inventory and assertions.
+The 13 M0 tests are unchanged in intent; `boot.cmdline` still expects the
+command line `m4`, unchanged since M2. See
+[`docs/TESTING.md`](docs/TESTING.md) for the complete 72-test inventory and
+assertions.
 
 ### M2: physical memory, page tables, heap, and slab
 
@@ -636,13 +675,14 @@ initialization before reclamation; see the M3 integration note below.
   at the computed count. Accepted frequencies are 100 kHz–1 GHz; zero counts,
   overflow, and out-of-range results fail initialization.
 - `timer_start()` unmasks the LVT timer in periodic mode and starts the 100 Hz
-  (10 ms) tick. M4 starts a timer on every CPU through `timer_start_ap()`:
-  each CPU keeps its own `timer_ticks`, and the BSP's per-CPU count also
-  advances the global monotonic tick. The release build starts all CPUs,
-  enables interrupts, prints
-  `M4 boot complete; SMP scheduler active on 4 CPUs, idling`, and idles. The
-  self-test build starts the BSP timer for the timer tests and the full
-  per-CPU timer set during scheduler tests.
+  (10 ms) tick. M4 added per-CPU timer startup through `timer_start_ap()`, and
+  M5 inherits it: each CPU keeps its own `timer_ticks`, and the BSP's per-CPU
+  count also advances the global monotonic tick. The release build starts all
+  CPUs, enables interrupts, launches the ring-3 init process, waits for status
+  0, prints
+  `M5 boot complete; ring-3 init exited status=0; SMP scheduler active on 4
+  CPUs, idling`, and idles. The self-test build starts the BSP timer for the
+  timer tests and the full per-CPU timer set during scheduler tests.
 - `timer_ticks()` returns the calling CPU's 64-bit count of 10 ms periods;
   `timer_cpu_ticks(cpu)` reads another CPU's count; `clock_monotonic_ns()`
   returns the BSP `tick_count * 10,000,000`. There is no wall clock, TSC
@@ -826,6 +866,172 @@ running.
 | 66 | `sched.spinlock` | One 2,000-iteration locked-increment thread per CPU runs concurrently; the shared counter ends at exactly `cpus * 2,000` with no lost updates; all threads finish |
 | 67 | `sched.ticks` | With interrupts enabled, every CPU's per-CPU timer count and scheduler tick count advance by at least two within the test deadline, proving per-CPU timer delivery and scheduler accounting on all four CPUs |
 
+### M5: ring 3, custom syscalls, ELF64, and init
+
+#### Separate userland and the Limine module
+
+- `user/` is a standalone freestanding program: `entry.asm` receives the
+  process stack, `start.c` calls `user_main`, and `init.c` performs the ring-3
+  checks. Its own `Makefile` compiles and links it at `0x400000`; no user object
+  is part of the kernel link. The only shared file is `uapi/syscall.h`, which
+  defines syscall numbers, register usage, error values, and stdout/stderr
+  descriptors.
+- The top-level `Makefile` builds `build/<kind>/user/init.elf`, and the ISO
+  target depends on it. `tools/make-iso.sh` installs it as `/boot/init.elf`,
+  and `limine.conf` names `module_path: boot():/boot/init.elf`. The kernel
+  command line intentionally remains `m4` because the frozen M2
+  `boot.snapshot` test asserts that exact string.
+- `kernel/module.c` requests the Limine module response and snapshots every
+  module before `pmm_reclaim_bootloader()`. Modules are limited to eight,
+  paths to 128 bytes, and each image to 16 MiB. The copies live in a static
+  2 MiB arena in `.bss`, not the heap: module initialization happens before the
+  frozen M2 heap/slab accounting tests, and using the heap would change their
+  exact `allocated_bytes` expectations. The recorded init module is 20,008
+  bytes and occupies 20,016 arena bytes after 16-byte alignment.
+- `module_report()` prints the copied count, capacity, arena use, path, and
+  size. `module_get(0)` is the init image consumed by the loader; no kernel
+  code contains the userland program or its bytes.
+
+#### ELF64 validation and loading
+
+- `kernel/elf.c:elf_validate()` is a parser only. It accepts little-endian
+  ELF64, `ET_EXEC`, `EM_X86_64`, version 1, a 64-byte header, and 56-byte
+  program headers, with a 64-header cap. It rejects bad magic/class/data/
+  version/type/machine, zero or oversized program-header counts, a table
+  outside the image, and overflowed ranges.
+- PT_LOAD segments are limited to eight. Each must have a nonzero memory size,
+  file size no larger than memory size, an in-image file range, a
+  non-overflowing virtual range, only R/W/X permission bits, and no writable-
+  executable combination. Alignment, when greater than one, must be a power of
+  two and congruent with the file offset. PT_LOAD page ranges may not overlap
+  another segment's pages.
+- The entry point must lie inside an executable PT_LOAD segment. The parser
+  records only an `elf_image` description; mapping is the loader's job.
+- `kernel/user.c:user_process_load()` restricts the image to
+  `[0x400000, 0x7ffff00000 - 16 KiB)`, allocates a zeroed 4 KiB frame per
+  segment page, copies the file-backed prefix, and maps each page with
+  `PAGE_USER`. Writable segments get `PAGE_WRITE`; non-executable segments get
+  `PAGE_NX`. Every page is tracked for teardown.
+- A fixed 16 KiB stack is mapped at the top of the user window
+  (`0x7ffff00000`), writable and NX. The loader builds `argc`, `argv[0]`, and a
+  NULL terminator, with `argv[0]` copied from the module path (or `/init` for
+  direct loads), and returns the initial RSP.
+- `paging.c` now propagates `PAGE_USER` through newly created or shared
+  intermediate page tables, so the U/S check succeeds at every level. Kernel
+  mappings remain supervisor-only. There is no per-process PML4: the user
+  mappings are installed in the kernel page tables, and the init thread shares
+  them with the kernel.
+- Teardown unmaps every tracked virtual page after checking that its physical
+  owner did not change, frees each frame, clears the page list, and marks the
+  process unloaded.
+
+#### Checked user copies
+
+- `user_range_valid(address, length, write)` rejects non-canonical or
+  out-of-window ranges, `length` overflow, unmapped pages, non-user pages,
+  huge pages, and (for writes) non-writable pages. It walks every page in the
+  range; zero length is valid and copies nothing.
+- `copy_from_user()` and `copy_to_user()` validate the entire range before
+  touching it, then wrap the memcpy in `stac`/`clac` when SMAP is enabled. A
+  failed validation returns false without a fault; `syscall.write` turns that
+  into `-UAPI_EFAULT`. The recorded init uses this path to prove that
+  `0xdead00` is rejected without a kernel fault.
+- These helpers are used by the syscall layer, stack construction, and the M5
+  tests. There are no direct dereferences of user pointers in the kernel.
+
+#### Syscall ABI and entry
+
+- `uapi/syscall.h` defines a deliberately non-Linux ABI: `rax` carries the
+  number; arguments are `rdi`, `rsi`, `rdx`, `r10`, `r8`, `r9`; the return
+  value is in `rax`; negative values are `-UAPI_E*`. The five numbers are
+  `write=1`, `exit=2`, `getpid=3`, `yield=4`, `gettid=5`; zero and numbers
+  above five are invalid.
+- `kernel/syscall.c` owns the table (`write`, `exit`, `getpid`, `yield`,
+  `gettid`), per-call statistics, and the dispatcher. `write` accepts stdout
+  (1) or stderr (2), validates the range, copies through a 256-byte kernel
+  buffer, and writes with `console_write`; `exit` records the status and calls
+  `user_exit_current()`, which never returns; `getpid` returns 1; `gettid`
+  returns the scheduler thread id + 1; `yield` calls `sched_yield()`.
+  Unknown numbers return `-UAPI_ENOSYS`; bad descriptors return
+  `-UAPI_EBADF`; bad buffers return `-UAPI_EFAULT`.
+- `syscall_init()` sets EFER.SCE, STAR (kernel CS/SS), LSTAR to
+  `syscall_entry`, and FMASK to clear IF, TF, DF, AC, and NT. It reads back
+  EFER and LSTAR and fails initialization if the architectural MSRs did not
+  stick. The MSRs are programmed for the BSP, the only CPU that runs user code
+  in this milestone.
+- `kernel/arch/x86_64/usermode.asm` implements the ring-3 transition:
+  `usermode_enter()` loads user data selectors, builds an `iretq` frame with
+  user CS `0x23`, SS `0x1B`, and RFLAGS `0x202`, clears the general registers,
+  executes `swapgs`, and enters at the ELF entry with the constructed RSP.
+- `syscall_entry` executes `swapgs`, saves the user RSP at `%gs:16`, loads the
+  kernel stack from `%gs:8`, builds the same 22-word frame as
+  `struct exception_frame` (GPRs, vector, error code, RIP/CS/RFLAGS/RSP/SS),
+  enables interrupts, and calls `syscall_dispatch()`. The dispatcher writes the
+  return value into the saved `rax`, and the stub restores all registers and
+  returns with `cli`, `swapgs`, and `iretq`. The push order
+  was verified against `struct syscall_frame`; `syscall.copy` alone cannot
+  catch a reversed frame, so the end-to-end `user.init` test is the check that
+  the register frame is correct.
+- Interrupts arriving from CPL3 use the same normalized exception frame. The
+  assembly stub performs a conditional `swapgs` based on the saved CS. The CPL3
+  fault path terminates the user process, records the vector/error/RIP/CR2,
+  marks the process failed, and schedules away. That check runs before
+  `exception_depth` is incremented because the abandoned frame never returns to
+  decrement it; a nonzero depth would turn the next timer interrupt into a
+  false nested-exception panic. The supplementary fault run exercises this
+  path.
+
+#### Init lifecycle
+
+- `user_init()` programs the syscall MSRs and reports the user base/stack.
+  `user_start_init()` loads module 0 through `user_process_load()`, creates one
+  scheduler thread pinned to the BSP, and records pid 1, tid 19 in the
+  recorded run (thread id 18 is the scheduler slot; tid is slot + 1).
+- The user thread enters ring 3 with the current kernel stack top stored in
+  `%gs:8` and `TSS.rsp0`. Both the syscall path and hardware interrupts from
+  CPL3 therefore land on the same per-thread kernel stack.
+- `user_process_wait()` spins with interrupts enabled until the thread is
+  finished and the process marked completed, or until a TSC deadline. The
+  release path waits up to 30 seconds and panics if init does not exit with
+  status 0. The self-test path uses the same wait in `user.init`.
+- `user_exit_current()` records the status, marks the process completed,
+  updates stats, prints the exit line, and calls `sched_exit()`. The process is
+  then destroyed by the test or after the release wait, unmapping its pages and
+  freeing its frames.
+- There is no process table, fork, exec, waitpid, signals, file descriptors
+  beyond stdout/stderr, or more than one user thread. The init process shares
+  the kernel PML4 and is pinned to the BSP.
+
+#### Integration
+
+The M5 boot order is: boot snapshot, symbol validation, CPU controls,
+GDT/TSS/IDT/PIC, PMM, page tables, heap, module snapshot, framebuffer console,
+boot report, `user_init` (syscall MSRs), IRQ/ACPI/APIC/timer/SMP setup,
+bootloader reclamation, then either the self-test suite or scheduler startup.
+The module snapshot must precede reclamation; `user_init` is early enough that
+the syscall MSRs are ready before any ring-3 thread exists. In the release
+build, `sched_init`/`sched_start`/`sched_start_all_cpus` run, interrupts are
+enabled, `user_start_init()` launches init, `user_wait_init()` waits for status
+0, and only then does the kernel print the M5 idle banner and enter the idle
+loop. In the self-test build, the M0–M4 tests run first, then the M5
+ELF/syscall tests; `user.init` launches the same module on the already-running
+scheduler.
+
+The frozen M2 `boot.snapshot` test requires the command line to equal `m4`; M5
+therefore keeps `cmdline: m4` in `limine.conf` while adding the M5 title and
+the module path. The M5 build marker and evidence identify the milestone.
+
+### M5 test inventory
+
+| # | Test | What it establishes |
+| ---: | --- | --- |
+| 68 | `elf.validate` | The boot module parses as ET_EXEC/x86-64 with entry `0x400000`, at least two PT_LOAD segments, at least one RX and one RW segment, no W+X segment, in-window ranges, and an entry inside an executable segment; corrupted magic, ET_REL, zero phnum, and W+X copies are rejected with non-NULL diagnostics |
+| 69 | `elf.load` | A user process can be loaded without starting it: entry/data mappings are present, user, and W^X/NX-correct; the stack is writable/NX; argv[0]/argc are readable; code bytes match the module; page count is bounded; teardown unmaps every page and frees every frame |
+| 70 | `syscall.copy` | Code bytes round-trip through `copy_from_user`; unmapped, kernel-space, overflowing, and non-writable destinations are rejected without faulting; a writable stack range round-trips a 64-bit value; zero-length validation succeeds |
+| 71 | `syscall.table` | Exactly five syscall numbers are valid; all names are nonempty and match `write`/`exit`/`getpid`/`yield`/`gettid`; 0, 6, and `UINT64_MAX` are invalid and return `-UAPI_ENOSYS`; invalid names are NULL |
+| 72 | `user.init` | The separate init module enters ring 3 at `0x400000`, prints three lines, receives pid 1, gets `-EFAULT` for an unmapped user pointer, survives 1,000 `getpid` calls and 10 yields, gets a positive tid, exits 0, and leaves `loaded>=3`, `started>=1`, `entered>=1`, `exited>=1`, `faults==0`, `rejected_user_ranges>=2`, and syscall stats `getpid>=1000`, `yields>=10`, `writes>=3`, `gettid>=1`, `exits>=1` |
+
+
 ## Partial / limited
 
 These items are real code but are deliberately not claimed as complete
@@ -847,25 +1053,34 @@ features:
   APIC initialization fail. There is one outstanding `smp_call_async()` per
   target CPU; a second request is rejected rather than queued. TLB shootdowns
   are synchronous and wait for every online peer before returning.
-- **Processes and user mode:** no ring 3, syscall entry, process table,
-  address-space switch, or ELF loader. The scheduler manages kernel threads
-  only; there is no user/kernel boundary and no user pointer to validate. The
-  user GDT entries and TSS `rsp0` are reserved for a later stage and are not
-  exercised by a privilege transition.
+- **Processes and user mode:** ring 3, syscall entry, an ELF64 loader, and one
+  init process exist. There is no process table, no second process, and no
+  `fork`/`exec`/`waitpid`/signals; there is no descriptor table beyond stdout
+  and stderr, no per-process page tables or address-space switch, and no SMP
+  user execution: init is pinned to the BSP and shares the kernel PML4. User
+  mappings are installed in the shared kernel page tables, so they are visible
+  to every CPU, and they are torn down when the process exits. The user window
+  is fixed at `[0x400000, 0x7ffff00000)`, the stack is a fixed 16 KiB mapping,
+  and the loader accepts only `ET_EXEC` images with at most 8 PT_LOAD segments.
+  The custom syscall ABI provides only `write`, `exit`, `getpid`, `yield`, and
+  `gettid`; it is not the Linux ABI. SMEP and SMAP are enabled, and the checked
+  copy helpers use `stac`/`clac`; however, KPTI is not implemented and the
+  kernel remains mapped in the user address space.
 - **Memory management:** the PMM manages only physical memory below 4 GiB
   with 4 KiB frames, fixed 128 KiB bitmaps, and a linear first-fit scan. There
   is no NUMA, memory hotplug, or frame-count scaling beyond the static bitmap.
   The HHDM covers `0..4 GiB` with 2 MiB pages plus framebuffer chunks above
   that range; it is not a general map of all physical memory. ACPI tables and
   the LAPIC/I/O APIC/HPET blocks must also be below 4 GiB; the only non-HHDM
-  MMIO mapping is the fixed three-page window. The kernel owns one
-  supervisor-only address space: there are no per-process page tables,
-  address-space switching, PCID/INVPCID use, KPTI, 5-level paging, demand
-  paging, COW, file-backed mappings, swap, or page-table-frame reclamation.
-  Unmapping a leaf does not free its intermediate tables. W^X/NX is enforced
-  for the kernel image; user mappings do not exist. Guard pages exist for the
-  main kernel stack, each per-CPU boot/idle/IST stack, each scheduler thread
-  stack, and both sides of the heap.
+  MMIO mapping is the fixed three-page window. The kernel owns one page-table
+  hierarchy: there are no per-process page tables, address-space switching,
+  PCID/INVPCID use, KPTI, 5-level paging, demand paging, COW, file-backed
+  mappings, swap, or page-table-frame reclamation. Unmapping a leaf does not
+  free its intermediate tables. W^X/NX is enforced for the kernel image and
+  for every loaded segment; user RX pages are non-writable, user RW pages are
+  NX, and the stack is writable/NX. Guard pages exist for the main kernel
+  stack, each per-CPU boot/idle/IST stack, each scheduler thread stack, and
+  both sides of the heap.
 - **Allocators:** the heap is a fixed 8 MiB first-fit free list that never
   grows and has no lock. The PMM and slab caches likewise have no concurrency
   control, so they are safe only on one CPU at a time. Boot-time initialization
@@ -874,14 +1089,16 @@ features:
   up to 2 KiB and page-aligned slab pages only; it has no
   constructors/destructors or reclaim path. Allocation failure returns `NULL`
   and records diagnostics; it does not recover memory from anywhere.
-- **Scheduler:** kernel threads only, at most 32, pinned to the CPU chosen at
-  creation, with static 16 KiB stacks and a two-tick round-robin quantum.
-  Preemption occurs only at IRQ exit. There is no load balancing, migration,
-  priority/deadline policy, EEVDF fairness, sleep queue, blocking wait,
-  wakeup, per-thread floating-point state, or address-space context. The idle
-  thread halts with interrupts enabled. The boot threads are adopted in place
-  rather than created with a fresh context, which keeps their original stack
-  and unwind chain.
+- **Scheduler:** kernel threads plus the single pinned ring-3 init thread, at
+  most 32 threads, pinned to the CPU chosen at creation, with static 16 KiB
+  stacks and a two-tick round-robin quantum. Preemption occurs only at IRQ
+  exit. There is no load balancing, migration, priority/deadline policy, EEVDF
+  fairness, sleep queue, blocking wait, wakeup, per-thread floating-point
+  state, or address-space context. The idle thread halts with interrupts
+  enabled. The boot threads are adopted in place rather than created with a
+  fresh context, which keeps their original stack and unwind chain. The init
+  thread is a normal scheduler thread until it enters CPL3; syscall and fault
+  handling then run on its kernel stack.
 - **Boot snapshot:** fixed capacities of 512 memory-map entries and 256-byte
   strings; only the first framebuffer descriptor is copied; EDID and video
   modes are dropped. The RSDP response is copied and M3 parses ACPI tables
@@ -892,20 +1109,21 @@ features:
   not fault-injected. Only vectors 3, 6, 13, and 14 are exercised as real
   faults.
 - **Exception-frame reporting:** SS:RSP are normalized only for ring-0
-  exceptions that do not use an IST stack. IST exceptions and any future ring-3
-  frames rely on hardware-pushed SS:RSP. No privilege transition exists yet.
+  exceptions that do not use an IST stack. IST exceptions and ring-3 frames
+  rely on hardware-pushed SS:RSP. The ring-3 frame is exercised by the
+  supplementary user-fault sanity run.
 - **Unwinder:** frame-pointer-only, main kernel stack only, no ORC/DWARF, no
   IST-stack trace, no user-stack trace, and a 24-frame cap. The main stack now
   has a real guard page, but a corrupt frame pointer can still truncate the
   trace; reads are bounded but not otherwise recoverable.
 - **Framebuffer:** first framebuffer only, RGB memory model only, ASCII
   0x20–0x7E only, no cursor, no double buffering, no dirty-rectangle
-  optimization, and no hardware acceleration. The M4 screenshot was captured
+  optimization, and no hardware acceleration. The M5 screenshot was captured
   under QEMU BIOS/TCG; the pixel-readback tests run in all four matrix
   configurations. Serialized console output prevents character interleaving,
   but AP startup and report ordering can still vary between boots.
-- **Symbols:** static linked symbols only, fixed 64 KiB table, no modules, no
-  dynamic symbol resolution, and 749 versus 638 symbols depending on whether
+- **Symbols:** static linked symbols only, fixed 128 KiB table, no modules, no
+  dynamic symbol resolution, and 813 versus 511 symbols depending on whether
   test objects are linked.
 - **Formatter and strings:** the M0 limitations still apply: no floating
   point, `%n`, `*` width/precision, wide characters, or locale; several
@@ -942,13 +1160,14 @@ features:
   exercised. Build timestamps make links non-reproducible.
 - **Test automation:** in-kernel tests plus QEMU exit-code/marker checks.
   There are no host-side unit tests, coverage measurements, or CI runners.
-- **Historical environment flake:** M1, M3, and M4 UEFI/KVM attempts stalled
-  inside Limine before kernel entry. The M1 stall produced a 183-byte
+- **Historical environment flake:** M1, M3, M4, and M5 UEFI/KVM attempts
+  stalled inside Limine before kernel entry. The M1 stall produced a 183-byte
   terminal-escape-only log; the M3 stalls ended at
   `limine: Loading executable ...`; two M4 UEFI/KVM attempts stalled the same
-  way before a third passed 67/67. Immediate retries passed every time, and
-  the final frozen matrices are complete. This remains an OVMF/QEMU/Limine
-  boot observation, not a kernel result.
+  way before a third passed 67/67; the first M5 UEFI/KVM attempt stalled the
+  same way and the immediate retry passed 72/72. Immediate retries passed
+  every time, and the final frozen matrices are complete. This remains an
+  OVMF/QEMU/Limine boot observation, not a kernel result.
 
 ## Compatibility and provenance
 
@@ -956,13 +1175,16 @@ This project is not Linux and does not implement the Linux ABI, Linux syscall
 numbers, Linux data structures, or Linux source code. No Linux source is
 copied into this tree. The x86-64 architecture, Limine boot protocol, and
 general operating-system concepts are used directly; compatibility with Linux
-is not claimed.
+is not claimed. The M5 syscall numbers, register convention, and error values
+are this kernel's own contract in `uapi/syscall.h`, deliberately different
+from Linux.
 
-Future user-mode work must use checked `copy_from_user`/`copy_to_user`-style
-helpers that validate ranges and handle SMAP with `stac`/`clac`. The current
-tree has no user mode and no user pointers, so that boundary is not yet
-exercised. It must not be replaced by unchecked dereferences when ring 3
-arrives.
+Ring-3 code must use the checked `copy_from_user`/`copy_to_user` helpers,
+which validate ranges and use SMAP `stac`/`clac`, and it must not dereference
+user pointers directly. The kernel follows that rule in the syscall layer,
+stack construction, and tests. The current user boundary is narrow—one init
+process, five syscalls, no per-process page tables, no KPTI—and that scope is
+stated explicitly rather than presented as general process isolation.
 
 Vendored third-party material is pinned and licensed; see
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The Limine protocol header
@@ -972,8 +1194,8 @@ binaries are build dependencies rather than vendored files.
 ## Stage 1–11 roadmap
 
 The roadmap below is the target architecture in stages. Stage 1 M0, M1, M2,
-M3, and M4 are complete, and Stage 2 is complete. Stages 3–11 are plans, not
-implemented features.
+M3, and M4 are complete; Stage 2 is complete; Stage 3 is complete as of M5.
+Stages 4–11 are plans, not implemented features.
 
 | Stage | Scope | Status |
 | --- | --- | --- |
@@ -983,7 +1205,8 @@ implemented features.
 | 1 M3 | ACPI, LAPIC/I/O APIC/HPET, IRQ dispatch, LAPIC timer, monotonic clock | **COMPLETE** |
 | 2 M4 | Application processors, per-CPU state, IPIs, SMP synchronization, preemptive scheduler | **COMPLETE** |
 | 2 | Stage 2 overall (M3 + M4) | **COMPLETE** |
-| 3 | Ring 3, syscalls, ELF loader, init process | **PLANNED** |
+| 3 M5 | Ring 3, custom syscalls, ELF64 loader, separate init process | **COMPLETE** |
+| 3 | Stage 3 overall (M5) | **COMPLETE** |
 | 4 | VMAs, COW, reclaim, swap | **PLANNED** |
 | 5 | VFS and filesystems | **PLANNED** |
 | 6 | PCI and device drivers | **PLANNED** |
@@ -1068,24 +1291,51 @@ Gate evidence: `smp.*` and `sched.*` pass in all four normal configurations
 runs are recorded in `m4-panic-bios-tcg.log` and `m4-release-idle.log`. The
 exact artifacts, hashes, per-CPU timer values, and procedures are in
 [`docs/evidence/stage1/m4-environment.txt`](docs/evidence/stage1/m4-environment.txt).
-The tested behavior still excludes device interrupts, user mode, processes,
-and all later-stage services; those remain **PLANNED**.
+The tested behavior still excludes device interrupts, multiple processes, and
+all later-stage services; those remain **PLANNED**.
 
-### Stage 3: ring 3, syscalls, ELF, init
+### Stage 3: ring 3, syscalls, ELF, init (M5; complete)
 
-Planned deliverables:
+Delivered in M5:
 
-- Enter ring 3 through the GDT/TSS/`iretq` path; per-process page tables and
-  kernel stacks.
-- `syscall`/`sysret` entry using the architectural MSRs, a syscall table,
-  argument validation, and a return-value convention.
-- Checked user-copy helpers with range validation and SMAP `stac`/`clac`.
-- ELF64 loader (starting with ET_EXEC), stack/argv/envp/auxv setup, an init
-  process, `exit`/`wait`, and a minimal descriptor table.
+- A standalone userland in `user/`, built by its own Makefile against
+  `uapi/syscall.h`, linked at `0x400000`, and installed as `/boot/init.elf`.
+  It is not linked into the kernel and no user object or init symbol appears in
+  `kernel.elf`.
+- A Limine module request and a static 2 MiB module arena. Module images are
+  copied before `pmm_reclaim_bootloader()`, so the init ELF survives bootloader
+  reclamation without perturbing the frozen M2 heap accounting.
+- ELF64 validation for `ET_EXEC`/`EM_X86_64`, at most 8 PT_LOAD segments, W^X
+  rejection, range checks, and an entry-point check, plus a loader that maps
+  zeroed user pages, applies RX/RW/NX permissions, builds a 16 KiB user stack
+  with `argc`/`argv`, and tears every page down on exit.
+- Ring-3 entry through the per-CPU GDT and TSS, an `iretq` frame with user
+  CS/SS, and conditional `swapgs`; syscall entry through `syscall` with
+  EFER.SCE, STAR, LSTAR, and FMASK, returning through `iretq`.
+- A custom syscall table and ABI (`write`, `exit`, `getpid`, `yield`,
+  `gettid`), negative `UAPI_E*` errors, per-call statistics, and a non-Linux
+  register convention.
+- Checked `copy_from_user`/`copy_to_user` helpers that validate every page and
+  use SMAP `stac`/`clac`, with `-EFAULT` instead of a kernel fault on invalid
+  pointers.
+- One pinned init thread sharing the kernel PML4, a per-thread kernel stack
+  used by both syscalls and interrupts, a wait-for-exit lifecycle, clean
+  status-0 shutdown, and process-only termination for CPL3 faults.
 
-Exit evidence: a ring-3 init program runs, issues syscalls, and exits
-cleanly; invalid user pointers are rejected without a kernel crash; an ELF
-image loads and runs; user/kernel transitions survive stress.
+Not delivered in Stage 3: per-process page tables, address-space switching,
+KPTI, file descriptors beyond stdout/stderr, `fork`/`exec`/`waitpid`, signals,
+and more than one process. Those remain future work.
+
+Gate evidence: `elf.validate`, `elf.load`, `syscall.copy`, `syscall.table`,
+and `user.init` pass in all four normal configurations (`m5-bios-tcg.log`,
+`m5-uefi-tcg.log`, `m5-bios-kvm.log`, `m5-uefi-kvm.log`), 72/72. The ring-3
+init prints three lines, receives `-EFAULT` for an unmapped pointer, performs
+1,000 `getpid` calls and 10 yields, and exits 0 in every log. The deliberate
+panic and release/idle runs are recorded in `m5-panic-bios-tcg.log` and
+`m5-release-idle.log`; the supplementary CPL3 fault run is
+`m5-user-fault-sanity.log`. The exact artifacts, hashes, userland layout, and
+procedures are in
+[`docs/evidence/stage1/m5-environment.txt`](docs/evidence/stage1/m5-environment.txt).
 
 ### Stage 4: VMAs, COW, reclaim, swap
 
@@ -1211,13 +1461,14 @@ hardening does not break the normal boot/test matrix.
    evidence.
 5. A new milestone must update this file, the test inventory, the evidence
    README, and the artifact/environment record in the same change.
-6. M0, M1, and M2 evidence is retained byte-for-byte. M3 and M4 evidence use
-   the `m3-` and `m4-` prefixes, and future milestones must use their own
-   prefix, so historical matrices remain distinguishable. No earlier prefixed
-   file may be overwritten.
+6. M0, M1, and M2 evidence is retained byte-for-byte. M3, M4, and M5
+   evidence use the `m3-`, `m4-`, and `m5-` prefixes, and future milestones
+   must use their own prefix, so historical matrices remain distinguishable.
+   No earlier prefixed file may be overwritten.
 7. A milestone may complete only part of a stage. M3 completed Stage 2's
    interrupt and timekeeping portion; M4 completed its SMP and scheduler
-   portion, so Stage 2 is **COMPLETE**. Stage 3 remains **PLANNED**.
+   portion, so Stage 2 is **COMPLETE**. M5 completes Stage 3, so Stage 3 is
+   **COMPLETE**; Stage 4 remains **PLANNED**.
 
 ## Reproduce
 
@@ -1227,6 +1478,10 @@ Build the self-test kernel and ISO once:
 make clean
 make -j"$(nproc)" iso
 ```
+
+That command also builds the separate userland at
+`build/selftest/user/init.elf` and installs it in the ISO as `/boot/init.elf`;
+no user object is linked into the kernel.
 
 Run the four configurations directly so they share one link. The harness
 defaults to QEMU `-smp 4`; `SMP_CPUS` overrides it:
@@ -1258,7 +1513,7 @@ Release/idle:
 
 ```bash
 make SELFTEST=0 -j"$(nproc)" iso
-timeout --foreground 20 qemu-system-x86_64 \
+timeout --foreground 90 qemu-system-x86_64 \
     -accel tcg,thread=single -cpu max -M q35 -m 512M -smp 4 \
     -display none -monitor none -serial stdio -no-reboot \
     -device isa-debug-exit,iobase=0x501,iosize=4 \
@@ -1266,10 +1521,13 @@ timeout --foreground 20 qemu-system-x86_64 \
 ```
 
 The release run is expected to time out with status 124 after printing
-`M4 boot complete; SMP scheduler active on 4 CPUs, idling`. The M4 framebuffer
+`M5 boot complete; ring-3 init exited status=0; SMP scheduler active on 4
+CPUs, idling`. The release log should also show the module snapshot, the three
+`init:` lines, and `user: pid=1 ... exited status=0`. The M5 framebuffer
 screenshot procedure, including the QMP `screendump` call, is documented in
-[`docs/evidence/stage1/m4-environment.txt`](docs/evidence/stage1/m4-environment.txt).
-The M3, M2, and M1 capture procedures remain in
+[`docs/evidence/stage1/m5-environment.txt`](docs/evidence/stage1/m5-environment.txt).
+The M4, M3, M2, and M1 capture procedures remain in
+[`docs/evidence/stage1/m4-environment.txt`](docs/evidence/stage1/m4-environment.txt),
 [`docs/evidence/stage1/m3-environment.txt`](docs/evidence/stage1/m3-environment.txt),
 [`docs/evidence/stage1/m2-environment.txt`](docs/evidence/stage1/m2-environment.txt),
 and

@@ -1,9 +1,10 @@
-# Stage 1 evidence (M0, M1, M2, M3, and M4)
+# Stage 1 evidence (M0, M1, M2, M3, M4, and M5)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
 their original bytes, M1 files use the `m1-` prefix, M2 files use the `m2-`
-prefix, M3 files use the `m3-` prefix, and M4 files use the `m4-` prefix.
+prefix, M3 files use the `m3-` prefix, M4 files use the `m4-` prefix, and M5
+files use the `m5-` prefix.
 
 ## M0 (unchanged)
 
@@ -395,6 +396,186 @@ release    ELF  2,649,752 bytes  352675850f2baa58d01bcf91e4107bb61be7f4ab362fdb6
            ISO  6,965,248 bytes  c9e0ba06ab4e1f4aae40c7d14f790971f3a6def5881230b5c82d6b9d0eb12e70
 ```
 
+## M5
+
+The four positive M5 logs share one frozen self-test build,
+`m5-dev (2026-10-27T12:37:08Z)`. No `make` invocation was run between the four
+boots and the hash capture. Every boot used QEMU `-smp 4`. All four logs contain
+`[TEST] summary: 72 passed, 0 failed` and `[TEST] exit: PASS`.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m5-bios-tcg.log` | BIOS | QEMU TCG | 72 passed, 0 failed, exit PASS | `4819cf67bdb655dfb54b9e2f957c1ca46aa53ecf597f4acbbac90eaffab3c5b9` |
+| `m5-uefi-tcg.log` | UEFI64 | QEMU TCG | 72 passed, 0 failed, exit PASS | `ace254de3f0349daf2ed2648c1cd667685c96398849917147f1cb6b85a592116` |
+| `m5-bios-kvm.log` | BIOS | QEMU KVM | 72 passed, 0 failed, exit PASS | `e0401b5aafd405fa16a6fbccfb01cf5a66084f9f300dca6f297426f7a4c0e385` |
+| `m5-uefi-kvm.log` | UEFI64 | QEMU KVM | 72 passed, 0 failed, exit PASS | `e9a9ff2c758e1aa4325cb5a0679c9ddccaa625d768c37ea1a832a2ba9c429c73` |
+
+The M5 gate is covered by these tests:
+
+- ELF64 validation of the boot module, including entry, segment permissions,
+  W^X rejection, and malformed-header rejection (`elf.validate`);
+- loading the module into user mappings with RX code, RW/NX data, a 16 KiB
+  RW/NX stack, argument setup, and complete page/frame teardown (`elf.load`);
+- checked `copy_from_user`/`copy_to_user` access that round-trips valid ranges
+  and rejects unmapped, kernel, overflowing, and read-only user ranges without
+  faulting the kernel (`syscall.copy`);
+- the five-number syscall table and `-ENOSYS` error convention
+  (`syscall.table`);
+- the separate init module entering CPL3 at `0x400000`, printing through
+  `syscall.write`, receiving pid 1 and a positive tid, rejecting an unmapped
+  pointer with `-EFAULT`, surviving 1,000 `getpid` calls and 10 yields, and
+  exiting with status 0 (`user.init`);
+- the retained M0/M1/M2/M3/M4 CPU, exception, memory, ACPI, interrupt, timer,
+  SMP, and scheduler tests, which still run with all four CPUs online.
+
+The userland is not linked into the kernel. `user/` is built by its own
+Makefile against the shared `uapi/syscall.h`, installed as `/boot/init.elf`,
+and copied into a static 2 MiB kernel arena from the Limine module response
+before `pmm_reclaim_bootloader()`. The static arena preserves the frozen M2
+heap accounting tests. `nm build/selftest/kernel.elf` contains no `user_main`,
+`user_start_c`, or `init_data_marker` symbol; those exist only in
+`user/init.elf`.
+
+The recorded diagnostics are consistent across the matrix:
+
+```text
+[INFO] module: copied=1 capacity=8 arena=20016/2097152 bytes
+[INFO] module: [0] path="/boot/init.elf" size=20008
+[INFO] syscall: ABI=1..5 count=5 entry=0xffffffff8001d8c0
+[INFO] user: pid=1 scheduled as thread=18 on cpu[0]
+[INFO] user: entering pid=1 tid=19 entry=0x400000 rsp=0x7fffefffd0
+init: hello from ring 3
+init: invalid user pointer rejected
+init: ring 3 syscall checks passed
+[INFO] user: pid=1 tid=19 exited status=0
+[INFO] m5: init pid=1 exited status=0; syscalls getpid=1001 yield=10 write=4 exit=1
+```
+
+The init thread is pinned to the BSP and shares the kernel PML4. It is the only
+ring-3 thread; the remaining CPUs stay in the scheduler and never execute user
+code. The `getpid` total includes the first correctness check before the
+1,000-call loop.
+
+Memory after reclamation differs by firmware because Limine's MP trampoline
+adds reclaimable low memory under UEFI:
+
+| Configuration | Initial free | Released | Final free | Allocated |
+| --- | --- | --- | --- | --- |
+| BIOS/TCG | 128,253 | 1,570 | 127,754 | 2,069 |
+| UEFI/TCG | 116,881 | 11,459 | 126,271 | 2,069 |
+| BIOS/KVM | 128,253 | 1,570 | 127,754 | 2,069 |
+| UEFI/KVM | 116,882 | 11,458 | 126,271 | 2,069 |
+
+The four LAPIC timer frequencies are 62,661,532 Hz (BIOS/TCG), 62,660,108 Hz
+(UEFI/TCG), 62,538,330 Hz (BIOS/KVM), and 62,535,487 Hz (UEFI/KVM). All four
+logs report `smp: detected=4 online=4` and
+`sched: scheduler active on 4 CPUs`.
+
+### M5 deliberate panic
+
+`m5-panic-bios-tcg.log` comes from a separate `PANIC_TEST=1` build,
+`m5-dev (2026-10-27T12:42:02Z)`. All 72 tests pass first, including
+`user.init`; the build then arms a real unmapped read at
+`0xffffffffc0000000`, produces the structured `#PF` panic report and a resolved
+trace, and exits QEMU with status 35. The panic record shows the kernel-owned
+CR3 (`0x7f000`) and resolves `panic_fault_leaf`, `m1_panic_injection`,
+`kernel_selftests_run`, `kmain`, and `_start.hang`. Log SHA-256:
+`b7e771b0e10696adce54ac8c58073ad0c80c241bd9cc11fa11039f1208aa1e22`.
+
+The earlier M4 panic log remains byte-for-byte unchanged as historical
+evidence; M5 does not replace it.
+
+### M5 release idle
+
+`m5-release-idle.log` comes from a `SELFTEST=0` build,
+`m5-dev (2026-10-27T12:42:17Z)`, booted with `-smp 4` and a 90-second QEMU
+timeout. It starts the scheduler on all CPUs, launches the same separate init
+module, waits for it to exit with status 0, and only then idles:
+
+```text
+[INFO] module: copied=1 capacity=8 arena=20016/2097152 bytes
+[INFO] module: [0] path="/boot/init.elf" size=20008
+[INFO] user: pid=1 scheduled as thread=8 on cpu[0]
+[INFO] user: entering pid=1 tid=9 entry=0x400000 rsp=0x7fffefffd0
+init: hello from ring 3
+init: invalid user pointer rejected
+init: ring 3 syscall checks passed
+[INFO] user: pid=1 tid=9 exited status=0
+[INFO] kernel: M5 boot complete; ring-3 init exited status=0; SMP scheduler active on 4 CPUs, idling
+```
+
+The release build also reports `smp: detected=4 online=4`, timer vector `0x40`,
+and `fb: 1280x800 pitch=5120 bpp=32 scale=2 console=80x50`. Exit 124 is
+expected. Log SHA-256:
+`9b913cb188e1acd09325ae6a2dab1441398eb702b3d9f2adc01ded723cfdb971`.
+
+### M5 framebuffer screenshot
+
+`m5-framebuffer.png` is a 1280×800 screenshot captured from the release build
+with `-smp 4` through QEMU's QMP `screendump` command. It shows the ring-3
+`init:` lines and the M5 idle banner without character interleaving. SHA-256:
+`4437e995957d2eaf9ac9750eb593c1aa8f1c43975d55bebf04ef670eb1b9d8b8`. The
+matching serial capture is `m5-framebuffer-serial.log`, SHA-256
+`55c5a995e41440b3c74df7fb73a15e9c0714a0d3194663a6255257021bac4be7`.
+
+The framebuffer gate is satisfied independently by the in-kernel `fb.pixels`
+and `fb.console` readback tests in all four self-test configurations. The
+screenshot is supplementary visual evidence.
+
+### M5 CPL3 fault sanity
+
+`m5-user-fault-sanity.log` is supplementary negative-path evidence, not part of
+the 72-test gate. A throwaway init built outside the tree from the same user
+sources reads unmapped address `0xdead00`. The kernel terminates that process at
+CPL3 and continues the remaining tests, with no nested-exception panic and no
+kernel crash:
+
+```text
+[INFO] user: entering pid=1 tid=19 entry=0x400000 rsp=0x7fffefffd0
+[ERROR] user: pid=1 terminated vector=14 (page fault) error=0x6 rip=0x400020 cr2=0xdead00
+[TEST] user.init ... FAIL
+[TEST] summary: 71 passed, 1 failed
+```
+
+QEMU exits 35. The single failure is the expected `user.init` status check.
+This run exercises the user-fault routing and exception-depth ordering that the
+positive gate cannot, because its init exits 0 with no faults. Log SHA-256:
+`ee680a2328533db13ffa84c05a943284fe818ebd57f58c9bbe6d07c62f04aa11`.
+
+### M5 environment and artifacts
+
+[`m5-environment.txt`](m5-environment.txt) records:
+
+- final artifact sizes and hashes for the self-test, panic, and release builds
+  and the separate `user/init.elf`;
+- the 813/813/511 runtime symbol counts;
+- kernel and user ELF segment/section layouts, key symbol addresses, and entry
+  points;
+- the log, screenshot, and historical-evidence hashes;
+- module snapshot, syscall, ring-3 init, PMM, timer, and SMP diagnostics;
+- toolchain versions and host asset hashes;
+- the exact build, boot, panic, idle, screenshot, and module-separation
+  procedures with `-smp 4`;
+- the scope limits and the recorded OVMF/QEMU/Limine UEFI/KVM flake.
+
+Recorded M5 artifacts:
+
+```text
+self-test  ELF  5,149,056 bytes  1efb168e99825264850a8f4eab01eec7457596c7a5e21ed524d5dea87526d5e8
+           ISO  9,486,336 bytes  e211ebc53e0d1d728cc5159beb7a8c2bc2ddb7a8bb362c9840205e0f443c482a
+user       ELF     20,008 bytes  0aaf04f169a10559c485ef1acbbb25080fe664e25ba765019130c090f0d2784b
+panic      ELF  5,149,200 bytes  42ba94019a7e2532a2559b3342df924490203ee50471bb8346bc430a8bb045f9
+           ISO  9,486,336 bytes  7f52bf1cba47b6792b7c54d144b5d96284cdb121d7dce635296f645663188555
+release    ELF  4,889,784 bytes  d9a5b37920d150b611bd012354a79c2e8c229b1972335c16f9643162de1cee0e
+           ISO  9,226,240 bytes  b4e1f4d0d3678bb830166e91657bf4704ce736b76bcf0c0a036e3e718be6c3dc
+```
+
+The current `build/selftest/kernel.elf` is not the frozen matrix artifact: it
+was rebuilt later (for example, the `2026-10-27T12:53:47Z` binary). The hashes
+above identify the recorded M5 snapshot; any rebuild changes `build_info.o` and
+the linked image even when the sources are identical. The frozen evidence must
+not be re-cited against a newer binary.
+
 ## Log format notes
 
 - Serial output uses CRLF, so lines end with `\r`.
@@ -403,13 +584,13 @@ release    ELF  2,649,752 bytes  352675850f2baa58d01bcf91e4107bb61be7f4ab362fdb6
 - Kernel build timestamps in each log identify the link that produced it.
   Because `build_info.o` is rebuilt on every `make`, later rebuilds will have a
   different timestamp and hash even with identical sources.
-- M0 logs and `environment.txt` are retained byte-for-byte; M1, M2, M3, and M4
-  records are additive and use the `m1-`, `m2-`, `m3-`, and `m4-` prefixes.
-  Earlier logs were not rewritten.
+- M0 logs and `environment.txt` are retained byte-for-byte; M1, M2, M3, M4, and
+  M5 records are additive and use the `m1-`, `m2-`, `m3-`, `m4-`, and `m5-`
+  prefixes. Earlier logs were not rewritten.
 - Console output is serialized by a global spinlock from M4 onward, so
   diagnostics from different CPUs are not character-interleaved. AP startup
   and report ordering can still vary between boots.
 
-The full matrix, M4 gate, and limitations are summarized in
+The full matrix, M5 gate, and limitations are summarized in
 [`../../../KERNEL_STATUS.md`](../../../KERNEL_STATUS.md). Test procedures are in
 [`../../TESTING.md`](../../TESTING.md).

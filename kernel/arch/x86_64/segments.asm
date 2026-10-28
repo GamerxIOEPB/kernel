@@ -105,6 +105,13 @@ isr_common:
     push r14
     push r15
 
+    ; The CPU does not swap GS base for an interrupt. If the interrupted CS
+    ; was a user selector, switch to the kernel per-CPU base before entering C.
+    test byte [rsp + 144], 3
+    jz .kernel_gs
+    swapgs
+.kernel_gs:
+
     mov r12, rsp
     and rsp, -16
     xor ebp, ebp
@@ -129,6 +136,14 @@ isr_common:
     pop rax
 
     add rsp, 16
+
+    ; iretq to CPL3 must leave the user GS base in place. Keep interrupts off
+    ; across swapgs so no ring-0 handler can observe the user base by mistake.
+    test byte [rsp + 8], 3
+    jz .kernel_return
+    cli
+    swapgs
+.kernel_return:
     iretq
 
 ; Test-only fault helpers. exception_probe_arm() points the faulting frame at

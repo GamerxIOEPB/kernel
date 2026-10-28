@@ -57,6 +57,7 @@ void sched_irq_exit(void);
 const struct sched_stats *sched_get_stats(void);
 const struct sched_cpu_info *sched_get_cpu_info(uint32_t cpu_index);
 int sched_current_thread_id(void);
+uint64_t sched_current_stack_top(void);
 void sched_report(void);
 
 #endif /* KERNEL_SCHED_H */
