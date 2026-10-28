@@ -1,4 +1,4 @@
-# Architecture — Stage 3, M5
+# Architecture — Stage 4, M6
 
 ## Scope
 
@@ -30,16 +30,25 @@ U/S propagation through the page tables, checked user copies under SMEP/SMAP,
 a `syscall` entry path and custom five-call ABI, one pinned ring-3 init thread,
 and process-only termination for CPL3 faults.
 
-M5 still **does not** own device interrupts, multiple processes, or a full
+M6 adds virtual-memory and process ownership: per-process PML4s with a shared
+kernel high half, CR3 switching in the scheduler, a 16-entry process table,
+VMAs, `mmap`/`munmap`/`mprotect`, demand-zero and file-backed paging, a
+`memfd`-backed page cache, COW `fork`, `waitpid`, managed page descriptors,
+clock reclaim, and an ATA swap device. The separate userland now builds
+`init.elf` and `m6test.elf`; both are Limine modules and neither is linked into
+the kernel.
+
+M6 still **does not** own device interrupts, filesystems, or a complete
 process model. Every I/O APIC redirection and the legacy PIC remain masked, so
-the LAPIC timers and IPIs are the only interrupt sources. There is one init
-process on the BSP sharing the kernel PML4; no process table, second process,
-`fork`/`exec`/`waitpid`, signals, per-process address space, KPTI, demand
-paging, or user execution on an AP exists. The allocator covers only physical
-memory below 4 GiB, and the heap does not grow. Those boundaries are part of
-the M5 result: passing the M5 gate is not a claim that Stage 4 or later stages
-are complete or that the kernel is a general-purpose or Linux-compatible
-system.
+the LAPIC timers and IPIs are the only interrupt sources. There is no `exec`,
+signals, process groups, credentials, multi-threaded process, user thread
+creation, KPTI, user huge page, page migration, or user execution on an AP;
+user processes are pinned to the BSP even though the scheduler can switch CR3
+per thread. Files are in-memory `memfd` objects only, and swap is polling PIO
+on one ATA primary-master disk. The allocator covers only physical memory below
+4 GiB, and the heap does not grow. Those boundaries are part of the M6 result:
+passing the M6 gate is not a claim that Stage 5 or later stages are complete or
+that the kernel is a general-purpose or Linux-compatible system.
 
 ## Boot path
 
@@ -48,7 +57,7 @@ BIOS or UEFI firmware
         |
         +-- El Torito boot image
               |
-              +-- Limine 12.9.4 (BIOS stage or BOOTX64.EFI)
+              +-- Limine 12.9.6 (BIOS stage or BOOTX64.EFI)
                     |
                     +-- reads /boot/limine/limine.conf
                     +-- loads /boot/kernel.elf at 0xffffffff80000000
@@ -58,7 +67,7 @@ BIOS or UEFI firmware
                           +-- entry.asm: cli, cld, switch to the kernel stack
                           +-- kmain:
                                 serial_init
-                                print the M5 build banner
+                                print the M6 build banner
                                 validate Limine base revision 6
                                 boot_snapshot (copy and detach Limine data)
                                 symbols_init (generated .ksymtab)
@@ -68,9 +77,11 @@ BIOS or UEFI firmware
                                 idt_init (256 gates and stubs)
                                 pic_init (remap and mask)
                                 pmm_init + pmm_report
-                                paging_init (new PML4, CR3 switch)
+                                paging_init (kernel PML4, CR3 switch)
                                 heap_init
-                                module_init + module_report
+                                vm_init + vm_report
+                                swap_init + swap_report
+                                module_init + module_report (two modules)
                                 fb_console_init
                                 boot_report
                                 user_init (syscall MSRs)
@@ -97,12 +108,14 @@ window is mapped. ACPI/APIC/HPET/timer initialization and AP startup run while
 bootloader memory is still reserved because those paths allocate page-table
 frames for the fixed MMIO window and the Limine MP records must stay live until
 every AP has switched to kernel state. The MP records are detached before the
-PMM releases bootloader memory. The module snapshot also precedes reclamation:
-Limine owns the module bytes, so they are copied into the kernel arena while
-that memory is still valid. `user_init` programs the syscall MSRs before any
-ring-3 thread can exist. The self-tests therefore run in the
-post-reclamation state, with the APs parked until the scheduler tests start
-them.
+PMM releases bootloader memory. The VM and swap layers are initialized before
+the module snapshot and before any user process can fault; `swap_init()` finds
+the harness ATA disk or selects the RAM fallback. The module snapshot also
+precedes reclamation: Limine owns the module bytes, so both `init.elf` and
+`m6test.elf` are copied into the kernel arena while that memory is still valid.
+`user_init` programs the syscall MSRs before any ring-3 thread can exist. The
+self-tests therefore run in the post-reclamation state, with the APs parked
+until the scheduler tests start them.
 
 The Limine configuration uses `timeout: 0`, so the sole entry is selected
 immediately. The menu is still available by holding a key during boot.
@@ -110,29 +123,28 @@ immediately. The menu is still available by holding a key during boot.
 ## Linker and runtime layout
 
 The kernel is a non-PIE ELF64 executable linked in the topmost 2 GiB, as
-required by the Limine protocol. The recorded M5 self-test build has this
+required by the Limine protocol. The recorded M6 self-test build has this
 layout:
 
 | Virtual address | Section | Size | Permissions | Purpose |
 | --- | --- | ---: | --- | --- |
 | `0xffffffff80000000` | `.limine_requests` | `0x370` | RW | Base revision, markers, twelve requests |
-| `0xffffffff80001000` | `.text` | `0x1c97a` | RX | Entry, CPU, memory, interrupt, SMP, scheduler, user/syscall code, tests |
-| `0xffffffff8001e000` | `.rodata` | `0xbda0` | R | Strings, tables, constant data |
-| `0xffffffff8002a000` | `.data` | `0x408` | RW | Initialized writable state |
-| `0xffffffff8002b000` | `.bss` | `0x40e000` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, per-CPU state, stacks, GDT/IDT/TSS, 2 MiB module arena |
-| `0xffffffff80439000` | `.ksymtab` | `0x20000` | RW | Fixed-size runtime symbol table |
-| `0xffffffff80459000` | `__kernel_end` | — | — | End of the loaded image |
+| `0xffffffff80001000` | `.text` | `0x26834` | RX | Entry, CPU, memory, interrupt, SMP, scheduler, VM, user/syscall code, tests |
+| `0xffffffff80028000` | `.rodata` | `0xe2e0` | R | Strings, tables, constant data |
+| `0xffffffff80037000` | `.data` | `0x418` | RW | Initialized writable state |
+| `0xffffffff80038000` | `.bss` | `0x78b000` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, per-CPU state, stacks, GDT/IDT/TSS, 2 MiB module arena |
+| `0xffffffff807c3000` | `.ksymtab` | `0x20000` | RW | Fixed-size runtime symbol table |
+| `0xffffffff807e3000` | `__kernel_end` | — | — | End of the loaded image |
 
 `__kernel_start` is exactly `0xffffffff80000000`; the recorded self-test entry
-point is `0xffffffff8001cdc0` (`_start`). The physical load address is chosen
-by Limine; the recorded BIOS/TCG self-test run loaded the image at
-`0x1f60b000`. Release builds omit the test objects, so their section sizes and
+point is `0xffffffff80026c10` (`_start`). The physical load address is chosen
+by Limine. Release builds omit the test objects, so their section sizes and
 addresses differ; the fixed `.ksymtab` reservation and layout rules are the
 same.
 
 The linker script defines `__bss_start` at `__data_end`
-(`0xffffffff8002a408`), while the `.bss` output section begins at the next
-4 KiB boundary, `0xffffffff8002b000`. The 0x0bf8-byte gap is inside the RW
+(`0xffffffff80037418`), while the `.bss` output section begins at the next
+4 KiB boundary, `0xffffffff80038000`. The 0x0be8-byte gap is inside the RW
 segment and is covered by the zero-filled BSS mapping. The four program headers
 separate the request block (writable because Limine stores response pointers
 there), executable text, read-only data, and writable data/BSS. `.bss` is
@@ -162,8 +174,8 @@ machine-check IST stacks. All of these stacks live in `.bss` (inside
 page directly below them; the main stack's guard is proven by
 `paging.guards`, and the per-CPU and scheduler guards are unmapped during
 initialization. The per-CPU TSS `rsp0` points at that CPU's current kernel
-stack top. M5 uses it for the actual CPL3→CPL0 transition: both syscalls and
-hardware interrupts from the init thread land on that thread's kernel stack.
+stack top. M5/M6 use it for the actual CPL3→CPL0 transition: both syscalls and
+hardware interrupts from a user thread land on that thread's kernel stack.
 
 The Limine-provided stack is abandoned before entering C. Its
 bootloader-reclaimable pages are returned to the PMM after the snapshot, CR3
@@ -188,7 +200,7 @@ twelve requests:
 | `limine_framebuffer_request` | Framebuffer geometry and pixel format |
 | `limine_tsc_frequency_request` | Best-effort TSC frequency |
 | `limine_mp_request` | Application-processor list and startup trampoline, x2APIC disabled |
-| `limine_module_request` | Boot module list, used for `/boot/init.elf` |
+| `limine_module_request` | Boot module list, used for `/boot/init.elf` and `/boot/m6test.elf` |
 
 The base revision tag (`LIMINE_BASE_REVISION(6)`) is also present. The kernel
 refuses to continue unless Limine writes zero to the tag's third word, meaning
@@ -253,9 +265,38 @@ allocator; the window is fixed and mapped once during APIC initialization.
 user, executable, huge, and physical address. `paging_map_page`,
 `paging_map_range`, `paging_unmap_page`, and `paging_protect_page` edit leaf
 entries, reject unaligned addresses, panic on duplicate mappings, and use
-`invlpg` for leaf changes. Unmapping a leaf does not free intermediate page
-tables. The page tables are one supervisor-only kernel address space; there is
-no per-process table or address-space switch.
+`invlpg` for leaf changes. The root-specific API (`paging_query_root`,
+`paging_query_entry_root`, `paging_map_page_root`,
+`paging_map_page_root_noflush`, `paging_set_entry_root`, and
+`paging_flush_root`) performs the same operations on an arbitrary PML4 so the
+kernel can inspect and modify a process address space that is not current.
+Unmapping a leaf does not free intermediate kernel-half tables.
+
+### Per-process address spaces
+
+`paging_create_address_space()` allocates a zeroed PML4 and copies entries
+256–511 from the kernel PML4. The kernel image, HHDM, fixed MMIO window, and
+per-CPU structures are therefore shared by every process without duplicating
+their page tables, while entries 0–255 are private. `paging_destroy_address_space()`
+walks the private half and frees every user page-table frame; the shared kernel
+half is left untouched. `paging_activate_address_space()` loads a root into
+CR3 and `paging_flush_root()` flushes the local TLB when the root is current,
+then calls `smp_tlb_shootdown()`.
+
+The scheduler stores the owning `struct user_process *` and `uint64_t cr3` in
+each thread. `context_switch()` compares the next thread's CR3 with the current
+one and writes CR3 when they differ. Kernel threads carry `cr3 = 0` and keep
+the kernel root. User threads are created with `sched_create_user()` and
+released with `sched_release_thread()` after reaping. User processes are still
+pinned to the BSP in this milestone, but the switch is address-space-correct
+and is exercised by the M6 tests.
+
+Checked user copies resolve each page through the target process's root rather
+than through the current CR3. They translate the resulting physical address
+through the HHDM and perform the copy with SMAP `stac`/`clac`. This lets the
+loader, fork, tests, and syscall layer operate on a process that is not the
+currently running one, without ever dereferencing a user virtual address
+directly.
 
 ### Heap
 
@@ -284,6 +325,99 @@ free list; allocation pops, `zalloc` zeroes, free pushes, destroy returns the
 slab pages to the heap. Cache statistics and `kmem_cache_validate()` cover slab
 count, capacity, in-use/peak, allocations, frees, object alignment/bounds, and
 free-list integrity.
+
+### VMAs, faults, and the page cache
+
+`kernel/mm/vm.c` owns the process-visible memory model. A process has up to
+`VM_MAX_AREAS` = 64 `struct vm_area` records. Each records `[start, end)`,
+protection, mapping flags, type (`ANON`, `FILE`, `IMAGE`, `STACK`), backing
+file and file offset. `vm_map()` accepts a fixed address or allocates the first
+free gap in `[VM_MMAP_BASE, VM_MMAP_LIMIT)` (`0x1000000000`–`0x7000000000`),
+aligns lengths to pages, rejects overlaps and W+X, and merges compatible
+neighbours. `vm_unmap()` removes pages, splits overlapping areas, and merges
+what remains. `vm_protect()` updates both the VMA and present PTEs while
+preserving `PAGE_COW`.
+
+A page fault inside a VMA is resolved by `vm_handle_fault()`:
+
+- anonymous memory allocates a zeroed managed page and installs a user PTE
+  with the VMA's write/NX/COW flags;
+- a COW fault allocates a private copy, copies the old page, restores write
+  permission, and drops the old mapping;
+- a swapped-out PTE allocates a frame, reads the slot, and frees the slot;
+- a file VMA resolves the page through the page cache, allocating and reading
+  a cache page on a miss;
+- an ELF image VMA is already populated by the loader, so a fault there is a
+  real invalid access rather than a demand miss.
+
+`vm_ensure_page()` is the internal "fault now" helper used by checked copies.
+`vm_process_range_valid()` walks a range through the target root and enforces
+user, present, and write checks before a copy.
+
+The file cache is a static pool of `VM_MAX_FILES` = 16 `struct vm_file`
+objects. Each file has a byte buffer, size/capacity, a reference count, and up
+to `VM_FILE_MAX_PAGES` = 128 cached pages. `memfd_create` allocates one;
+`read`/`write`/`lseek` operate on the descriptor offset; `close` drops the
+reference. Shared mappings use the cache page directly and write back on unmap
+or reclaim. Private mappings install the cache page read-only with
+`PAGE_COW`, and a write allocates a private frame, so the file is never
+modified by a private mapping. `vm_file_writeback()` copies dirty cache pages
+back to the file buffer.
+
+### COW fork and process lifecycle
+
+`user_fork_current()` allocates a child `struct user_process` and a new root,
+copies the descriptor table with `vm_file_ref()`, then calls `vm_clone()`.
+`vm_clone()` first faults any swapped parent pages back in, because a swap slot
+is owned by one PTE and cannot be shared without slot reference counts. It then
+copies the VMA array and walks every present private PTE: the child gets the
+same physical frame, both PTEs become read-only with `PAGE_COW`, and the
+managed page's mapcount is incremented. Shared mappings remain writable and
+shared. The child's saved syscall/exception frame is adjusted so it resumes at
+the same instruction with a return value of zero; the parent receives the child
+PID.
+
+`waitpid` waits for a direct child, returns its status, marks it reaped, and
+calls `user_process_destroy()`. Destruction closes descriptors, unmaps every
+present user page through the process root, drops managed-page references,
+frees the VMA array, destroys the page-table hierarchy, and unregisters the
+process. PIDs are assigned at start time, so loading an image without starting
+it does not consume pid 1; this preserves the M5 init expectation.
+
+### Managed pages, reclaim, and swap
+
+`kernel/mm/vm.c` also owns up to `VM_MAX_MANAGED_PAGES` = 8,192 page
+descriptors. Each records the physical frame, optional backing file/page,
+last-use tick, refcount, mapcount, dirty/reference flags, and a free-list link.
+A reverse table indexed by physical frame maps a frame back to its descriptor.
+`vm_page_alloc()` obtains a zeroed PMM frame and a descriptor;
+`vm_page_get()`/`vm_page_put()` adjust references; `vm_page_mark_mapped()`
+and `vm_page_mark_unmapped()` maintain mapcounts.
+
+Reclaim is a clock over the descriptor array. A first pass clears the
+reference bit and moves on; a later pass evicts an unreferenced page:
+
+- a clean file-cache page is freed;
+- a dirty file-cache page is written back, then freed;
+- a single-mapped anonymous page is written to swap and its PTE is replaced
+  with `PAGE_SWAP | slot`;
+- a multi-mapped COW page is skipped because the slot cannot be shared.
+
+`vm_reclaim_pages(target)` takes the VM lock, scans at most twice the
+descriptor count, releases the lock, and only then performs TLB flushes. This
+ordering avoids a deadlock between the VM lock and the synchronous TLB
+shootdown path. `vm_set_low_watermark()` and `vm_low_watermark()` expose the
+pressure threshold; `vm_prepare_memory()` calls reclaim before an allocation
+when the PMM free count is at or below it.
+
+`kernel/mm/swap.c` implements the backing store. With an ATA disk present it
+uses polling PIO on the primary master. The harness image is 16 MiB: LBA 0–7
+hold an `M6SWAP01` header (version, page size, slot count), and slots start at
+LBA 8, each eight 512-byte sectors. A bitmap tracks 4,095 slots. Swap-out
+writes eight sectors and records the slot in the non-present PTE; swap-in
+reads the page and frees the slot. Without an ATA disk, `swap_init()` selects a
+256-page static RAM array. `vm_swap_roundtrip_test()` exercises the selected
+backend directly.
 
 ## Subsystems
 
@@ -335,11 +469,12 @@ TSC-deadline support. MSR helpers use `rdmsr`/`wrmsr`; control-register and
 `cpu.controls` repeats the readback in the test suite. `cpu.msr` saves,
 writes, verifies, and restores `MSR_IA32_LSTAR`.
 
-NX is enabled at the CPU level, and M3–M5 retain the kernel-owned page tables
+NX is enabled at the CPU level, and M3–M6 retain the kernel-owned page tables
 that apply W^X/NX policy to the kernel image (see
 [Kernel page tables](#kernel-page-tables)). SMEP/SMAP are enabled when
-available. M5 adds user mappings and routes every user access through the
-checked copy helpers rather than raw dereferences.
+available. M5 added user mappings, and M6 gives each process its own user page
+tables while routing every user access through the checked copy helpers rather
+than raw dereferences.
 
 ### GDT, TSS, and IST stacks
 
@@ -369,7 +504,7 @@ their distinctness, and that IST1 lies inside the kernel image.
 The CPU owns the accessed bit on loaded segment descriptors and the busy bit on
 the loaded TSS. The test masks those hardware-updated bits when checking the
 configured attributes, then checks the live selectors and task register
-separately. The user code/data descriptors are used by the M5 ring-3
+separately. The user code/data descriptors are used by the M5/M6 ring-3
 transition; the TSS `rsp0` remains the kernel-stack target for CPL3 traps.
 
 ### IDT, exception stubs, and dispatch
@@ -497,7 +632,7 @@ timer, thermal, performance, LINT0, LINT1, and error LVTs, clears TPR, writes
 the spurious-vector register as `0xFF | (1 << 8)` to enable the APIC, and clears
 ESR with the required two reads.
 
-M3, M4, and M5 require exactly one I/O APIC; a MADT describing any other count
+M3–M6 require exactly one I/O APIC; a MADT describing any other count
 fails initialization rather than leaving an unexamined controller. The driver
 maps the controller, validates a nonzero version and a maximum redirection not
 above `0x77`, masks every redirection register, and reads each one back to prove
@@ -544,13 +679,13 @@ counts, overflow, and out-of-range results fail initialization.
 The calibrated timer is then programmed in periodic mode but left masked, so
 boot-time tests and CPU fault probes cannot take an asynchronous interrupt.
 `timer_start()` clears and reloads the counter, unmasks the LVT timer with the
-periodic bit, and marks the timer started. M5 inherits the per-CPU timer
+periodic bit, and marks the timer started. M5/M6 inherit the per-CPU timer
 startup through `timer_start_ap()`. The release build starts the BSP timer,
 adopts the BSP boot context, starts every AP timer as the AP enters the
 scheduler, executes `sti`, starts the separate ring-3 init process, waits for
-it to exit with status 0, prints `M5 boot complete; ring-3 init exited
-status=0; SMP scheduler active on 4 CPUs, idling`, and idles in the per-CPU
-idle threads. The self-test build starts the BSP timer for the M3
+it to exit with status 0, prints `M6 boot complete; ring-3 init exited
+status=0; VM/swap active; SMP scheduler active on 4 CPUs, idling`, and idles
+in the per-CPU idle threads. The self-test build starts the BSP timer for the M3
 timer tests and the full per-CPU timer set when `sched.init` starts the
 scheduler; interrupts are disabled again around tests that do not need them.
 
@@ -630,10 +765,15 @@ for concurrent allocation; boot and tests allocate from one CPU at a time.
 `kernel/sched.c` owns a fixed table of `SCHED_MAX_THREADS` = 32 threads, one
 per-CPU run queue, one idle thread per CPU, and per-CPU scheduling statistics.
 A thread records its state, CPU, name, entry/argument, saved RSP, static stack
-bounds, quantum, tick count, and switch count. Worker stacks are 16 KiB with an
-unmapped guard page directly below; idle threads use the per-CPU idle stack,
-and AP boot threads use the per-CPU boot stack. The BSP boot thread adopts the
-main 64 KiB kernel stack in place with `rsp = 0`.
+bounds, quantum, tick count, switch count, owning process pointer, and CR3.
+`context_switch()` compares the next thread's CR3 with the current one and
+writes CR3 when they differ; kernel threads carry `cr3 = 0` and keep the kernel
+root.
+
+Worker stacks are 16 KiB with an unmapped guard page directly below; idle
+threads use the per-CPU idle stack, and AP boot threads use the per-CPU boot
+stack. The BSP boot thread adopts the main 64 KiB kernel stack in place with
+`rsp = 0`.
 
 `SCHED_QUANTUM_TICKS` is 2. A timer tick increments the CPU's scheduler tick
 counter and the current thread's tick count, decrements the quantum, and sets
@@ -654,9 +794,12 @@ on `old->rsp`/`next->rsp`. A new thread starts through
 `thread_entry_trampoline`, which calls its entry function and then
 `sched_exit()`.
 
-`sched_create()` pins a thread to a selected online CPU and rejects invalid
-names, entries, CPU indexes, or a full table. `sched_yield()` requeues the
-current thread; `sched_exit()` marks it finished and schedules away;
+`sched_create()` pins a kernel thread to a selected online CPU and rejects
+invalid names, entries, CPU indexes, or a full table. `sched_create_user()`
+does the same for a process-bound ring-3 thread and records its process/CR3;
+`sched_release_thread()` frees that slot after the process is reaped.
+`sched_yield()` requeues the current thread; `sched_exit()` marks it finished
+and schedules away;
 `sched_enter_idle()` blocks the current non-idle thread and enters the idle
 loop, which enables interrupts and halts. `sched_start()` adopts the BSP boot
 context. `sched_start_all_cpus()` starts the BSP timer, publishes
@@ -668,25 +811,29 @@ from `sched.init` and creates pinned test workers.
 
 There is no load balancing, migration after creation, priority or deadline
 scheduling, EEVDF accounting, sleep/wakeup queue, blocking wait with timeout,
-FPU state, or address-space context. A blocked thread is simply not runnable;
-the tests wait by spinning with interrupts enabled, not by sleeping.
+or FPU state. Address-space context is limited to the per-thread CR3 switch;
+user threads are pinned to the BSP, so the switch is not exercised for
+concurrent user execution on an AP. A blocked thread is simply not runnable;
+the tests and `waitpid` wait by spinning with interrupts enabled, not by
+sleeping.
 
 ### Userland module and static arena
 
-The Stage 3 userland is a separate build, not part of the kernel. `user/`
-contains `entry.asm` (process entry, aligned stack handoff), `start.c` (calls
-`user_main` and then `user_exit`), `init.c` (the ring-3 checks),
-`include/userlib.h` (inline syscall wrappers), `user.lds`, and its own
-`Makefile`. It links at
-`0x400000` with its own `_start`, and the only header it shares with the
+The userland is a separate build, not part of the kernel. `user/` contains
+`entry.asm` (process entry, aligned stack handoff), `start.c` (calls
+`user_main` and then `user_exit`), `init.c` (the M5 ring-3 checks),
+`m6test.c` (the M6 VM/fork/file checks), `include/userlib.h` (inline syscall
+wrappers), `user.lds`, and its own `Makefile`. Both programs link at
+`0x400000` with their own `_start`, and the only header they share with the
 kernel is `uapi/syscall.h`.
 
-The top-level build produces `build/<kind>/user/init.elf` with that Makefile;
-`tools/make-iso.sh` installs it as `/boot/init.elf`, and `limine.conf` names
-`module_path: boot():/boot/init.elf`. The kernel command line deliberately
-stays `m4` because the frozen M2 `boot.snapshot` test asserts that exact
-string. The milestone is identified by the build banner and evidence, not by
-changing the tested command line.
+The top-level build produces `build/<kind>/user/init.elf` and
+`build/<kind>/user/m6test.elf` with that Makefile; `tools/make-iso.sh`
+installs them as `/boot/init.elf` and `/boot/m6test.elf`, and `limine.conf`
+lists both module paths. The kernel command line deliberately stays `m4`
+because the frozen M2 `boot.snapshot` test asserts that exact string. The
+milestone is identified by the build banner and evidence, not by changing the
+tested command line.
 
 `kernel/module.c` requests the Limine module response, limits the list to 8
 modules and 128-byte paths, rejects images larger than 16 MiB, and copies each
@@ -695,8 +842,8 @@ happens before `pmm_reclaim_bootloader()`, because Limine owns the original
 pages. The arena is deliberately not heap-backed: module initialization runs
 before the frozen M2 heap/slab tests, whose exact accounting would otherwise
 change. `module_report()` prints the count and arena use; `module_get(0)` is
-the init image consumed by the loader. No userland bytes or user symbols are
-compiled into the kernel image.
+the init image and `module_get(1)` is the M6 test image. No userland bytes or
+user symbols are compiled into the kernel image.
 
 ### ELF64 validation and loading
 
@@ -711,58 +858,74 @@ segments whose page ranges overlap. Every PT_LOAD address range must be inside
 the user window, and the entry point must lie in an executable segment.
 
 `kernel/user.c:user_process_load()` applies the image. It limits the image to
-`[0x400000, 0x7ffff00000 - 16 KiB)`, allocates one zeroed 4 KiB frame per
-segment page (up to `USER_PROCESS_MAX_PAGES` = 64), copies the file-backed
-prefix, and maps each page with `PAGE_USER`. Writable segments get
-`PAGE_WRITE`; non-executable segments get `PAGE_NX`. Every mapping is recorded
-in the process page list for teardown.
+`[0x400000, 0x7ffff00000 - 16 KiB)`, creates a process root and VMAs, then
+loads each PT_LOAD segment eagerly into anonymous VMA-backed pages. The loader
+allocates a zeroed managed page per segment page (up to
+`USER_PROCESS_MAX_PAGES` = 4096), copies the file-backed prefix, and installs
+a user PTE with the segment's RX/RW/NX permissions. Eager image loading keeps
+the frozen M5 `elf.load` and `user.init` semantics valid while the stack and
+ordinary `mmap` regions use demand paging.
 
-The stack is a fixed 16 KiB mapping ending at `0x7ffff00000`,
-writable/NX. The loader writes `argc`, `argv[0]`, and a NULL terminator near
-the top and copies `argv[0]` from the module path (or `/init` for direct
-loads). The returned RSP is aligned for the SysV ABI. Teardown queries each
-tracked page, reports an owner change, unmaps it, frees the recorded frame, and
-marks the process unloaded.
+The stack is a 16 KiB anonymous VMA ending at `0x7ffff00000`, writable/NX and
+demand-paged on first touch. The loader writes `argc`, `argv[0]`, and a NULL
+terminator near the top and copies `argv[0]` from the module path (or `/init`
+for direct loads). The returned RSP is aligned for the SysV ABI. Teardown
+walks the process VMAs, unmaps every present page through the process root,
+drops managed-page references, frees the page-table hierarchy, closes
+descriptors, and unregisters the process.
 
-There is one page-table hierarchy. `paging_map_page()` and the lower-level
-table allocation now propagate `PAGE_USER` through every newly created or
-shared intermediate table, so U/S is set at P4D/PUD/PD/PT levels for user
-leaves while kernel mappings stay supervisor-only. The init process shares the
-kernel PML4; there is no per-process PML4, CR3 switch, or KPTI. User mappings
-are therefore visible to every CPU, and map/unmap still use the M4 TLB
-shootdown. Only the BSP executes user code in this milestone.
+`paging_create_address_space()` and the lower-level table allocation propagate
+`PAGE_USER` through every newly created or shared intermediate table, so U/S is
+set at P4D/PUD/PD/PT levels for user leaves while kernel mappings stay
+supervisor-only. Each process has its own PML4; the kernel half is shared and
+the user half is private. Map/unmap/protect use the root-specific API and the
+M4 TLB shootdown. Only the BSP executes user code in this milestone.
 
 ### Checked user copies
 
 User pointers are never dereferenced directly by kernel C code.
-`user_range_valid(address, length, write)` rejects length truncation,
-non-canonical addresses, addresses outside the user window, overflow, unmapped
-pages, supervisor-only leaves, huge pages, and non-writable destinations for
-writes. It walks every page in the range; a zero-length range is valid.
+`user_range_valid()` and `vm_process_range_valid()` reject length truncation,
+non-canonical addresses, addresses outside the user window, overflow,
+unmapped pages, supervisor-only leaves, huge pages, and non-writable
+destinations for writes. They walk every page through the target process's
+page tables; a zero-length range is valid.
 
-`copy_from_user()` and `copy_to_user()` validate the complete range first and
-then wrap the copy in `stac`/`clac` when SMAP is active. A validation failure
-returns false without faulting, which the syscall layer translates to
-`-UAPI_EFAULT`. SMEP and SMAP are enabled by `cpu_apply_controls()` when the
-CPU advertises them; the checked-copy path is what makes SMAP safe. The init
-program deliberately passes `0xdead00` to `write` and receives `-EFAULT`,
-proving the rejection path without a kernel fault.
+`copy_from_user()` and `copy_to_user()` resolve the current process's root,
+translate each page through the HHDM, and wrap the copy in `stac`/`clac` when
+SMAP is active. `vm_copy_from_process()`/`vm_copy_to_process()` perform the
+same operation for an explicit process, which is what the loader, fork, and
+tests use. A validation failure returns false without faulting, which the
+syscall layer translates to `-UAPI_EFAULT`. SMEP and SMAP are enabled by
+`cpu_apply_controls()` when the CPU advertises them; the checked-copy path is
+what makes SMAP safe. The init program deliberately passes `0xdead00` to
+`write` and receives `-EFAULT`, proving the rejection path without a kernel
+fault.
 
 ### Syscall ABI and entry
 
 `uapi/syscall.h` defines a deliberately non-Linux contract. `rax` carries the
 syscall number; arguments 1–6 use `rdi`, `rsi`, `rdx`, `r10`, `r8`, `r9`; the
-return value is in `rax`, and negative values are `-UAPI_E*`. The five valid
-numbers are `write=1`, `exit=2`, `getpid=3`, `yield=4`, and `gettid=5`; 0 and
-numbers above 5 return `-UAPI_ENOSYS`. `write` accepts stdout (1) and stderr
-(2), copies through a bounded kernel buffer, and writes with
-`console_write`; `exit` records the status and never returns; `getpid` returns
-1; `gettid` returns the scheduler thread id + 1; `yield` calls `sched_yield()`.
+return value is in `rax`, and negative values are `-UAPI_E*`. The frozen M5
+prefix is `write=1`, `exit=2`, `getpid=3`, `yield=4`, `gettid=5`; M6 adds
+`mmap=6`, `munmap=7`, `mprotect=8`, `fork=9`, `waitpid=10`,
+`memfd_create=11`, `read=12`, `lseek=13`, and `close=14`. Zero and numbers
+above 14 return `-UAPI_ENOSYS`.
+
+`write` accepts stdout (1) and stderr (2), copies through a bounded kernel
+buffer, and writes with `console_write`; `exit` records the status and never
+returns; `getpid` returns the current pid; `gettid` returns the scheduler
+thread id + 1; `yield` calls `sched_yield()`. `mmap`/`munmap`/`mprotect`
+validate flags and delegate to the VM layer; `fork` clones the current process;
+`waitpid` reaps a direct child; `memfd_create` allocates a page-cache file;
+`read`/`write` copy through checked buffers at the descriptor offset; `lseek`
+updates that offset; `close` drops the descriptor reference. Every handler uses
+the checked-copy helpers and returns `-UAPI_EFAULT`, `-UAPI_EBADF`,
+`-UAPI_EINVAL`, `-UAPI_ENOMEM`, or `-UAPI_EAGAIN` as appropriate.
 
 `syscall_init()` programs EFER.SCE, STAR with the kernel CS/SS selectors,
 LSTAR with `syscall_entry`, and FMASK to clear IF, TF, DF, AC, and NT. It reads
 EFER and LSTAR back and fails initialization if the values did not stick. The
-MSRs are programmed on the BSP, the only CPU that enters ring 3 in M5.
+MSRs are programmed on the BSP, the only CPU that enters ring 3 in M6.
 
 `usermode_enter()` loads user data selectors, builds an `iretq` frame with user
 CS `0x23`, SS `0x1B`, and RFLAGS `0x202`, clears the general registers, executes
@@ -785,11 +948,12 @@ so syscalls and interrupts from user mode land on the same stack.
 ### Init lifecycle
 
 `user_init()` verifies and reports the user base/stack and programs the syscall
-MSRs. `user_start_init()` loads module 0 through `user_process_load()`, then
-creates one scheduler thread named `user-init`, pinned to the BSP, and records
-pid 1. In the recorded run it is scheduler thread 18 and tid 19 (the scheduler
-slot plus one); in the release run it is thread 8 and tid 9 because fewer test
-threads exist.
+MSRs. `user_start_init()` loads module 0 through `user_process_load()`, starts
+it with `user_process_start()`, and records pid 1. PIDs are assigned at start
+time, not at load time, so the M5 test's load-only process does not consume pid
+1. In the recorded self-test run init is scheduler thread 18 and tid 19 (the
+scheduler slot plus one); in the release run it is thread 8 and tid 9 because
+fewer test threads exist.
 
 The thread sets `%gs:8` and TSS `rsp0` to its kernel stack top, then enters
 ring 3. `user_exit_current()` records the status, marks the process completed,
@@ -803,10 +967,12 @@ cannot mistake the CPU for a nested exception.
 `user_process_wait()` spins with interrupts enabled until the thread is
 finished and the process completed, with a TSC deadline. The release path
 waits up to 30 seconds and panics unless init exits with status 0, prints
-`M5 boot complete; ring-3 init exited status=0; SMP scheduler active on 4
-CPUs, idling`, and enters the idle loop. The self-test `user.init` uses the
-same wait, validates the syscall statistics, then destroys the process and
-unmaps its pages.
+`M6 boot complete; ring-3 init exited status=0; VM/swap active; SMP scheduler
+active on 4 CPUs, idling`, and enters the idle loop. The self-test `user.init`
+uses the same wait, validates the syscall statistics, then destroys the process
+and unmaps its pages. The M6 `user.m6_program` test launches module 1 as pid 2
+on the running scheduler; it forks twice, waits twice, and exits 0 before the
+test destroys it.
 
 ### Panic reports, unwinder, and symbols
 
@@ -834,12 +1000,12 @@ address is resolved through the generated symbol table. The build uses
 3. The second link fills the reservation. Because the reservation size is
    fixed, no code or data address moves.
 
-The recorded M5 self-test table is at `0xffffffff80439000`, size `0x20000`;
-`__kernel_end` is `0xffffffff80459000`. First-pass and final addresses match
+The recorded M6 self-test table is at `0xffffffff807c3000`, size `0x20000`;
+`__kernel_end` is `0xffffffff807e3000`. First-pass and final addresses match
 for `__kernel_start`, `__kernel_end`, `__ksymtab_start`, `__ksymtab_end`,
 `_start`, and `kmain`. `symbols_init()` validates ordering, names, and the
-terminator; lookup is a binary search. The table holds 813 symbols in
-self-test/panic builds and 511 in release builds. The exact M1 link values
+terminator; lookup is a binary search. The table holds 1,913 symbols in
+self-test/panic builds and 1,661 in release builds. The exact M1 link values
 remain in the M1 evidence record.
 
 The unwinder is frame-pointer-only and covers only the main kernel stack. It
@@ -921,11 +1087,14 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/arch/x86_64/pic.c` | 8259 remap and mask |
 | `kernel/arch/x86_64/apic.c` | MMIO window, LAPIC, I/O APIC, HPET, IPI send |
 | `kernel/arch/x86_64/timer.c` | LAPIC timer calibration, per-CPU 100 Hz tick, monotonic clock |
-| `kernel/arch/x86_64/paging.c` | Kernel PML4, HHDM/image maps, walk/map/protect/unmap, TLB shootdown |
+| `kernel/arch/x86_64/paging.c` | Kernel and per-process PML4s, HHDM/image maps, root walk/map/protect/unmap, TLB shootdown |
 | `kernel/arch/x86_64/qemu_exit.c` | `isa-debug-exit` protocol |
 | `kernel/mm/pmm.c` | Physical frame allocator, reservations, reclamation |
 | `kernel/mm/heap.c` | Fixed 8 MiB first-fit heap |
 | `kernel/mm/slab.c` | Page-backed slab caches |
+| `kernel/mm/vm.c` | VMAs, mmap/munmap/mprotect, faults, page cache, COW clone, reclaim |
+| `kernel/mm/swap.c` | ATA swap slots, header, bitmap, RAM fallback |
+| `kernel/drivers/ata.c` | ATA PIO primary-master block I/O |
 | `kernel/boot.c` | Limine requests, boot/MP snapshot, accessors, report |
 | `kernel/acpi.c` | RSDP/RSDT/XSDT/FADT/MADT/HPET discovery |
 | `kernel/irq.c` | External IRQ registry, dispatch, stats, LAPIC EOI |
@@ -934,7 +1103,7 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/sched.c` | Per-CPU run queues, threads, context switch, preemption |
 | `kernel/module.c` | Limine module snapshot into a static 2 MiB arena |
 | `kernel/elf.c` | ELF64 validation and segment description |
-| `kernel/user.c` | User mappings, stack, checked copies, init lifecycle |
+| `kernel/user.c` | Processes, address spaces, ELF loading, fork/waitpid, descriptors, checked copies |
 | `kernel/syscall.c` | Syscall table, handlers, MSR setup, statistics |
 | `kernel/debug/console.c` | Serial-first, spinlock-serialized console multiplexer |
 | `kernel/debug/log.c` | Log-level prefixing |
@@ -945,14 +1114,15 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/lib/string.c` | Freestanding memory/string routines |
 | `kernel/lib/printf.c` | Formatter |
 | `kernel/tests/ktest.c` | Test registration, reporting, exit |
-| `kernel/tests/selftests.c` | M0/M1/M2/M3/M4/M5 test order and panic injection hook |
+| `kernel/tests/selftests.c` | M0–M6 test order and panic injection hook |
 | `kernel/tests/m0_tests.c` | Thirteen M0 boot/library tests |
 | `kernel/tests/m1_tests.c` | Fifteen M1 CPU/exception/diagnostic tests |
 | `kernel/tests/m2_tests.c` | Nineteen PMM/paging/heap/slab tests |
 | `kernel/tests/m3_tests.c` | Ten ACPI/APIC/IRQ/timer tests |
 | `kernel/tests/m4_tests.c` | Ten SMP/IPI/scheduler tests |
 | `kernel/tests/m5_tests.c` | Five ELF/syscall/ring-3 tests |
-| `kernel/main.c` | Boot orchestration and M5 ordering |
+| `kernel/tests/m6_tests.c` | Ten VM/VMA/fault/page-cache/COW/reclaim/swap/ring-3 tests |
+| `kernel/main.c` | Boot orchestration and M6 ordering |
 | `kernel/linker.lds` | High-half layout, program headers, `.ksymtab` reservation |
 | `tools/gen-symbols.py` | Two-pass runtime symbol table generator |
 | `include/` | Kernel headers and freestanding C headers |
@@ -961,12 +1131,13 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `user/entry.asm` | User `_start`, argc/argv handoff |
 | `user/start.c` | Calls `user_main` and exits through the ABI |
 | `user/init.c` | Ring-3 init checks, writable marker, syscall stress |
+| `user/m6test.c` | Ring-3 mmap/demand/file/COW/fork checks |
 | `user/include/userlib.h` | Inline user-side syscall wrappers |
 | `user/user.lds` | User image at `0x400000` with RX/RW segments |
 | `third_party/limine/limine.h` | Pinned 0BSD Limine protocol header |
 | `third_party/fonts/font8x8_basic.h` | Pinned public-domain 8×8 font |
 
-## Ownership boundary after M5
+## Ownership boundary after M6
 
 The kernel owns:
 
@@ -983,13 +1154,18 @@ The kernel owns:
 - the MP CPU snapshot, per-CPU state via `%gs:0`, AP startup handoff, TLB
   shootdown, and cross-CPU call slots;
 - the scheduler's 32-thread table, per-CPU run queues, idle and boot contexts,
-  static worker stacks, and scheduling statistics;
+  static worker stacks, per-thread process/CR3 state, and scheduling
+  statistics;
 - the static 2 MiB module arena and its kernel-owned copies of the Limine
-  modules, including `/boot/init.elf`;
-- the ELF loader, user page mappings and fixed 16 KiB stack, checked user-copy
-  helpers, syscall MSRs and table, and the single init process lifecycle;
-- the kernel-owned PML4 and all page tables built for the HHDM, kernel image,
-  heap, MMIO window, and user mappings;
+  modules, including `/boot/init.elf` and `/boot/m6test.elf`;
+- the 16-entry process table, per-process PML4s and user page-table
+  hierarchies, VMA arrays, descriptor tables, COW/fork state, and
+  `waitpid` lifecycle;
+- the ELF loader, eagerly loaded image pages, demand-paged stack, checked
+  user-copy helpers, syscall MSRs and 14-call table;
+- the VM page cache, managed-page descriptors, clock reclaim, reverse lookup,
+  and swap slots;
+- the ATA PIO driver and the selected swap backend;
 - the physical frame allocator over Limine's memory map, including the
   kernel image, frame 0, ACPI, framebuffer, and non-usable reservations;
 - the 8 MiB heap and its slab caches;
@@ -1004,13 +1180,13 @@ per-CPU state. ACPI tables, the LAPIC, the I/O APIC, and the HPET are accessed
 through the HHDM or the fixed MMIO window; the bootloader stack is abandoned
 and its reclaimable pages are returned to the PMM.
 
-The kernel runs in ring 0 and supports one CPL3 process on the BSP. Every I/O
-APIC redirection and the legacy PIC remain masked, so device interrupts are
-not delivered; the per-CPU LAPIC timers and IPIs are the only enabled sources.
-There is one page-table hierarchy shared by the kernel and the init process;
-per-process address spaces, KPTI, demand paging, COW, file-backed mappings,
-swap, and page-table-frame reclamation are later work. The heap, PMM, and slab
-allocators are not concurrency-safe, and no interrupt handler allocates. The
+The kernel runs in ring 0 and supports multiple CPL3 processes on the BSP, each
+with its own PML4 and VMAs. Every I/O APIC redirection and the legacy PIC
+remain masked, so device interrupts are not delivered; the per-CPU LAPIC timers
+and IPIs are the only enabled sources. `exec`, signals, multi-threaded
+processes, KPTI, SMP user execution, filesystems, and persistent storage are
+later work. The heap, PMM, and slab allocators are not concurrency-safe, and no
+interrupt handler allocates; the VM layer has its own IRQ-safe lock. The
 scheduler has no load balancing, migration, priorities, or sleep queues, and a
 maximum of 32 pinned threads. The static CPU limit is eight (four tested).
-Stage 4, not Stage 3, is the next milestone.
+Stage 5, not Stage 4, is the next milestone.

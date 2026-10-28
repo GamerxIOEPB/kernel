@@ -18,6 +18,7 @@
 #include <kernel/sched.h>
 #include <kernel/string.h>
 #include <kernel/user.h>
+#include <kernel/vm.h>
 
 struct exception_probe {
     bool armed;
@@ -293,14 +294,27 @@ void exception_dispatch(struct exception_frame *frame)
     }
 
     /*
-     * A fault raised while CPL3 was active belongs to the user process. It
-     * must terminate that process rather than panic the kernel. The handler
-     * never returns: it marks the process failed and schedules away. This
-     * check runs before exception_depth is incremented because the abandoned
-     * frame never returns to decrement it; a nonzero depth would turn the
-     * next timer interrupt on this CPU into a false nested-exception panic.
+     * A fault raised while CPL3 was active belongs to the user process. A
+     * page fault is first offered to the VM layer, which can resolve demand,
+     * COW, file-backed, and swap faults and return to the faulting
+     * instruction. Anything else terminates that process rather than
+     * panicking the kernel. This check runs before exception_depth is
+     * incremented because the abandoned frame never returns to decrement it;
+     * a nonzero depth would turn the next timer interrupt on this CPU into a
+     * false nested-exception panic.
      */
     if ((frame->cs & 3u) != 0) {
+        if (frame->vector == EXC_PAGE_FAULT) {
+            struct page_fault_error fault;
+            struct user_process *process = user_current_process();
+
+            if (page_fault_decode(frame->error_code, &fault) &&
+                process != NULL && !fault.reserved &&
+                vm_handle_fault(process, cpu_read_cr2(), fault.write,
+                                fault.instruction)) {
+                return;
+            }
+        }
         user_terminate_from_exception(&normalized);
     }
 

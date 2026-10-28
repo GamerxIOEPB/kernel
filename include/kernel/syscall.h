@@ -43,6 +43,16 @@ struct syscall_stats {
     uint64_t getpid;
     uint64_t yields;
     uint64_t gettid;
+    uint64_t mmaps;
+    uint64_t munmaps;
+    uint64_t mprotects;
+    uint64_t forks;
+    uint64_t waits;
+    uint64_t memfds;
+    uint64_t reads;
+    uint64_t seeks;
+    uint64_t closes;
+    uint64_t file_writes;
     uint64_t unknown;
 };
 

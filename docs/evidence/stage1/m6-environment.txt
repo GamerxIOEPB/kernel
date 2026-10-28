@@ -1,0 +1,233 @@
+Stage 4 M6 verification environment
+Captured: 2026-10-28 (Asia/Kolkata); evidence builds stamped 2026-10-28 UTC
+Working tree: /home/abhinav/Projects/kernel
+Parent commit at capture: 6322548 (M5)
+M6 source state at capture: uncommitted working tree; this record describes the
+captured build timestamps and hashes, not a commit hash.
+
+M6 adds per-process page tables, VMAs, demand/file-backed paging, COW fork,
+reclaim, and swap. The userland remains separate: user/ builds init.elf and
+m6test.elf against uapi/syscall.h, both are installed as Limine modules, and no
+user object or user symbol is linked into kernel.elf.
+
+Host
+  uname:        Linux archlinux 7.2.11-arch1-1 #1 SMP PREEMPT_DYNAMIC
+                Fri, 16 Oct 2026 00:28:58 +0000 x86_64 GNU/Linux
+  CPU:          Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+  Topology:     2 cores, 2 threads per core, 4 logical CPUs, VT-x enabled
+  /dev/kvm:     character device 10,232, readable/writable
+
+Toolchain
+  gcc:          gcc (GCC) 16.2.1 20260810
+  ld:           GNU ld (GNU Binutils) 2.47
+  nasm:         NASM version 3.02 compiled on Jun 30 2026
+  qemu:         QEMU emulator version 11.1.2
+  xorriso:      xorriso 1.5.8.pl02
+  limine:       Limine 12.9.6
+  ffmpeg:       ffmpeg version n9.0.2
+
+Host build assets
+  /usr/share/limine:
+                BOOTX64.EFI              385024 bytes
+                sha256 e486ae7abd7d5b88f98f43cfd6e8f9057ff975ecd667dfb33f1581de36e00982
+                limine-bios.sys          339788 bytes
+                sha256 1028c759053597ae299bf05197570ad97f7869f1b6e9fbc17893d3395016d168
+                limine-bios-cd.bin        26624 bytes
+                sha256 691be8c7763577facb8447812556ac72a813ebbfde9d40c616641e4f3896c2c4
+                limine-uefi-cd.bin      3145728 bytes
+                sha256 ea7e8139540ac2ce11f421fd6b282d1f6ccc4723d598b0e62da871c24af91924
+  OVMF:         /usr/share/edk2/x64/OVMF.4m.fd
+                4194304 bytes
+                sha256 2a489a243844bc210f46c6d2093766830a97763ee1456ef83f8b3ae033f41f4c
+
+  These are host-installed build assets, not vendored files. M5 recorded
+  Limine 12.9.4 and different host-asset hashes; M6 used the current host
+  installation. The kernel protocol request remains base revision 6.
+
+Vendored third-party pins
+  third_party/limine/limine.h
+  source:       https://github.com/Limine-Bootloader/limine-protocol
+  commit:       3a0526b700e356f0eac1b71a77697b3fd1c707a3
+  file:         include/limine.h
+  sha256:       0aadf2633c85d8cb145344c968add158aeb1deb68af567d55ba8431c492b6d4c
+  license:      0BSD (SPDX header preserved)
+  requested base revision: 6
+
+  third_party/fonts/font8x8_basic.h
+  source:       https://github.com/dhepper/font8x8
+  commit:       8e279d2d864e79128e96188a6b9526cfa3fbfef9
+  file:         font8x8_basic.h
+  sha256:       49d8df366296b203ca3211bc0672cf2a762135bf12710735b6292756b19dffd5
+  license:      Public Domain
+  author:       Daniel Hepper, based on Marcel Sondaar / IBM public-domain VGA
+                fonts
+
+Recorded builds and artifacts
+
+  Self-test build: m6-dev (2026-10-28T10:37:35Z)
+    kernel.elf  build/selftest/kernel.elf   9061312 bytes on disk
+                sha256 445db4ecc6b9144d86451f056c848251e987f93aaa96fc6e12ba83ba05c3284e
+                text 215828, data 133000, bss 7909376, total 8258204 bytes
+                entry point 0xffffffff80026c10
+    kernel.iso  build/selftest/kernel.iso   13449216 bytes
+                sha256 0b531f8a55eb4e1db7e9f2025df57c70e8cb8a0f894f47f74e7fb071610531a8
+    init.elf    build/selftest/user/init.elf 20016 bytes
+                sha256 c02f197d4348a8aecbdfcae6c8e5281f42e0ade75257c3ee9ce8475c15359900
+                text 624, data 8, bss 0, entry 0x400000, 2 PT_LOAD
+    m6test.elf  build/selftest/user/m6test.elf 40216 bytes
+                sha256 3eb98cd1b88794b492bf424555e14aa23ceb35b255a8d2ca076a6e1e92659122
+                text 3233, data 8, bss 8192, entry 0x400000, 2 PT_LOAD
+    runtime symbols: 1913
+    undefined symbols: none
+    user symbols in kernel.elf: none
+    runtime relocations: none
+    4 PT_LOAD segments
+
+  Panic-test build: m6-dev (2026-10-28T10:44:11Z)
+    kernel.elf  build/panic-test/kernel.elf 9061464 bytes on disk
+                sha256 253346004fdf5d3d4264c67d815e54cdbbbc5251741dc1cb89d663d5d6150a2e
+                text 215924, data 133000, bss 7909376, total 8258300 bytes
+                entry point 0xffffffff80026c30
+    kernel.iso  build/panic-test/kernel.iso 13449216 bytes
+                sha256 6f2a2ffcd56b5fac9ff7ab2a56c5dc3a69cc799154c92b740a73d169e18c541e
+    runtime symbols: 1913
+
+  Release/idle build: m6-dev (2026-10-28T10:44:26Z)
+    kernel.elf  build/release/kernel.elf   8738784 bytes on disk
+                sha256 2c276d05feb893ee7408198a6f7aee7af0741d74f533a606c4901644b92def1a
+                text 115028, data 132992, bss 7909376, total 8157396 bytes
+                entry point 0xffffffff80016b60
+    kernel.iso  build/release/kernel.iso   13125632 bytes
+                sha256 12f47c6db178e1471638418c97f981d2a1e757a04797005a1eac53efc54c1dae
+    runtime symbols: 1661
+
+  All three kernel ELFs:
+    undefined symbols: none
+    runtime relocations: none
+    4 PT_LOAD segments
+
+ELF layout (recorded self-test ELF)
+  4 PT_LOAD segments:
+    RW  off 0x001000 vaddr 0xffffffff80000000 filesz 0x000370 memsz 0x000370
+    RX  off 0x002000 vaddr 0xffffffff80001000 filesz 0x026834 memsz 0x026834
+    R   off 0x029000 vaddr 0xffffffff80028000 filesz 0x00e2e0 memsz 0x00e2e0
+    RW  off 0x038000 vaddr 0xffffffff80037000 filesz 0x7ac000 memsz 0x7ac000
+
+  Sections:
+    .limine_requests  vaddr 0xffffffff80000000 offset 0x001000 size 0x000370 WA
+    .text             vaddr 0xffffffff80001000 offset 0x002000 size 0x026834 AX
+    .rodata           vaddr 0xffffffff80028000 offset 0x029000 size 0x00e2e0 A
+    .data             vaddr 0xffffffff80037000 offset 0x038000 size 0x000418 WA
+    .bss              vaddr 0xffffffff80038000 offset 0x038418 size 0x78b000 WA NOBITS
+    .ksymtab          vaddr 0xffffffff807c3000 offset 0x7c4000 size 0x020000 WA
+    __kernel_end      0xffffffff807e3000
+
+  Key symbols:
+    __kernel_start        0xffffffff80000000
+    kmain                 0xffffffff8000a8a0
+    _start                0xffffffff80026c10
+    kernel_stack_guard    0xffffffff807b2000
+    kernel_stack_bottom   0xffffffff807b3000
+    kernel_stack_top      0xffffffff807c3000
+    __kernel_end          0xffffffff807e3000
+
+Memory and timer diagnostics (self-test matrix)
+
+  Configuration | Initial free | Released | Final free | Allocated | Timer Hz
+  BIOS/TCG      |      126373 |     2534 |     126837 |      2070 | 62636827
+  UEFI/TCG      |      114984 |    12440 |     125354 |      2070 | 62648868
+  BIOS/KVM      |      126373 |     2534 |     126837 |      2070 | 62537918
+  UEFI/KVM      |      114984 |    12439 |     125354 |      2070 | 62535792
+
+  All four logs report smp: detected=4 online=4 and
+  sched: scheduler active on 4 CPUs. UEFI logs prefix Limine output with ANSI
+  positioning escapes; the build marker and test summary are still present.
+
+M6 boot diagnostics (self-test)
+  module: copied=2 capacity=8 arena=60240/2097152 bytes
+  module: [0] path="/boot/init.elf" size=20016
+  module: [1] path="/boot/m6test.elf" size=40216
+  syscall: ABI=1..14 count=14 entry=0xffffffff80027710
+  swap: device=ata slots=4095 page_size=4096
+  vm: vmas=64 managed_pages=8192
+  user: pid=1 ... exited status=0
+  user: pid=2 ... m6test ...
+  m6test: all ring 3 VM checks passed
+  m6: ring-3 program pid=2 forks=2 mmaps=6 memfds=2
+  [TEST] summary: 82 passed, 0 failed
+  [TEST] exit: PASS
+
+Evidence files and SHA-256
+
+  9cb601172afa864b8e5c0321671f51077ca42cccaaa96b9e3a4e65513df2ee5c  m6-bios-tcg.log
+  4c3299b9de0b0dc1cf84c4eccec2b62725e757e2aa2f9bfc03790747e207e179  m6-uefi-tcg.log
+  8b852d240fda6e70fb11a021baf72f75edaa7cbb3bc1ced68e72f160aab32948  m6-bios-kvm.log
+  6301e3f73e10b1e6bea150c9ebe065b35e14b638e84f8cd18f683da881f08b0f  m6-uefi-kvm.log
+  edeafe40be05823b3f2f47224818fda8f5d402f2ad00c3b3b6e49950a4762316  m6-panic-bios-tcg.log
+  ee8289a5153665a917f6fb0ce373c7e62c8b2d6e75be5dce0985779e76563444  m6-release-idle.log
+  da94a9e87c83abb565275934b14b77d9390ffd106c9fbee2a222e6d6bb3b326c  m6-framebuffer.png
+  66980b989494e11150fef713b509ff16a6f8cb34a7b171645583e6aa74aaf141  m6-framebuffer-serial.log
+
+  m6-framebuffer.png is 1280x800, 8-bit/color RGB, non-interlaced, 39689 bytes.
+  m6-framebuffer-serial.log and m6-release-idle.log are separate captures from
+  the same release build; they are both 10355 bytes but are not identical.
+
+Capture procedures
+
+  Self-test matrix (one frozen build, no make between boots):
+    make -j"$(nproc)" iso
+    tools/test-qemu.sh bios tcg normal
+    tools/test-qemu.sh uefi tcg normal
+    tools/test-qemu.sh bios kvm normal
+    tools/test-qemu.sh uefi kvm normal
+
+  The harness creates a fresh 16 MiB raw swap image per run and attaches it as
+  an ATA primary-master disk on QEMU q35:
+    -device piix3-ide,id=ide
+    -drive id=swap,if=none,format=raw,file=<swap image>
+    -device ide-hd,drive=swap,bus=ide.0,unit=0
+
+  The swap header occupies LBA 0..7. Slots start at LBA 8 and each slot is
+  eight 512-byte sectors (4096 bytes). A 16 MiB image yields 4095 slots. If no
+  ATA disk is present, swap_init() falls back to a 256-page static RAM backend.
+
+  Deliberate panic:
+    make PANIC_TEST=1 -j"$(nproc)" iso
+    BUILD_DIR=build/panic-test ISO=build/panic-test/kernel.iso \
+        tools/test-qemu.sh bios tcg panic
+
+  Release/idle:
+    make SELFTEST=0 -j"$(nproc)" iso
+    qemu-system-x86_64 -accel tcg,thread=single -cpu max -M q35 -m 512M \
+        -smp 4 -display none -monitor none \
+        -serial file:<release log> -no-reboot \
+        -device isa-debug-exit,iobase=0x501,iosize=4 \
+        -device piix3-ide,id=ide \
+        -drive id=swap,if=none,format=raw,file=<swap image> \
+        -device ide-hd,drive=swap,bus=ide.0,unit=0 \
+        -cdrom build/release/kernel.iso -boot order=d -net none
+
+  The release run is intentionally killed after 90 seconds; exit 124 is the
+  expected result after the M6 idle banner.
+
+  Framebuffer screenshot:
+    Start the release ISO with -qmp unix:<socket>,server=on,wait=off, wait for
+    "M6 boot complete" in the serial log, then issue QMP
+    {"execute":"qmp_capabilities"} followed by
+    {"execute":"screendump","arguments":{"filename":"<ppm>"}}. Convert the PPM
+    to PNG with ffmpeg.
+
+Environment flake
+
+  UEFI/KVM can stall inside Limine before kernel entry. In this capture the
+  first two UEFI/KVM attempts printed only OVMF/Limine text and timed out; the
+  third attempt passed 82/82. The recorded m6-uefi-kvm.log is the successful
+  third attempt. BIOS/TCG, UEFI/TCG, and BIOS/KVM passed on their first
+  attempts. This is an environment/bootloader flake, not a kernel test failure;
+  the harness retries before treating the run as a failure.
+
+Historical evidence
+
+  M0-M5 evidence files are unchanged. M6 evidence uses the m6- prefix. The
+  earlier M5 matrix (72/72), M4 matrix (67/67), M3 (57/57), M2 (47/47), M1
+  (28/28), and M0 (13/13) remain valid historical records.

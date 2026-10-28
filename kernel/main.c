@@ -21,16 +21,18 @@
 #include <kernel/sched.h>
 #include <kernel/serial.h>
 #include <kernel/smp.h>
+#include <kernel/swap.h>
 #include <kernel/symbols.h>
 #include <kernel/tests.h>
 #include <kernel/timer.h>
 #include <kernel/user.h>
+#include <kernel/vm.h>
 
 void kmain(void)
 {
     serial_init();
 
-    pr_info("kernel: M5 build %s (%s)", kernel_build_id(), kernel_build_date());
+    pr_info("kernel: M6 build %s (%s)", kernel_build_id(), kernel_build_date());
     pr_info("kernel: entered on the bootstrap processor");
 
     /*
@@ -93,6 +95,17 @@ void kmain(void)
 
     heap_init();
     heap_report();
+
+    /*
+     * The VM layer owns process address spaces, VMAs, the page cache, and
+     * reclaim. Swap is initialized before any user process can fault so the
+     * first pressure event has a backing device (or the RAM fallback when no
+     * ATA disk is attached).
+     */
+    vm_init();
+    vm_report();
+    swap_init();
+    swap_report();
 
     /*
      * Limine's module contents are bootloader-owned. Copy every module into
@@ -181,7 +194,7 @@ void kmain(void)
     interrupts_enable();
 
     /*
-     * Release builds launch the same separate init module used by the M5
+     * Release builds launch the same separate init module used by the M5/M6
      * tests. The init process is one pinned ring-3 thread on the BSP; the
      * boot thread waits for it, reports the exit status, then idles.
      */
@@ -198,7 +211,7 @@ void kmain(void)
             kpanic("ring-3 init exited with status %d", status);
         }
     }
-    pr_info("kernel: M5 boot complete; ring-3 init exited status=0; SMP scheduler active on %u CPUs, idling",
+    pr_info("kernel: M6 boot complete; ring-3 init exited status=0; VM/swap active; SMP scheduler active on %u CPUs, idling",
             (unsigned int)percpu_online_count());
     sched_enter_idle();
 #endif

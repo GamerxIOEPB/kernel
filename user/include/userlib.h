@@ -43,6 +43,63 @@ static inline long user_yield(void)
     return user_syscall6(UAPI_SYS_YIELD, 0, 0, 0, 0, 0, 0);
 }
 
+static inline void *user_mmap(void *address, size_t length, int prot,
+                              int flags, int fd, long offset)
+{
+    long result = user_syscall6(UAPI_SYS_MMAP, (long)(uintptr_t)address,
+                                (long)length, prot, flags, fd, offset);
+
+    if (result < 0) {
+        return UAPI_MAP_FAILED;
+    }
+    return (void *)(uintptr_t)result;
+}
+
+static inline long user_munmap(void *address, size_t length)
+{
+    return user_syscall6(UAPI_SYS_MUNMAP, (long)(uintptr_t)address,
+                         (long)length, 0, 0, 0, 0);
+}
+
+static inline long user_mprotect(void *address, size_t length, int prot)
+{
+    return user_syscall6(UAPI_SYS_MPROTECT, (long)(uintptr_t)address,
+                         (long)length, prot, 0, 0, 0);
+}
+
+static inline long user_fork(void)
+{
+    return user_syscall6(UAPI_SYS_FORK, 0, 0, 0, 0, 0, 0);
+}
+
+static inline long user_waitpid(long pid, int *status, int options)
+{
+    return user_syscall6(UAPI_SYS_WAITPID, pid, (long)(uintptr_t)status,
+                         options, 0, 0, 0);
+}
+
+static inline long user_memfd_create(const char *name, size_t size)
+{
+    return user_syscall6(UAPI_SYS_MEMFD_CREATE, (long)(uintptr_t)name,
+                         (long)size, 0, 0, 0, 0);
+}
+
+static inline long user_read(int fd, void *buffer, size_t length)
+{
+    return user_syscall6(UAPI_SYS_READ, fd, (long)(uintptr_t)buffer,
+                         (long)length, 0, 0, 0);
+}
+
+static inline long user_lseek(int fd, long offset, int whence)
+{
+    return user_syscall6(UAPI_SYS_LSEEK, fd, offset, whence, 0, 0, 0);
+}
+
+static inline long user_close(int fd)
+{
+    return user_syscall6(UAPI_SYS_CLOSE, fd, 0, 0, 0, 0, 0);
+}
+
 __attribute__((noreturn)) static inline void user_exit(int status)
 {
     (void)user_syscall6(UAPI_SYS_EXIT, status, 0, 0, 0, 0, 0);

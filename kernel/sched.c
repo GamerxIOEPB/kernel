@@ -33,6 +33,8 @@ struct thread {
     char name[SCHED_NAME_SIZE];
     void (*entry)(void *);
     void *argument;
+    void *process;
+    uint64_t cr3;
     uint64_t rsp;
     uint64_t stack_guard;
     uint64_t stack_bottom;
@@ -165,6 +167,8 @@ static void sched_setup_thread(struct thread *thread, uint32_t id,
     strlcpy(thread->name, name, sizeof(thread->name));
     thread->entry = is_idle ? sched_idle_entry : NULL;
     thread->argument = NULL;
+    thread->process = NULL;
+    thread->cr3 = 0;
     thread->stack_bottom = stack_bottom;
     thread->stack_top = stack_top;
     thread->stack_guard = stack_guard;
@@ -562,6 +566,22 @@ static void sched_schedule(bool preempted)
     spinlock_unlock(&sched_lock);
 
     /*
+     * Every thread runs on a kernel stack that is mapped by the kernel half of
+     * every address space. Install the next thread's privilege-transition
+     * stack and address space before publishing its stack pointer to
+     * context_switch(). Interrupts are still disabled, so no ring-3 entry can
+     * observe a stale TSS.rsp0 or CR3.
+     */
+    struct percpu *current_cpu = percpu_current();
+    uint64_t next_cr3 = next->cr3 != 0 ? next->cr3 : paging_pml4_physical();
+
+    current_cpu->tss.rsp0 = next->stack_top;
+    current_cpu->syscall_stack_top = next->stack_top;
+    if (cpu_read_cr3() != next_cr3) {
+        cpu_write_cr3(next_cr3);
+    }
+
+    /*
      * Interrupts stay disabled through the switch. They are restored from the
      * resuming thread's own saved RFLAGS when its sched_schedule() frame
      * returns, so this thread's flag state cannot leak into another thread.
@@ -575,8 +595,9 @@ static void sched_schedule(bool preempted)
     }
 }
 
-int sched_create(const char *name, void (*entry)(void *), void *argument,
-                 uint32_t cpu_index)
+static int sched_create_internal(const char *name, void (*entry)(void *),
+                                 void *argument, uint32_t cpu_index,
+                                 void *process, uint64_t cr3)
 {
     struct sched_cpu_state *cpu_state;
     struct thread *thread;
@@ -608,6 +629,8 @@ int sched_create(const char *name, void (*entry)(void *), void *argument,
                        (uint64_t)(uintptr_t)thread_stacks[id].guard);
     thread->entry = entry;
     thread->argument = argument;
+    thread->process = process;
+    thread->cr3 = cr3;
     thread->state = THREAD_READY;
 
     cpu_state = &cpu_states[cpu_index];
@@ -631,6 +654,40 @@ int sched_create(const char *name, void (*entry)(void *), void *argument,
     }
 
     return id;
+}
+
+int sched_create(const char *name, void (*entry)(void *), void *argument,
+                 uint32_t cpu_index)
+{
+    return sched_create_internal(name, entry, argument, cpu_index, NULL, 0);
+}
+
+int sched_create_user(const char *name, void (*entry)(void *), void *argument,
+                      uint32_t cpu_index, void *process, uint64_t cr3)
+{
+    if (process == NULL || cr3 == 0) {
+        return -1;
+    }
+    return sched_create_internal(name, entry, argument, cpu_index, process,
+                                 cr3);
+}
+
+void sched_release_thread(int id)
+{
+    uint64_t flags;
+
+    if (id < 0 || id >= (int)SCHED_MAX_THREADS || !sched_initialized) {
+        return;
+    }
+
+    flags = spinlock_lock_irqsave(&sched_lock);
+    if (id != cpu_states[percpu_index()].current &&
+        sched_thread_state(&threads[id]) == THREAD_FINISHED) {
+        atomic_store_release(&threads[id].state, THREAD_UNUSED);
+        threads[id].process = NULL;
+        threads[id].cr3 = 0;
+    }
+    spinlock_unlock_irqrestore(&sched_lock, flags);
 }
 
 bool sched_thread_finished(int id)
@@ -836,6 +893,26 @@ int sched_current_thread_id(void)
         return -1;
     }
     return atomic_load_acquire(&cpu_states[cpu].current);
+}
+
+void *sched_current_process(void)
+{
+    uint32_t cpu = percpu_index();
+    uint64_t flags;
+    void *process = NULL;
+    int id;
+
+    if (!sched_initialized || cpu >= sched_cpus) {
+        return NULL;
+    }
+
+    flags = spinlock_lock_irqsave(&sched_lock);
+    id = cpu_states[cpu].current;
+    if (id >= 0) {
+        process = threads[id].process;
+    }
+    spinlock_unlock_irqrestore(&sched_lock, flags);
+    return process;
 }
 
 /*

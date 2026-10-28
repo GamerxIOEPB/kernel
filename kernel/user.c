@@ -20,6 +20,7 @@
 #include <kernel/string.h>
 #include <kernel/syscall.h>
 #include <kernel/user.h>
+#include <kernel/vm.h>
 
 #define USER_INIT_PID 1
 #define USER_IRQ_FLAG (1ull << 9)
@@ -31,12 +32,15 @@ _Static_assert(offsetof(struct percpu, syscall_user_rsp) == 16,
 
 extern void usermode_enter(uint64_t entry, uint64_t stack_pointer)
     KERNEL_NORETURN;
+extern void usermode_resume(const struct syscall_frame *frame)
+    KERNEL_NORETURN;
 
 static struct user_stats statistics;
-static struct user_process *active_process;
 static struct user_process init_process;
+static struct user_process process_pool[VM_MAX_PROCESSES];
 static bool user_initialized;
 static bool init_started;
+static int next_pid = USER_INIT_PID;
 
 static uint64_t user_tsc_frequency(void)
 {
@@ -74,6 +78,38 @@ static void user_restore_interrupts(bool enabled)
     }
 }
 
+static int user_alloc_pid(void)
+{
+    return next_pid++;
+}
+
+static struct user_process *user_process_alloc(void)
+{
+    for (uint32_t i = 0; i < VM_MAX_PROCESSES; i++) {
+        if (!process_pool[i].used) {
+            memset(&process_pool[i], 0, sizeof(process_pool[i]));
+            process_pool[i].used = true;
+            process_pool[i].thread_id = -1;
+            return &process_pool[i];
+        }
+    }
+    return NULL;
+}
+
+static bool user_process_is_pooled(const struct user_process *process)
+{
+    return process >= &process_pool[0] &&
+           process < &process_pool[VM_MAX_PROCESSES];
+}
+
+static void user_process_free(struct user_process *process)
+{
+    if (process == NULL || !user_process_is_pooled(process)) {
+        return;
+    }
+    memset(process, 0, sizeof(*process));
+}
+
 bool user_init(void)
 {
     if (user_initialized) {
@@ -99,62 +135,70 @@ const struct user_stats *user_get_stats(void)
 
 struct user_process *user_current_process(void)
 {
-    return active_process;
+    return (struct user_process *)sched_current_process();
 }
 
-static bool user_track_page(struct user_process *process,
-                            uint64_t virtual_address,
-                            uint64_t physical_address)
+int user_fd_alloc(struct user_process *process, struct vm_file *file)
 {
-    if (process->page_count >= USER_PROCESS_MAX_PAGES) {
-        pr_error("user: page list overflow at 0x%llx",
-                 (unsigned long long)virtual_address);
-        return false;
+    if (process == NULL || file == NULL) {
+        return -UAPI_EINVAL;
     }
-
-    process->pages[process->page_count].virtual_address = virtual_address;
-    process->pages[process->page_count].physical_address = physical_address;
-    process->page_count++;
-    return true;
+    for (int fd = 3; fd < (int)USER_MAX_FDS; fd++) {
+        if (!process->fds[fd].used) {
+            process->fds[fd].used = true;
+            process->fds[fd].file = file;
+            process->fds[fd].offset = 0;
+            return fd;
+        }
+    }
+    return -UAPI_EMFILE;
 }
 
-static bool user_map_page(struct user_process *process,
-                          uint64_t virtual_address, uint64_t flags)
+struct user_fd *user_fd_get(struct user_process *process, int fd)
 {
-    uint64_t physical = pmm_alloc_frame();
-
-    if (physical == 0) {
-        pr_error("user: out of frames mapping 0x%llx",
-                 (unsigned long long)virtual_address);
-        return false;
+    if (process == NULL || fd < 3 || fd >= (int)USER_MAX_FDS ||
+        !process->fds[fd].used) {
+        return NULL;
     }
-
-    memset(paging_phys_to_virt(physical), 0, KERNEL_PAGE_SIZE);
-
-    if (!user_track_page(process, virtual_address, physical)) {
-        pmm_free_frame(physical);
-        return false;
-    }
-
-    if (!paging_map_page(virtual_address, physical, flags)) {
-        process->page_count--;
-        pmm_free_frame(physical);
-        return false;
-    }
-    return true;
+    return &process->fds[fd];
 }
 
-static uint64_t user_segment_page_flags(const struct elf_segment *segment)
+void user_fd_close(struct user_process *process, int fd)
 {
-    uint64_t flags = PAGE_USER;
+    struct user_fd *entry = user_fd_get(process, fd);
+
+    if (entry == NULL) {
+        return;
+    }
+    if (entry->file != NULL) {
+        vm_file_unref(entry->file);
+    }
+    memset(entry, 0, sizeof(*entry));
+}
+
+static void user_close_all_fds(struct user_process *process)
+{
+    if (process == NULL) {
+        return;
+    }
+    for (int fd = 3; fd < (int)USER_MAX_FDS; fd++) {
+        user_fd_close(process, fd);
+    }
+}
+
+static bool user_image_segment_prot(const struct elf_segment *segment,
+                                    uint64_t *prot)
+{
+    uint64_t value = UAPI_PROT_READ;
 
     if (segment->writable) {
-        flags |= PAGE_WRITE;
+        value |= UAPI_PROT_WRITE;
     }
-    if (!segment->executable) {
-        flags |= PAGE_NX;
+    if (segment->executable) {
+        value |= UAPI_PROT_EXEC;
     }
-    return flags;
+    *prot = value;
+    return true;
 }
 
 static bool user_load_segment(struct user_process *process,
@@ -162,18 +206,30 @@ static bool user_load_segment(struct user_process *process,
                               const uint8_t *image)
 {
     uint64_t page_start = mm_align_down(segment->virtual_address,
-                                       ELF_PAGE_SIZE);
+                                       KERNEL_PAGE_SIZE);
     uint64_t page_end = mm_align_up(segment->virtual_address +
-                                    segment->memory_size, ELF_PAGE_SIZE);
-    uint64_t flags = user_segment_page_flags(segment);
+                                    segment->memory_size, KERNEL_PAGE_SIZE);
+    uint64_t segment_file_end = segment->virtual_address +
+                                segment->file_size;
+    uint64_t prot;
 
-    for (uint64_t page = page_start; page < page_end; page += ELF_PAGE_SIZE) {
+    (void)user_image_segment_prot(segment, &prot);
+    if (!vm_area_add(process, page_start, page_end, prot,
+                     UAPI_MAP_PRIVATE, VM_AREA_IMAGE, NULL, 0)) {
+        return false;
+    }
+
+    for (uint64_t page = page_start; page < page_end;
+         page += KERNEL_PAGE_SIZE) {
         uint64_t page_offset = 0;
         uint64_t copy_start;
-        uint64_t segment_file_end = segment->virtual_address +
-                                    segment->file_size;
+        struct paging_query query;
 
-        if (!user_map_page(process, page, flags)) {
+        if (!vm_ensure_page(process, page, segment->writable)) {
+            return false;
+        }
+        if (!paging_query_root(process->root, page, &query) ||
+            !query.present) {
             return false;
         }
 
@@ -186,12 +242,11 @@ static bool user_load_segment(struct user_process *process,
             uint64_t source_offset =
                 segment->offset + (copy_start - segment->virtual_address);
 
-            if (length > ELF_PAGE_SIZE - page_offset) {
-                length = ELF_PAGE_SIZE - page_offset;
+            if (length > KERNEL_PAGE_SIZE - page_offset) {
+                length = KERNEL_PAGE_SIZE - page_offset;
             }
-            memcpy((uint8_t *)paging_phys_to_virt(
-                       process->pages[process->page_count - 1]
-                           .physical_address) + page_offset,
+            memcpy((uint8_t *)paging_phys_to_virt(query.physical) +
+                       page_offset,
                    image + source_offset, (size_t)length);
         }
     }
@@ -200,7 +255,7 @@ static bool user_load_segment(struct user_process *process,
 
 static bool user_build_stack(struct user_process *process, const char *argument0)
 {
-    uint64_t page = USER_STACK_TOP - USER_STACK_SIZE;
+    uint64_t stack_bottom = USER_STACK_TOP - USER_STACK_SIZE;
     uint64_t stack_pointer;
     uint64_t argc = 1;
     uint64_t argv0;
@@ -216,31 +271,30 @@ static bool user_build_stack(struct user_process *process, const char *argument0
         return false;
     }
 
-    for (uint32_t i = 0; i < USER_STACK_PAGES; i++) {
-        if (!user_map_page(process, page + (uint64_t)i * ELF_PAGE_SIZE,
-                           PAGE_USER | PAGE_WRITE | PAGE_NX)) {
-            return false;
-        }
+    if (!vm_area_add(process, stack_bottom, USER_STACK_TOP,
+                     UAPI_PROT_READ | UAPI_PROT_WRITE, UAPI_MAP_PRIVATE,
+                     VM_AREA_STACK, NULL, 0)) {
+        return false;
     }
 
     stack_pointer = USER_STACK_TOP - (length + 1u);
-    if (!copy_to_user((void *)(uintptr_t)stack_pointer, argument0,
-                      length + 1u)) {
+    if (!vm_copy_to_process(process, stack_pointer, argument0,
+                            length + 1u)) {
         return false;
     }
     argv0 = stack_pointer;
 
     stack_pointer = (stack_pointer - 24u) & ~0xFull;
-    if (!copy_to_user((void *)(uintptr_t)stack_pointer, &argc, sizeof(argc)) ||
-        !copy_to_user((void *)(uintptr_t)(stack_pointer + 8), &argv0,
-                      sizeof(argv0)) ||
-        !copy_to_user((void *)(uintptr_t)(stack_pointer + 16),
-                      &null_argument, sizeof(null_argument))) {
+    if (!vm_copy_to_process(process, stack_pointer, &argc, sizeof(argc)) ||
+        !vm_copy_to_process(process, stack_pointer + 8, &argv0,
+                            sizeof(argv0)) ||
+        !vm_copy_to_process(process, stack_pointer + 16, &null_argument,
+                            sizeof(null_argument))) {
         return false;
     }
 
     process->initial_rsp = stack_pointer;
-    process->stack_bottom = USER_STACK_TOP - USER_STACK_SIZE;
+    process->stack_bottom = stack_bottom;
     return true;
 }
 
@@ -260,11 +314,33 @@ bool user_process_load(struct user_process *process, const void *elf,
     }
 
     memset(process, 0, sizeof(*process));
-    process->pid = USER_INIT_PID;
     process->thread_id = -1;
+    process->used = true;
+    process->root = paging_create_address_space();
+    if (process->root == 0) {
+        if (error != NULL) {
+            *error = "failed to create a process address space";
+        }
+        return false;
+    }
+    if (!vm_register_process(process)) {
+        if (error != NULL) {
+            *error = "process table is full";
+        }
+        paging_destroy_address_space(process->root);
+        process->root = 0;
+        return false;
+    }
+
+    /*
+     * Mark the process loaded before populating image pages: vm_ensure_page()
+     * resolves through the normal fault path, which refuses to service a
+     * process that is not yet loaded.
+     */
+    process->loaded = true;
 
     if (!elf_validate(elf, size, &image, error)) {
-        return false;
+        goto fail;
     }
 
     if (image.entry < USER_IMAGE_BASE ||
@@ -311,10 +387,13 @@ fail:
     return false;
 }
 
-bool user_process_load_module(struct user_process *process, const char **error)
+bool user_process_load_module_index(struct user_process *process,
+                                    uint32_t module_index,
+                                    const char *argument0,
+                                    const char **error)
 {
-    const struct kernel_module *module = module_get(0);
-    const char *argument0;
+    const struct kernel_module *module = module_get(module_index);
+    const char *argument;
 
     if (module == NULL) {
         if (error != NULL) {
@@ -323,12 +402,21 @@ bool user_process_load_module(struct user_process *process, const char **error)
         return false;
     }
 
-    argument0 = module->path[0] != '\0' ? module->path : "/init";
-    return user_process_load(process, module->data, module->size, argument0,
+    if (argument0 != NULL) {
+        argument = argument0;
+    } else {
+        argument = module->path[0] != '\0' ? module->path : "/init";
+    }
+    return user_process_load(process, module->data, module->size, argument,
                              error);
 }
 
-static KERNEL_NORETURN void user_enter(struct user_process *process)
+bool user_process_load_module(struct user_process *process, const char **error)
+{
+    return user_process_load_module_index(process, 0, NULL, error);
+}
+
+static void user_prepare_ring3(struct user_process *process)
 {
     struct percpu *cpu = percpu_current();
     uint64_t stack_top = sched_current_stack_top();
@@ -345,6 +433,12 @@ static KERNEL_NORETURN void user_enter(struct user_process *process)
     cpu->syscall_stack_top = stack_top;
     cpu->syscall_user_rsp = 0;
     cpu->tss.rsp0 = stack_top;
+    paging_activate_address_space(process->root);
+}
+
+static KERNEL_NORETURN void user_enter(struct user_process *process)
+{
+    user_prepare_ring3(process);
     statistics.entered++;
 
     pr_info("user: entering pid=%d tid=%d entry=0x%llx rsp=0x%llx",
@@ -358,12 +452,25 @@ static void user_thread_entry(void *argument)
 {
     struct user_process *process = argument;
 
-    active_process = process;
     if (process == NULL || !process->loaded) {
         kpanic("user: thread entered without a loaded process");
     }
-
     user_enter(process);
+}
+
+static void user_fork_thread_entry(void *argument)
+{
+    struct user_process *process = argument;
+
+    if (process == NULL || !process->loaded) {
+        kpanic("user: fork thread entered without a loaded process");
+    }
+    user_prepare_ring3(process);
+    statistics.entered++;
+    pr_info("user: resuming pid=%d tid=%d entry=0x%llx rsp=0x%llx",
+            process->pid, process->tid, (unsigned long long)process->entry,
+            (unsigned long long)process->initial_rsp);
+    usermode_resume(&process->fork_frame);
 }
 
 bool user_process_start(struct user_process *process)
@@ -371,13 +478,18 @@ bool user_process_start(struct user_process *process)
     int thread_id;
     uint32_t bsp;
 
-    if (process == NULL || !process->loaded || process->started) {
+    if (process == NULL || !process->loaded || process->started ||
+        process->root == 0) {
         return false;
     }
 
+    if (process->pid == 0) {
+        process->pid = user_alloc_pid();
+    }
     bsp = percpu_bsp()->index;
     process->started = true;
-    thread_id = sched_create("user-init", user_thread_entry, process, bsp);
+    thread_id = sched_create_user("user-proc", user_thread_entry, process, bsp,
+                                  process, process->root);
     if (thread_id < 0) {
         process->started = false;
         pr_error("user: no scheduler slot for pid=%d", process->pid);
@@ -428,31 +540,158 @@ void user_process_destroy(struct user_process *process)
         return;
     }
 
-    for (uint32_t i = 0; i < process->page_count; i++) {
-        struct user_page *page = &process->pages[i];
-        struct paging_query query;
-
-        if (paging_query(page->virtual_address, &query) && query.present) {
-            if (query.physical != page->physical_address) {
-                pr_error("user: page 0x%llx changed owner during teardown",
-                         (unsigned long long)page->virtual_address);
-            }
-            (void)paging_unmap_page(page->virtual_address);
-        }
-        pmm_free_frame(page->physical_address);
+    if (process->thread_id >= 0) {
+        sched_release_thread(process->thread_id);
     }
+    if (process->root != 0) {
+        vm_process_destroy(process);
+        vm_unregister_process(process);
+        paging_destroy_address_space(process->root);
+        process->root = 0;
+    }
+    user_close_all_fds(process);
 
+    process->vma_count = 0;
     process->page_count = 0;
     process->loaded = false;
     process->started = false;
-    if (active_process == process) {
-        active_process = NULL;
+    process->thread_id = -1;
+    process->tid = 0;
+    process->pid = 0;
+    process->parent_pid = 0;
+    process->exit_status = 0;
+    process->used = false;
+    memset(&process->fork_frame, 0, sizeof(process->fork_frame));
+}
+
+long user_fork_current(struct syscall_frame *frame)
+{
+    struct user_process *parent = user_current_process();
+    struct user_process *child;
+    int thread_id;
+
+    if (frame == NULL) {
+        return -UAPI_EINVAL;
+    }
+    if (parent == NULL) {
+        return -UAPI_EPERM;
+    }
+
+    child = user_process_alloc();
+    if (child == NULL) {
+        return -UAPI_EAGAIN;
+    }
+    child->parent_pid = parent->pid;
+    child->root = paging_create_address_space();
+    if (child->root == 0) {
+        user_process_free(child);
+        return -UAPI_ENOMEM;
+    }
+    if (!vm_register_process(child)) {
+        paging_destroy_address_space(child->root);
+        child->root = 0;
+        user_process_free(child);
+        return -UAPI_EAGAIN;
+    }
+
+    for (int fd = 3; fd < (int)USER_MAX_FDS; fd++) {
+        if (parent->fds[fd].used) {
+            vm_file_ref(parent->fds[fd].file);
+            child->fds[fd] = parent->fds[fd];
+        }
+    }
+
+    if (!vm_clone(parent, child)) {
+        user_process_destroy(child);
+        user_process_free(child);
+        return -UAPI_ENOMEM;
+    }
+
+    child->loaded = true;
+    child->entry = parent->entry;
+    child->initial_rsp = parent->initial_rsp;
+    child->stack_bottom = parent->stack_bottom;
+    child->fork_frame = *frame;
+    child->fork_frame.rax = 0;
+    child->pid = user_alloc_pid();
+    child->started = true;
+
+    thread_id = sched_create_user("user-fork", user_fork_thread_entry, child,
+                                  percpu_index(), child, child->root);
+    if (thread_id < 0) {
+        child->started = false;
+        user_process_destroy(child);
+        user_process_free(child);
+        return -UAPI_EAGAIN;
+    }
+
+    child->thread_id = thread_id;
+    child->tid = thread_id + 1;
+    statistics.started++;
+    statistics.forks++;
+    pr_info("user: fork parent=%d child=%d tid=%d", parent->pid, child->pid,
+            child->tid);
+    return child->pid;
+}
+
+long user_waitpid_current(int pid, int *status, int options)
+{
+    struct user_process *parent = user_current_process();
+
+    if (parent == NULL) {
+        return -UAPI_EPERM;
+    }
+    if (options != 0 || (pid != -1 && pid <= 0)) {
+        return -UAPI_EINVAL;
+    }
+    if (status != NULL &&
+        !user_range_valid((uint64_t)(uintptr_t)status, sizeof(*status),
+                          true)) {
+        return -UAPI_EFAULT;
+    }
+
+    for (;;) {
+        struct user_process *child = NULL;
+
+        for (uint32_t i = 0; i < VM_MAX_PROCESSES; i++) {
+            struct user_process *candidate = &process_pool[i];
+
+            if (!candidate->used || !candidate->started ||
+                candidate->parent_pid != parent->pid) {
+                continue;
+            }
+            if (pid != -1 && candidate->pid != pid) {
+                continue;
+            }
+            child = candidate;
+            break;
+        }
+        if (child == NULL) {
+            return -UAPI_ECHILD;
+        }
+
+        if (atomic_load_acquire(&child->completed) &&
+            sched_thread_finished(child->thread_id)) {
+            int child_pid = child->pid;
+            int exit_status = child->exit_status;
+
+            if (status != NULL &&
+                !copy_to_user(status, &exit_status, sizeof(exit_status))) {
+                return -UAPI_EFAULT;
+            }
+            statistics.waits++;
+            statistics.reaps++;
+            user_process_destroy(child);
+            user_process_free(child);
+            return child_pid;
+        }
+        sched_yield();
     }
 }
 
 void user_exit_current(int status)
 {
-    struct user_process *process = active_process;
+    struct user_process *process = user_current_process();
 
     if (process == NULL) {
         kpanic("user: exit syscall without an active process");
@@ -470,7 +709,7 @@ void user_exit_current(int status)
 
 void user_terminate_from_exception(const struct exception_frame *frame)
 {
-    struct user_process *process = active_process;
+    struct user_process *process = user_current_process();
 
     if (frame == NULL) {
         kpanic("user: exception termination without a frame");
@@ -541,76 +780,45 @@ void user_destroy_init(void)
 
 bool user_range_valid(uint64_t address, size_t length, bool write)
 {
-    uint64_t first;
-    uint64_t last;
+    struct user_process *process = user_current_process();
 
     if (length == 0) {
         return true;
     }
-    if (address >= USER_ADDRESS_LIMIT ||
-        (uint64_t)length > USER_ADDRESS_LIMIT - address) {
+    if (process == NULL ||
+        !vm_process_range_valid(process, address, length, write)) {
         statistics.rejected_user_ranges++;
         return false;
     }
-
-    first = mm_align_down(address, KERNEL_PAGE_SIZE);
-    last = mm_align_down(address + (uint64_t)length - 1u, KERNEL_PAGE_SIZE);
-
-    for (uint64_t page = first;; page += KERNEL_PAGE_SIZE) {
-        struct paging_query query;
-
-        if (!paging_query(page, &query) || !query.present || !query.user ||
-            query.huge || (write && !query.writable)) {
-            statistics.rejected_user_ranges++;
-            return false;
-        }
-        if (page == last) {
-            break;
-        }
-    }
     return true;
-}
-
-static void user_smap_enable(void)
-{
-    if (cpu_get_controls()->smap_enabled) {
-        __asm__ volatile("stac" : : : "memory");
-    }
-}
-
-static void user_smap_disable(void)
-{
-    if (cpu_get_controls()->smap_enabled) {
-        __asm__ volatile("clac" : : : "memory");
-    }
 }
 
 bool copy_from_user(void *destination, const void *source, size_t length)
 {
-    if (!user_range_valid((uint64_t)(uintptr_t)source, length, false)) {
-        return false;
-    }
+    struct user_process *process = user_current_process();
+
     if (length == 0) {
         return true;
     }
-
-    user_smap_enable();
-    memcpy(destination, source, length);
-    user_smap_disable();
-    return true;
+    if (process == NULL ||
+        !user_range_valid((uint64_t)(uintptr_t)source, length, false)) {
+        return false;
+    }
+    return vm_copy_from_process(process, destination,
+                                (uint64_t)(uintptr_t)source, length);
 }
 
 bool copy_to_user(void *destination, const void *source, size_t length)
 {
-    if (!user_range_valid((uint64_t)(uintptr_t)destination, length, true)) {
-        return false;
-    }
+    struct user_process *process = user_current_process();
+
     if (length == 0) {
         return true;
     }
-
-    user_smap_enable();
-    memcpy(destination, source, length);
-    user_smap_disable();
-    return true;
+    if (process == NULL ||
+        !user_range_valid((uint64_t)(uintptr_t)destination, length, true)) {
+        return false;
+    }
+    return vm_copy_to_process(process, (uint64_t)(uintptr_t)destination,
+                              source, length);
 }

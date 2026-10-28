@@ -44,6 +44,9 @@ void sched_ap_enter(uint32_t cpu_index);
 
 int sched_create(const char *name, void (*entry)(void *), void *argument,
                  uint32_t cpu_index);
+int sched_create_user(const char *name, void (*entry)(void *), void *argument,
+                      uint32_t cpu_index, void *process, uint64_t cr3);
+void sched_release_thread(int id);
 bool sched_thread_finished(int id);
 bool sched_thread_started(int id);
 void sched_yield(void);
@@ -57,6 +60,7 @@ void sched_irq_exit(void);
 const struct sched_stats *sched_get_stats(void);
 const struct sched_cpu_info *sched_get_cpu_info(uint32_t cpu_index);
 int sched_current_thread_id(void);
+void *sched_current_process(void);
 uint64_t sched_current_stack_top(void);
 void sched_report(void);
 

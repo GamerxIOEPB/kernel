@@ -7,6 +7,7 @@
 #include <kernel/m3_tests.h>
 #include <kernel/m4_tests.h>
 #include <kernel/m5_tests.h>
+#include <kernel/m6_tests.h>
 #include <kernel/tests.h>
 
 void kernel_selftests_run(void)
@@ -94,6 +95,18 @@ void kernel_selftests_run(void)
     ktest_run("syscall.copy", m5_test_syscall_copy);
     ktest_run("syscall.table", m5_test_syscall_table);
     ktest_run("user.init", m5_test_user_init);
+
+    pr_info("selftest: starting M6 VM/paging/fork/swap tests");
+    ktest_run("vm.address_space", m6_test_address_space);
+    ktest_run("vm.vma", m6_test_vma_api);
+    ktest_run("vm.demand", m6_test_demand_paging);
+    ktest_run("vm.file_mapping", m6_test_file_mapping);
+    ktest_run("vm.cow_fork", m6_test_cow_fork);
+    ktest_run("vm.reclaim_swap", m6_test_reclaim_swap);
+    ktest_run("vm.pressure", m6_test_pressure_reclaim);
+    ktest_run("swap.device", m6_test_swap_device);
+    ktest_run("syscall.m6_table", m6_test_syscall_table);
+    ktest_run("user.m6_program", m6_test_user_program);
 
 #if CONFIG_PANIC_TEST
     if (ktest_failed_count() == 0) {

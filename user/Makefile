@@ -1,5 +1,5 @@
 # Separate Stage 3 userland build. The kernel build invokes this Makefile and
-# only consumes the resulting ELF as a Limine module; no user object is linked
+# only consumes the resulting ELFs as Limine modules; no user object is linked
 # into the kernel.
 
 BUILD_DIR ?= ../build/user
@@ -23,16 +23,14 @@ LDFLAGS := \
 
 ASMFLAGS := -f elf64 -g -F dwarf
 
-C_SOURCES   := init.c start.c
+PROGRAMS    := init m6test
+COMMON_C    := start.c
 ASM_SOURCES := entry.asm
-C_OBJECTS   := $(patsubst %.c,$(BUILD_DIR)/%.o,$(C_SOURCES))
-ASM_OBJECTS := $(patsubst %.asm,$(BUILD_DIR)/%.o,$(ASM_SOURCES))
-OBJECTS     := $(C_OBJECTS) $(ASM_OBJECTS)
-ELF         := $(BUILD_DIR)/init.elf
+COMMON_OBJECTS := $(BUILD_DIR)/start.o $(BUILD_DIR)/entry.o
 
 .PHONY: all clean
 
-all: $(ELF)
+all: $(addprefix $(BUILD_DIR)/,$(addsuffix .elf,$(PROGRAMS)))
 
 $(BUILD_DIR)/%.o: %.c
 	@mkdir -p $(dir $@)
@@ -42,12 +40,12 @@ $(BUILD_DIR)/%.o: %.asm
 	@mkdir -p $(dir $@)
 	$(NASM) $(ASMFLAGS) $< -o $@
 
-$(ELF): $(OBJECTS) user.lds
+$(BUILD_DIR)/%.elf: $(BUILD_DIR)/%.o $(COMMON_OBJECTS) user.lds
 	@mkdir -p $(dir $@)
-	$(LD) $(LDFLAGS) -o $@ $(OBJECTS)
+	$(LD) $(LDFLAGS) -o $@ $< $(COMMON_OBJECTS)
 	@echo "built $@"
 
 clean:
 	rm -rf "$(BUILD_DIR)"
 
--include $(C_OBJECTS:.o=.d)
+-include $(BUILD_DIR)/*.d

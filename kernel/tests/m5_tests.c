@@ -15,6 +15,7 @@
 #include <kernel/string.h>
 #include <kernel/syscall.h>
 #include <kernel/user.h>
+#include <kernel/vm.h>
 
 #define M5_WAIT_SECONDS 30u
 #define M5_BAD_POINTER ((const void *)(uintptr_t)0x0000000000dead00ull)
@@ -131,13 +132,15 @@ void m5_test_elf_load(void)
     KTEST_ASSERT(process.loaded);
     KTEST_ASSERT(!process.started);
     KTEST_ASSERT(!process.completed);
+    KTEST_ASSERT(process.root != 0);
+    KTEST_ASSERT(process.vma_count != 0);
     KTEST_ASSERT(process.entry == image.entry);
     KTEST_ASSERT(process.initial_rsp >= process.stack_bottom);
     KTEST_ASSERT(process.initial_rsp < USER_STACK_TOP);
     KTEST_ASSERT(process.page_count != 0);
     KTEST_ASSERT(process.page_count <= USER_PROCESS_MAX_PAGES);
 
-    KTEST_ASSERT(paging_query(process.entry, &query));
+    KTEST_ASSERT(paging_query_root(process.root, process.entry, &query));
     KTEST_ASSERT(query.present);
     KTEST_ASSERT(query.user);
     KTEST_ASSERT(query.executable);
@@ -147,15 +150,18 @@ void m5_test_elf_load(void)
     for (uint32_t i = 0; i < image.segment_count; i++) {
         const struct elf_segment *segment = &image.segments[i];
 
-        KTEST_ASSERT(paging_query(segment->virtual_address, &query));
+        KTEST_ASSERT(paging_query_root(process.root,
+                                       segment->virtual_address, &query));
         KTEST_ASSERT(query.present);
         KTEST_ASSERT(query.user);
         KTEST_ASSERT(query.executable == segment->executable);
         KTEST_ASSERT(query.writable == segment->writable);
     }
 
-    KTEST_ASSERT(paging_query(mm_align_down(process.initial_rsp,
-                                            KERNEL_PAGE_SIZE), &query));
+    KTEST_ASSERT(paging_query_root(process.root,
+                                   mm_align_down(process.initial_rsp,
+                                                 KERNEL_PAGE_SIZE),
+                                   &query));
     KTEST_ASSERT(query.present);
     KTEST_ASSERT(query.user);
     KTEST_ASSERT(query.writable);
@@ -165,22 +171,22 @@ void m5_test_elf_load(void)
     const struct elf_segment *segment = m5_program_segment(&image);
 
     KTEST_ASSERT(segment != NULL);
-    KTEST_ASSERT(copy_from_user(bytes, (const void *)(uintptr_t)process.entry,
-                                sizeof(bytes)));
+    KTEST_ASSERT(vm_copy_from_process(&process, bytes, process.entry,
+                                      sizeof(bytes)));
     KTEST_ASSERT(memcmp(bytes, module->data + segment->offset +
                                     (process.entry - segment->virtual_address),
                         sizeof(bytes)) == 0);
 
     uint64_t argc = 0;
 
-    KTEST_ASSERT(copy_from_user(&argc, (const void *)(uintptr_t)
-                                           process.initial_rsp,
-                                sizeof(argc)));
+    KTEST_ASSERT(vm_copy_from_process(&process, &argc, process.initial_rsp,
+                                      sizeof(argc)));
     KTEST_ASSERT(argc == 1);
 
     user_process_destroy(&process);
     KTEST_ASSERT(!process.loaded);
     KTEST_ASSERT(process.page_count == 0);
+    KTEST_ASSERT(process.root == 0);
     KTEST_ASSERT(!paging_query(process.entry, &query));
 }
 
@@ -203,46 +209,51 @@ void m5_test_syscall_copy(void)
     const struct elf_segment *segment = m5_program_segment(&image);
 
     KTEST_ASSERT(segment != NULL);
-    KTEST_ASSERT(copy_from_user(bytes, (const void *)(uintptr_t)process.entry,
-                                sizeof(bytes)));
+    KTEST_ASSERT(vm_copy_from_process(&process, bytes, process.entry,
+                                      sizeof(bytes)));
     KTEST_ASSERT(memcmp(bytes, module->data + segment->offset +
                                     (process.entry - segment->virtual_address),
                         sizeof(bytes)) == 0);
 
-    KTEST_ASSERT(!copy_from_user(readback, M5_BAD_POINTER, sizeof(readback)));
-    KTEST_ASSERT(!copy_from_user(readback, (const void *)(uintptr_t)
-                                               M5_KERNEL_ADDRESS,
-                                 sizeof(readback)));
-    KTEST_ASSERT(!user_range_valid(UINT64_MAX - 3u, 8u, false));
+    KTEST_ASSERT(!vm_copy_from_process(&process, readback,
+                                       (uint64_t)(uintptr_t)M5_BAD_POINTER,
+                                       sizeof(readback)));
+    KTEST_ASSERT(!vm_copy_from_process(&process, readback, M5_KERNEL_ADDRESS,
+                                       sizeof(readback)));
+    KTEST_ASSERT(!vm_process_range_valid(&process, UINT64_MAX - 3u, 8u,
+                                         false));
 
     memset(readback, 0, sizeof(readback));
-    KTEST_ASSERT(!copy_to_user((void *)(uintptr_t)process.entry, bytes,
-                               sizeof(bytes)));
-    KTEST_ASSERT(!copy_to_user((void *)M5_BAD_POINTER, bytes, sizeof(bytes)));
+    KTEST_ASSERT(!vm_copy_to_process(&process, process.entry, bytes,
+                                     sizeof(bytes)));
+    KTEST_ASSERT(!vm_copy_to_process(&process,
+                                     (uint64_t)(uintptr_t)M5_BAD_POINTER,
+                                     bytes, sizeof(bytes)));
 
     uint64_t stack_address = process.stack_bottom + 0x100u;
     uint64_t value = 0x1122334455667788ull;
     uint64_t observed = 0;
 
-    KTEST_ASSERT(user_range_valid(stack_address, sizeof(value), true));
-    KTEST_ASSERT(user_range_valid(0, 0, false));
-    KTEST_ASSERT(copy_to_user((void *)(uintptr_t)stack_address, &value,
-                              sizeof(value)));
-    KTEST_ASSERT(copy_from_user(&observed, (const void *)(uintptr_t)
-                                             stack_address,
-                                sizeof(observed)));
+    KTEST_ASSERT(vm_process_range_valid(&process, stack_address,
+                                        sizeof(value), true));
+    KTEST_ASSERT(vm_process_range_valid(&process, 0, 0, false));
+    KTEST_ASSERT(vm_copy_to_process(&process, stack_address, &value,
+                                    sizeof(value)));
+    KTEST_ASSERT(vm_copy_from_process(&process, &observed, stack_address,
+                                      sizeof(observed)));
     KTEST_ASSERT(observed == value);
-    KTEST_ASSERT(!user_range_valid(stack_address, USER_ADDRESS_LIMIT, true));
+    KTEST_ASSERT(!vm_process_range_valid(&process, stack_address,
+                                         USER_ADDRESS_LIMIT, true));
 
     user_process_destroy(&process);
 }
 
 void m5_test_syscall_table(void)
 {
-    KTEST_ASSERT(syscall_count() == 5);
-    KTEST_ASSERT(UAPI_SYSCALL_MAX == 5);
+    KTEST_ASSERT(UAPI_SYSCALL_MAX >= UAPI_SYSCALL_M5_MAX);
+    KTEST_ASSERT(syscall_count() >= UAPI_SYSCALL_M5_MAX);
 
-    for (uint64_t number = UAPI_SYS_WRITE; number <= UAPI_SYSCALL_MAX;
+    for (uint64_t number = UAPI_SYS_WRITE; number <= UAPI_SYSCALL_M5_MAX;
          number++) {
         KTEST_ASSERT(syscall_is_valid(number));
         KTEST_ASSERT(syscall_name(number) != NULL);
@@ -286,7 +297,7 @@ void m5_test_user_init(void)
     KTEST_ASSERT(user_stats->entered >= 1);
     KTEST_ASSERT(user_stats->exited >= 1);
     KTEST_ASSERT(user_stats->faults == 0);
-    KTEST_ASSERT(user_stats->rejected_user_ranges >= 2);
+    KTEST_ASSERT(user_stats->rejected_user_ranges >= 1);
 
     KTEST_ASSERT(syscall_stats->getpid >= 1000);
     KTEST_ASSERT(syscall_stats->yields >= 10);
@@ -297,7 +308,7 @@ void m5_test_user_init(void)
     user_destroy_init();
     KTEST_ASSERT(user_current_process() == NULL);
 
-    pr_info("m5: init pid=1 exited status=0; syscalls getpid=%llu yield=%llu write=%llu exit=%llu",
+    pr_info("m5: init exited status=0; syscalls getpid=%llu yield=%llu write=%llu exit=%llu",
             (unsigned long long)syscall_stats->getpid,
             (unsigned long long)syscall_stats->yields,
             (unsigned long long)syscall_stats->writes,

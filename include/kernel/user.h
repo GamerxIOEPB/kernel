@@ -7,6 +7,8 @@
 
 #include <kernel/compiler.h>
 #include <kernel/elf.h>
+#include <kernel/syscall.h>
+#include <kernel/vm.h>
 
 struct exception_frame;
 
@@ -15,31 +17,41 @@ struct exception_frame;
 #define USER_STACK_TOP 0x7ffff00000ull
 #define USER_STACK_SIZE (16u * 1024u)
 #define USER_STACK_PAGES (USER_STACK_SIZE / 4096u)
-#define USER_PROCESS_MAX_PAGES 64u
+#define USER_PROCESS_MAX_PAGES 4096u
 #define USER_ARG_MAX 256u
+#define USER_MAX_FDS 16u
 
-struct user_page {
-    uint64_t virtual_address;
-    uint64_t physical_address;
+struct user_fd {
+    bool used;
+    struct vm_file *file;
+    uint64_t offset;
 };
 
 struct user_process {
     int pid;
     int tid;
     int thread_id;
+    int parent_pid;
 
+    bool used;
     bool loaded;
     bool started;
     volatile bool completed;
     volatile bool failed;
+    bool reaped;
     int exit_status;
+
+    uint64_t root;
+    struct vm_area vmas[VM_MAX_AREAS];
+    uint32_t vma_count;
+    uint32_t page_count;
 
     uint64_t entry;
     uint64_t initial_rsp;
     uint64_t stack_bottom;
 
-    struct user_page pages[USER_PROCESS_MAX_PAGES];
-    uint32_t page_count;
+    struct user_fd fds[USER_MAX_FDS];
+    struct syscall_frame fork_frame;
 };
 
 struct user_stats {
@@ -49,6 +61,9 @@ struct user_stats {
     uint64_t exited;
     uint64_t faults;
     uint64_t rejected_user_ranges;
+    uint64_t forks;
+    uint64_t waits;
+    uint64_t reaps;
 };
 
 bool user_init(void);
@@ -58,6 +73,10 @@ bool user_process_load(struct user_process *process, const void *elf,
                        size_t size, const char *argument0, const char **error);
 bool user_process_load_module(struct user_process *process,
                               const char **error);
+bool user_process_load_module_index(struct user_process *process,
+                                    uint32_t module_index,
+                                    const char *argument0,
+                                    const char **error);
 bool user_process_start(struct user_process *process);
 bool user_process_wait(struct user_process *process, uint32_t timeout_seconds);
 void user_process_destroy(struct user_process *process);
@@ -71,10 +90,17 @@ void user_exit_current(int status) KERNEL_NORETURN;
 void user_terminate_from_exception(const struct exception_frame *frame)
     KERNEL_NORETURN;
 
+/* Fork/waitpid and descriptor-table helpers used by the syscall layer. */
+long user_fork_current(struct syscall_frame *frame);
+long user_waitpid_current(int pid, int *status, int options);
+int user_fd_alloc(struct user_process *process, struct vm_file *file);
+struct user_fd *user_fd_get(struct user_process *process, int fd);
+void user_fd_close(struct user_process *process, int fd);
+
 /*
  * User pointers must never be dereferenced directly. These helpers validate
- * every page (including the U/S and writable bits) and use SMAP's AC flag
- * around the actual copy. They return false without faulting on bad ranges.
+ * every page through the process page tables and copy through the HHDM
+ * physical mapping. They return false without faulting on bad ranges.
  */
 bool user_range_valid(uint64_t address, size_t length, bool write);
 bool copy_from_user(void *destination, const void *source, size_t length);

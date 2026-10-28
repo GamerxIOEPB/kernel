@@ -8,6 +8,8 @@
 #   TIMEOUT     seconds before the run is killed (default: 180)
 #   OVMF_FD     combined OVMF firmware image for UEFI
 #   SMP_CPUS    application-processor count (default: 4)
+#   SWAP_IMAGE  ATA swap image path (default: $BUILD_DIR/swap-<mode>-<accel>-<expect>.img)
+#   SWAP_SIZE   swap image size passed to truncate (default: 16M)
 #
 # Exit status: 0 on PASS, 1 on failure, 2 on invalid arguments, 77 if KVM is
 # requested but unavailable.
@@ -27,6 +29,8 @@ iso=${ISO:-$build_dir/kernel.iso}
 timeout_seconds=${TIMEOUT:-180}
 ovmf_fd=${OVMF_FD:-/usr/share/edk2/x64/OVMF.4m.fd}
 smp_cpus=${SMP_CPUS:-4}
+swap_image=${SWAP_IMAGE:-$build_dir/swap-${mode}-${accel}-${expect}.img}
+swap_size=${SWAP_SIZE:-16M}
 
 if ! [[ "$smp_cpus" =~ ^[1-9][0-9]*$ ]]; then
     echo "error: SMP_CPUS must be a positive integer" >&2
@@ -69,6 +73,12 @@ fi
 mkdir -p "$build_dir/logs"
 log="$build_dir/logs/${mode}-${accel}${log_suffix}.log"
 
+# The M6 swap backend writes a fresh header and expects blank slots. Recreate
+# the image for every boot so evidence never depends on a previous run.
+mkdir -p "$(dirname "$swap_image")"
+rm -f "$swap_image"
+truncate -s "$swap_size" "$swap_image"
+
 qemu_args=(
     -M q35
     -m 512M
@@ -78,6 +88,9 @@ qemu_args=(
     -serial stdio
     -no-reboot
     -device isa-debug-exit,iobase=0x501,iosize=4
+    -device piix3-ide,id=ide
+    -drive id=swap,if=none,format=raw,file="$swap_image"
+    -device ide-hd,drive=swap,bus=ide.0,unit=0
     -cdrom "$iso"
     -boot order=d
     -net none

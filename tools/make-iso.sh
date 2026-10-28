@@ -2,7 +2,7 @@
 # Build a BIOS/UEFI hybrid Limine ISO around the kernel ELF.
 #
 # Usage: make-iso.sh <kernel.elf> <output.iso>
-# Environment: BUILD_DIR, USER_ELF, LIMINE, LIMINE_DIR
+# Environment: BUILD_DIR, USER_ELF, USER_M6_ELF, LIMINE, LIMINE_DIR
 
 set -euo pipefail
 
@@ -15,11 +15,12 @@ kernel=$1
 iso=$2
 build_dir=${BUILD_DIR:-build/selftest}
 user_elf=${USER_ELF:-$build_dir/user/init.elf}
+user_m6_elf=${USER_M6_ELF:-$build_dir/user/m6test.elf}
 limine=${LIMINE:-limine}
 limine_dir=${LIMINE_DIR:-/usr/share/limine}
 iso_root="$build_dir/iso_root"
 
-for file in "$kernel" "$user_elf" limine.conf \
+for file in "$kernel" "$user_elf" "$user_m6_elf" limine.conf \
             "$limine_dir/limine-bios.sys" \
             "$limine_dir/limine-bios-cd.bin" \
             "$limine_dir/limine-uefi-cd.bin" \
@@ -45,6 +46,7 @@ mkdir -p "$iso_root/boot/limine" "$iso_root/EFI/BOOT"
 
 cp "$kernel" "$iso_root/boot/kernel.elf"
 cp "$user_elf" "$iso_root/boot/init.elf"
+cp "$user_m6_elf" "$iso_root/boot/m6test.elf"
 cp limine.conf "$iso_root/boot/limine/limine.conf"
 cp "$limine_dir/limine-bios.sys" "$iso_root/boot/limine/limine-bios.sys"
 cp "$limine_dir/limine-bios-cd.bin" "$iso_root/boot/limine/limine-bios-cd.bin"

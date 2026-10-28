@@ -1,10 +1,10 @@
-# Stage 1 evidence (M0, M1, M2, M3, M4, and M5)
+# Stage 1 evidence (M0, M1, M2, M3, M4, M5, and M6)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
 their original bytes, M1 files use the `m1-` prefix, M2 files use the `m2-`
-prefix, M3 files use the `m3-` prefix, M4 files use the `m4-` prefix, and M5
-files use the `m5-` prefix.
+prefix, M3 files use the `m3-` prefix, M4 files use the `m4-` prefix, M5 files
+use the `m5-` prefix, and M6 files use the `m6-` prefix.
 
 ## M0 (unchanged)
 
@@ -576,6 +576,179 @@ above identify the recorded M5 snapshot; any rebuild changes `build_info.o` and
 the linked image even when the sources are identical. The frozen evidence must
 not be re-cited against a newer binary.
 
+## M6
+
+The four positive M6 logs share one frozen self-test build,
+`m6-dev (2026-10-28T10:37:35Z)`. No `make` invocation was run between the four
+boots and the hash capture. Every boot used QEMU `-smp 4` and a fresh 16 MiB
+ATA primary-master swap image. All four logs contain
+`[TEST] summary: 82 passed, 0 failed` and `[TEST] exit: PASS`.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m6-bios-tcg.log` | BIOS | QEMU TCG | 82 passed, 0 failed, exit PASS | `9cb601172afa864b8e5c0321671f51077ca42cccaaa96b9e3a4e65513df2ee5c` |
+| `m6-uefi-tcg.log` | UEFI64 | QEMU TCG | 82 passed, 0 failed, exit PASS | `4c3299b9de0b0dc1cf84c4eccec2b62725e757e2aa2f9bfc03790747e207e179` |
+| `m6-bios-kvm.log` | BIOS | QEMU KVM | 82 passed, 0 failed, exit PASS | `8b852d240fda6e70fb11a021baf72f75edaa7cbb3bc1ced68e72f160aab32948` |
+| `m6-uefi-kvm.log` | UEFI64 | QEMU KVM | 82 passed, 0 failed, exit PASS | `6301e3f73e10b1e6bea150c9ebe065b35e14b638e84f8cd18f683da881f08b0f` |
+
+The M6 gate is covered by these tests:
+
+- per-process PML4s and CR3 switching, with the same virtual address mapping to
+  different physical frames in two processes (`vm.address_space`);
+- VMA lifecycle, `mmap`/`mprotect`/`munmap`, splitting, merging, range
+  validation, and automatic placement (`vm.vma`);
+- demand-zero faults on anonymous pages and protection changes (`vm.demand`);
+- the `memfd` page cache, shared read/writeback, and private COW mappings
+  (`vm.file_mapping`);
+- COW `fork`, parent/child write isolation, `waitpid`, and descriptor
+  inheritance (`vm.cow_fork`, `user.m6_program`);
+- clock reclaim, swap-out/swap-in, slot release, and pressure reclaim
+  (`vm.reclaim_swap`, `vm.pressure`);
+- the ATA swap device and the 4,095-slot image (`swap.device`);
+- the 14-call M6 syscall table and the separate ring-3 `m6test.elf`
+  (`syscall.m6_table`, `user.m6_program`);
+- the retained M0–M5 CPU, exception, memory, ACPI, interrupt, timer, SMP,
+  scheduler, ELF, and init tests, which still run with all four CPUs online.
+
+The userland is not linked into the kernel. `user/` is built by its own
+Makefile against the shared `uapi/syscall.h`, installed as `/boot/init.elf`
+and `/boot/m6test.elf`, and copied into a static 2 MiB kernel arena from the
+Limine module response before `pmm_reclaim_bootloader()`. `nm` finds no
+`user_main`, `user_start_c`, or `init_data_marker` symbol in `kernel.elf`;
+those exist only in the userland ELFs.
+
+The recorded diagnostics are consistent across the matrix:
+
+```text
+[INFO] swap: device=ata slots=4095 page_size=4096
+[INFO] module: copied=2 capacity=8 arena=60240/2097152 bytes
+[INFO] module: [0] path="/boot/init.elf" size=20016
+[INFO] module: [1] path="/boot/m6test.elf" size=40216
+[INFO] syscall: ABI=1..14 count=14 entry=0xffffffff80027710
+[INFO] user: pid=1 scheduled as thread=18 on cpu[0]
+[INFO] user: entering pid=1 tid=19 entry=0x400000 rsp=0x7fffefffd0
+init: hello from ring 3
+init: invalid user pointer rejected
+init: ring 3 syscall checks passed
+[INFO] user: pid=1 tid=19 exited status=0
+[INFO] m5: init exited status=0; syscalls getpid=1001 yield=10 write=4 exit=1
+[INFO] user: pid=2 scheduled as thread=18 on cpu[0]
+m6test: ring 3 VM checks starting
+m6test: all ring 3 VM checks passed
+[INFO] user: pid=2 tid=19 exited status=0
+[INFO] m6: ring-3 program pid=2 forks=2 mmaps=6 memfds=2
+```
+
+The exact syscall entry address varies between builds; the value above is from
+the BIOS/TCG log. The init and `m6test` threads are pinned to the BSP; the
+remaining CPUs stay in the scheduler and never execute user code.
+
+Memory after reclamation differs by firmware because Limine's MP trampoline
+adds reclaimable low memory under UEFI:
+
+| Configuration | Initial free | Released | Final free | Allocated |
+| --- | --- | --- | --- | --- |
+| BIOS/TCG | 126,373 | 2,534 | 126,837 | 2,070 |
+| UEFI/TCG | 114,984 | 12,440 | 125,354 | 2,070 |
+| BIOS/KVM | 126,373 | 2,534 | 126,837 | 2,070 |
+| UEFI/KVM | 114,985 | 12,439 | 125,354 | 2,070 |
+
+The four LAPIC timer frequencies are 62,636,827 Hz (BIOS/TCG), 62,648,868 Hz
+(UEFI/TCG), 62,537,918 Hz (BIOS/KVM), and 62,535,792 Hz (UEFI/KVM). All four
+logs report `smp: detected=4 online=4` and
+`sched: scheduler active on 4 CPUs`.
+
+### M6 deliberate panic
+
+`m6-panic-bios-tcg.log` comes from a separate `PANIC_TEST=1` build,
+`m6-dev (2026-10-28T10:44:11Z)`. All 82 tests pass first, including
+`user.m6_program`; the build then arms a real unmapped read at
+`0xffffffffc0000000`, produces the structured `#PF` panic report and a resolved
+trace, and exits QEMU with status 35. The panic record shows the kernel-owned
+CR3 (`0x7f000`) and resolves `panic_fault_leaf`, `m1_panic_injection`,
+`kernel_selftests_run`, `kmain`, and `_start.hang`. Log SHA-256:
+`edeafe40be05823b3f2f47224818fda8f5d402f2ad00c3b3b6e49950a4762316`.
+
+The earlier M5 panic log remains byte-for-byte unchanged as historical
+evidence; M6 does not replace it.
+
+### M6 release idle
+
+`m6-release-idle.log` comes from a `SELFTEST=0` build,
+`m6-dev (2026-10-28T10:44:26Z)`, booted with `-smp 4`, the ATA swap image, and
+a 90-second QEMU timeout. It initializes VM/swap, snapshots both modules,
+starts the scheduler on all CPUs, launches the same separate init module, waits
+for it to exit with status 0, and only then idles:
+
+```text
+[INFO] swap: device=ata slots=4095 page_size=4096
+[INFO] module: copied=2 capacity=8 arena=60240/2097152 bytes
+[INFO] module: [0] path="/boot/init.elf" size=20016
+[INFO] module: [1] path="/boot/m6test.elf" size=40216
+[INFO] user: pid=1 scheduled as thread=8 on cpu[0]
+[INFO] user: entering pid=1 tid=9 entry=0x400000 rsp=0x7fffefffd0
+init: hello from ring 3
+init: invalid user pointer rejected
+init: ring 3 syscall checks passed
+[INFO] user: pid=1 tid=9 exited status=0
+[INFO] kernel: M6 boot complete; ring-3 init exited status=0; VM/swap active; SMP scheduler active on 4 CPUs, idling
+```
+
+The release build also reports `smp: detected=4 online=4`, timer vector `0x40`,
+and `fb: 1280x800 pitch=5120 bpp=32 scale=2 console=80x50`. Exit 124 is
+expected. Log SHA-256:
+`ee8289a5153665a917f6fb0ce373c7e62c8b2d6e75be5dce0985779e76563444`.
+
+### M6 framebuffer screenshot
+
+`m6-framebuffer.png` is a 1280×800 screenshot captured from the release build
+with `-smp 4` and the ATA swap image through QEMU's QMP `screendump` command. It
+shows the two-module snapshot, the swap device line, the ring-3 `init:` lines,
+and the M6 idle banner without character interleaving. SHA-256:
+`da94a9e87c83abb565275934b14b77d9390ffd106c9fbee2a222e6d6bb3b326c`. The
+matching serial capture is `m6-framebuffer-serial.log`, SHA-256
+`66980b989494e11150fef713b509ff16a6f8cb34a7b171645583e6aa74aaf141`.
+
+The framebuffer gate is satisfied independently by the in-kernel `fb.pixels`
+and `fb.console` readback tests in all four self-test configurations. The
+screenshot is supplementary visual evidence.
+
+### M6 environment and artifacts
+
+[`m6-environment.txt`](m6-environment.txt) records:
+
+- final artifact sizes and hashes for the self-test, panic, and release builds
+  and both separate userland ELFs;
+- the 1,913/1,913/1,661 runtime symbol counts;
+- kernel and user ELF segment/section layouts, key symbol addresses, and entry
+  points;
+- the log, screenshot, and historical-evidence hashes;
+- two-module snapshot, VM/swap, syscall, ring-3, PMM, timer, and SMP
+  diagnostics;
+- toolchain versions and host asset hashes;
+- the exact build, boot, panic, idle, screenshot, and module-separation
+  procedures with `-smp 4` and the ATA swap disk;
+- the scope limits and the recorded OVMF/QEMU/Limine UEFI/KVM flake.
+
+Recorded M6 artifacts:
+
+```text
+self-test  ELF  9,061,312 bytes  445db4ecc6b9144d86451f056c848251e987f93aaa96fc6e12ba83ba05c3284e
+           ISO 13,449,216 bytes  0b531f8a55eb4e1db7e9f2025df57c70e8cb8a0f894f47f74e7fb071610531a8
+init       ELF     20,016 bytes  c02f197d4348a8aecbdfcae6c8e5281f42e0ade75257c3ee9ce8475c15359900
+m6test     ELF     40,216 bytes  3eb98cd1b88794b492bf424555e14aa23ceb35b255a8d2ca076a6e1e92659122
+panic      ELF  9,061,464 bytes  253346004fdf5d3d4264c67d815e54cdbbbc5251741dc1cb89d663d5d6150a2e
+           ISO 13,449,216 bytes  6f2a2ffcd56b5fac9ff7ab2a56c5dc3a69cc799154c92b740a73d169e18c541e
+release    ELF  8,738,784 bytes  2c276d05feb893ee7408198a6f7aee7af0741d74f533a606c4901644b92def1a
+           ISO 13,125,632 bytes  12f47c6db178e1471638418c97f981d2a1e757a04797005a1eac53efc54c1dae
+```
+
+The UEFI/KVM M6 capture required three attempts: two stalls occurred inside
+Limine before kernel entry, and the third attempt passed 82/82. The recorded
+`m6-uefi-kvm.log` is the successful third run. This is the same pre-kernel
+OVMF/QEMU/Limine flake documented for M1, M3, M4, and M5, not a kernel test
+failure.
+
 ## Log format notes
 
 - Serial output uses CRLF, so lines end with `\r`.
@@ -584,13 +757,13 @@ not be re-cited against a newer binary.
 - Kernel build timestamps in each log identify the link that produced it.
   Because `build_info.o` is rebuilt on every `make`, later rebuilds will have a
   different timestamp and hash even with identical sources.
-- M0 logs and `environment.txt` are retained byte-for-byte; M1, M2, M3, M4, and
-  M5 records are additive and use the `m1-`, `m2-`, `m3-`, `m4-`, and `m5-`
-  prefixes. Earlier logs were not rewritten.
+- M0 logs and `environment.txt` are retained byte-for-byte; M1–M6 records are
+  additive and use the `m1-`, `m2-`, `m3-`, `m4-`, `m5-`, and `m6-` prefixes.
+  Earlier logs were not rewritten.
 - Console output is serialized by a global spinlock from M4 onward, so
   diagnostics from different CPUs are not character-interleaved. AP startup
   and report ordering can still vary between boots.
 
-The full matrix, M5 gate, and limitations are summarized in
+The full matrix, M6 gate, and limitations are summarized in
 [`../../../KERNEL_STATUS.md`](../../../KERNEL_STATUS.md). Test procedures are in
 [`../../TESTING.md`](../../TESTING.md).

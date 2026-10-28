@@ -115,4 +115,43 @@ usermode_enter:
     swapgs
     iretq
 
+global usermode_resume
+; void usermode_resume(const struct syscall_frame *frame)
+;
+; Resume ring 3 from a saved syscall frame. The frame layout is the one
+; documented in include/kernel/syscall.h; offsets are spelled out here so the
+; assembly does not depend on a generated header.
+usermode_resume:
+    mov rdx, rdi
+
+    mov ax, 0x1B
+    mov ds, ax
+    mov es, ax
+
+    push qword [rdx + 168]      ; SS
+    push qword [rdx + 160]      ; RSP
+    push qword [rdx + 152]      ; RFLAGS
+    push qword [rdx + 144]      ; CS
+    push qword [rdx + 136]      ; RIP
+
+    mov r15, [rdx + 0]
+    mov r14, [rdx + 8]
+    mov r13, [rdx + 16]
+    mov r12, [rdx + 24]
+    mov r11, [rdx + 32]
+    mov r10, [rdx + 40]
+    mov r9,  [rdx + 48]
+    mov r8,  [rdx + 56]
+    mov rbp, [rdx + 64]
+    mov rdi, [rdx + 72]
+    mov rsi, [rdx + 80]
+    mov rcx, [rdx + 96]
+    mov rbx, [rdx + 104]
+    mov rax, [rdx + 112]
+    mov rdx, [rdx + 88]
+
+    cli
+    swapgs
+    iretq
+
 section .note.GNU-stack noalloc noexec nowrite progbits

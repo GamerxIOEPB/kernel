@@ -37,6 +37,7 @@ ISO       := $(BUILD_DIR)/kernel.iso
 USER_DIR  := user
 USER_BUILD_DIR := $(BUILD_DIR)/user
 USER_ELF  := $(USER_BUILD_DIR)/init.elf
+USER_M6_ELF := $(USER_BUILD_DIR)/m6test.elf
 USER_SOURCES := $(shell find $(USER_DIR) -type f \
     \( -name '*.c' -o -name '*.h' -o -name '*.asm' -o -name '*.lds' \
        -o -name 'Makefile' \) | sort) uapi/syscall.h
@@ -82,14 +83,19 @@ DEPS          := $(BASE_OBJECTS:.o=.d)
         test-uefi-kvm test-panic test-panic-run test-panic-kvm inspect \
         clean FORCE
 
-all: $(KERNEL) $(USER_ELF)
+all: $(KERNEL) $(USER_ELF) $(USER_M6_ELF)
 
-user: $(USER_ELF)
+user: $(USER_ELF) $(USER_M6_ELF)
 
 # The userland is a completely separate build. It shares only the uapi header
-# with the kernel; no user object is ever linked into kernel.elf.
-$(USER_ELF): $(USER_SOURCES)
+# with the kernel; no user object is ever linked into kernel.elf. A single
+# phony prerequisite keeps parallel builds from invoking it twice.
+.PHONY: user-build
+user-build: $(USER_SOURCES)
 	$(MAKE) -C $(USER_DIR) BUILD_DIR=$(abspath $(USER_BUILD_DIR))
+
+$(USER_ELF) $(USER_M6_ELF): user-build
+	@test -f $@
 
 $(BUILD_DIR)/%.o: %.c
 	@mkdir -p $(dir $@)
@@ -128,8 +134,9 @@ $(KERNEL): $(OBJECTS) kernel/linker.lds
 
 iso: $(ISO)
 
-$(ISO): $(KERNEL) $(USER_ELF) limine.conf tools/make-iso.sh
-	BUILD_DIR=$(BUILD_DIR) USER_ELF=$(abspath $(USER_ELF)) LIMINE=$(LIMINE) \
+$(ISO): $(KERNEL) $(USER_ELF) $(USER_M6_ELF) limine.conf tools/make-iso.sh
+	BUILD_DIR=$(BUILD_DIR) USER_ELF=$(abspath $(USER_ELF)) \
+	    USER_M6_ELF=$(abspath $(USER_M6_ELF)) LIMINE=$(LIMINE) \
 	    LIMINE_DIR=$(LIMINE_DIR) tools/make-iso.sh $(KERNEL) $@
 
 test: test-bios test-uefi
