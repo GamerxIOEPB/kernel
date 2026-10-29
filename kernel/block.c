@@ -136,6 +136,28 @@ static struct block_device *block_alloc(const char *name, uint64_t sectors,
     return NULL;
 }
 
+struct block_device *block_register(const char *name, uint64_t sectors,
+                                    const struct block_device_ops *ops,
+                                    void *private_data, bool readonly)
+{
+    if (!block_initialized) {
+        block_init();
+    }
+    if (name == NULL || ops == NULL || sectors == 0) {
+        return NULL;
+    }
+    return block_alloc(name, sectors, ops, private_data, readonly);
+}
+
+void block_unregister(struct block_device *device)
+{
+    if (device == NULL || device < &devices[0] ||
+        device >= &devices[BLOCK_DEVICE_MAX] || !device->used) {
+        return;
+    }
+    memset(device, 0, sizeof(*device));
+}
+
 void block_init(void)
 {
     if (block_initialized) {

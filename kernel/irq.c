@@ -11,12 +11,42 @@
 #include <kernel/string.h>
 
 static irq_handler_t handlers[IRQ_VECTOR_COUNT];
+static bool allocated[IRQ_VECTOR_COUNT];
 static struct irq_stats statistics;
 
 void irq_init(void)
 {
     memset(handlers, 0, sizeof(handlers));
+    memset(allocated, 0, sizeof(allocated));
     memset(&statistics, 0, sizeof(statistics));
+}
+
+int irq_alloc_vector(void)
+{
+    for (uint32_t vector = IRQ_ALLOC_FIRST; vector <= IRQ_ALLOC_LAST;
+         vector++) {
+        if (allocated[vector] || handlers[vector] != NULL) {
+            continue;
+        }
+        allocated[vector] = true;
+        return (int)vector;
+    }
+    return -1;
+}
+
+bool irq_free_vector(uint8_t vector)
+{
+    if (vector < IRQ_ALLOC_FIRST || vector > IRQ_ALLOC_LAST ||
+        !allocated[vector]) {
+        return false;
+    }
+    allocated[vector] = false;
+    return true;
+}
+
+bool irq_vector_is_allocated(uint8_t vector)
+{
+    return allocated[vector];
 }
 
 bool irq_register(uint8_t vector, irq_handler_t handler)

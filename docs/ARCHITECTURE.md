@@ -1,4 +1,4 @@
-# Architecture — Stage 5, M7
+# Architecture — Stage 6, M8
 
 ## Scope
 
@@ -49,9 +49,20 @@ syscalls. The separate userland now builds `init.elf`, `m6test.elf`, and
 `m7test.elf` plus `initramfs.cpio`; all four are Limine modules and none is
 linked into the kernel.
 
-M7 still **does not** own device interrupts, PCI, networking, or a complete
-process model. Every I/O APIC redirection and the legacy PIC remain masked, so
-the LAPIC timers and IPIs are the only interrupt sources. There is no `exec`,
+M8 adds PCI and device-driver ownership: PCI enumeration through legacy
+CF8/CFC and the ACPI MCFG ECAM window; BAR discovery, sizing, and mapping into a
+kernel MMIO window; a static driver registry with match/probe/remove and
+bind/unbind; an IRQ vector allocator; MSI and MSI-X programming; a coherent DMA
+allocator; legacy and modern virtio PCI transports; virtio block, network, and
+input drivers; and a framebuffer display driver bound to the Limine
+framebuffer. The block driver registers `vda` and the release path prefers it
+over `ata1`. The separate userland is unchanged.
+
+M8 still **does not** implement PCI resource assignment, PCIe or ACPI hotplug,
+an IOMMU, interrupt remapping, a general `ioremap`/`vmalloc`, a block request
+queue, virtio-gpu, or a full network stack. Legacy INTx is not routed: every
+I/O APIC redirection and the legacy PIC remain masked, and device interrupts
+arrive only through MSI/MSI-X messages to the LAPIC. There is no `exec`,
 signals, process groups, multi-threaded process, user thread creation, KPTI,
 user huge page, page migration, or user execution on an AP; user processes are
 pinned to the BSP even though the scheduler can switch CR3 per thread. The VFS
@@ -59,12 +70,13 @@ accepts absolute paths only and has no symlinks, hard links, device nodes,
 FIFOs, sockets, cwd, or cross-superblock rename. File caches are capped at
 128 pages (512 KiB) and 16 concurrent `vm_file` objects, tmpfs to a
 four-instance pool (the root plus up to three mounts) with 256 nodes each, KFS
-to 4,096 blocks and 256 inodes, and block
-I/O is polling PIO or static RAM with no DMA or request queue. Swap is polling
-PIO on the ATA primary master. The allocator covers only physical memory below
-4 GiB, and the heap does not grow. Those boundaries are part of the M7 result:
-passing the M7 gate is not a claim that Stage 6 or later stages are complete or
-that the kernel is a general-purpose or Linux-compatible system.
+to 4,096 blocks and 256 inodes, and the ATA path remains polling PIO. Swap is
+polling PIO on the ATA primary master. The allocator covers only physical
+memory below 4 GiB, the PCI MMIO window is fixed at 128 MiB, the DMA allocator
+has 32 static regions and a 1 MiB per-allocation limit, and the heap does not
+grow. Those boundaries are part of the M8 result: passing the M8 gate is not a
+claim that Stage 6 is complete or that the kernel is a general-purpose or
+Linux-compatible system.
 
 ## Boot path
 
@@ -83,7 +95,7 @@ BIOS or UEFI firmware
                           +-- entry.asm: cli, cld, switch to the kernel stack
                           +-- kmain:
                                 serial_init
-                                print the M7 build banner
+                                print the M8 build banner
                                 validate Limine base revision 6
                                 boot_snapshot (copy and detach Limine data)
                                 symbols_init (generated .ksymtab)
@@ -109,11 +121,11 @@ BIOS or UEFI firmware
                                 pmm_reclaim_bootloader
                                 self-tests -> QEMU exit 33/35
                                   or release_storage_boot:
-                                     block_init + block_report
+                                     driver_init (PCI, DMA, block, drivers)
                                      vfs_boot_init (tmpfs root + initramfs)
                                      mkdir /mnt
                                      kfs_is_formatted/format + fsck
-                                     mount ata1 at /mnt + counter fsync
+                                     mount vda (ata1 fallback) + counter fsync
                                      sched_init + sched_start
                                      + sched_start_all_cpus
                                      + interrupts_enable
@@ -138,9 +150,10 @@ precedes reclamation: Limine owns the module bytes, so `init.elf`, `m6test.elf`,
 memory is still valid. `user_init` programs the syscall MSRs before any ring-3
 thread can exist. The self-tests therefore run in the post-reclamation state,
 with the APs parked until the scheduler tests start them. In self-test builds
-the block layer and VFS boot initialization are deferred to the M7 tests so the
-frozen M2 heap tests see the same heap state; in release builds
-`release_storage_boot()` runs immediately after reclamation.
+the block layer and VFS boot initialization are deferred to the M7 tests, and
+PCI/DMA/driver initialization to the M8 tests, so the frozen M2 heap tests see
+the same heap state; in release builds `release_storage_boot()` runs
+immediately after reclamation.
 
 The Limine configuration uses `timeout: 0`, so the sole entry is selected
 immediately. The menu is still available by holding a key during boot.
@@ -148,28 +161,28 @@ immediately. The menu is still available by holding a key during boot.
 ## Linker and runtime layout
 
 The kernel is a non-PIE ELF64 executable linked in the topmost 2 GiB, as
-required by the Limine protocol. The recorded M7 self-test build has this
+required by the Limine protocol. The recorded M8 self-test build has this
 layout:
 
 | Virtual address | Section | Size | Permissions | Purpose |
 | --- | --- | ---: | --- | --- |
 | `0xffffffff80000000` | `.limine_requests` | `0x370` | RW | Base revision, markers, twelve requests |
-| `0xffffffff80001000` | `.text` | `0x36fd4` | RX | Entry, CPU, memory, interrupt, SMP, scheduler, VM, VFS/filesystem, user/syscall code, tests |
-| `0xffffffff80038000` | `.rodata` | `0x107ec` | R | Strings, tables, constant data |
-| `0xffffffff80049000` | `.data` | `0x418` | RW | Initialized writable state |
-| `0xffffffff8004a000` | `.bss` | `0x8e3000` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, VFS/tmpfs/KFS pools, per-CPU state, stacks, GDT/IDT/TSS, 2 MiB module arena |
-| `0xffffffff8092d000` | `.ksymtab` | `0x20000` | RW | Fixed-size runtime symbol table |
-| `0xffffffff8094d000` | `__kernel_end` | — | — | End of the loaded image |
+| `0xffffffff80001000` | `.text` | `0x3e3f4` | RX | Entry, CPU, memory, interrupt, SMP, scheduler, VM, VFS/filesystem, PCI/driver/virtio, user/syscall code, tests |
+| `0xffffffff80040000` | `.rodata` | `0x1196c` | R | Strings, tables, constant data |
+| `0xffffffff80052000` | `.data` | `0x424` | RW | Initialized writable state |
+| `0xffffffff80053000` | `.bss` | `0x8e9000` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, VFS/tmpfs/KFS pools, PCI/DMA/driver state, per-CPU state, stacks, GDT/IDT/TSS, 2 MiB module arena |
+| `0xffffffff8093c000` | `.ksymtab` | `0x20000` | RW | Fixed-size runtime symbol table |
+| `0xffffffff8095c000` | `__kernel_end` | — | — | End of the loaded image |
 
 `__kernel_start` is exactly `0xffffffff80000000`; the recorded self-test entry
-point is `0xffffffff800373b0` (`_start`). The physical load address is chosen
+point is `0xffffffff8003e7d0` (`_start`). The physical load address is chosen
 by Limine. Release builds omit the test objects, so their section sizes and
 addresses differ; the fixed `.ksymtab` reservation and layout rules are the
 same.
 
 The linker script defines `__bss_start` at `__data_end`
-(`0xffffffff80049418`), while the `.bss` output section begins at the next
-4 KiB boundary, `0xffffffff8004a000`. The 0x0be8-byte gap is inside the RW
+(`0xffffffff80052424`), while the `.bss` output section begins at the next
+4 KiB boundary, `0xffffffff80053000`. The 0x0bdc-byte gap is inside the RW
 segment and is covered by the zero-filled BSS mapping. The four program headers
 separate the request block (writable because Limine stores response pointers
 there), executable text, read-only data, and writable data/BSS. `.bss` is
@@ -199,7 +212,7 @@ machine-check IST stacks. All of these stacks live in `.bss` (inside
 page directly below them; the main stack's guard is proven by
 `paging.guards`, and the per-CPU and scheduler guards are unmapped during
 initialization. The per-CPU TSS `rsp0` points at that CPU's current kernel
-stack top. M5–M7 use it for the actual CPL3→CPL0 transition: both syscalls and
+stack top. M5–M8 use it for the actual CPL3→CPL0 transition: both syscalls and
 hardware interrupts from a user thread land on that thread's kernel stack.
 
 The Limine-provided stack is abandoned before entering C. Its
@@ -536,20 +549,23 @@ archive with `cpio -H newc --reproducible`.
 
 `kernel/block.c` is a small named block-device registry. Each
 `struct block_device` has a name, sector count, sector size, read-only flag,
-and read/write callbacks. `block_init()` registers four devices on the QEMU
-harness:
+and read/write callbacks. `block_init()` registers four fixed devices on the
+QEMU harness, and the virtio-blk driver adds `vda`/`vdb` when it binds:
 
 | Name | Backend | Size | Use |
 | --- | --- | --- | --- |
 | `ata0` | ATA primary master, polling PIO | 16 MiB harness image | Swap |
-| `ata1` | ATA primary slave, polling PIO | 16 MiB harness image | Persistent KFS |
+| `ata1` | ATA primary slave, polling PIO | 16 MiB harness image | KFS fallback |
 | `ram0` | Static RAM | 64 sectors | Block-layer test |
 | `ram1` | Static RAM | 2,048 sectors (1 MiB) | KFS tests |
+| `vda`/`vdb` | virtio-blk over coherent DMA | device capacity | Persistent KFS (preferred) and block tests |
 
 Reads and writes validate the device, range, count, and read-only state.
 `block_find()` resolves a name; the mount syscall uses it to turn a KFS source
-string such as `ata1` into a device. There is no request queue, DMA,
-partitioning, or hotplug.
+string such as `vda` or `ata1` into a device. ATA remains polling PIO; virtio
+requests are synchronous but use a split virtqueue, coherent DMA, and an MSI
+completion interrupt. There is no request queue, elevator, partitioning,
+hotplug, or TRIM.
 
 ### KFS: on-disk layout
 
@@ -592,16 +608,18 @@ errors/fixes/blocks fixed/inodes fixed/journal replays/free blocks/free inodes.
 `kfs_test_corrupt_block_bitmap()` injects a bitmap error for the repair test.
 
 KFS supports two mounted instances in its static pool and one filesystem per
-mount. The release path formats `ata1` when it is not already formatted, runs
-fsck, mounts it at `/mnt`, and maintains a small persistent counter.
+mount. The release path prefers virtio-blk `vda`, falling back to `ata1` when
+virtio-blk is absent. It formats the device when it is not already formatted,
+runs fsck, mounts it at `/mnt`, and maintains a small persistent counter.
 
-### Initialization and ownership boundary
+### VFS initialization
 
-`block_init()` is called from the M7 block test in self-test builds and from
-`release_storage_boot()` in release builds. `vfs_boot_init()` mounts the tmpfs
-root and unpacks module 3. In self-test builds both are deferred until the M7
-test section so the frozen M2 heap-accounting tests see the same heap state as
-before M7; in release builds `release_storage_boot()` runs immediately after
+`block_init()` is called from `driver_init()` in self-test builds (from the M8
+section) and from `release_storage_boot()` in release builds. `vfs_boot_init()`
+mounts the tmpfs root and unpacks module 3. In self-test builds the block, VFS,
+and driver initialization are deferred until the M7/M8 test sections so the
+frozen M2 heap-accounting tests see the same heap state as before those
+milestones; in release builds `release_storage_boot()` runs immediately after
 `pmm_reclaim_bootloader()`.
 
 The VFS and filesystems are kernel code. The three ELFs and the initramfs
@@ -609,6 +627,139 @@ archive are separate userland/build artifacts consumed through Limine modules;
 no user object, archive byte, or user symbol is linked into `kernel.elf`. The
 M7 syscall layer copies paths with the checked user-copy helpers and never
 dereferences a user pointer directly.
+
+## PCI and device drivers
+
+### Enumeration and configuration space
+
+`kernel/pci.c` owns a static registry of up to 64 `struct pci_device` entries.
+`pci_init()` parses the ACPI MCFG table once, then scans all 256 buses. When a
+segment-0 MCFG entry is valid, configuration space is accessed through ECAM
+(`base + bus << 20 | slot << 15 | function << 12 | offset`); otherwise, and for
+buses outside the MCFG range, the legacy CF8/CFC address/data ports are used.
+Every device records its address, vendor/device and subsystem IDs, revision,
+class/subclass/programming interface, header type, IRQ line/pin, command,
+status, six BARs, and MSI/MSI-X capability metadata. The scan follows
+multifunction bit 7 and probes functions 1–7 on multifunction slots. There is
+no recursive bridge scan, resource assignment, hotplug, or IOMMU.
+
+The scanner sizes each BAR by saving it, writing all ones, reading the mask,
+and restoring the original value. I/O BARs are limited to 64 KiB; memory BARs
+may be 32- or 64-bit and are limited to 4 GiB. QEMU's 64-bit BARs with a
+hard-wired zero upper mask are handled by sizing from the low half. `pci_report()`
+prints one line per device and its bound driver.
+
+### BAR mapping
+
+`pci_map_bar()` maps a memory BAR into a fixed 128 MiB kernel window at
+`0xffffd00000000000`. The physical address is page-aligned, the mapping covers
+the BAR plus its page offset, and the mapping uses `PAGE_WRITE | PAGE_NX |
+PAGE_PCD | PAGE_PWT | PAGE_GLOBAL` so device memory is uncached and
+non-executable. The first map is cached in `struct pci_bar` and reused.
+Mappings are never unmapped or reused after a driver unbind; the window is
+consumed monotonically. I/O BARs are not mapped and are accessed through port
+I/O.
+
+### Driver core and IRQ vectors
+
+`struct pci_driver` contains a name and `match`, `probe`, and optional `remove`
+callbacks. `pci_register_driver()` adds it to a 16-entry static table;
+`pci_bind_device()` walks the table, calls the first matching `probe`, and
+records the driver on success. `pci_unbind_device()` calls `remove` and clears
+the binding; it refuses to unregister a driver that is still bound.
+`pci_bind_all()` binds every unbound device. The driver core does not
+autoload, refcount, or support deferred probe.
+
+`kernel/irq.c` adds a bitmap allocator for vectors `0x50`–`0xDF`.
+`irq_alloc_vector()` returns the first free vector, `irq_free_vector()`
+releases it, and `irq_vector_is_allocated()` queries the bitmap. Vector 0 and
+vectors outside the range are rejected. Each device driver registers its
+handler with `irq_register_handler()` before enabling MSI/MSI-X.
+
+`pci_msix_enable()` maps the MSI-X table BAR, programs every table entry with
+the LAPIC message address and the allocated vector, unmasks it, sets the
+MSI-X enable bit, and sets `PCI_COMMAND_INTX_DISABLE`. `pci_msi_enable()`
+programs a conventional MSI capability, including 64-bit address and
+per-vector mask handling. `pci_msi_disable()` masks the table, clears the
+enable bits, and restores INTx. MSI/MSI-X messages target the LAPIC; the I/O
+APIC is still unused.
+
+### Coherent DMA
+
+`kernel/mm/dma.c` provides a 32-entry coherent allocator.
+`dma_alloc_coherent()` allocates physically contiguous frames from the PMM,
+returns the HHDM virtual address, zeroes the region, records the physical
+address and size, and rejects zero, over-1 MiB, and allocation-table-full
+requests. `dma_free_coherent()` validates the recorded region and returns its
+frames. `dma_region_info()` looks up a virtual address. The allocator is not
+IOMMU-aware and does not provide streaming DMA or bounce buffers.
+
+### Virtio PCI transport
+
+`kernel/drivers/virtio_pci.c` implements both transports. Legacy devices use an
+I/O BAR and the 0x00–0x13 register layout. If no suitable I/O BAR exists, the
+driver parses vendor capabilities (types 1–4) for the common, notify, ISR, and
+device-config regions, maps them, and negotiates `VIRTIO_F_VERSION_1` through
+the 64-bit feature words. Both paths share a split virtqueue with a descriptor
+table, available ring, used ring, and a 16 KiB coherent queue allocation.
+Queue setup programs the descriptor/available/used addresses, queue size, and
+notify offset. `virtio_legacy_ready()` sets `DRIVER_OK`; reset and failure paths
+clear the status and release the queue.
+
+The legacy MSI path programs `VIRTIO_MSI_CONFIG_VECTOR` at 0x14 and
+`VIRTIO_MSI_QUEUE_VECTOR` at 0x16, and shifts the device-config window to 0x18
+when MSI-X is enabled. Modern devices use the common-config MSI-X vector
+fields. Every driver registers its IRQ handler, allocates a vector, and enables
+MSI-X when the device exposes it, otherwise conventional MSI. A virtio device
+that exposes neither cannot be probed; there is no INTx fallback.
+
+### Virtio drivers
+
+`kernel/drivers/virtio_blk.c` binds `1af4:1001` (legacy) or `1af4:1042`
+(modern). It negotiates the block feature set, reads capacity and block size
+from the device-config region, registers a `vda` block device with the M7 block
+layer, and implements a single-request read/write path: a 16-byte header, a
+data buffer, and a one-byte status descriptor. Requests are synchronous at the
+block-layer API but the completion interrupt is observed and counted. The
+remove path tears down the queue, disables MSI, unregisters `vda`, and leaves
+the device re-bindable.
+
+`kernel/drivers/virtio_net.c` binds `1af4:1000`/`1af4:1041`. It reads the MAC
+from device config, uses two queues (RX/TX), prepends the 10-byte
+`virtio_net_hdr`, and exposes raw `virtio_net_send()`/`virtio_net_receive()`
+frame operations. It is not a network stack: there is no IPv4/IPv6, ARP cache,
+routing, socket layer, or checksum offload.
+
+`kernel/drivers/virtio_input.c` binds `1af4:1012`/`1af4:1052`. QEMU's
+`virtio-keyboard-pci` is modern-only, so this driver uses the modern transport.
+It reads the EV_BITS config for key-A support, posts an event queue, and polls
+`virtio_input_poll()` for `EV_KEY`/`EV_SYN` events. The M8 test uses a real
+QEMU `sendkey a`, not a synthetic event.
+
+### Display driver
+
+`kernel/display.c` binds PCI class `0x03` to the existing Limine framebuffer.
+The probe records the framebuffer physical address, width, height, pitch, and
+bits per pixel and exposes them through `struct display_device`; it does not
+program a GPU or a mode. The framebuffer text console remains the M1 console,
+so display output and the screenshot gate exercise the same pixels.
+
+### Initialization and ownership boundary
+
+`driver_init()` runs `pci_init()`, `dma_init()`, `block_init()`, then registers
+the four drivers (`virtio-blk`, `virtio-net`, `virtio-input`, and
+`framebuffer`) and calls `pci_bind_all()`. In self-test builds it is invoked
+from the M8 test section, after the M7 tests; in release builds it runs from
+`release_storage_boot()` before the VFS/KFS mount. This keeps the frozen M2
+heap-accounting tests and the M7 `ram1` tests unchanged.
+
+The kernel owns the PCI registry, configuration-space access, BAR mappings,
+driver table, IRQ vector bitmap, MSI/MSI-X state, DMA regions, virtqueues, and
+the `vda` block device. Device MMIO is only reachable through the PCI window;
+device memory is mapped uncached/NX. The userland has no PCI access and no
+device driver ABI; no user object is linked into the kernel. Stage 6 remains in
+progress: resource assignment, hotplug, IOMMU, interrupt remapping, error
+recovery, and a general networking stack are later work.
 
 ## Subsystems
 
@@ -660,7 +811,7 @@ TSC-deadline support. MSR helpers use `rdmsr`/`wrmsr`; control-register and
 `cpu.controls` repeats the readback in the test suite. `cpu.msr` saves,
 writes, verifies, and restores `MSR_IA32_LSTAR`.
 
-NX is enabled at the CPU level, and M3–M7 retain the kernel-owned page tables
+NX is enabled at the CPU level, and M3–M8 retain the kernel-owned page tables
 that apply W^X/NX policy to the kernel image (see
 [Kernel page tables](#kernel-page-tables)). SMEP/SMAP are enabled when
 available. M5 added user mappings, M6 gives each process its own user page
@@ -695,7 +846,7 @@ their distinctness, and that IST1 lies inside the kernel image.
 The CPU owns the accessed bit on loaded segment descriptors and the busy bit on
 the loaded TSS. The test masks those hardware-updated bits when checking the
 configured attributes, then checks the live selectors and task register
-separately. The user code/data descriptors are used by the M5–M7 ring-3
+separately. The user code/data descriptors are used by the M5–M8 ring-3
 transition; the TSS `rsp0` remains the kernel-stack target for CPL3 traps.
 
 ### IDT, exception stubs, and dispatch
@@ -870,12 +1021,13 @@ counts, overflow, and out-of-range results fail initialization.
 The calibrated timer is then programmed in periodic mode but left masked, so
 boot-time tests and CPU fault probes cannot take an asynchronous interrupt.
 `timer_start()` clears and reloads the counter, unmasks the LVT timer with the
-periodic bit, and marks the timer started. M5–M7 inherit the per-CPU timer
+periodic bit, and marks the timer started. M5–M8 inherit the per-CPU timer
 startup through `timer_start_ap()`. The release build starts the BSP timer,
 adopts the BSP boot context, starts every AP timer as the AP enters the
 scheduler, executes `sti`, starts the separate ring-3 init process, waits for
-it to exit with status 0, prints `M7 boot complete; ring-3 init exited
-status=0; VFS/KFS active; SMP scheduler active on 4 CPUs, idling`, and idles
+it to exit with status 0, prints `M8 boot complete; ring-3 init exited
+status=0; VFS/KFS active; PCI/drivers active; SMP scheduler active on 4 CPUs,
+idling`, and idles
 in the per-CPU idle threads. The self-test build starts the BSP timer for the M3
 timer tests and the full per-CPU timer set when `sched.init` starts the
 scheduler; interrupts are disabled again around tests that do not need them.
@@ -1131,7 +1283,7 @@ and returns `-UAPI_EFAULT`, `-UAPI_EBADF`, `-UAPI_EINVAL`, `-UAPI_ENOMEM`, or
 `syscall_init()` programs EFER.SCE, STAR with the kernel CS/SS selectors,
 LSTAR with `syscall_entry`, and FMASK to clear IF, TF, DF, AC, and NT. It reads
 EFER and LSTAR back and fails initialization if the values did not stick. The
-MSRs are programmed on the BSP, the only CPU that enters ring 3 in M5–M7.
+MSRs are programmed on the BSP, the only CPU that enters ring 3 in M5–M8.
 
 `usermode_enter()` loads user data selectors, builds an `iretq` frame with user
 CS `0x23`, SS `0x1B`, and RFLAGS `0x202`, clears the general registers, executes
@@ -1173,13 +1325,15 @@ cannot mistake the CPU for a nested exception.
 `user_process_wait()` spins with interrupts enabled until the thread is
 finished and the process completed, with a TSC deadline. The release path
 waits up to 30 seconds and panics unless init exits with status 0, prints
-`M7 boot complete; ring-3 init exited status=0; VFS/KFS active; SMP scheduler
-active on 4 CPUs, idling`, and enters the idle loop. The self-test `user.init`
-uses the same wait, validates the syscall statistics, then destroys the process
-and unmaps its pages. The M6 `user.m6_program` test launches module 1 as pid 2
-on the running scheduler; it forks twice, waits twice, and exits 0 before the
-test destroys it. The M7 `user.m7_program` test launches module 2 as pid 5,
-exercises the VFS/filesystem calls, and exits 0.
+`M8 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers
+active; SMP scheduler active on 4 CPUs, idling`, and enters the idle loop. The
+self-test `user.init` uses the same wait, validates the syscall statistics,
+then destroys the process and unmaps its pages. The M6 `user.m6_program` test
+launches module 1 as pid 2 on the running scheduler; it forks twice, waits
+twice, and exits 0 before the test destroys it. The M7 `user.m7_program` test
+launches module 2 as pid 5, exercises the VFS/filesystem calls, and exits 0.
+The M8 tests do not add a userland program; they run in the kernel after the
+M7 program.
 
 ### Panic reports, unwinder, and symbols
 
@@ -1207,13 +1361,14 @@ address is resolved through the generated symbol table. The build uses
 3. The second link fills the reservation. Because the reservation size is
    fixed, no code or data address moves.
 
-The recorded M7 self-test table is at `0xffffffff8092d000`, size `0x20000`;
-`__kernel_end` is `0xffffffff8094d000`. First-pass and final addresses match
+The recorded M8 self-test table is at `0xffffffff8093c000`, size `0x20000`;
+`__kernel_end` is `0xffffffff8095c000`. First-pass and final addresses match
 for `__kernel_start`, `__kernel_end`, `__ksymtab_start`, `__ksymtab_end`,
 `_start`, and `kmain`. `symbols_init()` validates ordering, names, and the
-terminator; lookup is a binary search. The table holds 2,351 symbols in
-self-test/panic builds and 2,059 in release builds. The exact M1 link values
-remain in the M1 evidence record.
+terminator; lookup is a binary search. The table holds 1,321 runtime symbols in
+self-test/panic builds and 1,163 in release builds (2,647 and 2,331 total `nm`
+symbols respectively). The exact M1 link values remain in the M1 evidence
+record.
 
 The unwinder is frame-pointer-only and covers only the main kernel stack. It
 does not use ORC/DWARF, does not trace IST stacks, and does not trace user
@@ -1301,10 +1456,18 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/mm/slab.c` | Page-backed slab caches |
 | `kernel/mm/vm.c` | VMAs, mmap/munmap/mprotect, faults, page cache, COW clone, reclaim |
 | `kernel/mm/swap.c` | ATA swap slots, header, bitmap, RAM fallback |
-| `kernel/block.c` | Named block-device registry over ATA master/slave and RAM devices |
+| `kernel/mm/dma.c` | Coherent DMA region allocator and physical lookup |
+| `kernel/block.c` | Named block-device registry over ATA master/slave, RAM devices, and virtio-blk |
 | `kernel/vfs.c` | VFS objects, path/mount resolution, permissions, files, initramfs |
 | `kernel/fs/tmpfs.c` | tmpfs root/mount implementation |
 | `kernel/fs/kfs.c` | KFS format, inodes/directories, journal, replay, fsck |
+| `kernel/pci.c` | PCI enumeration, ECAM/legacy config access, BARs, MSI/MSI-X, driver binding |
+| `kernel/driver.c` | Driver initialization order and bound-device reporting |
+| `kernel/display.c` | PCI class-`0x03` display driver over the Limine framebuffer |
+| `kernel/drivers/virtio_pci.c` | Legacy and modern virtio PCI transports, virtqueues, MSI setup |
+| `kernel/drivers/virtio_blk.c` | Virtio block driver and `vda`/`vdb` block devices |
+| `kernel/drivers/virtio_net.c` | Virtio-net raw frame TX/RX |
+| `kernel/drivers/virtio_input.c` | Modern virtio-input keyboard driver |
 | `kernel/drivers/ata.c` | ATA PIO primary-master/slave block I/O |
 | `kernel/boot.c` | Limine requests, boot/MP snapshot, accessors, report |
 | `kernel/acpi.c` | RSDP/RSDT/XSDT/FADT/MADT/HPET discovery |
@@ -1325,7 +1488,7 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/lib/string.c` | Freestanding memory/string routines |
 | `kernel/lib/printf.c` | Formatter |
 | `kernel/tests/ktest.c` | Test registration, reporting, exit |
-| `kernel/tests/selftests.c` | M0–M7 test order and panic injection hook |
+| `kernel/tests/selftests.c` | M0–M8 test order and panic injection hook |
 | `kernel/tests/m0_tests.c` | Thirteen M0 boot/library tests |
 | `kernel/tests/m1_tests.c` | Fifteen M1 CPU/exception/diagnostic tests |
 | `kernel/tests/m2_tests.c` | Nineteen PMM/paging/heap/slab tests |
@@ -1334,12 +1497,13 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/tests/m5_tests.c` | Five ELF/syscall/ring-3 tests |
 | `kernel/tests/m6_tests.c` | Ten VM/VMA/fault/page-cache/COW/reclaim/swap/ring-3 tests |
 | `kernel/tests/m7_tests.c` | Fourteen block/VFS/tmpfs/KFS/syscall/ring-3 tests |
-| `kernel/main.c` | Boot orchestration and M7 ordering |
+| `kernel/tests/m8_tests.c` | Twelve PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/virtio/display tests |
+| `kernel/main.c` | Boot orchestration and M8 ordering |
 | `kernel/linker.lds` | High-half layout, program headers, `.ksymtab` reservation |
 | `tools/gen-symbols.py` | Two-pass runtime symbol table generator |
 | `tools/make-initramfs.sh` | Reproducible newc cpio initramfs builder |
 | `tools/make-iso.sh` | Installs the kernel and four modules into the hybrid ISO |
-| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS disks, result-marker validation |
+| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, input injection, result-marker validation |
 | `include/` | Kernel headers and freestanding C headers |
 | `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland |
 | `user/Makefile` | Separate freestanding userland build |
@@ -1354,7 +1518,7 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `third_party/limine/limine.h` | Pinned 0BSD Limine protocol header |
 | `third_party/fonts/font8x8_basic.h` | Pinned public-domain 8×8 font |
 
-## Ownership boundary after M7
+## Ownership boundary after M8
 
 The kernel owns:
 
@@ -1387,8 +1551,17 @@ The kernel owns:
   persistent KFS with its journal, replay, and fsck;
 - the VM page cache, managed-page descriptors, clock reclaim, reverse lookup,
   and swap slots;
-- the ATA PIO driver, both ATA disks, the RAM block devices, and the selected
-  swap backend;
+- the ATA PIO driver, both ATA disks, the RAM block devices, the virtio-blk
+  `vda`/`vdb` devices, and the selected swap backend;
+- the static PCI device registry, configuration-space access (ECAM or
+  CF8/CFC), BAR sizing, the 128 MiB PCI MMIO window, and its uncached/NX
+  mappings;
+- the PCI driver table, bind/unbind state, MSI/MSI-X capabilities and table
+  programming, and the IRQ vector bitmap;
+- the coherent DMA region table and every virtqueue, descriptor ring, and
+  device buffer allocated through it;
+- the virtio-blk, virtio-net, virtio-input, and framebuffer display drivers
+  and the class-`0x03` display registry;
 - the physical frame allocator over Limine's memory map, including the
   kernel image, frame 0, ACPI, framebuffer, and non-usable reservations;
 - the 8 MiB heap and its slab caches;
@@ -1405,13 +1578,16 @@ and its reclaimable pages are returned to the PMM.
 
 The kernel runs in ring 0 and supports multiple CPL3 processes on the BSP, each
 with its own PML4 and VMAs. Every I/O APIC redirection and the legacy PIC
-remain masked, so device interrupts are not delivered; the per-CPU LAPIC timers
-and IPIs are the only enabled sources. `exec`, signals, multi-threaded
-processes, KPTI, SMP user execution, PCI, networking, and container isolation
-are later work. The VFS, tmpfs, initramfs, block layer, and KFS are owned by
-the kernel, but their limits are those listed above. The heap, PMM, and slab
-allocators are not concurrency-safe, and no interrupt handler allocates; the VM
-and VFS layers have their own IRQ-safe locks. The scheduler has no load
-balancing, migration, priorities, or sleep queues, and a maximum of 32 pinned
-threads. The static CPU limit is eight (four tested). Stage 6, not Stage 5, is
-the next milestone.
+remain masked; legacy INTx is not routed. Device interrupts arrive through
+MSI/MSI-X messages to the LAPIC, alongside the per-CPU LAPIC timers and IPIs.
+`exec`, signals, multi-threaded processes, KPTI, SMP user execution, PCI
+resource assignment, hotplug, an IOMMU, a full network stack, and container
+isolation are later work. The VFS, tmpfs, initramfs, block layer, KFS, PCI
+core, driver core, and virtio/display drivers are owned by the kernel, but
+their limits are those listed above. The heap, PMM, slab, and DMA allocators
+are not concurrency-safe, and no interrupt handler allocates; the VM and VFS
+layers have their own IRQ-safe locks. The scheduler has no load balancing,
+migration, priorities, or sleep queues, and a maximum of 32 pinned threads.
+The static CPU limit is eight (four tested). Stage 6 remains in progress; the
+M8 milestone is complete but PCI resource assignment, hotplug, IOMMU, and error
+recovery are not.

@@ -12,6 +12,8 @@
 #   SWAP_SIZE   swap image size passed to truncate (default: 16M)
 #   KFS_IMAGE   persistent ATA primary-slave image (default: $BUILD_DIR/kfs-<mode>-<accel>.img)
 #   KFS_SIZE    size used when creating KFS_IMAGE (default: 16M)
+#   VIRTIO_BLK_IMAGE  virtio-blk image (default: $BUILD_DIR/virtio-blk-<mode>-<accel>.img)
+#   VIRTIO_BLK_SIZE   size used when creating VIRTIO_BLK_IMAGE (default: 16M)
 #
 # Exit status: 0 on PASS, 1 on failure, 2 on invalid arguments, 77 if KVM is
 # requested but unavailable.
@@ -35,6 +37,8 @@ swap_image=${SWAP_IMAGE:-$build_dir/swap-${mode}-${accel}-${expect}.img}
 swap_size=${SWAP_SIZE:-16M}
 kfs_image=${KFS_IMAGE:-$build_dir/kfs-${mode}-${accel}.img}
 kfs_size=${KFS_SIZE:-16M}
+virtio_blk_image=${VIRTIO_BLK_IMAGE:-$build_dir/virtio-blk-${mode}-${accel}.img}
+virtio_blk_size=${VIRTIO_BLK_SIZE:-16M}
 
 if ! [[ "$smp_cpus" =~ ^[1-9][0-9]*$ ]]; then
     echo "error: SMP_CPUS must be a positive integer" >&2
@@ -69,6 +73,7 @@ case "$expect" in
     release) log_suffix="-release" ;;
     *) echo "error: expectation must be normal, panic, or release" >&2; exit 2 ;;
 esac
+monitor_socket=$build_dir/logs/monitor-${mode}-${accel}${log_suffix}.sock
 
 if [[ ! -f "$iso" ]]; then
     echo "error: ISO not found: $iso (run make iso first)" >&2
@@ -91,12 +96,26 @@ if [[ ! -f "$kfs_image" ]]; then
     truncate -s "$kfs_size" "$kfs_image"
 fi
 
+# The virtio-blk image is fresh for self-test runs so the block tests always
+# start from a known blank device. Release boots keep it persistent.
+mkdir -p "$(dirname "$virtio_blk_image")"
+if [[ "$expect" == "release" ]]; then
+    if [[ ! -f "$virtio_blk_image" ]]; then
+        truncate -s "$virtio_blk_size" "$virtio_blk_image"
+    fi
+else
+    rm -f "$virtio_blk_image"
+    truncate -s "$virtio_blk_size" "$virtio_blk_image"
+fi
+
+rm -f "$monitor_socket" "$log"
+
 qemu_args=(
     -M q35
     -m 512M
     -smp "$smp_cpus"
     -display none
-    -monitor none
+    -monitor "unix:$monitor_socket,server=on,wait=off"
     -serial stdio
     -no-reboot
     -device isa-debug-exit,iobase=0x501,iosize=4
@@ -105,9 +124,13 @@ qemu_args=(
     -device ide-hd,drive=swap,bus=ide.0,unit=0
     -drive id=kfs,if=none,format=raw,file="$kfs_image"
     -device ide-hd,drive=kfs,bus=ide.0,unit=1
+    -drive id=vblk,if=none,format=raw,file="$virtio_blk_image"
+    -device virtio-blk-pci,drive=vblk
+    -device virtio-keyboard-pci
+    -netdev user,id=net0
+    -device virtio-net-pci,netdev=net0,mac=52:54:00:12:34:56
     -cdrom "$iso"
     -boot order=d
-    -net none
 )
 
 if [[ "$mode" == "uefi" ]]; then
@@ -120,8 +143,31 @@ if [[ "$mode" == "uefi" ]]; then
     qemu_args+=(-drive "if=pflash,format=raw,file=$firmware_copy")
 fi
 
+# The M8 input test waits for a physical 'a' key press. Watch the serial log
+# for its prompt and inject the key through the QEMU monitor socket.
+inject_pid=""
+if [[ "$expect" != "release" ]] && command -v socat >/dev/null 2>&1; then
+    (
+        for _ in $(seq 1 1800); do
+            if grep -q 'm8: input waiting' "$log" 2>/dev/null; then
+                for _ in $(seq 1 100); do
+                    if [[ -S "$monitor_socket" ]]; then
+                        { sleep 0.1; printf 'sendkey a\n'; sleep 0.3; } \
+                            | socat - "UNIX-CONNECT:$monitor_socket" \
+                                >/dev/null 2>&1 && exit 0
+                    fi
+                    sleep 0.05
+                done
+                exit 0
+            fi
+            sleep 0.1
+        done
+    ) &
+    inject_pid=$!
+fi
+
 echo "boot: mode=$mode accel=$accel expect=$expect smp=$smp_cpus iso=$iso"
-echo "disks: swap=$swap_image kfs=$kfs_image"
+echo "disks: swap=$swap_image kfs=$kfs_image virtio_blk=$virtio_blk_image"
 set +e
 timeout --foreground "$timeout_seconds" \
     qemu-system-x86_64 "${accel_args[@]}" "${qemu_args[@]}" \
@@ -129,14 +175,40 @@ timeout --foreground "$timeout_seconds" \
 rc=$?
 set -e
 
+if [[ -n "$inject_pid" ]]; then
+    kill "$inject_pid" 2>/dev/null || true
+    wait "$inject_pid" 2>/dev/null || true
+fi
+rm -f "$monitor_socket"
+
 if [[ "$expect" == "release" ]]; then
     if [[ $rc -ne 124 ]]; then
         echo "FAIL: release boot exited $rc instead of idling; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M7 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M8 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] pci: devices=' "$log"; then
+        echo "FAIL: PCI enumeration marker missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] driver: registered=' "$log"; then
+        echo "FAIL: driver registration marker missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] display: devices=' "$log"; then
+        echo "FAIL: display marker missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] kfs: persistent storage device=vda' "$log"; then
+        echo "FAIL: KFS did not use virtio-blk; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
@@ -156,8 +228,8 @@ if [[ "$expect" == "release" ]]; then
         exit 1
     fi
     echo "PASS: $mode/$accel release idle"
-    grep -E '^\[INFO\] (kernel|vfs|kfs|user|smp)|^init:|^m7test:' "$log" \
-        | tail -n 30 || true
+    grep -E '^\[INFO\] (kernel|vfs|kfs|user|smp|pci|driver|display|virtio)|^init:|^m7test:' "$log" \
+        | tail -n 40 || true
     exit 0
 fi
 

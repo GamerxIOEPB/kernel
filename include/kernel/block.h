@@ -31,6 +31,11 @@ struct block_device {
 void block_init(void);
 void block_report(void);
 
+struct block_device *block_register(const char *name, uint64_t sectors,
+                                    const struct block_device_ops *ops,
+                                    void *private_data, bool readonly);
+void block_unregister(struct block_device *device);
+
 uint32_t block_count(void);
 struct block_device *block_get(uint32_t index);
 struct block_device *block_find(const char *name);

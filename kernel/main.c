@@ -5,6 +5,8 @@
 #include <kernel/build_info.h>
 #include <kernel/config.h>
 #include <kernel/cpu.h>
+#include <kernel/display.h>
+#include <kernel/driver.h>
 #include <kernel/fb.h>
 #include <kernel/gdt.h>
 #include <kernel/heap.h>
@@ -16,6 +18,7 @@
 #include <kernel/main.h>
 #include <kernel/module.h>
 #include <kernel/panic.h>
+#include <kernel/pci.h>
 #include <kernel/paging.h>
 #include <kernel/pic.h>
 #include <kernel/pmm.h>
@@ -43,6 +46,13 @@ static void release_storage_boot(void)
 
     block_init();
     block_report();
+    if (!driver_init()) {
+        pr_warn("driver: initialization failed");
+    } else {
+        pci_report();
+        driver_report();
+        display_report();
+    }
     if (!vfs_boot_init()) {
         pr_error("vfs: release boot initialization failed");
         return;
@@ -51,19 +61,23 @@ static void release_storage_boot(void)
     if (status != 0 && status != -UAPI_EEXIST) {
         pr_warn("vfs: could not create /mnt (%d)", status);
     }
-    device = block_find("ata1");
+    device = block_find("vda");
     if (device == NULL) {
-        pr_warn("kfs: no ATA primary slave; persistent storage unavailable");
+        device = block_find("ata1");
+    }
+    if (device == NULL) {
+        pr_warn("kfs: no virtio-blk or ATA primary slave; persistent storage unavailable");
         vfs_report();
         return;
     }
+    pr_info("kfs: persistent storage device=%s", device->name);
     if (!kfs_is_formatted(device)) {
         if (!kfs_format(device)) {
             pr_error("kfs: format failed");
             vfs_report();
             return;
         }
-        pr_info("kfs: formatted ata1 (%llu blocks)",
+        pr_info("kfs: formatted %s (%llu blocks)", device->name,
                 (unsigned long long)(device->sectors / 8u));
     }
     if (kfs_fsck(device, &report)) {
@@ -107,7 +121,7 @@ void kmain(void)
 {
     serial_init();
 
-    pr_info("kernel: M7 build %s (%s)", kernel_build_id(), kernel_build_date());
+    pr_info("kernel: M8 build %s (%s)", kernel_build_id(), kernel_build_date());
     pr_info("kernel: entered on the bootstrap processor");
 
     /*
@@ -287,7 +301,7 @@ void kmain(void)
             kpanic("ring-3 init exited with status %d", status);
         }
     }
-    pr_info("kernel: M7 boot complete; ring-3 init exited status=0; VFS/KFS active; SMP scheduler active on %u CPUs, idling",
+    pr_info("kernel: M8 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers active; SMP scheduler active on %u CPUs, idling",
             (unsigned int)percpu_online_count());
     sched_enter_idle();
 #endif

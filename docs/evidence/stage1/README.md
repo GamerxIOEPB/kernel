@@ -1,11 +1,11 @@
-# Stage 1 evidence (M0, M1, M2, M3, M4, M5, M6, and M7)
+# Stage 1 evidence (M0, M1, M2, M3, M4, M5, M6, M7, and M8)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
 their original bytes, M1 files use the `m1-` prefix, M2 files use the `m2-`
 prefix, M3 files use the `m3-` prefix, M4 files use the `m4-` prefix, M5 files
-use the `m5-` prefix, M6 files use the `m6-` prefix, and M7 files use the `m7-`
-prefix.
+use the `m5-` prefix, M6 files use the `m6-` prefix, M7 files use the `m7-`
+prefix, and M8 files use the `m8-` prefix.
 
 ## M0 (unchanged)
 
@@ -977,6 +977,192 @@ Limine before kernel entry, and the sixth attempt passed 96/96. The recorded
 OVMF/QEMU/Limine flake documented for M1, M3, M4, M5, and M6, not a kernel test
 failure.
 
+## M8
+
+The four positive M8 logs share one frozen self-test build,
+`m8-dev (2026-10-29T06:21:38Z)`. No `make` invocation was run between the four
+boots and the hash capture. Every boot used QEMU `-smp 4`, a fresh 16 MiB ATA
+primary-master swap image, a fresh 16 MiB virtio-blk image, a
+`virtio-keyboard-pci` device, and a `virtio-net-pci` device on QEMU user-mode
+networking. All four logs contain `[TEST] summary: 108 passed, 0 failed` and
+`[TEST] exit: PASS`.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m8-bios-tcg.log` | BIOS | QEMU TCG | 108 passed, 0 failed, exit PASS | `c1ce88d208a53bee95dba55d7fdec697795d3d1e66aba7763fb1b101d2a77af7` |
+| `m8-uefi-tcg.log` | UEFI64 | QEMU TCG | 108 passed, 0 failed, exit PASS | `262d0ab83b2952ee4527d963721b76f7c0ce159829dca36d3384b54d657032ce` |
+| `m8-bios-kvm.log` | BIOS | QEMU KVM | 108 passed, 0 failed, exit PASS | `2bf10c9a8bb4d23462f7c3b9c4f3a706764d0ca50bfe5fd16ca6cfd1cb84854d` |
+| `m8-uefi-kvm.log` | UEFI64 | QEMU KVM | 108 passed, 0 failed, exit PASS | `07f6f9f7bd259c482c9ce3baac97a4be6512e1bc1bb528d9a7d74e7ca7a6d639` |
+
+The M8 gate is covered by these tests:
+
+- PCI enumeration of nine QEMU devices through MCFG ECAM, including
+  `1af4:1001` virtio-blk, `1af4:1000` virtio-net, `1af4:1052` virtio-input,
+  and the class-`0x03` display (`pci.enum`);
+- ECAM configuration reads at offsets `0x00`, `0x08`, and `0x10` equal the
+  legacy CF8/CFC reads (`pci.ecam`);
+- BAR discovery and sizing: the virtio-blk I/O BAR is 128 bytes, its 64-bit
+  MMIO BAR is 16 KiB, both map through the PCI MMIO window, and a display BAR
+  covers the Limine framebuffer (`pci.bars`);
+- eight unique IRQ vectors allocated from `0x50`–`0xDF`, released, and
+  rejected on double-free or vector 0 (`irq.vectors`);
+- coherent DMA allocations of 4 KiB and 8 KiB, zero fill, physical alignment,
+  region lookup, eight simultaneous regions, and complete release
+  (`dma.alloc`);
+- four registered PCI drivers with four bound devices, `vda` present, clean
+  unbind/rebind of virtio-blk, and block-device registration following the
+  binding (`driver.core`);
+- MSI-X capability discovery, five-entry table mapping, enablement, vector
+  programming, and an unmasked table entry (`pci.msix`);
+- virtio-blk sector read/write round-trip, restore, and an interrupt-count
+  increase (`virtio.blk`);
+- virtio-blk unbind/rebind preserving written data and delivering interrupts
+  after rebind (`virtio.blk_recover`);
+- virtio-input key-A capability plus a real injected `a` key event
+  (`type=EV_KEY`, `code=30`, `value=1`) and an interrupt-count increase
+  (`virtio.input`);
+- virtio-net ARP request transmission, ARP reply reception (64 bytes), reply
+  opcode and target address validation, and an interrupt-count increase
+  (`virtio.net`);
+- the class-`0x03` framebuffer driver, with display geometry, physical address,
+  and driver name matching the Limine framebuffer (`display.vga`);
+- the retained M0–M7 CPU, exception, memory, ACPI, interrupt, timer, SMP,
+  scheduler, ELF, init, VM, COW, reclaim, swap, VFS, and KFS tests, which still
+  run with all four CPUs online.
+
+The userland is unchanged and remains separate. `user/` builds `init.elf`,
+`m6test.elf`, and `m7test.elf`; `tools/make-initramfs.sh` builds
+`initramfs.cpio`. All four are installed as Limine modules, and `nm` finds no
+`user_main`, `user_start_c`, `init_data_marker`, `m6test`, or `m7test` symbol
+in `kernel.elf`. M8 adds no user object.
+
+The recorded diagnostics are consistent across the matrix:
+
+```text
+[INFO] m8: pci devices=9 ecam=1 blk=1af4:1001 net=1af4:1000 input=1af4:1052
+[INFO] m8: bars blk_io=128 blk_mmio=16384 fb=0xfd000000
+[INFO] m8: dma regions=0
+[INFO] virtio-blk: vda io=0xc000 capacity=32768 block_size=512 irq=80
+[INFO] virtio-input: input0 io=0x0 modern=1 irq=81 key_a=1
+[INFO] virtio-net: net0 mac=52:54:00:12:34:56 io=0xc0c0 irq=82
+[INFO] driver: registered=4 bound=4
+[INFO] display: devices=1
+[INFO] display: [0] vga0 1280x800 bpp=32
+[INFO] m8: msix entries=5 bar=1 vector=80
+[INFO] m8: virtio-blk sectors=32768 irq=3
+[INFO] m8: virtio-blk rebind preserved data and irq=2
+[INFO] m8: virtio-input key_a=1 irq=1
+[INFO] m8: virtio-net mac=52:54:00:12:34:56 arp_reply=64 irq=1
+```
+
+The values above are from the BIOS/TCG log. BIOS runs enumerate the virtio I/O
+BARs at `0xc000`/`0xc0c0` and the framebuffer at `0xfd000000`; UEFI runs use
+`0x6000`/`0x60e0` and `0x80000000`. The KVM runs report a virtio-blk interrupt
+count of 2 rather than 3; the assertion only requires the counter to advance.
+
+### M8 deliberate panic
+
+`m8-panic-bios-tcg.log` comes from a separate `PANIC_TEST=1` build,
+`m8-dev (2026-10-29T06:27:00Z)`. All 108 tests pass first, including
+`virtio.input` and `virtio.net`; the build then arms a real unmapped read at
+`0xffffffffc0000000`, produces the structured `#PF` panic report and a resolved
+trace, and exits QEMU with status 35. The panic record shows the kernel-owned
+CR3 (`0x7f000`) and resolves `panic_fault_leaf`, `m1_panic_injection`,
+`kernel_selftests_run`, `kmain`, and `_start.hang`. Log SHA-256:
+`f2710f783b70cba433852a2823724cdbc7814b9338521ca612b65668fda38528`.
+
+The earlier M7 panic log remains byte-for-byte unchanged as historical
+evidence; M8 does not replace it.
+
+### M8 release persistence
+
+The release build `m8-dev (2026-10-29T06:14:19Z)` was booted twice with the
+same 16 MiB virtio-blk image (`build/m8-release/virtio-blk-bios-tcg.img`). Boot
+1 created and formatted the filesystem, mounted it at `/mnt`, incremented
+`/mnt/persist`, and fsynced it. Boot 2 reused the image without formatting it,
+fsck reported zero errors, and the counter advanced from 1 to 2. The release
+path now prefers `vda` and falls back to `ata1` only if virtio-blk is absent:
+
+```text
+[INFO] kfs: persistent storage device=vda
+[INFO] kfs: formatted vda (4096 blocks)
+[INFO] kfs: fsck errors=0 fixed=0 free_blocks=4051 free_inodes=255
+[INFO] kfs: persistent counter=1
+[INFO] vfs: ready=1 mounts=2 inodes=8 dentries=8 files=0 superblocks=2
+[INFO] kernel: M8 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers active; SMP scheduler active on 4 CPUs, idling
+```
+
+```text
+[INFO] kfs: persistent storage device=vda
+[INFO] kfs: fsck errors=0 fixed=0 free_blocks=4050 free_inodes=254
+[INFO] kfs: persistent counter=2
+[INFO] vfs: ready=1 mounts=2 inodes=8 dentries=8 files=0 superblocks=2
+[INFO] kernel: M8 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers active; SMP scheduler active on 4 CPUs, idling
+```
+
+Both release logs also report `pci: devices=9 ecam=1 drivers=4`,
+`driver: registered=4 bound=4`, `display: devices=1`, and the ring-3 init exit.
+Exit 124 is expected. Log SHA-256 values: boot 1
+`8fe364748c6c76cb71360b65c76dedc70b69e6cb19c0d35810ba797393d8b526`, boot 2
+`5a99edd3f7ee3718f61f6f3191fbf6b4ad47bd052fc7c07a6e35a34aa3cc1032`. The
+persisted virtio-blk image after boot 2 is 16,777,216 bytes, SHA-256
+`90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff`. The ATA
+KFS image is still created by the harness and remains the fallback path, but it
+was not used by these boots.
+
+### M8 framebuffer screenshot
+
+`m8-framebuffer.png` is a 1280×800 screenshot captured from the release build
+with `-smp 4`, a fresh swap image, and a fresh virtio-blk image through QEMU's
+HMP `screendump` command. It shows the PCI device list, the four bound drivers,
+the display report, the KFS format/fsck/persistent-counter lines, the VFS
+report, the ring-3 `init:` lines, and the M8 idle banner without character
+interleaving. SHA-256:
+`32c4150e5b8044d94a59a7bc5ce6e5443efe7b75555704e36fa880c63cb0d370`. The
+matching serial capture is `m8-framebuffer-serial.log`, SHA-256
+`4739ce7af8c00237d4f141a54eaa2045ee9a5c4a4924a582207cf24d60f3bf18`.
+
+The framebuffer gate is satisfied independently by the in-kernel `fb.pixels`
+and `fb.console` readback tests in all four self-test configurations. The
+screenshot is supplementary visual evidence.
+
+### M8 environment and artifacts
+
+[`m8-environment.txt`](m8-environment.txt) records:
+
+- final artifact sizes and hashes for the self-test, panic, and release builds,
+  the three userland ELFs, the initramfs, and the persisted virtio-blk image;
+- the 1,321/1,321/1,163 runtime symbol counts and 2,647/2,647/2,331 total `nm`
+  symbol counts;
+- kernel entry points, section sizes, and the unchanged userland hashes;
+- the log, screenshot, and panic hashes;
+- the PCI device list, BAR sizes, IRQ assignments, DMA, driver, display, and
+  virtio diagnostics;
+- toolchain versions and host asset hashes;
+- the exact build, boot, input-injection, panic, persistence, screenshot, and
+  module-separation procedures with `-smp 4`, the ATA swap disk, and the
+  virtio-blk image;
+- the scope limits and the fact that Stage 6 remains in progress.
+
+Recorded M8 artifacts:
+
+```text
+self-test  ELF 11,095,600 bytes  7f7cefabc7f8f588ec8f74732264361c5d6a6b5bf22db0f13fb51feb514074dd
+           ISO 15,525,888 bytes  8ba08cee3a004213e2682e9b45abd9ec7ce83a63e79a9702d5a8c40bf9361947
+init       ELF     20,016 bytes  6cef8360a462c3e4f15c9a6cf4f6a7b48d19d7ae0a3dd28894d33c91691ea027
+m6test     ELF     40,216 bytes  6de4a4dd0148349340aae6628fb6e14579025325d8bcfe6c3f05b107f372ad0b
+m7test     ELF     40,080 bytes  c7341ac3502162df2b7b66c538397cf4ab8d725ea7fff245c935a09d2203bd2d
+initramfs  CPIO     1,024 bytes  d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6
+panic      ELF 11,095,744 bytes  2353d9050b0f2164baad12316c4f6d8d1e2ca5fafc8f28e7bebe57b5dc7b0399
+           ISO 15,525,888 bytes  db16c1739719104f390c0f547a7b9cdf122ba49a25395c75e19b60fbe67aafa6
+release    ELF 10,654,112 bytes  8337703082435bc338a6095ca322b4be91fad7dd17b4c1fc4143630710f40f64
+           ISO 15,085,568 bytes  57fb60fa2816aeedd260c2d85f85bab0e087921f593f67eb2ff9baf1d8ee0b57
+virtio-blk image   16,777,216 bytes  90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff
+```
+
+All four M8 normal runs passed on their first attempts; M8 did not reproduce
+the OVMF/QEMU/Limine UEFI/KVM pre-kernel stall seen in earlier milestones.
+
 ## Log format notes
 
 - Serial output uses CRLF, so lines end with `\r`.
@@ -985,13 +1171,13 @@ failure.
 - Kernel build timestamps in each log identify the link that produced it.
   Because `build_info.o` is rebuilt on every `make`, later rebuilds will have a
   different timestamp and hash even with identical sources.
-- M0 logs and `environment.txt` are retained byte-for-byte; M1–M6 records are
-  additive and use the `m1-`, `m2-`, `m3-`, `m4-`, `m5-`, and `m6-` prefixes.
-  Earlier logs were not rewritten.
+- M0 logs and `environment.txt` are retained byte-for-byte; M1–M8 records are
+  additive and use the `m1-`, `m2-`, `m3-`, `m4-`, `m5-`, `m6-`, `m7-`, and
+  `m8-` prefixes. Earlier logs were not rewritten.
 - Console output is serialized by a global spinlock from M4 onward, so
   diagnostics from different CPUs are not character-interleaved. AP startup
   and report ordering can still vary between boots.
 
-The full matrix, M6 gate, and limitations are summarized in
+The full matrix, M8 gate, and limitations are summarized in
 [`../../../KERNEL_STATUS.md`](../../../KERNEL_STATUS.md). Test procedures are in
 [`../../TESTING.md`](../../TESTING.md).

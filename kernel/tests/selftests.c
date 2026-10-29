@@ -9,6 +9,7 @@
 #include <kernel/m5_tests.h>
 #include <kernel/m6_tests.h>
 #include <kernel/m7_tests.h>
+#include <kernel/m8_tests.h>
 #include <kernel/tests.h>
 
 void kernel_selftests_run(void)
@@ -124,6 +125,20 @@ void kernel_selftests_run(void)
     ktest_run("kfs.fsck", m7_test_kfs_fsck);
     ktest_run("syscall.m7_table", m7_test_syscall_table);
     ktest_run("user.m7_program", m7_test_user_program);
+
+    pr_info("selftest: starting M8 PCI/driver/virtio tests");
+    ktest_run("pci.enum", m8_test_pci_enum);
+    ktest_run("pci.ecam", m8_test_pci_ecam);
+    ktest_run("pci.bars", m8_test_pci_bars);
+    ktest_run("irq.vectors", m8_test_irq_vectors);
+    ktest_run("dma.alloc", m8_test_dma);
+    ktest_run("driver.core", m8_test_driver_core);
+    ktest_run("pci.msix", m8_test_msix);
+    ktest_run("virtio.blk", m8_test_virtio_blk);
+    ktest_run("virtio.blk_recover", m8_test_virtio_blk_recover);
+    ktest_run("virtio.input", m8_test_virtio_input);
+    ktest_run("virtio.net", m8_test_virtio_net);
+    ktest_run("display.vga", m8_test_display);
 
 #if CONFIG_PANIC_TEST
     if (ktest_failed_count() == 0) {
