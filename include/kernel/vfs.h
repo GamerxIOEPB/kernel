@@ -1,0 +1,205 @@
+#ifndef KERNEL_VFS_H
+#define KERNEL_VFS_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <uapi/syscall.h>
+
+#define VFS_MAX_INODES     256u
+#define VFS_MAX_DENTRIES   512u
+#define VFS_MAX_FILES      64u
+#define VFS_MAX_SUPERBLOCKS 8u
+#define VFS_MAX_MOUNTS     16u
+#define VFS_MAX_PATH       256u
+#define VFS_NAME_MAX       UAPI_NAME_MAX
+#define VFS_MAX_SYMLINKS   8u
+
+#define VFS_MAY_EXEC  0x1u
+#define VFS_MAY_WRITE 0x2u
+#define VFS_MAY_READ  0x4u
+
+struct block_device;
+struct vfs_inode;
+struct vfs_dentry;
+struct vfs_superblock;
+struct vfs_file;
+
+struct vfs_inode_ops {
+    int (*lookup)(struct vfs_inode *directory, const char *name,
+                  struct vfs_inode **result);
+    int (*create)(struct vfs_inode *directory, const char *name,
+                  uint32_t mode, struct vfs_inode **result);
+    int (*mkdir)(struct vfs_inode *directory, const char *name,
+                 uint32_t mode, struct vfs_inode **result);
+    int (*unlink)(struct vfs_inode *directory, const char *name);
+    int (*rmdir)(struct vfs_inode *directory, const char *name);
+    int (*rename)(struct vfs_inode *old_directory, const char *old_name,
+                  struct vfs_inode *new_directory, const char *new_name);
+    long (*read)(struct vfs_inode *inode, uint64_t offset, void *buffer,
+                 size_t length);
+    long (*write)(struct vfs_inode *inode, uint64_t offset,
+                  const void *buffer, size_t length);
+    int (*truncate)(struct vfs_inode *inode, uint64_t size);
+    int (*readdir)(struct vfs_inode *directory, uint32_t index, char *name,
+                   size_t name_size, uint64_t *ino, uint32_t *type);
+    int (*setattr)(struct vfs_inode *inode);
+    int (*sync)(struct vfs_inode *inode);
+    void (*destroy)(struct vfs_inode *inode);
+};
+
+struct vfs_superblock_ops {
+    int (*sync)(struct vfs_superblock *superblock);
+    void (*unmount)(struct vfs_superblock *superblock);
+};
+
+struct vfs_inode {
+    bool used;
+    struct vfs_superblock *superblock;
+    uint64_t ino;
+    uint32_t mode;
+    uint32_t uid;
+    uint32_t gid;
+    uint32_t nlink;
+    uint64_t size;
+    uint64_t blocks;
+    uint64_t atime;
+    uint64_t mtime;
+    uint64_t ctime;
+    uint32_t refcount;
+    const struct vfs_inode_ops *ops;
+    void *private_data;
+};
+
+struct vfs_dentry {
+    bool used;
+    bool dead;
+    char name[VFS_NAME_MAX + 1u];
+    struct vfs_dentry *parent;
+    struct vfs_dentry *children;
+    struct vfs_dentry *next_sibling;
+    struct vfs_inode *inode;
+    struct vfs_superblock *mounted;
+    uint32_t refcount;
+};
+
+struct vfs_superblock {
+    bool used;
+    char type[16];
+    struct vfs_inode *root;
+    struct vfs_dentry *root_dentry;
+    const struct vfs_superblock_ops *ops;
+    void *private_data;
+    struct block_device *device;
+    struct vfs_dentry *mountpoint;
+    uint32_t refcount;
+    uint32_t flags;
+};
+
+struct vfs_file {
+    bool used;
+    struct vfs_dentry *dentry;
+    struct vfs_inode *inode;
+    struct vm_file *cache;
+    uint32_t flags;
+    uint32_t refcount;
+    uint32_t dir_index;
+};
+
+struct vfs_cred {
+    uint32_t uid;
+    uint32_t gid;
+};
+
+struct vfs_stats {
+    uint64_t lookups;
+    uint64_t creates;
+    uint64_t mkdirs;
+    uint64_t unlinks;
+    uint64_t renames;
+    uint64_t opens;
+    uint64_t closes;
+    uint64_t mounts;
+    uint64_t umounts;
+    uint64_t reads;
+    uint64_t writes;
+    uint64_t syncs;
+    uint64_t getdents;
+    uint64_t stats;
+    uint64_t chmods;
+    uint64_t permission_denials;
+};
+
+bool vfs_init(void);
+bool vfs_boot_init(void);
+bool vfs_ready(void);
+void vfs_report(void);
+const struct vfs_stats *vfs_get_stats(void);
+
+bool vfs_mount_root_tmpfs(void);
+bool vfs_mount_tmpfs(const char *path);
+bool vfs_mount_kfs(const char *path, struct block_device *device);
+bool vfs_umount(const char *path, bool force);
+bool vfs_unpack_initramfs(const void *data, size_t size);
+
+int vfs_open(const char *path, uint32_t flags, uint32_t mode,
+             struct vfs_cred cred, struct vfs_file **result);
+void vfs_file_ref(struct vfs_file *file);
+void vfs_file_put(struct vfs_file *file);
+long vfs_read(struct vfs_file *file, uint64_t offset, void *buffer,
+              size_t length);
+long vfs_write(struct vfs_file *file, uint64_t offset, const void *buffer,
+               size_t length);
+uint64_t vfs_file_size(struct vfs_file *file);
+uint64_t vfs_file_capacity(struct vfs_file *file);
+struct vm_file *vfs_file_cache(struct vfs_file *file);
+bool vfs_file_reserve(struct vfs_file *file, uint64_t size);
+int vfs_file_truncate(struct vfs_file *file, uint64_t size);
+int vfs_fsync(struct vfs_file *file);
+int vfs_getdents(struct vfs_file *file, void *buffer, size_t length);
+
+int vfs_mkdir(const char *path, uint32_t mode, struct vfs_cred cred);
+int vfs_rmdir(const char *path, struct vfs_cred cred);
+int vfs_unlink(const char *path, struct vfs_cred cred);
+int vfs_rename(const char *old_path, const char *new_path,
+               struct vfs_cred cred);
+int vfs_truncate(const char *path, uint64_t size, struct vfs_cred cred);
+int vfs_stat(const char *path, struct uapi_stat *result,
+             struct vfs_cred cred);
+int vfs_fstat(struct vfs_file *file, struct uapi_stat *result);
+int vfs_chmod(const char *path, uint32_t mode, struct vfs_cred cred);
+
+bool vfs_permission(const struct vfs_inode *inode, uint32_t mask,
+                    struct vfs_cred cred);
+
+/* FS implementations run under the VFS lock and use these helpers. */
+uint64_t vfs_lock_irqsave(void);
+void vfs_unlock_irqrestore(uint64_t flags);
+struct vfs_superblock *vfs_superblock_alloc_locked(const char *type,
+                                                   const struct vfs_superblock_ops *ops,
+                                                   struct block_device *device);
+void vfs_superblock_free_locked(struct vfs_superblock *superblock);
+struct vfs_inode *vfs_inode_alloc_locked(struct vfs_superblock *superblock,
+                                         uint64_t ino, uint32_t mode,
+                                         const struct vfs_inode_ops *ops);
+void vfs_inode_ref_locked(struct vfs_inode *inode);
+void vfs_inode_put_locked(struct vfs_inode *inode);
+struct vfs_dentry *vfs_dentry_alloc_locked(struct vfs_dentry *parent,
+                                           const char *name,
+                                           struct vfs_inode *inode);
+void vfs_dentry_put_locked(struct vfs_dentry *dentry);
+int vfs_mount_superblock_locked(struct vfs_superblock *superblock,
+                                const char *path);
+
+static inline bool vfs_is_dir(const struct vfs_inode *inode)
+{
+    return inode != NULL && (inode->mode & UAPI_S_IFMT) == UAPI_S_IFDIR;
+}
+
+static inline bool vfs_is_file(const struct vfs_inode *inode)
+{
+    return inode != NULL && (inode->mode & UAPI_S_IFMT) == UAPI_S_IFREG;
+}
+
+#endif /* KERNEL_VFS_H */

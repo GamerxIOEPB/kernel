@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Boot the hybrid ISO in QEMU and validate the kernel self-test result.
 #
-# Usage: test-qemu.sh <bios|uefi> <tcg|kvm> [normal|panic]
+# Usage: test-qemu.sh <bios|uefi> <tcg|kvm> [normal|panic|release]
 # Environment:
 #   BUILD_DIR   build kind directory (default: build/selftest)
 #   ISO         ISO path (default: $BUILD_DIR/kernel.iso)
@@ -10,6 +10,8 @@
 #   SMP_CPUS    application-processor count (default: 4)
 #   SWAP_IMAGE  ATA swap image path (default: $BUILD_DIR/swap-<mode>-<accel>-<expect>.img)
 #   SWAP_SIZE   swap image size passed to truncate (default: 16M)
+#   KFS_IMAGE   persistent ATA primary-slave image (default: $BUILD_DIR/kfs-<mode>-<accel>.img)
+#   KFS_SIZE    size used when creating KFS_IMAGE (default: 16M)
 #
 # Exit status: 0 on PASS, 1 on failure, 2 on invalid arguments, 77 if KVM is
 # requested but unavailable.
@@ -31,6 +33,8 @@ ovmf_fd=${OVMF_FD:-/usr/share/edk2/x64/OVMF.4m.fd}
 smp_cpus=${SMP_CPUS:-4}
 swap_image=${SWAP_IMAGE:-$build_dir/swap-${mode}-${accel}-${expect}.img}
 swap_size=${SWAP_SIZE:-16M}
+kfs_image=${KFS_IMAGE:-$build_dir/kfs-${mode}-${accel}.img}
+kfs_size=${KFS_SIZE:-16M}
 
 if ! [[ "$smp_cpus" =~ ^[1-9][0-9]*$ ]]; then
     echo "error: SMP_CPUS must be a positive integer" >&2
@@ -62,7 +66,8 @@ esac
 case "$expect" in
     normal) log_suffix="" ;;
     panic) log_suffix="-panic" ;;
-    *) echo "error: expectation must be normal or panic" >&2; exit 2 ;;
+    release) log_suffix="-release" ;;
+    *) echo "error: expectation must be normal, panic, or release" >&2; exit 2 ;;
 esac
 
 if [[ ! -f "$iso" ]]; then
@@ -79,6 +84,13 @@ mkdir -p "$(dirname "$swap_image")"
 rm -f "$swap_image"
 truncate -s "$swap_size" "$swap_image"
 
+# The KFS image is deliberately persistent. Release evidence boots the same
+# image twice and expects the on-disk counter to advance.
+mkdir -p "$(dirname "$kfs_image")"
+if [[ ! -f "$kfs_image" ]]; then
+    truncate -s "$kfs_size" "$kfs_image"
+fi
+
 qemu_args=(
     -M q35
     -m 512M
@@ -91,6 +103,8 @@ qemu_args=(
     -device piix3-ide,id=ide
     -drive id=swap,if=none,format=raw,file="$swap_image"
     -device ide-hd,drive=swap,bus=ide.0,unit=0
+    -drive id=kfs,if=none,format=raw,file="$kfs_image"
+    -device ide-hd,drive=kfs,bus=ide.0,unit=1
     -cdrom "$iso"
     -boot order=d
     -net none
@@ -107,12 +121,45 @@ if [[ "$mode" == "uefi" ]]; then
 fi
 
 echo "boot: mode=$mode accel=$accel expect=$expect smp=$smp_cpus iso=$iso"
+echo "disks: swap=$swap_image kfs=$kfs_image"
 set +e
 timeout --foreground "$timeout_seconds" \
     qemu-system-x86_64 "${accel_args[@]}" "${qemu_args[@]}" \
     >"$log" 2>&1
 rc=$?
 set -e
+
+if [[ "$expect" == "release" ]]; then
+    if [[ $rc -ne 124 ]]; then
+        echo "FAIL: release boot exited $rc instead of idling; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] kernel: M7 boot complete' "$log"; then
+        echo "FAIL: release idle banner missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q 'init: ring 3 syscall checks passed' "$log"; then
+        echo "FAIL: release ring-3 init did not finish; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] kfs: persistent counter=' "$log"; then
+        echo "FAIL: KFS persistence marker missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if grep -q '^\[TEST\].*FAIL' "$log"; then
+        echo "FAIL: release log contains a failed test marker; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    echo "PASS: $mode/$accel release idle"
+    grep -E '^\[INFO\] (kernel|vfs|kfs|user|smp)|^init:|^m7test:' "$log" \
+        | tail -n 30 || true
+    exit 0
+fi
 
 if [[ $rc -eq 124 ]]; then
     echo "FAIL: QEMU timed out after ${timeout_seconds}s; log: $log" >&2

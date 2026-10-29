@@ -1,5 +1,6 @@
 #include <kernel/acpi.h>
 #include <kernel/apic.h>
+#include <kernel/block.h>
 #include <kernel/boot.h>
 #include <kernel/build_info.h>
 #include <kernel/config.h>
@@ -9,6 +10,7 @@
 #include <kernel/heap.h>
 #include <kernel/idt.h>
 #include <kernel/io.h>
+#include <kernel/kfs.h>
 #include <kernel/irq.h>
 #include <kernel/log.h>
 #include <kernel/main.h>
@@ -25,14 +27,87 @@
 #include <kernel/symbols.h>
 #include <kernel/tests.h>
 #include <kernel/timer.h>
+#include <kernel/vfs.h>
 #include <kernel/user.h>
 #include <kernel/vm.h>
+
+#if !CONFIG_SELFTEST
+static void release_storage_boot(void)
+{
+    static const struct vfs_cred root_cred = {0u, 0u};
+    struct block_device *device;
+    struct kfs_fsck_report report;
+    struct vfs_file *file = NULL;
+    uint64_t counter = 0;
+    int status;
+
+    block_init();
+    block_report();
+    if (!vfs_boot_init()) {
+        pr_error("vfs: release boot initialization failed");
+        return;
+    }
+    status = vfs_mkdir("/mnt", 0755u, root_cred);
+    if (status != 0 && status != -UAPI_EEXIST) {
+        pr_warn("vfs: could not create /mnt (%d)", status);
+    }
+    device = block_find("ata1");
+    if (device == NULL) {
+        pr_warn("kfs: no ATA primary slave; persistent storage unavailable");
+        vfs_report();
+        return;
+    }
+    if (!kfs_is_formatted(device)) {
+        if (!kfs_format(device)) {
+            pr_error("kfs: format failed");
+            vfs_report();
+            return;
+        }
+        pr_info("kfs: formatted ata1 (%llu blocks)",
+                (unsigned long long)(device->sectors / 8u));
+    }
+    if (kfs_fsck(device, &report)) {
+        pr_info("kfs: fsck errors=%u fixed=%u free_blocks=%u free_inodes=%u",
+                report.errors, report.fixed, report.free_blocks,
+                report.free_inodes);
+    } else {
+        pr_warn("kfs: fsck failed");
+    }
+    if (!vfs_mount_kfs("/mnt", device)) {
+        pr_error("kfs: mount failed");
+        vfs_report();
+        return;
+    }
+    status = vfs_open("/mnt/persist",
+                      UAPI_O_CREAT | UAPI_O_RDWR, 0644u, root_cred, &file);
+    if (status == 0) {
+        long read = vfs_read(file, 0, &counter, sizeof(counter));
+
+        if (read < 0) {
+            counter = 0;
+        }
+        counter++;
+        if (vfs_write(file, 0, &counter, sizeof(counter)) ==
+                (long)sizeof(counter) &&
+            vfs_fsync(file) == 0) {
+            pr_info("kfs: persistent counter=%llu",
+                    (unsigned long long)counter);
+        } else {
+            pr_warn("kfs: persistence write failed");
+        }
+        vfs_file_put(file);
+    } else {
+        pr_warn("kfs: could not open /mnt/persist (%d)", status);
+    }
+    vfs_report();
+}
+#endif /* !CONFIG_SELFTEST */
 
 void kmain(void)
 {
     serial_init();
 
-    pr_info("kernel: M6 build %s (%s)", kernel_build_id(), kernel_build_date());
+    pr_info("kernel: M7 build %s (%s)", kernel_build_id(), kernel_build_date());
     pr_info("kernel: entered on the bootstrap processor");
 
     /*
@@ -183,6 +258,7 @@ void kmain(void)
     pr_info("selftest: starting self-tests");
     kernel_selftests_run();
 #else
+    release_storage_boot();
     if (!sched_init()) {
         kpanic("scheduler initialization failed");
     }
@@ -211,7 +287,7 @@ void kmain(void)
             kpanic("ring-3 init exited with status %d", status);
         }
     }
-    pr_info("kernel: M6 boot complete; ring-3 init exited status=0; VM/swap active; SMP scheduler active on %u CPUs, idling",
+    pr_info("kernel: M7 boot complete; ring-3 init exited status=0; VFS/KFS active; SMP scheduler active on %u CPUs, idling",
             (unsigned int)percpu_online_count());
     sched_enter_idle();
 #endif

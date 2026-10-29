@@ -4,9 +4,10 @@
 **Stage 2: COMPLETE — ACPI, APIC, HPET, IRQ dispatch, LAPIC timer, AP startup, IPIs, SMP synchronization, and a preemptive scheduler**
 **Stage 3: COMPLETE (M5) — ring 3, custom syscalls, ELF64 loader, and a separate init process**
 **Stage 4: COMPLETE (M6) — per-process address spaces, VMAs, demand/file-backed paging, COW fork, reclaim, and swap**
-**Next: Stage 5 (VFS and filesystems): PLANNED**
+**Stage 5: COMPLETE (M7) — VFS, tmpfs/initramfs, block devices, and persistent KFS with journaling and fsck**
+**Next: Stage 6 (PCI and device drivers): PLANNED**
 
-Last verified: 2026-10-28 (Asia/Kolkata); the M6 evidence builds are stamped
+Last verified: 2026-10-29 (Asia/Kolkata); the M7 evidence builds are stamped
 2026-10-28 in UTC.
 
 This is a living status document. A feature is listed as **complete** only
@@ -14,69 +15,78 @@ when it is implemented in this tree and has executable evidence. A successful
 compile, a code review, or a roadmap entry is never sufficient. Items that are
 implemented only in part, or tested only in a narrower configuration, are
 listed under [Partial / limited](#partial--limited). Stage 2 is complete as of
-M4, Stage 3 is complete as of M5, Stage 4 is complete as of M6, and Stages
-5–11 are plans, not implemented features.
+M4, Stage 3 is complete as of M5, Stage 4 is complete as of M6, Stage 5 is
+complete as of M7, and Stages 6–11 are plans, not implemented features.
 
 ## Current snapshot
 
 | Item | Value |
 | --- | --- |
 | Architecture | x86-64, 4-level paging; per-process PML4s with a shared kernel high half; 4 CPUs tested, 8-CPU static limit; xAPIC with one I/O APIC |
-| Bootloader | Limine 12.9.6, Limine boot protocol base revision 6, Limine MP request with x2APIC disabled, Limine module request for `init.elf` and `m6test.elf` |
+| Bootloader | Limine 12.9.6, Limine boot protocol base revision 6, Limine MP request with x2APIC disabled, Limine module request for `init.elf`, `m6test.elf`, `m7test.elf`, and `initramfs.cpio` |
 | Firmware | x86 BIOS and UEFI64 |
 | CPU mode | Long mode, ring 0 and ring 3; each process has its own PML4, and the scheduler switches CR3 per thread |
-| Userland | Separate `user/` build producing `init.elf` and `m6test.elf`; not linked into the kernel; installed as `/boot/init.elf` and `/boot/m6test.elf` and snapshotted from the Limine module response |
-| Syscalls | Custom ABI (`rax` number, `rdi/rsi/rdx/r10/r8/r9`, negative `UAPI_E*`); `write`, `exit`, `getpid`, `yield`, `gettid`, `mmap`, `munmap`, `mprotect`, `fork`, `waitpid`, `memfd_create`, `read`, `lseek`, `close` |
+| Userland | Separate `user/` build producing `init.elf`, `m6test.elf`, and `m7test.elf` plus a reproducible newc `initramfs.cpio`; none is linked into the kernel; installed as `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, and `/boot/initramfs.cpio` and snapshotted from the Limine module response |
+| Syscalls | Custom ABI (`rax` number, `rdi/rsi/rdx/r10/r8/r9`, negative `UAPI_E*`); 28 calls: M5 `write`–`gettid`, M6 `mmap`–`close`, and M7 `open`–`umount` |
 | ELF loader | ELF64 `ET_EXEC`, x86-64, at most 8 PT_LOAD segments, W^X validation; image pages loaded eagerly into anonymous VMAs; 16 KiB demand-paged stack |
 | ACPI | RSDP/RSDT/XSDT/FADT/MADT/HPET validated through the HHDM; tables below 4 GiB |
 | MMIO | Fixed three-page window at `0xffffe00000000000` for LAPIC, I/O APIC, and HPET, mapped PCD/PWT/NX/global |
 | SMP | Limine MP startup; per-CPU state via `%gs:0`; per-CPU GDT/TSS/IST/boot/idle stacks; 4/4 APs online |
 | IPIs | Reschedule `0xE0`, TLB `0xE1`, call `0xE2`, ping `0xE3`; ICR serialized by a spinlock |
-| Synchronization | Interrupt-safe spinlocks, atomics, TLB shootdown on page map/unmap/protect; VM lock with IRQ-save |
+| Synchronization | Interrupt-safe spinlocks, atomics, TLB shootdown on page map/unmap/protect; VM lock and IRQ-safe VFS lock |
 | Scheduler | Per-CPU run queues, pinned threads, round-robin quantum of 2 ticks, IRQ-exit preemption, idle/boot/worker threads, process-bound ring-3 threads with per-thread CR3 |
-| Virtual memory | 64 VMAs/process, 16 processes, 16 files, 128 cache pages/file, 8,192 managed page descriptors; mmap window `0x1000000000`–`0x7000000000` |
+| Virtual memory | 64 VMAs/process, 16 processes, 16 cached files, 128 cache pages/file, 8,192 managed page descriptors; mmap window `0x1000000000`–`0x7000000000` |
 | Swap | ATA PIO primary-master device; 16 MiB harness image, 8-sector header, 4,095 4 KiB slots; 256-page static RAM fallback |
+| VFS | Static pools of 256 inodes, 512 dentries, 64 open files, 8 superblocks, and 16 mounts; absolute-path resolution, permissions, dentry cache, mount tree, and growable page-cache-backed regular files |
+| Filesystems | tmpfs root plus up to 3 additional tmpfs mounts (four-instance pool, 256 nodes each); initramfs newc cpio unpacked from module 3; KFS persistent filesystem with 4 KiB blocks, 256 inodes, bitmaps, dual superblocks, a 32-block redo journal, replay, and fsck |
+| Block devices | ATA primary master `ata0` (swap) and primary slave `ata1` (KFS), plus RAM test devices `ram0` (64 sectors) and `ram1` (2,048 sectors) |
 | Interrupts | LAPIC enabled; per-CPU 100 Hz LAPIC timer; all IPI vectors; legacy PIC and every I/O APIC redirection masked |
 | Clock | Monotonic 10 ms BSP tick counter for the global clock; per-CPU timer ticks used as scheduler statistics |
 | Physical memory | 4 GiB allocator window, 4 KiB frames, 128 KiB used + 128 KiB allocated bitmaps |
 | Page tables | Per-process PML4 with user half zeroed and kernel half shared; HHDM `0..4 GiB` as 2 MiB RW/NX pages; W^X kernel image; fixed MMIO window; U/S propagated through user page-table levels |
 | Heap and slab | 8 MiB first-fit heap at `0xffffc00000000000`; page-backed slab caches |
-| Module storage | Static 2 MiB kernel arena, up to 8 modules; two modules copied before bootloader reclamation; not heap-backed |
-| Self-test build | `m6-dev`, `2026-10-28T10:37:35Z` |
-| Self-test kernel | `build/selftest/kernel.elf`, 9,061,312 bytes |
-| Self-test ISO | `build/selftest/kernel.iso`, 13,449,216 bytes |
+| Module storage | Static 2 MiB kernel arena, up to 8 modules; four modules copied before bootloader reclamation; not heap-backed |
+| Self-test build | `m7-dev`, `2026-10-28T11:59:57Z` |
+| Self-test kernel | `build/selftest/kernel.elf`, 10,867,272 bytes |
+| Self-test ISO | `build/selftest/kernel.iso`, 15,298,560 bytes |
 | User init ELF | `build/selftest/user/init.elf`, 20,016 bytes; `0x400000`, 2 PT_LOAD segments |
 | User m6test ELF | `build/selftest/user/m6test.elf`, 40,216 bytes; `0x400000`, 2 PT_LOAD segments |
-| Panic-test build | `m6-dev`, `2026-10-28T10:44:11Z` |
-| Panic-test kernel | `build/panic-test/kernel.elf`, 9,061,464 bytes |
-| Panic-test ISO | `build/panic-test/kernel.iso`, 13,449,216 bytes |
-| Release/idle build | `m6-dev`, `2026-10-28T10:44:26Z` |
-| Release/idle kernel | `build/release/kernel.elf`, 8,738,784 bytes |
-| Release/idle ISO | `build/release/kernel.iso`, 13,125,632 bytes |
-| In-kernel tests | 82 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6) |
-| Runtime symbols | 1,913 in self-test/panic builds; 1,661 in release builds |
+| User m7test ELF | `build/selftest/user/m7test.elf`, 40,080 bytes; `0x400000`, 2 PT_LOAD segments |
+| Initramfs | `build/selftest/initramfs.cpio`, 1,024 bytes; reproducible newc archive |
+| Panic-test build | `m7-dev`, `2026-10-28T12:21:19Z` |
+| Panic-test kernel | `build/panic-test/kernel.elf`, 10,867,408 bytes |
+| Panic-test ISO | `build/panic-test/kernel.iso`, 15,298,560 bytes |
+| Release build | `m7-dev`, `2026-10-28T12:21:43Z` |
+| Release kernel | `build/release/kernel.elf`, 10,472,288 bytes |
+| Release ISO | `build/release/kernel.iso`, 14,903,296 bytes |
+| In-kernel tests | 96 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7) |
+| Runtime symbols | 2,351 in self-test/panic builds; 2,059 in release builds |
 
 The self-test ELF and ISO hashes for the recorded matrix are:
 
 ```text
-ELF  445db4ecc6b9144d86451f056c848251e987f93aaa96fc6e12ba83ba05c3284e
-ISO  0b531f8a55eb4e1db7e9f2025df57c70e8cb8a0f894f47f74e7fb071610531a8
+ELF  64cd3b9ed14f7899395e057154341fa39f5fba7aff2c69396bb51d9fc1017143
+ISO  f3acfec583241b99ee9413de38e1d3e6e84d7ccb078b01a1edf24fecc74eab2c
 ```
 
 The separate userland artifacts are
-`c02f197d4348a8aecbdfcae6c8e5281f42e0ade75257c3ee9ce8475c15359900`
-(`build/selftest/user/init.elf`, 20,016 bytes) and
-`3eb98cd1b88794b492bf424555e14aa23ceb35b255a8d2ca076a6e1e92659122`
-(`build/selftest/user/m6test.elf`, 40,216 bytes). The recorded deliberate panic
+`6cef8360a462c3e4f15c9a6cf4f6a7b48d19d7ae0a3dd28894d33c91691ea027`
+(`build/selftest/user/init.elf`, 20,016 bytes),
+`6de4a4dd0148349340aae6628fb6e14579025325d8bcfe6c3f05b107f372ad0b`
+(`build/selftest/user/m6test.elf`, 40,216 bytes),
+`c7341ac3502162df2b7b66c538397cf4ab8d725ea7fff245c935a09d2203bd2d`
+(`build/selftest/user/m7test.elf`, 40,080 bytes), and
+`d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6`
+(`build/selftest/initramfs.cpio`, 1,024 bytes). The recorded deliberate panic
 build is
-`253346004fdf5d3d4264c67d815e54cdbbbc5251741dc1cb89d663d5d6150a2e`
-(ELF) and `6f2a2ffcd56b5fac9ff7ab2a56c5dc3a69cc799154c92b740a73d169e18c541e`
-(ISO). The release/idle build is
-`2c276d05feb893ee7408198a6f7aee7af0741d74f533a606c4901644b92def1a`
-(ELF) and `12f47c6db178e1471638418c97f981d2a1e757a04797005a1eac53efc54c1dae`
-(ISO). See [`docs/evidence/stage1/m6-environment.txt`](docs/evidence/stage1/m6-environment.txt)
-for sizes, section layout, userland layout, log hashes, toolchain details, and
-the full capture procedure.
+`f2460cdc8de085cfabaa38e08e41d90891f28909cf2728e9e16afe786cc08f67`
+(ELF) and `a7793a36b84229f534e2264e43282ed57039111f4f469e69bbc5e2bf59f7df9f`
+(ISO). The release build is
+`f5ff3eddc0b41e4ae406bef9d3fa8ce10e15fd60ece27744ade768fa643478e3`
+(ELF) and `d34d9666163aead35387727d5ddee34b31bc1a19d71b5e5042c0a1208ac2f86d`
+(ISO). See [`docs/evidence/stage1/m7-environment.txt`](docs/evidence/stage1/m7-environment.txt)
+for sizes, section layout, log hashes, the persistent KFS image hash,
+toolchain details, and the full capture procedure.
 
 `make` regenerates `build_info.o` and relinks on every invocation, so these
 hashes identify the recorded snapshot, not every future build. The four
@@ -91,50 +101,79 @@ requires exit 35 and the structured panic markers.
 
 | Firmware | Acceleration | Result | Evidence |
 | --- | --- | --- | --- |
-| BIOS | QEMU TCG | **PASS**, 82/82 | [`m6-bios-tcg.log`](docs/evidence/stage1/m6-bios-tcg.log) |
-| UEFI64 | QEMU TCG | **PASS**, 82/82 | [`m6-uefi-tcg.log`](docs/evidence/stage1/m6-uefi-tcg.log) |
-| BIOS | QEMU KVM | **PASS**, 82/82 | [`m6-bios-kvm.log`](docs/evidence/stage1/m6-bios-kvm.log) |
-| UEFI64 | QEMU KVM | **PASS**, 82/82 | [`m6-uefi-kvm.log`](docs/evidence/stage1/m6-uefi-kvm.log) |
-| BIOS | QEMU TCG | **PANIC PASS**, deliberate `#PF`, exit 35 | [`m6-panic-bios-tcg.log`](docs/evidence/stage1/m6-panic-bios-tcg.log) |
-| BIOS | QEMU TCG | **IDLE**, release build, ring-3 init status 0, VM/swap and SMP scheduler active, timeout 124 expected | [`m6-release-idle.log`](docs/evidence/stage1/m6-release-idle.log) |
+| BIOS | QEMU TCG | **PASS**, 96/96 | [`m7-bios-tcg.log`](docs/evidence/stage1/m7-bios-tcg.log) |
+| UEFI64 | QEMU TCG | **PASS**, 96/96 | [`m7-uefi-tcg.log`](docs/evidence/stage1/m7-uefi-tcg.log) |
+| BIOS | QEMU KVM | **PASS**, 96/96 | [`m7-bios-kvm.log`](docs/evidence/stage1/m7-bios-kvm.log) |
+| UEFI64 | QEMU KVM | **PASS**, 96/96 | [`m7-uefi-kvm.log`](docs/evidence/stage1/m7-uefi-kvm.log) |
+| BIOS | QEMU TCG | **PANIC PASS**, deliberate `#PF`, exit 35 | [`m7-panic-bios-tcg.log`](docs/evidence/stage1/m7-panic-bios-tcg.log) |
+| BIOS | QEMU TCG | **PERSIST**, release boot 1, counter 1, fsck clean, timeout 124 expected | [`m7-release-boot1.log`](docs/evidence/stage1/m7-release-boot1.log) |
+| BIOS | QEMU TCG | **PERSIST**, release boot 2, same KFS image, counter 2, fsck clean, timeout 124 expected | [`m7-release-boot2.log`](docs/evidence/stage1/m7-release-boot2.log) |
+| BIOS | QEMU TCG | **FALLBACK PASS**, same release build, superblock copy 0 zeroed, counter 3 via copy 1, fsck clean, timeout 124 expected | [`m7-superblock-fallback.log`](docs/evidence/stage1/m7-superblock-fallback.log) |
+| BIOS | QEMU TCG | **SCREENSHOT**, 1280×800 release framebuffer | [`m7-framebuffer.png`](docs/evidence/stage1/m7-framebuffer.png) |
 
-All four normal logs contain `M6 build m6-dev (2026-10-28T10:37:35Z)` and
-`[TEST] summary: 82 passed, 0 failed`. Every boot used QEMU `-smp 4`, and each
-log reports `smp: detected=4 online=4` and
-`sched: scheduler active on 4 CPUs`, the separate init output with
-`user: pid=1 ... exited status=0`, the `m6test` ring-3 output with
-`user: pid=2 ... exited status=0`, and
-`m6: ring-3 program pid=2 forks=2 mmaps=6 memfds=2`. Each log also reports
-`module: copied=2` and `swap: device=ata slots=4095`. The UEFI logs prefix the
-banner with ANSI positioning escapes from Limine/OVMF, but the build marker and
-summary are present. The supplementary framebuffer image is
-[`m6-framebuffer.png`](docs/evidence/stage1/m6-framebuffer.png), captured from
-the release build at 1280×800 with `-smp 4` through QEMU's QMP `screendump`
-command; its serial capture is
-[`m6-framebuffer-serial.log`](docs/evidence/stage1/m6-framebuffer-serial.log).
+All four normal logs contain `M7 build m7-dev (2026-10-28T11:59:57Z)` and
+`[TEST] summary: 96 passed, 0 failed`. Every boot used QEMU `-smp 4`, and each
+log reports `smp: detected=4 online=4`, `module: copied=4`,
+`syscall: ABI=1..28 count=28`, `block: devices=4`,
+`m7: block devices=4 ata1_sectors=32768`, the separate init output with
+`user: pid=1 ... exited status=0`, the M6 ring-3 output, and the M7 ring-3
+output with `m7: ring-3 program pid=5 opens=6 mounts=1 getdents=1`. The UEFI
+logs prefix the banner with ANSI positioning escapes from Limine/OVMF, but the
+build marker and summary are present.
+
+The deliberate panic build runs all 96 tests, then executes the real
+`panic_fault_leaf` read at `0xffffffffc0000000`; the log contains the structured
+panic report, a trace resolving `panic_fault_leaf`, `m1_panic_injection`,
+`kernel_selftests_run`, `kmain`, and `_start.hang`, and QEMU exits 35.
+
+The release build runs init as pid 1, mounts KFS on `/mnt`, formats the image on
+the first boot, increments `/mnt/persist`, and prints
+`kfs: persistent counter=1`; a second boot of the same 16 MiB
+`build/release/kfs-bios-tcg.img` reads and increments the counter to 2. Both
+boots report `kfs: fsck errors=0 fixed=0` and are killed by the expected
+90-second timeout (status 124). A supplementary boot of a copy with primary
+superblock copy 0 zeroed mounted through copy 1, reported a clean fsck, and
+advanced the counter to 3, exercising the secondary-superblock fallback. The
+image after the second boot is 16,777,216 bytes with SHA-256
+`90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff`.
+The framebuffer screenshot was captured from the release build at 1280×800 with
+`-smp 4` through QEMU's HMP `screendump` command; its serial capture is
+[`m7-framebuffer-serial.log`](docs/evidence/stage1/m7-framebuffer-serial.log).
 The framebuffer gate itself is satisfied independently by the in-kernel
 `fb.pixels` and `fb.console` readback tests.
 
-The deliberate panic build runs all 82 tests, then executes the real
-`panic_fault_leaf` read at `0xffffffffc0000000`; the log contains the structured
-panic report, a trace resolving `panic_fault_leaf`, `m1_panic_injection`,
-`kernel_selftests_run`, `kmain`, and `_start.hang`, and QEMU exits 35. The
-release build starts the scheduler on all four CPUs, runs the separate init
-module to status 0, prints
-`M6 boot complete; ring-3 init exited status=0; VM/swap active; SMP scheduler
-active on 4 CPUs, idling`, and is killed by the expected 90-second timeout
-(status 124). The UEFI/KVM M6 capture required three attempts because Limine
-stalled before kernel entry twice; the third attempt passed 82/82. This is the
-same pre-kernel OVMF/QEMU/Limine flake recorded for earlier milestones, not a
-kernel test failure.
+The M6 evidence remains unchanged and still records 82/82 in all four
+configurations from build `m6-dev (2026-10-28T10:37:35Z)`, including its panic
+and release/idle runs. The M5 matrix remains 72/72, M4 67/67, M3 57/57, M2
+47/47, M1 28/28, and M0 13/13. None of the historical matrices is rewritten by
+M7; see [`docs/evidence/stage1/README.md`](docs/evidence/stage1/README.md).
 
-The M5 evidence remains unchanged and still records 72/72 in all four
-configurations from build `m5-dev (2026-10-27T12:37:08Z)`, including its
-supplementary CPL3 fault run; the M4 matrix remains 67/67, M3 57/57, M2 47/47,
-M1 28/28, and M0 13/13. None of the historical matrices is rewritten by M6; see
-[`docs/evidence/stage1/README.md`](docs/evidence/stage1/README.md).
+### M7 gate
 
-### M6 gate
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Userland is separate from the kernel | **PASS** | `user/` builds `init.elf`, `m6test.elf`, and `m7test.elf` against `uapi/syscall.h`; `tools/make-initramfs.sh` builds `initramfs.cpio`; no user object or `user_main`/`user_start_c`/`init_data_marker`/`m7test` symbol appears in `kernel.elf`; all four are Limine modules |
+| Block-device layer | **PASS** | `block.device`; four devices enumerate, `ram1` is at least 1,024 sectors with 512-byte sectors, sector 7 round-trips through `block_write`/`block_read`, out-of-range I/O is rejected, and `ata1` reads sector 0 |
+| VFS root and initramfs | **PASS** | `vfs.root`; `vfs_boot_init()` mounts tmpfs and unpacks the newc archive, `/etc/motd` reads back `M7 initramfs ready\n`, `fstat` reports a regular file, `/etc` is a directory, `/bin/hello` exists, and `/missing` returns `-ENOENT` |
+| Path resolution | **PASS** | `vfs.path`; nested directories resolve through `.`, `..`, and repeated `/`, `/etc/motd/child` returns `-ENOTDIR`, a relative path returns `-EINVAL`, and duplicate `mkdir` returns `-EEXIST` |
+| File I/O, seek, truncate, and directory iteration | **PASS** | `vfs.file_io`; create/write/read at an offset, `fsync`, size reporting, truncate down and back up with zero fill, `getdents` enumeration, and `stat` agree |
+| Rename and unlink | **PASS** | `vfs.rename_unlink`; rename preserves contents and removes the old name, unlink removes the file, `rmdir` refuses a non-empty directory, `unlink` refuses a directory, and removing a missing name returns `-ENOENT` |
+| Permissions | **PASS** | `vfs.permissions`; a 0600 root-owned file is unreadable by uid 1000, non-root `chmod` returns `-EPERM`, root `chmod 0644` succeeds, and the user then reads but cannot write |
+| Mount and unmount | **PASS** | `vfs.mount`; tmpfs mounts hide the underlying directory, unmount restores it, remounting gives an empty root, a nested mount is independent, and unmounting an absent mount fails |
+| Page cache and mmap | **PASS** | `vfs.page_cache`; a regular file's growable cache is reserved, shared-mapped into a process, read back, written through the mapping, unmapped, synced, and the changed bytes are visible through `vfs_read` |
+| KFS format and fsck | **PASS** | `kfs.format`; `ram1` formats, the `KFS1M7` magic reads back, the block size is 4 KiB, fsck reports zero errors and positive free blocks/inodes, and the filesystem mounts at `/kfs` |
+| Secondary superblock fallback | **PASS** | [`m7-superblock-fallback.log`](docs/evidence/stage1/m7-superblock-fallback.log); the frozen release build mounts an image whose primary superblock copy was zeroed, reports fsck clean, and advances the persisted counter from 2 to 3 |
+| KFS persistence across unmount | **PASS** | `kfs.persistence`; a file written under `/kfs`, unmounted, fsck-clean, remounted, and read back with the same 12 bytes |
+| KFS crash recovery | **PASS** | `kfs.recovery`; a crash hook loses home-block writes after commit, unmount is forced, remount replays the journal (the replay counter increases), the committed directory entry exists, and new data survives another unmount/remount |
+| KFS fsck corruption repair | **PASS** | `kfs.fsck`; an injected block-bitmap error is detected and repaired, the second fsck is clean, and the earlier file still reads back |
+| M7 syscall table | **PASS** | `syscall.m7_table`; `UAPI_SYSCALL_MAX == UAPI_SYS_UMOUNT`, 28 calls are valid, the frozen M6 prefix is shorter, all 14 new names match, and 0/max+1 return `-ENOSYS` |
+| Ring-3 M7 program | **PASS** | `user.m7_program`; the separate `m7test.elf` enters ring 3 as pid 5, exercises open/mkdir/rmdir/unlink/rename/truncate/getdents/stat/fsync/chmod/mount and file-backed `mmap`, exits 0, and advances the user/syscall statistics |
+| Full matrix | **PASS** | 96/96 on BIOS/UEFI TCG/KVM from one frozen build |
+| Deliberate panic after all tests | **PASS** | [`m7-panic-bios-tcg.log`](docs/evidence/stage1/m7-panic-bios-tcg.log); all 96 tests pass, real `#PF`, resolved trace, exit 35 |
+| Persistent release boot | **PASS** | [`m7-release-boot1.log`](docs/evidence/stage1/m7-release-boot1.log) and [`m7-release-boot2.log`](docs/evidence/stage1/m7-release-boot2.log); the same KFS image reports `persistent counter=1` then `=2`, fsck clean both times, expected timeout 124 |
+| Framebuffer output | **PASS** | [`m7-framebuffer.png`](docs/evidence/stage1/m7-framebuffer.png); 1280×800 release capture shows the M7 banner and `persistent counter=1`; `fb.pixels`/`fb.console` pass in all four matrix runs |
+
+### M6 gate (retained)
 
 | Gate item | Result | Evidence |
 | --- | --- | --- |
@@ -1184,6 +1223,153 @@ requires that exact string.
 | 81 | `syscall.m6_table` | The ABI ends at `close=14`, exactly 14 calls are valid, the frozen M5 prefix is shorter, every name matches, and invalid numbers return `-ENOSYS` |
 | 82 | `user.m6_program` | The separate `m6test.elf` runs in ring 3 as pid 2, performs mmap/mprotect/munmap, demand, shared/private memfd, two COW forks, and waitpid checks, exits 0, and updates the user/syscall statistics |
 
+### M7: VFS, tmpfs/initramfs, block devices, and persistent KFS
+
+M7 supersedes the M6 `memfd`-only file model. Regular files opened through the
+VFS now have a growable page cache, may live on tmpfs or the persistent KFS,
+and may be shared-mapped into a process. The M6 `memfd` ABI and tests remain
+valid.
+
+#### VFS objects, path resolution, and permissions
+
+- Static pools hold 256 inodes, 512 dentries, 64 open files, 8 superblocks,
+  and 16 mounts. `struct vfs_inode`, `vfs_dentry`, `vfs_superblock`, and
+  `vfs_file` carry reference counts, type-specific `inode_ops`, and optional
+  block-device and mount links. A single IRQ-safe spinlock protects the VFS;
+  filesystem entry points that are already called under that lock use the
+  `_locked` variants.
+- Paths are absolute and shorter than `VFS_MAX_PATH` bytes. Resolution walks the
+  root or a caller-supplied start dentry, handles `.`, `..`, repeated `/`, and
+  mount crossings, and stops at the first non-directory component with
+  `-ENOTDIR`. Relative paths return `-EINVAL`; names are limited to
+  `UAPI_NAME_MAX`.
+- Permissions use owner/group/other read/write/execute bits against
+  `struct vfs_cred`; uid 0 bypasses the mode checks. `chmod` is root-only.
+  Open, lookup, mkdir, unlink, rmdir, and rename all check the parent and
+  target permissions before changing state.
+- The dentry cache keeps children linked under their parent. Mounts attach a
+  superblock to a dentry, and lookup switches to the mounted root; `..` from a
+  mounted root returns to the mountpoint. Unmount refuses the root, a
+  non-mount, or a superblock with open files. The `force` argument is accepted
+  but does not override those checks. Nested mounts must be unmounted before
+  their parent; the unmount path does not scan for nested mounts.
+- File operations are `open`, `mkdir`, `rmdir`, `unlink`, `rename`,
+  `truncate`, `ftruncate`, `getdents`, `stat`, `fstat`, `fsync`, `chmod`,
+  `mount`, and `umount`; `read`, `write`, and `lseek` accept VFS descriptors as
+  well as `memfd` descriptors. Directory `getdents` returns fixed-size
+  `struct uapi_dirent` records. Rename refuses an existing target and cannot
+  cross superblocks.
+
+#### tmpfs and initramfs
+
+- tmpfs is both the root filesystem and a mountable filesystem with a static
+  pool of four instances (the root plus up to three additional mounts) and 256
+  nodes each. Nodes allocate 4 KiB chunks on
+  demand, track mode/uid/gid/nlink/timestamps/size/blocks, and store 64-byte
+  directory entries with 56-byte names.
+- At boot the VFS mounts a tmpfs root. If Limine module 3 is present, the VFS
+  parses the newc cpio archive, creates directories and regular files, and
+  applies archive modes. It strips leading `/` and `./`, skips `.` and `..`
+  entries, tolerates duplicate directories, rejects duplicate regular files,
+  ignores unsupported entry types, and rejects malformed or truncated archives.
+  The staged archive contains `/etc/motd`, `/bin/hello`, and `/mnt`.
+- In self-test builds, VFS boot initialization is deferred until the M7 test
+  section. That keeps the frozen M2 heap-accounting tests running against a
+  pristine heap while still testing the real initramfs path.
+
+#### Regular files, page cache, and mmap
+
+- Opening a regular file allocates a `struct vm_file` cache with up to 128
+  pages (512 KiB). Reads fault or grow the cache from the inode; writes update
+  the cache, extend the inode size, and call the inode's write operation.
+  `vfs_fsync` writes dirty cache pages back through the inode `sync` path.
+  Truncate shrinks or zero-extends both the inode and the cache. There is no
+  background writeback; dirty data is persisted by `fsync`, truncate, unmount,
+  or filesystem write-through.
+- `mmap` of a VFS descriptor maps the same cache object used by `read`/`write`.
+  A shared writable mapping therefore becomes visible to `vfs_fsync` and
+  subsequent reads. The cache limit and the VM pool's 16 concurrent
+  `vm_file` objects bound how many large files can be cached at once; the VFS
+  still allows 64 open descriptors.
+- `stat`/`fstat` report type, mode, uid/gid, size, blocks, inode number, link
+  count, and timestamps. `UAPI_S_IFREG`, `UAPI_S_IFDIR`, and the permission bits
+  are populated by both tmpfs and KFS.
+
+#### Block devices
+
+- `kernel/block.c` registers `ata0` (primary master, used by swap), `ata1`
+  (primary slave, used by KFS), `ram0` (64 sectors), and `ram1` (2,048
+  sectors), all with 512-byte sectors. Reads and writes validate device,
+  range, count, and read-only state, and the RAM devices wrap a static
+  buffer.
+- ATA master and slave share the existing PIO driver with separate device
+  selection. The QEMU harness always creates a fresh swap image and
+  preserves/reuses the KFS image, so release persistence evidence comes from a
+  real ATA disk rather than a RAM device.
+
+#### KFS: layout, journal, replay, and fsck
+
+- KFS uses 4 KiB blocks, at most 4,096 blocks and 256 inodes, and a fixed
+  layout: blocks 0–1 are dual superblock copies, 2 is the block bitmap, 3 the
+  inode bitmap, 4–11 the inode table (32 inodes per block), 12–43 a 32-block
+  redo journal, and 44+ data. Root inode 1 is a directory. Inodes are 128 bytes
+  with 12 direct block pointers plus one single-indirect block; the
+  `double_indirect` field exists but is unused. Directory entries are 64 bytes
+  with 56-byte names.
+- Superblocks carry the `KFS1M7` magic, version, geometry, generation, flags,
+  and checksum; format writes identical copies at blocks 0 and 1, and mount
+  falls back to block 1 when block 0 is invalid. The supplementary
+  `m7-superblock-fallback.log` boot exercises this fallback. Both inode and
+  superblock structures are statically size-checked.
+- A transaction stages up to 12 blocks in memory. Commit writes a checksummed
+  descriptor block, the data blocks, and a checksummed commit block, then
+  writes the home blocks and clears the journal slots. The crash hook
+  `kfs_test_set_crash_after_commit()` stops after the commit record, leaving
+  the home blocks stale.
+- Mount scans the journal. Replay accepts only a descriptor with a valid
+  checksum and plausible sequence/count, a matching commit record, and data
+  blocks whose checksums match the descriptor; valid transactions are copied
+  to their target blocks, the sequence is advanced, and the journal slots are
+  cleared. Invalid or incomplete records are discarded.
+- `kfs_fsck` cross-checks the block bitmap, inode bitmap, inode validity, block
+  ownership, directory entries, and link counts, and repairs mismatches. It
+  reports errors, fixes, blocks fixed, inodes fixed, journal replays, and free
+  blocks/inodes. `kfs_test_corrupt_block_bitmap()` injects a bitmap error for
+  the repair test.
+- KFS supports a static pool of two mounted instances and one filesystem per
+  mount. The release path formats `ata1` when it is not already formatted,
+  runs fsck, mounts it at `/mnt`, and maintains a small persistent counter.
+
+#### Integration and M7 tests
+
+The M7 boot order adds `block_init()` and, outside self-test builds,
+`vfs_boot_init()` plus KFS mount/fsck. The module snapshot now copies four
+modules: `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, and
+`/boot/initramfs.cpio`. The release path prints the M7 banner, runs init,
+prints the VFS report, and enters the idle loop after persisting the counter.
+The self-test path runs M0–M6 first, then the 14 M7 tests, and launches
+`m7test.elf` as pid 5 on the running scheduler. `limine.conf` keeps
+`cmdline: m4` because the frozen M2 `boot.snapshot` test requires that exact
+string.
+
+### M7 test inventory
+
+| # | Test | What it establishes |
+| ---: | --- | --- |
+| 83 | `block.device` | Four block devices enumerate, `ram1` is large enough with 512-byte sectors, a sector round-trips, out-of-range I/O fails, and `ata1` is readable |
+| 84 | `vfs.root` | The tmpfs root mounts, the initramfs unpacks, `/etc/motd` reads back its expected text, `fstat`/`stat` report regular-file and directory types, `/bin/hello` exists, and a missing path returns `-ENOENT` |
+| 85 | `vfs.path` | Nested paths resolve through `.`, `..`, and repeated `/`, a file used as a directory returns `-ENOTDIR`, a relative path is rejected, and duplicate creation returns `-EEXIST` |
+| 86 | `vfs.file_io` | Create/write/read/seek, `fsync`, `fstat`, truncate down/up with zero fill, directory iteration, and `stat` size all agree |
+| 87 | `vfs.rename_unlink` | Rename moves contents and removes the old name, unlink removes a file, `rmdir` refuses a non-empty directory, `unlink` refuses a directory, and missing names return `-ENOENT` |
+| 88 | `vfs.permissions` | A 0600 root-owned file denies a uid-1000 reader, non-root `chmod` returns `-EPERM`, root `chmod 0644` succeeds, and the user can then read but not write |
+| 89 | `vfs.mount` | tmpfs mount hides and unmount restores the underlying directory, remount starts empty, nested mounts are independent, and unmounting an absent mount fails |
+| 90 | `vfs.page_cache` | A regular file's cache is shared-mapped into a process, written through the mapping, unmapped, synced, and read back through the VFS |
+| 91 | `kfs.format` | `ram1` formats with the `KFS1M7` magic, 4 KiB blocks, zero fsck errors, positive free space/inodes, and mounts at `/kfs` |
+| 92 | `kfs.persistence` | A file survives unmount, fsck, and remount with identical contents |
+| 93 | `kfs.recovery` | A post-commit crash forces journal replay on remount, the committed entry exists, and new data survives another unmount/remount |
+| 94 | `kfs.fsck` | An injected block-bitmap error is detected and repaired, the second fsck is clean, and the earlier file still reads back |
+| 95 | `syscall.m7_table` | `UAPI_SYSCALL_MAX == UAPI_SYS_UMOUNT`, 28 calls are valid, the frozen M6 prefix is shorter, all new names match, and invalid numbers return `-ENOSYS` |
+| 96 | `user.m7_program` | The separate `m7test.elf` runs in ring 3 as pid 5, exercises the M7 file/directory/mount/mmap calls, exits 0, and advances the user/syscall statistics |
 
 ## Partial / limited
 
@@ -1237,15 +1423,38 @@ features:
   each per-CPU boot/idle/IST stack, each scheduler thread stack, and both sides
   of the heap.
 - **Virtual memory and swap:** the VM layer has static limits of 64 VMAs per
-  process, 16 processes, 16 files, 128 cache pages per file, and 8,192 managed
-  page descriptors (32 MiB of reclaimable memory). Reclaim is a single-clock
-  policy driven by a low watermark, not an LRU with per-zone balancing. File
-  mappings are backed by in-memory `memfd` objects only; there is no
-  filesystem-backed page cache, `msync`, writeback daemon, or persistent file.
-  Swap is polling PIO on the ATA primary master only; the harness image is
-  16 MiB with 4,095 slots, and the RAM fallback is 256 pages. A swap slot is
-  owned by one PTE, so multi-mapped COW pages are not swapped out. There is no
-  swap encryption, swap hotplug, multiple swap devices, or swap readahead.
+  process, 16 processes, 16 cached files, 128 cache pages per file, and 8,192
+  managed page descriptors (32 MiB of reclaimable memory). Reclaim is a
+  single-clock policy driven by a low watermark, not an LRU with per-zone
+  balancing. File mappings are backed by `vm_file` objects shared with the VFS
+  page cache; `memfd` objects and regular files both use that path. There is no
+  `msync`, background writeback daemon, or page-cache eviction coordinated with
+  filesystem writeback beyond `fsync`/unmount. Swap is polling PIO on the ATA
+  primary master only; the harness image is 16 MiB with 4,095 slots, and the
+  RAM fallback is 256 pages. A swap slot is owned by one PTE, so multi-mapped
+  COW pages are not swapped out. There is no swap encryption, swap hotplug,
+  multiple swap devices, or swap readahead.
+- **VFS and filesystems:** static limits are 256 inodes, 512 dentries, 64 open
+  files, 8 superblocks, 16 mounts, and 256-byte path buffers. Paths must be
+  absolute; there is no cwd, `chdir`, hard links, symlink creation or following,
+  device nodes, FIFOs, sockets, or file locking. Rename refuses an existing
+  target and cannot cross superblocks. `umount` ignores its `force` argument and
+  refuses the root, non-mounts, or any open file from that superblock. It does
+  not scan for nested mounts, so nested mounts must be unmounted before their
+  parent. Regular-file caches are capped at 128 pages (512 KiB), and the VM pool
+  holds only 16 concurrent caches, so at most 16 large files can be mapped or
+  read/written through the cache at once even though 64 descriptors may be
+  open. There is no background writeback thread, delayed allocation, quota,
+  ACL, xattr, or sparse-file representation. tmpfs is memory-only with a
+  four-instance pool (the root plus up to three additional mounts) and 256
+  nodes each. KFS has a static two-mount pool, 4,096 blocks, 256 inodes, 12
+  direct plus one single-indirect block per inode, and no double-indirect use.
+  The initramfs parser accepts newc/CRC cpio, rejects malformed or truncated
+  archives and duplicate regular files, ignores unsupported entry types, does
+  not reject `..` components inside entry names, and does not verify CRC
+  checksums. It does not support compression, device nodes, or symlinks. The
+  block layer is polling PIO or static RAM only: no DMA, request queue,
+  partition table, hotplug, or non-ATA transport.
 - **Allocators:** the heap is a fixed 8 MiB first-fit free list that never
   grows and has no lock. The PMM and slab caches likewise have no concurrency
   control, so they are safe only on one CPU at a time. The VM layer has its own
@@ -1292,7 +1501,7 @@ features:
   configurations. Serialized console output prevents character interleaving,
   but AP startup and report ordering can still vary between boots.
 - **Symbols:** static linked symbols only, fixed 128 KiB table, no modules, no
-  dynamic symbol resolution, and 1,913 versus 1,661 symbols depending on
+  dynamic symbol resolution, and 2,351 versus 2,059 symbols depending on
   whether test objects are linked.
 - **Formatter and strings:** the M0 limitations still apply: no floating
   point, `%n`, `*` width/precision, wide characters, or locale; several
@@ -1329,14 +1538,15 @@ features:
   exercised. Build timestamps make links non-reproducible.
 - **Test automation:** in-kernel tests plus QEMU exit-code/marker checks.
   There are no host-side unit tests, coverage measurements, or CI runners.
-- **Historical environment flake:** M1, M3, M4, M5, and M6 UEFI/KVM attempts
-  stalled inside Limine before kernel entry. The M1 stall produced a 183-byte
-  terminal-escape-only log; the M3 stalls ended at
+- **Historical environment flake:** M1, M3, M4, M5, M6, and M7 UEFI/KVM
+  attempts stalled inside Limine before kernel entry. The M1 stall produced a
+  183-byte terminal-escape-only log; the M3 stalls ended at
   `limine: Loading executable ...`; two M4 UEFI/KVM attempts stalled the same
   way before a third passed 67/67; the first M5 UEFI/KVM attempt stalled the
   same way and the immediate retry passed 72/72; two M6 UEFI/KVM attempts
-  stalled before the third passed 82/82. Immediate retries passed every time,
-  and the final frozen matrices are complete. This remains an
+  stalled before the third passed 82/82; and the M7 UEFI/KVM capture stalled
+  five times before the sixth attempt passed 96/96. Immediate retries passed
+  every time, and the final frozen matrices are complete. This remains an
   OVMF/QEMU/Limine boot observation, not a kernel result.
 
 ## Compatibility and provenance
@@ -1345,18 +1555,19 @@ This project is not Linux and does not implement the Linux ABI, Linux syscall
 numbers, Linux data structures, or Linux source code. No Linux source is
 copied into this tree. The x86-64 architecture, Limine boot protocol, and
 general operating-system concepts are used directly; compatibility with Linux
-is not claimed. The M6 syscall numbers, register convention, and error values
-are this kernel's own contract in `uapi/syscall.h`, deliberately different
-from Linux.
+is not claimed. This kernel's syscall numbers, register convention, and error
+values are its own contract in `uapi/syscall.h`, deliberately different from
+Linux.
 
 Ring-3 code must use the checked `copy_from_user`/`copy_to_user` helpers,
 which resolve pages through the target process's page tables, validate ranges,
 and use SMAP `stac`/`clac`, and it must not dereference user pointers directly.
 The kernel follows that rule in the syscall layer, stack construction, fork,
 and tests. The current user boundary has per-process address spaces, VMAs,
-COW fork, and 14 syscalls, but still lacks `exec`, signals, multi-threaded
-processes, KPTI, and SMP user execution. That scope is stated explicitly
-rather than presented as general process isolation.
+COW fork, a VFS with 28 syscalls, and a separate ring-3 test program, but still
+lacks `exec`, signals, multi-threaded processes, KPTI, and SMP user execution.
+That scope is stated explicitly rather than presented as general process
+isolation.
 
 Vendored third-party material is pinned and licensed; see
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The Limine protocol header
@@ -1367,7 +1578,8 @@ binaries are build dependencies rather than vendored files.
 
 The roadmap below is the target architecture in stages. Stage 1 M0, M1, M2,
 M3, and M4 are complete; Stage 2 is complete; Stage 3 is complete as of M5;
-Stage 4 is complete as of M6. Stages 5–11 are plans, not implemented features.
+Stage 4 is complete as of M6; Stage 5 is complete as of M7. Stages 6–11 are
+plans, not implemented features.
 
 | Stage | Scope | Status |
 | --- | --- | --- |
@@ -1381,7 +1593,8 @@ Stage 4 is complete as of M6. Stages 5–11 are plans, not implemented features.
 | 3 | Stage 3 overall (M5) | **COMPLETE** |
 | 4 M6 | Per-process VMAs, demand/file-backed paging, COW fork, reclaim, swap | **COMPLETE** |
 | 4 | Stage 4 overall (M6) | **COMPLETE** |
-| 5 | VFS and filesystems | **PLANNED** |
+| 5 M7 | VFS, tmpfs/initramfs, block devices, persistent KFS with journal/fsck | **COMPLETE** |
+| 5 | Stage 5 overall (M7) | **COMPLETE** |
 | 6 | PCI and device drivers | **PLANNED** |
 | 7 | Networking | **PLANNED** |
 | 8 | Modules, namespaces, EEVDF, tracing | **PLANNED** |
@@ -1541,21 +1754,45 @@ recorded in `m6-panic-bios-tcg.log` and `m6-release-idle.log`. The exact
 artifacts, hashes, VM/swap diagnostics, and procedures are in
 [`docs/evidence/stage1/m6-environment.txt`](docs/evidence/stage1/m6-environment.txt).
 
-### Stage 5: VFS and filesystems
+### Stage 5: VFS and filesystems (M7; complete)
 
-Planned deliverables:
+Delivered in M7:
 
-- VFS objects (superblock, inode, dentry, file), mount points, path
-  resolution, permissions, and page-cache integration.
-- An initramfs/tmpfs implementation, a block-device layer, and at least one
-  persistent filesystem (for example ext2 or FAT) with crash-consistency
-  checks.
-- File operations needed by init and containers: open/read/write/seek/
-  truncate/rename/unlink, directory iteration, and `fsync`.
+- A VFS object model (superblock, inode, dentry, file) with static pools, an
+  IRQ-safe lock, absolute-path resolution, a dentry cache, mount traversal,
+  permission checks, and root-only `chmod`.
+- A tmpfs root and mountable tmpfs instances, plus initramfs unpacking from a
+  reproducible newc cpio Limine module.
+- A block-device layer over ATA primary master/slave and two RAM devices, with
+  named lookup, range validation, and 512-byte sectors.
+- KFS, a persistent filesystem with 4 KiB blocks, dual superblocks, block and
+  inode bitmaps, 12 direct plus one single-indirect block per inode, a
+  32-block redo journal with checksummed descriptor/data/commit records,
+  mount-time replay, and an fsck that repairs bitmap, inode, directory, and
+  link-count mismatches.
+- Growable page-cache-backed regular files with `read`/`write`/`lseek`,
+  truncate, `fsync`, shared `mmap`, and VFS integration into the existing VM
+  reclaim path.
+- Fourteen new syscalls (`open` through `umount`), a ring-3 `m7test.elf`, and
+  14 in-kernel M7 tests.
 
-Exit evidence: mount/unmount, file and directory operations, permission
-checks, fsck/consistency validation, and recovery tests against simulated
-power loss.
+Limits: absolute paths only, no cwd/symlinks/hard links/device nodes, no
+cross-superblock rename, no background writeback, 512 KiB and 16 concurrent
+cached files, a four-instance tmpfs pool/256 nodes, 4,096 KFS blocks/256
+inodes, and
+polling PIO block I/O. See [Partial / limited](#partial--limited).
+
+Gate evidence: `block.device`, `vfs.root`, `vfs.path`, `vfs.file_io`,
+`vfs.rename_unlink`, `vfs.permissions`, `vfs.mount`, `vfs.page_cache`,
+`kfs.format`, `kfs.persistence`, `kfs.recovery`, `kfs.fsck`,
+`syscall.m7_table`, and `user.m7_program` pass in all four normal
+configurations (`m7-bios-tcg.log`, `m7-uefi-tcg.log`, `m7-bios-kvm.log`,
+`m7-uefi-kvm.log`), 96/96. The deliberate panic run is
+`m7-panic-bios-tcg.log`. The same release KFS image boots twice, reporting
+`kfs: persistent counter=1` then `=2` with a clean fsck both times, in
+`m7-release-boot1.log` and `m7-release-boot2.log`. The exact artifacts,
+hashes, KFS image hash, section layout, and procedures are in
+[`docs/evidence/stage1/m7-environment.txt`](docs/evidence/stage1/m7-environment.txt).
 
 ### Stage 6: PCI and device drivers
 
@@ -1650,15 +1887,15 @@ hardening does not break the normal boot/test matrix.
    evidence.
 5. A new milestone must update this file, the test inventory, the evidence
    README, and the artifact/environment record in the same change.
-6. M0, M1, and M2 evidence is retained byte-for-byte. M3, M4, M5, and M6
-   evidence use the `m3-`, `m4-`, `m5-`, and `m6-` prefixes, and future
+6. M0, M1, and M2 evidence is retained byte-for-byte. M3, M4, M5, M6, and M7
+   evidence use the `m3-`, `m4-`, `m5-`, `m6-`, and `m7-` prefixes, and future
    milestones must use their own prefix, so historical matrices remain
    distinguishable. No earlier prefixed file may be overwritten.
 7. A milestone may complete only part of a stage. M3 completed Stage 2's
    interrupt and timekeeping portion; M4 completed its SMP and scheduler
    portion, so Stage 2 is **COMPLETE**. M5 completes Stage 3, so Stage 3 is
-   **COMPLETE**. M6 completes Stage 4, so Stage 4 is **COMPLETE**; Stage 5
-   remains **PLANNED**.
+   **COMPLETE**. M6 completes Stage 4, so Stage 4 is **COMPLETE**. M7 completes
+   Stage 5, so Stage 5 is **COMPLETE**; Stage 6 remains **PLANNED**.
 
 ## Reproduce
 
@@ -1670,13 +1907,17 @@ make -j"$(nproc)" iso
 ```
 
 That command also builds the separate userland at
-`build/selftest/user/init.elf` and `build/selftest/user/m6test.elf` and
-installs them in the ISO as `/boot/init.elf` and `/boot/m6test.elf`; no user
-object is linked into the kernel.
+`build/selftest/user/init.elf`, `build/selftest/user/m6test.elf`, and
+`build/selftest/user/m7test.elf`, plus `build/selftest/initramfs.cpio`, and
+installs them in the ISO as `/boot/init.elf`, `/boot/m6test.elf`,
+`/boot/m7test.elf`, and `/boot/initramfs.cpio`; no user object is linked into
+the kernel.
 
 Run the four configurations directly so they share one link. The harness
 defaults to QEMU `-smp 4`; `SMP_CPUS` overrides it. Each run creates a fresh
-16 MiB raw swap image and attaches it as an ATA primary-master disk on q35:
+16 MiB raw swap image and attaches it as an ATA primary-master disk on q35; it
+also creates a 16 MiB ATA primary-slave KFS image if one does not exist and
+reuses that image on later runs:
 
 ```bash
 BUILD_DIR=build/selftest ISO=build/selftest/kernel.iso TIMEOUT=240 \
@@ -1701,29 +1942,28 @@ BUILD_DIR=build/panic-test ISO=build/panic-test/kernel.iso TIMEOUT=180 \
     tools/test-qemu.sh bios tcg panic
 ```
 
-Release/idle:
+Release persistence (same KFS image across two boots):
 
 ```bash
 make SELFTEST=0 -j"$(nproc)" iso
-truncate -s 16M /tmp/opencode/m6-swap.img
-timeout --foreground 90 qemu-system-x86_64 \
-    -accel tcg,thread=single -cpu max -M q35 -m 512M -smp 4 \
-    -display none -monitor none -serial stdio -no-reboot \
-    -device isa-debug-exit,iobase=0x501,iosize=4 \
-    -device piix3-ide,id=ide \
-    -drive id=swap,if=none,format=raw,file=/tmp/opencode/m6-swap.img \
-    -device ide-hd,drive=swap,bus=ide.0,unit=0 \
-    -cdrom build/release/kernel.iso -boot order=d -net none
+rm -f build/release/kfs-bios-tcg.img
+TIMEOUT=90 BUILD_DIR=build/release \
+    tools/test-qemu.sh bios tcg release
+TIMEOUT=90 BUILD_DIR=build/release \
+    tools/test-qemu.sh bios tcg release
 ```
 
-The release run is expected to time out with status 124 after printing
-`M6 boot complete; ring-3 init exited status=0; VM/swap active; SMP scheduler
-active on 4 CPUs, idling`. The release log should also show the two-module
-snapshot, the three `init:` lines, and `user: pid=1 ... exited status=0`. The
-M6 framebuffer screenshot procedure, including the QMP `screendump` call, is
-documented in
-[`docs/evidence/stage1/m6-environment.txt`](docs/evidence/stage1/m6-environment.txt).
-The M4, M3, M2, and M1 capture procedures remain in
+The release run is intentionally killed after 90 seconds; status 124 is the
+expected result after the M7 idle banner. Boot 1 must print
+`kfs: persistent counter=1`; boot 2 must print `kfs: persistent counter=2` from
+the same `build/release/kfs-bios-tcg.img`. Both boots should report
+`kfs: fsck errors=0 fixed=0`, the four-module snapshot, the VFS report, and
+`user: pid=1 ... exited status=0`. The M7 framebuffer screenshot procedure,
+including the HMP `screendump` call, is documented in
+[`docs/evidence/stage1/m7-environment.txt`](docs/evidence/stage1/m7-environment.txt).
+The M6, M5, M4, M3, M2, and M1 capture procedures remain in
+[`docs/evidence/stage1/m6-environment.txt`](docs/evidence/stage1/m6-environment.txt),
+[`docs/evidence/stage1/m5-environment.txt`](docs/evidence/stage1/m5-environment.txt),
 [`docs/evidence/stage1/m4-environment.txt`](docs/evidence/stage1/m4-environment.txt),
 [`docs/evidence/stage1/m3-environment.txt`](docs/evidence/stage1/m3-environment.txt),
 [`docs/evidence/stage1/m2-environment.txt`](docs/evidence/stage1/m2-environment.txt),

@@ -495,12 +495,13 @@ void m6_test_swap_device(void)
 
 void m6_test_syscall_table(void)
 {
-    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYS_CLOSE);
+    KTEST_ASSERT(UAPI_SYSCALL_MAX >= UAPI_SYSCALL_M6_MAX);
     KTEST_ASSERT(syscall_count() == UAPI_SYSCALL_MAX);
-    KTEST_ASSERT(UAPI_SYSCALL_M5_MAX < UAPI_SYSCALL_MAX);
+    KTEST_ASSERT(UAPI_SYSCALL_M5_MAX < UAPI_SYSCALL_M6_MAX);
+    KTEST_ASSERT(UAPI_SYSCALL_M6_MAX == UAPI_SYS_CLOSE);
 
-    for (uint64_t number = UAPI_SYS_WRITE; number <= UAPI_SYSCALL_MAX;
-         number++) {
+    for (uint64_t number = UAPI_SYS_WRITE;
+         number <= UAPI_SYSCALL_M6_MAX; number++) {
         KTEST_ASSERT(syscall_is_valid(number));
         KTEST_ASSERT(syscall_name(number) != NULL);
         KTEST_ASSERT(strlen(syscall_name(number)) != 0);

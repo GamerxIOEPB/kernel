@@ -126,6 +126,8 @@ long vm_file_read(struct vm_file *file, uint64_t offset, void *buffer,
 long vm_file_write(struct vm_file *file, uint64_t offset,
                    const void *buffer, size_t length);
 bool vm_file_writeback(struct vm_file *file);
+bool vm_file_resize(struct vm_file *file, uint64_t capacity);
+bool vm_file_truncate(struct vm_file *file, uint64_t size);
 uint64_t vm_file_size(const struct vm_file *file);
 uint64_t vm_file_capacity(const struct vm_file *file);
 

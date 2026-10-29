@@ -54,6 +54,18 @@ struct syscall_stats {
     uint64_t closes;
     uint64_t file_writes;
     uint64_t unknown;
+    uint64_t opens;
+    uint64_t mkdirs;
+    uint64_t rmdirs;
+    uint64_t unlinks;
+    uint64_t renames;
+    uint64_t truncates;
+    uint64_t getdents;
+    uint64_t stats;
+    uint64_t fsyncs;
+    uint64_t chmods;
+    uint64_t mounts;
+    uint64_t umounts;
 };
 
 bool syscall_init(void);

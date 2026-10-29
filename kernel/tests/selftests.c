@@ -8,6 +8,7 @@
 #include <kernel/m4_tests.h>
 #include <kernel/m5_tests.h>
 #include <kernel/m6_tests.h>
+#include <kernel/m7_tests.h>
 #include <kernel/tests.h>
 
 void kernel_selftests_run(void)
@@ -107,6 +108,22 @@ void kernel_selftests_run(void)
     ktest_run("swap.device", m6_test_swap_device);
     ktest_run("syscall.m6_table", m6_test_syscall_table);
     ktest_run("user.m6_program", m6_test_user_program);
+
+    pr_info("selftest: starting M7 VFS/filesystem tests");
+    ktest_run("block.device", m7_test_block_device);
+    ktest_run("vfs.root", m7_test_vfs_root);
+    ktest_run("vfs.path", m7_test_path_resolution);
+    ktest_run("vfs.file_io", m7_test_file_io);
+    ktest_run("vfs.rename_unlink", m7_test_rename_unlink);
+    ktest_run("vfs.permissions", m7_test_permissions);
+    ktest_run("vfs.mount", m7_test_mount_unmount);
+    ktest_run("vfs.page_cache", m7_test_page_cache);
+    ktest_run("kfs.format", m7_test_kfs_format);
+    ktest_run("kfs.persistence", m7_test_kfs_persistence);
+    ktest_run("kfs.recovery", m7_test_kfs_recovery);
+    ktest_run("kfs.fsck", m7_test_kfs_fsck);
+    ktest_run("syscall.m7_table", m7_test_syscall_table);
+    ktest_run("user.m7_program", m7_test_user_program);
 
 #if CONFIG_PANIC_TEST
     if (ktest_failed_count() == 0) {

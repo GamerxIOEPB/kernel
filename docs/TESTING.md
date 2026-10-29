@@ -1,4 +1,4 @@
-# Testing — Stage 4, M6
+# Testing — Stage 5, M7
 
 ## Tested environment
 
@@ -14,8 +14,11 @@
 | ISO tool | xorriso 1.5.8.pl02 |
 | UEFI firmware | `/usr/share/edk2/x64/OVMF.4m.fd` |
 
-The exact artifact, log, screenshot, toolchain, and host-asset hashes for M6 are
-in [`evidence/stage1/m6-environment.txt`](evidence/stage1/m6-environment.txt).
+The exact artifact, log, screenshot, persistent-image, toolchain, and host-asset
+hashes for M7 are in
+[`evidence/stage1/m7-environment.txt`](evidence/stage1/m7-environment.txt).
+The M6 record remains at
+[`evidence/stage1/m6-environment.txt`](evidence/stage1/m6-environment.txt).
 The M5 record remains at
 [`evidence/stage1/m5-environment.txt`](evidence/stage1/m5-environment.txt).
 The M0–M4 environment records remain at
@@ -29,8 +32,9 @@ The M0–M4 environment records remain at
 
 ```bash
 make                     # self-test kernel: build/selftest/kernel.elf
-make iso                 # hybrid ISO (also builds user/init.elf and
-                         #   user/m6test.elf): build/selftest/kernel.iso
+make iso                 # hybrid ISO (also builds init.elf, m6test.elf,
+                         #   m7test.elf, and initramfs.cpio):
+                         #   build/selftest/kernel.iso
 make PANIC_TEST=1 iso    # deliberate page-fault build: build/panic-test/
 make SELFTEST=0 iso      # release/idle kernel: build/release/
 ```
@@ -40,12 +44,14 @@ builds use separate object directories and ISO paths, so switching modes cannot
 reuse a stale image.
 
 `make iso` builds the separate userland first. `user/Makefile` produces
-`build/<kind>/user/init.elf` and `build/<kind>/user/m6test.elf` from `user/`
-and `uapi/syscall.h`; no user object is linked into `kernel.elf`.
-`tools/make-iso.sh` installs them as `/boot/init.elf` and `/boot/m6test.elf`,
-and `limine.conf` lists both module paths. The kernel command line intentionally
-remains `m4` because the frozen M2 `boot.snapshot` test asserts that exact
-string.
+`build/<kind>/user/init.elf`, `build/<kind>/user/m6test.elf`, and
+`build/<kind>/user/m7test.elf` from `user/` and `uapi/syscall.h`;
+`tools/make-initramfs.sh` produces `build/<kind>/initramfs.cpio` from
+`user/initramfs/`; no user object or archive byte is linked into `kernel.elf`.
+`tools/make-iso.sh` installs them as `/boot/init.elf`, `/boot/m6test.elf`,
+`/boot/m7test.elf`, and `/boot/initramfs.cpio`, and `limine.conf` lists all four
+module paths. The kernel command line intentionally remains `m4` because the
+frozen M2 `boot.snapshot` test asserts that exact string.
 
 `make inspect` prints the ELF header, program headers, Limine request bytes,
 key kernel symbols, and size. A healthy self-test build has:
@@ -56,16 +62,18 @@ key kernel symbols, and size. A healthy self-test build has:
 - no runtime relocations (`readelf -r` empty);
 - no SSE/x87 instructions;
 - a fixed 128 KiB `.ksymtab` ending at `__kernel_end`;
-- separate `user/init.elf` and `user/m6test.elf` images at `0x400000` with two
-  PT_LOAD segments each, and no `user_main`/`user_start_c`/`init_data_marker`
-  symbol in `kernel.elf`.
+- separate `user/init.elf`, `user/m6test.elf`, and `user/m7test.elf` images at
+  `0x400000` with two PT_LOAD segments each, a 1,024-byte newc
+  `initramfs.cpio`, and no
+  `user_main`/`user_start_c`/`init_data_marker`/`m7test` symbol in
+  `kernel.elf`.
 
 The symbol table is produced by two links. `tools/gen-symbols.py` reads the
 first-pass `nm` output and generates assembly for the reserved `.ksymtab`
 region. If the table exceeds 128 KiB, the build fails rather than silently
 truncating symbols. `debug.symbols` checks lookup and formatting at runtime. The
-recorded M6 self-test/panic links carry 1,913 symbols and the release link
-carries 1,661.
+recorded M7 self-test/panic links carry 2,351 symbols and the release link
+carries 2,059.
 
 ## Running QEMU
 
@@ -79,6 +87,7 @@ tools/test-qemu.sh uefi tcg
 tools/test-qemu.sh bios kvm
 tools/test-qemu.sh uefi kvm
 tools/test-qemu.sh bios tcg panic
+tools/test-qemu.sh bios tcg release
 ```
 
 The harness boots with:
@@ -89,21 +98,30 @@ The harness boots with:
 -device piix3-ide,id=ide
 -drive id=swap,if=none,format=raw,file=<swap image>
 -device ide-hd,drive=swap,bus=ide.0,unit=0
+-drive id=kfs,if=none,format=raw,file=<kfs image>
+-device ide-hd,drive=kfs,bus=ide.0,unit=1
 -cdrom <iso> -boot order=d -net none
 ```
 
-The M6 harness defaults to four CPUs; `SMP_CPUS` overrides the count. TCG uses
+The M7 harness defaults to four CPUs; `SMP_CPUS` overrides the count. TCG uses
 `-accel tcg,thread=single -cpu max`. KVM uses `-accel kvm -cpu host` and is
 skipped with exit 77 if `/dev/kvm` is not readable and writable. Each run
 creates a fresh 16 MiB raw swap image under `build/<kind>/logs/` (or the
-harness temp directory), so parallel matrix runs do not share swap state.
+harness temp directory), so parallel matrix runs do not share swap state. The
+16 MiB ATA primary-slave KFS image defaults to
+`build/<kind>/kfs-<mode>-<accel>.img`; the harness creates it if missing and
+reuses it on later runs, which is what makes release persistence observable.
+`SWAP_IMAGE`, `SWAP_SIZE`, `KFS_IMAGE`, and `KFS_SIZE` override those paths and
+sizes.
 
 UEFI runs use a fresh writable copy of the 4 MiB combined OVMF image as a
 pflash drive, so NVRAM state never leaks between runs.
 
 Each run is killed after 180 seconds by default (`TIMEOUT` overrides this).
 Serial output is captured under
-`build/<kind>/logs/<firmware>-<accel>[-panic].log`.
+`build/<kind>/logs/<firmware>-<accel>[-panic|-release].log`. Release mode
+expects exit 124 after the M7 idle banner and the `kfs: persistent counter=`
+marker.
 
 ### One frozen build for the matrix
 
@@ -137,7 +155,7 @@ The kernel writes to QEMU's `isa-debug-exit` port:
 | `ktest_summary_and_exit`, no failures | `0x10` | 33 | candidate PASS |
 | `ktest_summary_and_exit`, failures | `0x11` | 35 | FAIL |
 | `kpanic` in a self-test or panic-test build | `0x11` | 35 | FAIL in normal mode; expected in panic mode |
-| Timeout | — | 124 | FAIL, except the release idle run where it is expected |
+| Timeout | — | 124 | FAIL, except release mode where it is expected after the idle banner |
 
 Exit 33 alone is not trusted. Normal mode also requires the literal line
 `[TEST] exit: PASS`. Panic mode is a separate expectation selected with the
@@ -192,15 +210,34 @@ Expected self-test tail:
 [TEST] swap.device ... PASS
 [TEST] syscall.m6_table ... PASS
 [TEST] user.m6_program ... PASS
-[TEST] summary: 82 passed, 0 failed
+[INFO] selftest: starting M7 VFS/filesystem tests
+[TEST] block.device ... PASS
+[TEST] vfs.root ... PASS
+[TEST] vfs.path ... PASS
+[TEST] vfs.file_io ... PASS
+[TEST] vfs.rename_unlink ... PASS
+[TEST] vfs.permissions ... PASS
+[TEST] vfs.mount ... PASS
+[TEST] vfs.page_cache ... PASS
+[TEST] kfs.format ... PASS
+[TEST] kfs.persistence ... PASS
+[TEST] kfs.recovery ... PASS
+[TEST] kfs.fsck ... PASS
+[TEST] syscall.m7_table ... PASS
+[TEST] user.m7_program ... PASS
+[TEST] summary: 96 passed, 0 failed
 [TEST] exit: PASS
 ```
 
-The M6 tests run after the M5 tests and the scheduler are active. Their log
-includes the two-module snapshot, the ring-3 init lines,
+The M7 tests run after the M6 tests and the scheduler are active. Their log
+includes the four-module snapshot, the ring-3 init lines,
 `m5: init pid=1 exited status=0; syscalls ...`, the `m6test` ring-3 lines,
-`user: pid=2 ... exited status=0`, and
-`m6: ring-3 program pid=2 forks=2 mmaps=6 memfds=2` before the summary.
+`user: pid=2 ... exited status=0`, the `m7test` ring-3 lines,
+`user: pid=5 ... exited status=0`, and
+`m7: ring-3 program pid=5 opens=6 mounts=1 getdents=1` before the summary.
+The M7 section also prints `m7: block devices=4 ata1_sectors=32768` and
+`m7: fresh kfs fsck errors=0 fixed=0 blocks=0 inodes=0 free_blocks=211
+free_inodes=255`.
 
 The normal logs also contain expected negative-path warnings: PMM rejection of
 zero, free+1, and max+1 frame requests; heap rejection of zero size, invalid
@@ -215,6 +252,8 @@ pointer `-EFAULT`. These are test inputs, not regressions.
 /boot/kernel.elf
 /boot/init.elf
 /boot/m6test.elf
+/boot/m7test.elf
+/boot/initramfs.cpio
 /boot/limine/limine.conf
 /boot/limine/limine-bios.sys
 /boot/limine/limine-bios-cd.bin
@@ -223,10 +262,10 @@ pointer `-EFAULT`. These are test inputs, not regressions.
 
 `tools/make-iso.sh` creates the directory tree, runs `xorriso` with both El
 Torito boot images, then runs `limine bios-install` on the resulting image. The
-image has a protective MBR and a GPT. The recorded M6 self-test ISO is
-13,449,216 bytes, contains two El Torito boot images (BIOS and UEFI), and
-includes the separate `/boot/init.elf` and `/boot/m6test.elf` modules
-alongside the kernel.
+image has a protective MBR and a GPT. The recorded M7 self-test ISO is
+15,298,560 bytes, contains two El Torito boot images (BIOS and UEFI), and
+includes the separate `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`,
+and `/boot/initramfs.cpio` modules alongside the kernel.
 
 ## M0 test cases
 
@@ -351,7 +390,63 @@ host has no way to fake those responses without changing the boot image.
 | 81 | `syscall.m6_table` | The ABI ends at `close=14`; exactly 14 calls are valid; the frozen M5 prefix is shorter; every name matches; invalid numbers return `-ENOSYS` |
 | 82 | `user.m6_program` | The separate `m6test.elf` runs in ring 3 as pid 2, performs mmap/mprotect/munmap, demand, shared/private `memfd`, two COW forks, and `waitpid` checks, exits 0, and updates the user/syscall statistics |
 
-## M6 gate verification
+## M7 test cases
+
+| # | Name | Main assertions |
+| ---: | --- | --- |
+| 83 | `block.device` | Four devices enumerate; `ram1` is at least 1,024 sectors with 512-byte sectors; sector 7 round-trips; out-of-range reads/writes fail; `ata1` sector 0 is readable |
+| 84 | `vfs.root` | `vfs_boot_init()` mounts tmpfs and unpacks the initramfs; `/etc/motd` reads `M7 initramfs ready\n`; `fstat` reports a regular file; `/etc` is a directory; `/bin/hello` exists; `/missing` returns `-ENOENT` |
+| 85 | `vfs.path` | Nested directories resolve through `.`, `..`, and repeated `/`; a file used as a directory returns `-ENOTDIR`; a relative path returns `-EINVAL`; duplicate `mkdir` returns `-EEXIST` |
+| 86 | `vfs.file_io` | Create/write/read at an offset, `fsync`, size reporting, truncate down/up with zero fill, `getdents` enumeration, and `stat` agree |
+| 87 | `vfs.rename_unlink` | Rename preserves contents and removes the old name; unlink removes a file; `rmdir` refuses a non-empty directory; `unlink` refuses a directory; missing names return `-ENOENT` |
+| 88 | `vfs.permissions` | A 0600 root-owned file denies uid 1000; non-root `chmod` returns `-EPERM`; root `chmod 0644` succeeds; the user can read but not write |
+| 89 | `vfs.mount` | tmpfs mount hides the underlying directory and unmount restores it; remount starts empty; nested mounts are independent; unmounting an absent mount fails |
+| 90 | `vfs.page_cache` | A regular file's cache is reserved, shared-mapped into a process, read back, written through the mapping, unmapped, synced, and the changed bytes are visible through `vfs_read` |
+| 91 | `kfs.format` | `ram1` formats; `KFS1M7` magic reads back; block size is 4 KiB; fsck reports zero errors and positive free blocks/inodes; the filesystem mounts at `/kfs` |
+| 92 | `kfs.persistence` | A 12-byte file survives unmount, fsck, and remount with identical contents |
+| 93 | `kfs.recovery` | The crash hook loses home-block writes after commit; forced unmount and remount replay the journal (replay counter increases); the committed entry exists; new data survives another unmount/remount |
+| 94 | `kfs.fsck` | An injected block-bitmap error is detected and repaired; the second fsck is clean; the earlier file still reads back |
+| 95 | `syscall.m7_table` | `UAPI_SYSCALL_MAX == UAPI_SYS_UMOUNT`; 28 calls are valid; the frozen M6 prefix is shorter; all 14 new names match; 0/max+1 return `-ENOSYS` |
+| 96 | `user.m7_program` | The separate `m7test.elf` runs in ring 3 as pid 5, exercises the M7 file/directory/mount/mmap calls, exits 0, and advances the user/syscall statistics |
+
+## M7 gate verification
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Separate userland and initramfs | **PASS** | `user/` builds three ELFs; `tools/make-initramfs.sh` builds the archive; `kernel.elf` contains no user object or `m7test` symbol |
+| Four-module snapshot before reclamation | **PASS** | All four logs show `module: copied=4`, `/boot/init.elf` (20,016 bytes), `/boot/m6test.elf` (40,216 bytes), `/boot/m7test.elf` (40,080 bytes), `/boot/initramfs.cpio` (1,024 bytes), and `arena=101344/2097152 bytes` before `pmm: released ...` |
+| Block-device layer | **PASS** | `block.device`; four devices, `ram1` round-trip, range rejection, and `ata1` read |
+| VFS root and initramfs | **PASS** | `vfs.root`; tmpfs root, unpacked archive, `/etc/motd`, directory/regular types, and `-ENOENT` |
+| Path resolution | **PASS** | `vfs.path`; `.`/`..`/repeated `/`, `-ENOTDIR`, `-EINVAL`, and `-EEXIST` |
+| File I/O and directory iteration | **PASS** | `vfs.file_io`; create/write/read/seek, `fsync`, truncate, zero fill, `getdents`, and `stat` |
+| Rename and unlink | **PASS** | `vfs.rename_unlink`; rename, unlink, `-ENOTEMPTY`, `-EISDIR`, and `-ENOENT` |
+| Permissions | **PASS** | `vfs.permissions`; uid-1000 denial, root-only `chmod`, and post-chmod read/write split |
+| Mount and unmount | **PASS** | `vfs.mount`; hide/restore, fresh remount, nested-mount independence, and absent-mount failure |
+| Page cache and mmap | **PASS** | `vfs.page_cache`; shared mapping of a regular file, write-through, unmap, `fsync`, and readback |
+| KFS format and fsck | **PASS** | `kfs.format`; `KFS1M7`, 4 KiB blocks, clean fsck, free space/inodes, and mount |
+| Secondary superblock fallback | **PASS** | [`m7-superblock-fallback.log`](evidence/stage1/m7-superblock-fallback.log); primary copy zeroed, mount via copy 1, clean fsck, and counter 3 |
+| KFS persistence | **PASS** | `kfs.persistence`; unmount/fsck/remount preserves the file |
+| KFS crash recovery | **PASS** | `kfs.recovery`; post-commit crash, journal replay, committed entry, and new data persistence |
+| KFS fsck repair | **PASS** | `kfs.fsck`; injected bitmap error detected/fixed, second fsck clean, file intact |
+| M7 syscall table | **PASS** | `syscall.m7_table`; 28 valid calls, frozen M6 prefix shorter, names match, invalid numbers return `-ENOSYS` |
+| Ring-3 M7 program | **PASS** | `user.m7_program`; all four logs show `m7test: ring 3 VFS checks passed`, `user: pid=5 ... exited status=0`, and `m7: ring-3 program pid=5 opens=6 mounts=1 getdents=1` |
+| Full matrix | **PASS** | 96/96 on BIOS/UEFI64 with TCG/KVM from one frozen self-test build |
+| Deliberate panic after all tests | **PASS** | [`m7-panic-bios-tcg.log`](evidence/stage1/m7-panic-bios-tcg.log); all 96 pass, real `#PF`, resolved trace, exit 35 |
+| Persistent release boot | **PASS** | [`m7-release-boot1.log`](evidence/stage1/m7-release-boot1.log) and [`m7-release-boot2.log`](evidence/stage1/m7-release-boot2.log); same KFS image reports `persistent counter=1` then `=2`, clean fsck, expected timeout 124 |
+| Framebuffer output | **PASS** | [`m7-framebuffer.png`](evidence/stage1/m7-framebuffer.png); 1280×800 release capture with the M7 banner and `persistent counter=1` |
+
+All four positive M7 logs report `-smp 4`, `smp: detected=4 online=4`,
+`sched: scheduler active on 4 CPUs`, `module: copied=4`,
+`syscall: ABI=1..28 count=28`, `block: devices=4`, `swap: device=ata slots=4095`,
+the three `init:` lines, `user: pid=1 ... exited status=0`, the `m6test` lines,
+`user: pid=2 ... exited status=0`, the `m7test` lines,
+`user: pid=5 ... exited status=0`, `m7: ring-3 program pid=5 opens=6 mounts=1
+getdents=1`, and 96 passing tests. The M7 tests run after
+`pmm_reclaim_bootloader()`, so all four module images must have been copied into
+the static arena before reclamation. The in-kernel KFS tests use `ram1`; the
+release path uses the harness `ata1` image.
+
+## M6 gate verification (retained)
 
 | Gate item | Result | Evidence |
 | --- | --- | --- |
@@ -492,9 +587,9 @@ Limine pointer or a use-after-free remained.
 
 The M1 evidence is historical and is not rewritten by the M2 or M3 runs.
 
-## M6 panic procedure
+## M7 panic procedure
 
-The panic build runs all 82 tests and, only if they pass, arms the deliberate
+The panic build runs all 96 tests and, only if they pass, arms the deliberate
 unmapped read at `0xffffffffc0000000`.
 
 ```bash
@@ -503,164 +598,164 @@ BUILD_DIR=build/panic-test ISO=build/panic-test/kernel.iso TIMEOUT=240 \
     tools/test-qemu.sh bios tcg panic
 ```
 
-The recorded panic build is `m6-dev (2026-10-28T10:44:11Z)`. The harness accepts
+The recorded panic build is `m7-dev (2026-10-28T12:21:19Z)`. The harness accepts
 it only with QEMU exit 35 and the markers listed under
 [Result contract](#result-contract). Selected output:
 
 ```text
-[TEST] user.m6_program ... PASS
+[TEST] user.m7_program ... PASS
 [TEST] panic.injection ... ARMED (deliberate page fault)
 
 *** KERNEL PANIC ***
-build: m6-dev (2026-10-28T10:44:11Z)
+build: m7-dev (2026-10-28T12:21:19Z)
 reason: unhandled CPU exception
-[EXC] fatal vector=14 (page fault) error=0x0 rip=0xffffffff800178d0
-state: cs=0x8 rflags=0x10046 rsp=0xffffffff807c2f90 ss=0x10
+[EXC] fatal vector=14 (page fault) error=0x0 rip=0xffffffff80024c10
+state: cs=0x8 rflags=0x10046 rsp=0xffffffff8092cf90 ss=0x10
 fault: cr2=0xffffffffc0000000 cr3=0x7f000 cr0=0x80010011 cr4=0x3000a0 efer=0xd01
 page-fault flags: present=0 write=0 user=0 reserved=0 instruction=0 pk=0 shadow_stack=0 sgx=0
 [TRACE] exception stack
-[TRACE] #0 0xffffffff800178d0 panic_fault_leaf+0x0
-[TRACE] #1 0xffffffff8001956e m1_panic_injection+0x1e
-[TRACE] #2 0xffffffff80026b9d kernel_selftests_run+0x6ad
-[TRACE] #3 0xffffffff8000ab5e kmain+0x2be
-[TRACE] #4 0xffffffff80026c43 _start.hang+0x0
+[TRACE] #0 0xffffffff80024c10 panic_fault_leaf+0x0
+[TRACE] #1 0xffffffff800268ae m1_panic_injection+0x1e
+[TRACE] #2 0xffffffff8003733a kernel_selftests_run+0x7ca
+[TRACE] #3 0xffffffff80012a1e kmain+0x2be
+[TRACE] #4 0xffffffff800373e3 _start.hang+0x0
 *** SYSTEM HALTED ***
 ```
 
 CR3 is the kernel PML4 physical address (`0x7f000` in this run), not a
 Limine-owned table. The panic occurs with all four CPUs online, the scheduler
-started by the M4 tests, and the M6 VM/swap layer initialized; the stack is the
+started by the M4 tests, and the M7 VFS/KFS layers exercised; the stack is the
 main kernel stack, which is what the frame-pointer unwinder supports. IST-stack
 tracing is not implemented. Evidence:
-[`m6-panic-bios-tcg.log`](evidence/stage1/m6-panic-bios-tcg.log), SHA-256
-`edeafe40be05823b3f2f47224818fda8f5d402f2ad00c3b3b6e49950a4762316`.
+[`m7-panic-bios-tcg.log`](evidence/stage1/m7-panic-bios-tcg.log), SHA-256
+`8ed0edd00be5658637dc880d4867c0ab6757725009be40dce1a5d6c8516a45d4`.
 
-The earlier M4 panic run (`m4-panic-bios-tcg.log`, build `11:52:54Z`, 67
+The earlier M6 panic run (`m6-panic-bios-tcg.log`, build `10:44:11Z`, 82
 tests) remains byte-for-byte unchanged as historical evidence.
 
-## Release/idle verification
+## Release and persistence verification
 
-`make SELFTEST=0 iso` builds a kernel with no test objects linked. A BIOS/TCG
-run with `-smp 4` and the harness ATA swap disk timed out as expected (exit
-124) after launching the separate init module and printing:
+`make SELFTEST=0 iso` builds a kernel with no test objects linked. The M7
+release path initializes the block layer and VFS, mounts the initramfs root,
+formats `ata1` if needed, runs fsck, mounts KFS at `/mnt`, increments and
+fsyncs `/mnt/persist`, starts the scheduler, runs init as pid 1, and
+idles. Two BIOS/TCG boots with `-smp 4` and the **same** KFS image are the
+persistence test:
 
-```text
-[INFO] swap: device=ata slots=4095 page_size=4096
-[INFO] swap: slots=4095 used=0 high=0 outs=0 ins=0 reads=0 writes=0 failures=0
-[INFO] module: copied=2 capacity=8 arena=60240/2097152 bytes
-[INFO] module: [0] path="/boot/init.elf" size=20016
-[INFO] module: [1] path="/boot/m6test.elf" size=40216
-[INFO] syscall: ABI=1..14 count=14 entry=0xffffffff80017660
-[INFO] smp: detected=4 online=4 bsp_index=0 bsp_lapic=0 max_cpus=8
-[INFO] timer: started vector=0x40 period=626465 ticks frequency=62646468 Hz
-[INFO] sched: scheduler active on 4 CPUs
-[INFO] user: pid=1 scheduled as thread=8 on cpu[0]
-[INFO] user: entering pid=1 tid=9 entry=0x400000 rsp=0x7fffefffd0
-init: hello from ring 3
-init: invalid user pointer rejected
-init: ring 3 syscall checks passed
-[INFO] user: pid=1 tid=9 exited status=0
-[INFO] kernel: M6 boot complete; ring-3 init exited status=0; VM/swap active; SMP scheduler active on 4 CPUs, idling
+```bash
+make SELFTEST=0 -j"$(nproc)" iso
+rm -f build/release/kfs-bios-tcg.img
+TIMEOUT=90 BUILD_DIR=build/release \
+    tools/test-qemu.sh bios tcg release
+TIMEOUT=90 BUILD_DIR=build/release \
+    tools/test-qemu.sh bios tcg release
 ```
 
-Timeout is the expected outcome for this run; the kernel is intentionally
-idling in its per-CPU idle threads with interrupts enabled and the LAPIC timers
-running. The release build does not run the M6 ring-3 program; it records the
-VM/swap initialization and the two-module snapshot, then runs init. The frame
-counts differ from the self-test build because the release image is smaller and
-its physical reservations differ. Evidence:
-[`m6-release-idle.log`](evidence/stage1/m6-release-idle.log), SHA-256
-`ee8289a5153665a917f6fb0ce373c7e62c8b2d6e75be5dce0985779e76563444`.
+Boot 1 formats the image and prints:
+
+```text
+[INFO] block: devices=4
+[INFO] kfs: formatted ata1 (4096 blocks)
+[INFO] kfs: fsck errors=0 fixed=0 free_blocks=4051 free_inodes=255
+[INFO] kfs: persistent counter=1
+[INFO] vfs: ready=1 mounts=2 inodes=8 dentries=8 files=0 superblocks=2
+[INFO] vfs: lookups=0 opens=1 reads=0 writes=1 syncs=2 mounts=2 umounts=0 denials=0
+[INFO] user: pid=1 tid=9 exited status=0
+[INFO] kernel: M7 boot complete; ring-3 init exited status=0; VFS/KFS active; SMP scheduler active on 4 CPUs, idling
+```
+
+Boot 2 reuses the same image, does not format it, and prints
+`kfs: fsck errors=0 fixed=0 free_blocks=4050 free_inodes=254` followed by
+`kfs: persistent counter=2`. Timeout is the expected outcome (exit 124); the
+kernel is intentionally idling in its per-CPU idle threads with interrupts
+enabled and the LAPIC timers running. The release build does not run the M7
+ring-3 test program. Evidence:
+[`m7-release-boot1.log`](evidence/stage1/m7-release-boot1.log), SHA-256
+`77f5bccae28681400b8d58f49d73dd44ae443e423d945b0ddbc1b5189ff6df05`, and
+[`m7-release-boot2.log`](evidence/stage1/m7-release-boot2.log), SHA-256
+`10e68f0142a996178ddc893aa9468d2d11bea0af3d3b39cc4c0019807261b7f5`.
+The final KFS image is 16,777,216 bytes with SHA-256
+`90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff`.
+
+### Secondary superblock fallback
+
+A supplementary boot of the same frozen release build used a copy of the
+persisted image with primary superblock copy 0 zeroed and copy 1 left intact.
+The mount fell back to copy 1, fsck was clean, and the counter advanced to 3:
+
+```bash
+cp build/release/kfs-bios-tcg.img build/release/kfs-superblock-fallback.img
+dd if=/dev/zero of=build/release/kfs-superblock-fallback.img \
+    bs=4096 count=1 conv=notrunc
+BUILD_DIR=build/m7-fallback ISO=build/release/kernel.iso \
+    KFS_IMAGE=build/release/kfs-superblock-fallback.img TIMEOUT=90 \
+    tools/test-qemu.sh bios tcg release
+```
+
+The log reports `kfs: fsck errors=0 fixed=0 free_blocks=4050 free_inodes=254`
+and `kfs: persistent counter=3`. Evidence:
+[`m7-superblock-fallback.log`](evidence/stage1/m7-superblock-fallback.log),
+SHA-256
+`a152ae45f51920131ea6ce857de324b4ee276f67f40cc1a071fd19b0017c41a1`. The
+recorded image `build/release/kfs-bios-tcg.img` was not modified.
+
+The earlier M6 release/idle run (`m6-release-idle.log`, build `10:44:26Z`,
+two-module snapshot) remains byte-for-byte unchanged as historical evidence.
 
 ## Framebuffer screenshot
 
 The framebuffer gate is the in-kernel `fb.pixels` and `fb.console` readback
-tests. A screenshot is supplementary visual evidence captured from the release
-build with QEMU's QMP `screendump` command.
+tests. A screenshot is supplementary visual evidence captured from the M7
+release build with QEMU's HMP `screendump` command.
 
 ```bash
-rm -f /tmp/opencode/m6-qmp.sock /tmp/opencode/m6-fb.ppm \
-      /tmp/opencode/m6-fb.png /tmp/opencode/m6-fb-serial.log \
-      /tmp/opencode/m6-swap.img
-truncate -s 16M /tmp/opencode/m6-swap.img
-qemu-system-x86_64 \
-    -accel tcg,thread=single -cpu max -M q35 -m 512M -smp 4 \
-    -display none -monitor none \
-    -serial file:/tmp/opencode/m6-fb-serial.log -no-reboot \
+rm -f /tmp/m7shot.sock /tmp/m7shot.ppm /tmp/m7shot-serial.log \
+      /tmp/m7shot-swap.img /tmp/m7shot-kfs.img
+truncate -s 16M /tmp/m7shot-swap.img
+truncate -s 16M /tmp/m7shot-kfs.img
+qemu-system-x86_64 -accel tcg,thread=single -cpu max -M q35 -m 512M \
+    -smp 4 -display none \
+    -monitor unix:/tmp/m7shot.sock,server=on,wait=off \
+    -serial file:/tmp/m7shot-serial.log -no-reboot \
     -device isa-debug-exit,iobase=0x501,iosize=4 \
     -device piix3-ide,id=ide \
-    -drive id=swap,if=none,format=raw,file=/tmp/opencode/m6-swap.img \
+    -drive id=swap,if=none,format=raw,file=/tmp/m7shot-swap.img \
     -device ide-hd,drive=swap,bus=ide.0,unit=0 \
-    -cdrom build/release/kernel.iso -boot order=d -net none \
-    -qmp unix:/tmp/opencode/m6-qmp.sock,server=on,wait=off &
+    -drive id=kfs,if=none,format=raw,file=/tmp/m7shot-kfs.img \
+    -device ide-hd,drive=kfs,bus=ide.0,unit=1 \
+    -cdrom build/release/kernel.iso -boot order=d -net none &
 qpid=$!
 
 for i in $(seq 1 240); do
-    if grep -q 'M6 boot complete' \
-        /tmp/opencode/m6-fb-serial.log 2>/dev/null; then
+    if grep -q 'M7 boot complete' /tmp/m7shot-serial.log 2>/dev/null; then
         break
     fi
     sleep 0.25
 done
-grep -q 'M6 boot complete' \
-    /tmp/opencode/m6-fb-serial.log
+grep -q 'M7 boot complete' /tmp/m7shot-serial.log
 
-python3 - /tmp/opencode/m6-qmp.sock /tmp/opencode/m6-fb.ppm <<'PY'
-import json, socket, sys, time
-
-sock_path, output = sys.argv[1], sys.argv[2]
-sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-for _ in range(80):
-    try:
-        sock.connect(sock_path)
-        break
-    except OSError:
-        time.sleep(0.25)
-else:
-    raise SystemExit("QMP connect failed")
-stream = sock.makefile("rwb", buffering=0)
-
-def read_message():
-    line = stream.readline()
-    if not line:
-        raise SystemExit("QMP closed the connection")
-    return json.loads(line)
-
-def command(name, arguments=None):
-    request = {"execute": name}
-    if arguments is not None:
-        request["arguments"] = arguments
-    stream.write((json.dumps(request) + "\n").encode())
-    while True:
-        message = read_message()
-        if "event" in message:
-            continue
-        if "error" in message:
-            raise SystemExit(message["error"])
-        return message.get("return", {})
-
-read_message()  # QMP greeting
-command("qmp_capabilities")
-command("screendump", {"filename": output})
-sock.close()
-PY
-
+(echo 'screendump /tmp/m7shot.ppm'; sleep 3; echo 'quit') | \
+    timeout 15 socat - UNIX-CONNECT:/tmp/m7shot.sock
+ffmpeg -y -loglevel error -i /tmp/m7shot.ppm /tmp/m7shot.png
+sha256sum /tmp/m7shot.png
 kill "$qpid" 2>/dev/null || true
 wait "$qpid" 2>/dev/null || true
-ffmpeg -y -loglevel error -i /tmp/opencode/m6-fb.ppm /tmp/opencode/m6-fb.png
-sha256sum /tmp/opencode/m6-fb.png
 ```
 
+The HMP path was used after a QMP attempt timed out without producing the PPM.
 The recorded image is
-[`m6-framebuffer.png`](evidence/stage1/m6-framebuffer.png), 1280×800, SHA-256
-`da94a9e87c83abb565275934b14b77d9390ffd106c9fbee2a222e6d6bb3b326c`. Its release
-serial log reported `fb: 1280x800 pitch=5120 bpp=32 scale=2 console=80x50`,
-`swap: device=ata slots=4095`, `module: copied=2`,
-`smp: detected=4 online=4`, `sched: scheduler active on 4 CPUs`, the three
-ring-3 `init:` lines, and the M6 idle banner. The screenshot is captured under
-QEMU BIOS/TCG. The matching serial capture is
-[`m6-framebuffer-serial.log`](evidence/stage1/m6-framebuffer-serial.log),
-SHA-256 `66980b989494e11150fef713b509ff16a6f8cb34a7b171645583e6aa74aaf141`.
+[`m7-framebuffer.png`](evidence/stage1/m7-framebuffer.png), 1280×800, SHA-256
+`baaef846c4d2fe14900d73a84505b42167d91a70a1efe8f2c1b61d878464375d`. It shows
+the four-module snapshot, block devices, KFS fsck and
+`persistent counter=1`, the VFS report, ring-3 init, and the M7 banner. The
+matching serial capture is
+[`m7-framebuffer-serial.log`](evidence/stage1/m7-framebuffer-serial.log),
+SHA-256 `83c50d730b358c8084b09bf9924ac2391c1f895ace142b71d066ae13e5fef95b`.
+It is a separate release boot on a fresh KFS image, not a byte-for-byte copy of
+either persistence log.
+
+The earlier M6 screenshot procedure and image remain in the M6 evidence record
+as historical material; the M6 image is not overwritten.
 
 ## Failure-path verification
 
@@ -685,16 +780,74 @@ grep -R "TEMPORARY FAULT INJECTION\|KTEST_ASSERT(0)" kernel || true
 ```
 
 The current tree contains the intentional `m1_panic_injection()` path, but it is
-compiled only under `CONFIG_PANIC_TEST` and is reached only after all 82 tests
+compiled only under `CONFIG_PANIC_TEST` and is reached only after all 96 tests
 pass. It is the panic-mode test, not a hidden self-test failure.
 
 ### M1 panic mode
 
 The M1 panic evidence remains in
 [`m1-panic-bios-tcg.log`](evidence/stage1/m1-panic-bios-tcg.log). That run was
-captured from the M1 build and is not replaced by the M6 panic log.
+captured from the M1 build and is not replaced by the M7 panic log.
 
-## Recorded M6 matrix
+## Recorded M7 matrix
+
+Self-test build: `m7-dev (2026-10-28T11:59:57Z)`. Every boot used `-smp 4`, the
+harness ATA swap disk, and the 16 MiB ATA primary-slave KFS image.
+
+| Firmware | Acceleration | Result | Log | SHA-256 |
+| --- | --- | --- | --- | --- |
+| BIOS | TCG | PASS, 96/96 | [`m7-bios-tcg.log`](evidence/stage1/m7-bios-tcg.log) | `de68518d82a87ce9e48172aeda56f82c66d732aa80497578a33d97c93ed84626` |
+| UEFI64 | TCG | PASS, 96/96 | [`m7-uefi-tcg.log`](evidence/stage1/m7-uefi-tcg.log) | `9c6cc6ce5e5ae5bdaad066325886b00b6a61f9ef8cc127f8180b133b3f2b323a` |
+| BIOS | KVM | PASS, 96/96 | [`m7-bios-kvm.log`](evidence/stage1/m7-bios-kvm.log) | `cff7addc0914be24444df906562c615f0c3412b853a9925a058ade815fd0129c` |
+| UEFI64 | KVM | PASS, 96/96 | [`m7-uefi-kvm.log`](evidence/stage1/m7-uefi-kvm.log) | `685bc1ffbcd53edf6e8fa4acf6de0417e71aa4aee4862e91963b13ef1b3efaed` |
+
+Supplementary runs:
+
+| Kind | Build | Result | Log/image | SHA-256 |
+| --- | --- | --- | --- | --- |
+| Deliberate `#PF` panic | `12:21:19Z` | all 96 pass, QEMU exit 35, panic PASS | [`m7-panic-bios-tcg.log`](evidence/stage1/m7-panic-bios-tcg.log) | `8ed0edd00be5658637dc880d4867c0ab6757725009be40dce1a5d6c8516a45d4` |
+| Release persistence boot 1 | `12:21:43Z` | timeout 124 expected, formats KFS, `persistent counter=1`, fsck clean | [`m7-release-boot1.log`](evidence/stage1/m7-release-boot1.log) | `77f5bccae28681400b8d58f49d73dd44ae443e423d945b0ddbc1b5189ff6df05` |
+| Release persistence boot 2 | `12:21:43Z` | same KFS image, timeout 124 expected, `persistent counter=2`, fsck clean | [`m7-release-boot2.log`](evidence/stage1/m7-release-boot2.log) | `10e68f0142a996178ddc893aa9468d2d11bea0af3d3b39cc4c0019807261b7f5` |
+| Secondary superblock fallback | `12:21:43Z` | copy of boot-2 image with superblock 0 zeroed, mount via copy 1, `persistent counter=3`, fsck clean | [`m7-superblock-fallback.log`](evidence/stage1/m7-superblock-fallback.log) | `a152ae45f51920131ea6ce857de324b4ee276f67f40cc1a071fd19b0017c41a1` |
+| Framebuffer screenshot | release ISO | 1280×800 PNG, M7 banner and `persistent counter=1` | [`m7-framebuffer.png`](evidence/stage1/m7-framebuffer.png) | `baaef846c4d2fe14900d73a84505b42167d91a70a1efe8f2c1b61d878464375d` |
+| Framebuffer serial | release ISO | M7 banner present | [`m7-framebuffer-serial.log`](evidence/stage1/m7-framebuffer-serial.log) | `83c50d730b358c8084b09bf9924ac2391c1f895ace142b71d066ae13e5fef95b` |
+
+Artifacts:
+
+```text
+self-test  ELF 10,867,272 bytes  64cd3b9ed14f7899395e057154341fa39f5fba7aff2c69396bb51d9fc1017143
+           ISO 15,298,560 bytes  f3acfec583241b99ee9413de38e1d3e6e84d7ccb078b01a1edf24fecc74eab2c
+init       ELF     20,016 bytes  6cef8360a462c3e4f15c9a6cf4f6a7b48d19d7ae0a3dd28894d33c91691ea027
+m6test     ELF     40,216 bytes  6de4a4dd0148349340aae6628fb6e14579025325d8bcfe6c3f05b107f372ad0b
+m7test     ELF     40,080 bytes  c7341ac3502162df2b7b66c538397cf4ab8d725ea7fff245c935a09d2203bd2d
+initramfs  cpio     1,024 bytes  d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6
+panic      ELF 10,867,408 bytes  f2460cdc8de085cfabaa38e08e41d90891f28909cf2728e9e16afe786cc08f67
+           ISO 15,298,560 bytes  a7793a36b84229f534e2264e43282ed57039111f4f469e69bbc5e2bf59f7df9f
+release    ELF 10,472,288 bytes  f5ff3eddc0b41e4ae406bef9d3fa8ce10e15fd60ece27744ade768fa643478e3
+           ISO 14,903,296 bytes  d34d9666163aead35387727d5ddee34b31bc1a19d71b5e5042c0a1208ac2f86d
+KFS image         16,777,216 bytes  90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff
+```
+
+The KFS image is `build/release/kfs-bios-tcg.img` after boot 2. Boot 1 formats
+it and reports `free_blocks=4051 free_inodes=255`; boot 2 reports
+`free_blocks=4050 free_inodes=254` and `persistent counter=2`. Both runs are
+killed by the expected 90-second timeout (exit 124) after the M7 idle banner.
+
+UEFI serial logs contain ANSI positioning escapes from Limine/OVMF before the
+kernel banner. They do not affect the marker checks. To read them comfortably:
+
+```bash
+sed 's/\x1b\[[0-9;]*[A-Za-z]//g' docs/evidence/stage1/m7-uefi-tcg.log
+```
+
+The recorded M7 runs all completed at 96/96. The UEFI/KVM capture stalled inside
+Limine before kernel entry on five attempts and passed on the sixth; the frozen
+matrix above is complete. This is recorded as an OVMF/QEMU/Limine environment
+flake, not a kernel result. M1, M3, M4, M5, and M6 recorded similar pre-kernel
+UEFI/KVM stalls. The M6, M5, M4, M3, M2, M1, and M0 matrices below are retained
+unchanged as historical evidence.
+
+## Recorded M6 matrix (retained)
 
 Self-test build: `m6-dev (2026-10-28T10:37:35Z)`. Every boot used `-smp 4` and
 the harness ATA swap disk.
@@ -929,21 +1082,24 @@ remains documented in the M1 evidence; it is not a current M2 result.
   pinned.
 - KVM results depend on the host CPU features and kernel; TCG `-cpu max`
   provides a software model independent of the host.
-- M6 has only been exercised under QEMU, not physical hardware. The recorded
+- M7 has only been exercised under QEMU, not physical hardware. The recorded
   matrix uses four emulated CPUs; the static limit is eight.
-- The recorded M6 evidence was captured from the source tree before the M6
-  commit. M0–M5 evidence files were not modified. The frozen self-test logs
+- The recorded M7 evidence was captured from the source tree before the M7
+  commit. M0–M6 evidence files were not modified. The frozen self-test logs
   record `/boot/init.elf` at 20,016 bytes, `/boot/m6test.elf` at 40,216 bytes,
-  and their SHA-256 values; a change to either userland program requires
+  `/boot/m7test.elf` at 40,080 bytes, `/boot/initramfs.cpio` at 1,024 bytes,
+  and their SHA-256 values; a change to any of those artifacts requires
   rebuilding and re-running the matrix.
 - The allocator is tested with 512 MiB of guest RAM. The 4 GiB bitmap covers the
   full managed window regardless of installed memory, and the logs note physical
   memory above 4 GiB when present.
-- Each normal M6 run attaches a fresh 16 MiB raw swap image. Do not reuse an
-  image between concurrent runs; the harness creates one per configuration.
+- Each normal M7 run attaches a fresh 16 MiB raw swap image. The 16 MiB KFS
+  image is created if missing and reused on later runs; do not reuse an image
+  between concurrent runs. The release persistence check deliberately reuses
+  the same KFS image across two boots.
 - UEFI/KVM runs can occasionally stall inside Limine before kernel entry, as
-  recorded for M1, M3, M4, M5, and M6. Retry before treating such a stall as a
-  kernel failure; the frozen M6 matrix passed on the third attempt.
+  recorded for M1, M3, M4, M5, M6, and M7. Retry before treating such a stall as
+  a kernel failure; the frozen M7 matrix passed on the sixth attempt.
 
 ## Troubleshooting
 
@@ -963,7 +1119,7 @@ remains documented in the M1 evidence; it is not a current M2 result.
 | `heap.exhaustion` reports no failure | The heap must be fixed-size 8 MiB; check that the test actually consumes it with 64 KiB allocations |
 | `slab.grow` uses fewer than three slabs | Check the object/alignment calculation and the one-page slab size |
 | `acpi.rsdp` or `acpi.tables` fails | Check the RSDP signature/checksums, that tables are below 4 GiB, and that FADT/MADT/HPET headers and lengths are valid |
-| `apic.ioapic` fails | M3–M6 require exactly one I/O APIC; verify the MADT count and that every redirection reads back masked |
+| `apic.ioapic` fails | M3–M7 require exactly one I/O APIC; verify the MADT count and that every redirection reads back masked |
 | `acpi.madt` fails | Check the LAPIC/IO APIC addresses, ISO mapping for ISA IRQ0, and NMI source records |
 | `apic.local` fails | Check that firmware did not leave x2APIC enabled, that `IA32_APIC_BASE` is valid, and that the MMIO window maps the LAPIC page |
 | `apic.hpet` fails | Check the HPET address alignment, revision, timer count, counter width, and period |
@@ -978,7 +1134,7 @@ remains documented in the M1 evidence; it is not a current M2 result.
 | `sched.ticks` does not advance | Confirm each AP started its LAPIC timer in `sched_ap_enter()` and `sched_tick()` sees an enabled CPU |
 | `elf.validate` or `elf.load` fails | Check the module snapshot, ELF64 header/PT_LOAD constraints, the user window, and that `/boot/init.elf` is the separately built userland |
 | `syscall.copy` fails | Confirm `vm_process_range_valid` checks U/S and writable bits page by page through the target root and that SMAP `stac`/`clac` are balanced |
-| `syscall.table` or `syscall.m6_table` fails | Check the 14-number ABI in `uapi/syscall.h` and the syscall name table |
+| `syscall.table`, `syscall.m6_table`, or `syscall.m7_table` fails | Check the 28-number ABI in `uapi/syscall.h`, the frozen M5/M6 prefixes, and the syscall name table |
 | `user.init` fails | Inspect the module snapshot, ring-3 entry line, the three `init:` lines, the syscall statistics, and the exit status; verify the syscall frame push order and `swapgs` path |
 | `vm.address_space` fails | Check `paging_create_address_space()` shares PML4 entries 256–511 and that each process root owns its user half |
 | `vm.vma`, `vm.demand`, or `vm.file_mapping` fails | Inspect VMA splitting/merging, the mmap window, PTE flags, page-cache refs, and writeback; verify `vm_handle_fault()` dispatch order |
@@ -986,11 +1142,19 @@ remains documented in the M1 evidence; it is not a current M2 result.
 | `vm.reclaim_swap` or `vm.pressure` fails | Check the clock reference bits, reverse lookup, swap slot bitmap, low watermark, and that reclaim drops the VM lock before TLB shootdown |
 | `swap.device` fails | Verify the QEMU harness attaches the ATA disk (`-device piix3-ide`, `ide-hd`) and that the image is at least 16 MiB; without it the RAM fallback reports 256 slots |
 | `user.m6_program` fails | Inspect the `m6test` ring-3 lines, the two forks/waits, memfd descriptors, and `m6: ring-3 program ...` statistics; confirm module 1 is `/boot/m6test.elf` |
+| `block.device` fails | Check that the QEMU harness attached both ATA disks and that `block_init()` registered `ata0`, `ata1`, `ram0`, and `ram1` |
+| `vfs.root` or `vfs.path` fails | Check that module 3 is the newc `initramfs.cpio`, the tmpfs root mounted, and path resolution handles `.`, `..`, and mount crossings |
+| `vfs.file_io`, `vfs.rename_unlink`, or `vfs.permissions` fails | Inspect VFS reference counts, the dentry cache, mode/uid checks, and the `vm_file` cache size/offset handling |
+| `vfs.mount` or `vfs.page_cache` fails | Check mount/unmount state, nested-mount rejection, open-file accounting, and that the shared mapping uses the same `vm_file` as `read`/`write` |
+| `kfs.format`, `kfs.persistence`, or `kfs.fsck` fails | Inspect the `KFS1M7` superblock, bitmaps, inode table, fsck repair counters, and the `ram1` geometry |
+| `kfs.recovery` fails | Confirm the crash hook stops after the commit record and that mount-time replay validates descriptor, commit, and data checksums |
+| `user.m7_program` fails | Inspect the `m7test` ring-3 lines, file/directory/mount calls, and `m7: ring-3 program ...` statistics; confirm module 2 is `/boot/m7test.elf` |
+| Release boot does not print `persistent counter=` | Confirm the KFS image is attached as ATA primary slave and writable, and that `release_storage_boot()` formatted/mounted it before init |
 | User fault panics or triggers a nested-exception panic | Confirm CPL3 fault routing runs before `exception_depth++` and terminates only the process |
 | UEFI run does not reach the kernel | Check the OVMF path and that the ISO has `/EFI/BOOT/BOOTX64.EFI`; retry a Limine pre-kernel stall |
 | BIOS run does not reach the kernel | Verify `limine bios-install` ran and `/boot/limine/limine-bios.sys` exists |
 | KVM run exits 77 | `/dev/kvm` is not accessible; use TCG |
-| QEMU times out in a self-test run | Inspect the log; the 82 tests should finish well inside 240 seconds |
+| QEMU times out in a self-test run | Inspect the log; the 96 tests should finish well inside 240 seconds |
 | Panic mode does not exit 35 | Build with `PANIC_TEST=1`; a normal self-test build exits 35 only on failure |
 | No serial output | Confirm `-serial stdio` (or the screenshot command's serial file) and that COM1 is not disabled in QEMU |
 | `fb.pixels` or `fb.console` fails | Inspect the reported framebuffer geometry/format; QEMU BIOS/TCG uses 1280×800, 32 bpp here |

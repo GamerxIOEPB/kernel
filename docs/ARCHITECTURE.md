@@ -1,4 +1,4 @@
-# Architecture — Stage 4, M6
+# Architecture — Stage 5, M7
 
 ## Scope
 
@@ -30,7 +30,7 @@ U/S propagation through the page tables, checked user copies under SMEP/SMAP,
 a `syscall` entry path and custom five-call ABI, one pinned ring-3 init thread,
 and process-only termination for CPL3 faults.
 
-M6 adds virtual-memory and process ownership: per-process PML4s with a shared
+M6 added virtual-memory and process ownership: per-process PML4s with a shared
 kernel high half, CR3 switching in the scheduler, a 16-entry process table,
 VMAs, `mmap`/`munmap`/`mprotect`, demand-zero and file-backed paging, a
 `memfd`-backed page cache, COW `fork`, `waitpid`, managed page descriptors,
@@ -38,16 +38,32 @@ clock reclaim, and an ATA swap device. The separate userland now builds
 `init.elf` and `m6test.elf`; both are Limine modules and neither is linked into
 the kernel.
 
-M6 still **does not** own device interrupts, filesystems, or a complete
+M7 adds filesystem ownership: a VFS object model with static inode, dentry,
+file, superblock, and mount pools; absolute-path resolution, a dentry cache,
+permission checks, and a mount tree; a tmpfs root and mountable tmpfs
+instances; initramfs unpacking from a newc cpio module; a block-device layer
+over ATA primary master/slave and two RAM devices; KFS, a persistent filesystem
+with dual superblocks, bitmaps, a 32-block redo journal, replay, and fsck
+repair; growable page-cache-backed regular files with shared `mmap`; and 14 new
+syscalls. The separate userland now builds `init.elf`, `m6test.elf`, and
+`m7test.elf` plus `initramfs.cpio`; all four are Limine modules and none is
+linked into the kernel.
+
+M7 still **does not** own device interrupts, PCI, networking, or a complete
 process model. Every I/O APIC redirection and the legacy PIC remain masked, so
 the LAPIC timers and IPIs are the only interrupt sources. There is no `exec`,
-signals, process groups, credentials, multi-threaded process, user thread
-creation, KPTI, user huge page, page migration, or user execution on an AP;
-user processes are pinned to the BSP even though the scheduler can switch CR3
-per thread. Files are in-memory `memfd` objects only, and swap is polling PIO
-on one ATA primary-master disk. The allocator covers only physical memory below
-4 GiB, and the heap does not grow. Those boundaries are part of the M6 result:
-passing the M6 gate is not a claim that Stage 5 or later stages are complete or
+signals, process groups, multi-threaded process, user thread creation, KPTI,
+user huge page, page migration, or user execution on an AP; user processes are
+pinned to the BSP even though the scheduler can switch CR3 per thread. The VFS
+accepts absolute paths only and has no symlinks, hard links, device nodes,
+FIFOs, sockets, cwd, or cross-superblock rename. File caches are capped at
+128 pages (512 KiB) and 16 concurrent `vm_file` objects, tmpfs to a
+four-instance pool (the root plus up to three mounts) with 256 nodes each, KFS
+to 4,096 blocks and 256 inodes, and block
+I/O is polling PIO or static RAM with no DMA or request queue. Swap is polling
+PIO on the ATA primary master. The allocator covers only physical memory below
+4 GiB, and the heap does not grow. Those boundaries are part of the M7 result:
+passing the M7 gate is not a claim that Stage 6 or later stages are complete or
 that the kernel is a general-purpose or Linux-compatible system.
 
 ## Boot path
@@ -67,7 +83,7 @@ BIOS or UEFI firmware
                           +-- entry.asm: cli, cld, switch to the kernel stack
                           +-- kmain:
                                 serial_init
-                                print the M6 build banner
+                                print the M7 build banner
                                 validate Limine base revision 6
                                 boot_snapshot (copy and detach Limine data)
                                 symbols_init (generated .ksymtab)
@@ -81,7 +97,7 @@ BIOS or UEFI firmware
                                 heap_init
                                 vm_init + vm_report
                                 swap_init + swap_report
-                                module_init + module_report (two modules)
+                                module_init + module_report (four modules)
                                 fb_console_init
                                 boot_report
                                 user_init (syscall MSRs)
@@ -92,7 +108,13 @@ BIOS or UEFI firmware
                                 smp_init (MP validation, AP startup)
                                 pmm_reclaim_bootloader
                                 self-tests -> QEMU exit 33/35
-                                  or sched_init + sched_start
+                                  or release_storage_boot:
+                                     block_init + block_report
+                                     vfs_boot_init (tmpfs root + initramfs)
+                                     mkdir /mnt
+                                     kfs_is_formatted/format + fsck
+                                     mount ata1 at /mnt + counter fsync
+                                     sched_init + sched_start
                                      + sched_start_all_cpus
                                      + interrupts_enable
                                      + user_start_init + user_wait_init
@@ -111,11 +133,14 @@ every AP has switched to kernel state. The MP records are detached before the
 PMM releases bootloader memory. The VM and swap layers are initialized before
 the module snapshot and before any user process can fault; `swap_init()` finds
 the harness ATA disk or selects the RAM fallback. The module snapshot also
-precedes reclamation: Limine owns the module bytes, so both `init.elf` and
-`m6test.elf` are copied into the kernel arena while that memory is still valid.
-`user_init` programs the syscall MSRs before any ring-3 thread can exist. The
-self-tests therefore run in the post-reclamation state, with the APs parked
-until the scheduler tests start them.
+precedes reclamation: Limine owns the module bytes, so `init.elf`, `m6test.elf`,
+`m7test.elf`, and `initramfs.cpio` are copied into the kernel arena while that
+memory is still valid. `user_init` programs the syscall MSRs before any ring-3
+thread can exist. The self-tests therefore run in the post-reclamation state,
+with the APs parked until the scheduler tests start them. In self-test builds
+the block layer and VFS boot initialization are deferred to the M7 tests so the
+frozen M2 heap tests see the same heap state; in release builds
+`release_storage_boot()` runs immediately after reclamation.
 
 The Limine configuration uses `timeout: 0`, so the sole entry is selected
 immediately. The menu is still available by holding a key during boot.
@@ -123,28 +148,28 @@ immediately. The menu is still available by holding a key during boot.
 ## Linker and runtime layout
 
 The kernel is a non-PIE ELF64 executable linked in the topmost 2 GiB, as
-required by the Limine protocol. The recorded M6 self-test build has this
+required by the Limine protocol. The recorded M7 self-test build has this
 layout:
 
 | Virtual address | Section | Size | Permissions | Purpose |
 | --- | --- | ---: | --- | --- |
 | `0xffffffff80000000` | `.limine_requests` | `0x370` | RW | Base revision, markers, twelve requests |
-| `0xffffffff80001000` | `.text` | `0x26834` | RX | Entry, CPU, memory, interrupt, SMP, scheduler, VM, user/syscall code, tests |
-| `0xffffffff80028000` | `.rodata` | `0xe2e0` | R | Strings, tables, constant data |
-| `0xffffffff80037000` | `.data` | `0x418` | RW | Initialized writable state |
-| `0xffffffff80038000` | `.bss` | `0x78b000` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, per-CPU state, stacks, GDT/IDT/TSS, 2 MiB module arena |
-| `0xffffffff807c3000` | `.ksymtab` | `0x20000` | RW | Fixed-size runtime symbol table |
-| `0xffffffff807e3000` | `__kernel_end` | — | — | End of the loaded image |
+| `0xffffffff80001000` | `.text` | `0x36fd4` | RX | Entry, CPU, memory, interrupt, SMP, scheduler, VM, VFS/filesystem, user/syscall code, tests |
+| `0xffffffff80038000` | `.rodata` | `0x107ec` | R | Strings, tables, constant data |
+| `0xffffffff80049000` | `.data` | `0x418` | RW | Initialized writable state |
+| `0xffffffff8004a000` | `.bss` | `0x8e3000` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, VFS/tmpfs/KFS pools, per-CPU state, stacks, GDT/IDT/TSS, 2 MiB module arena |
+| `0xffffffff8092d000` | `.ksymtab` | `0x20000` | RW | Fixed-size runtime symbol table |
+| `0xffffffff8094d000` | `__kernel_end` | — | — | End of the loaded image |
 
 `__kernel_start` is exactly `0xffffffff80000000`; the recorded self-test entry
-point is `0xffffffff80026c10` (`_start`). The physical load address is chosen
+point is `0xffffffff800373b0` (`_start`). The physical load address is chosen
 by Limine. Release builds omit the test objects, so their section sizes and
 addresses differ; the fixed `.ksymtab` reservation and layout rules are the
 same.
 
 The linker script defines `__bss_start` at `__data_end`
-(`0xffffffff80037418`), while the `.bss` output section begins at the next
-4 KiB boundary, `0xffffffff80038000`. The 0x0be8-byte gap is inside the RW
+(`0xffffffff80049418`), while the `.bss` output section begins at the next
+4 KiB boundary, `0xffffffff8004a000`. The 0x0be8-byte gap is inside the RW
 segment and is covered by the zero-filled BSS mapping. The four program headers
 separate the request block (writable because Limine stores response pointers
 there), executable text, read-only data, and writable data/BSS. `.bss` is
@@ -174,7 +199,7 @@ machine-check IST stacks. All of these stacks live in `.bss` (inside
 page directly below them; the main stack's guard is proven by
 `paging.guards`, and the per-CPU and scheduler guards are unmapped during
 initialization. The per-CPU TSS `rsp0` points at that CPU's current kernel
-stack top. M5/M6 use it for the actual CPL3→CPL0 transition: both syscalls and
+stack top. M5–M7 use it for the actual CPL3→CPL0 transition: both syscalls and
 hardware interrupts from a user thread land on that thread's kernel stack.
 
 The Limine-provided stack is abandoned before entering C. Its
@@ -200,7 +225,7 @@ twelve requests:
 | `limine_framebuffer_request` | Framebuffer geometry and pixel format |
 | `limine_tsc_frequency_request` | Best-effort TSC frequency |
 | `limine_mp_request` | Application-processor list and startup trampoline, x2APIC disabled |
-| `limine_module_request` | Boot module list, used for `/boot/init.elf` and `/boot/m6test.elf` |
+| `limine_module_request` | Boot module list, used for `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, and `/boot/initramfs.cpio` |
 
 The base revision tag (`LIMINE_BASE_REVISION(6)`) is also present. The kernel
 refuses to continue unless Limine writes zero to the tag's third word, meaning
@@ -289,7 +314,7 @@ one and writes CR3 when they differ. Kernel threads carry `cr3 = 0` and keep
 the kernel root. User threads are created with `sched_create_user()` and
 released with `sched_release_thread()` after reaping. User processes are still
 pinned to the BSP in this milestone, but the switch is address-space-correct
-and is exercised by the M6 tests.
+and is exercised by the M6 and M7 tests.
 
 Checked user copies resolve each page through the target process's root rather
 than through the current CR3. They translate the resulting physical address
@@ -356,13 +381,15 @@ user, present, and write checks before a copy.
 
 The file cache is a static pool of `VM_MAX_FILES` = 16 `struct vm_file`
 objects. Each file has a byte buffer, size/capacity, a reference count, and up
-to `VM_FILE_MAX_PAGES` = 128 cached pages. `memfd_create` allocates one;
-`read`/`write`/`lseek` operate on the descriptor offset; `close` drops the
-reference. Shared mappings use the cache page directly and write back on unmap
-or reclaim. Private mappings install the cache page read-only with
-`PAGE_COW`, and a write allocates a private frame, so the file is never
-modified by a private mapping. `vm_file_writeback()` copies dirty cache pages
-back to the file buffer.
+to `VM_FILE_MAX_PAGES` = 128 cached pages. `memfd_create` allocates one; VFS
+regular files also allocate one and grow it from their inode. `read`/`write`/
+`lseek` operate on the descriptor offset; `close` drops the reference. Shared
+mappings use the cache page directly and write back on unmap or reclaim.
+Private mappings install the cache page read-only with `PAGE_COW`, and a write
+allocates a private frame, so the file is never modified by a private mapping.
+`vm_file_writeback()` copies dirty cache pages back to the file buffer; for a
+VFS file, `vfs_fsync` additionally invokes the inode's filesystem `sync`
+operation.
 
 ### COW fork and process lifecycle
 
@@ -419,6 +446,170 @@ reads the page and frees the slot. Without an ATA disk, `swap_init()` selects a
 256-page static RAM array. `vm_swap_roundtrip_test()` exercises the selected
 backend directly.
 
+## VFS and filesystems
+
+### VFS objects, mounts, and path resolution
+
+`kernel/vfs.c` implements a small in-kernel VFS over static pools:
+`VFS_MAX_INODES` = 256, `VFS_MAX_DENTRIES` = 512, `VFS_MAX_FILES` = 64,
+`VFS_MAX_SUPERBLOCKS` = 8, `VFS_MAX_MOUNTS` = 16, and `VFS_MAX_PATH` = 256.
+`struct vfs_superblock` names a filesystem type and points at its root inode,
+root dentry, operations, private data, optional block device, and mountpoint.
+`struct vfs_inode` carries type/mode/uid/gid, size/blocks, timestamps, a
+reference count, an `inode_ops` table, and private filesystem data.
+`struct vfs_dentry` links a name under a parent, caches the inode, and can point
+at a mounted superblock. `struct vfs_file` records the dentry, inode, open
+flags, a `vm_file` cache for regular files, and the directory cursor used by
+`getdents`.
+
+A single IRQ-safe spinlock protects every VFS pool and dentry operation.
+Public entry points take the lock and call `_locked` helpers; filesystem code
+that is invoked from the VFS uses the corresponding `_locked` variants to avoid
+recursive locking. Reference counts keep inodes and dentries alive while a
+file is open or a path walk is in progress.
+
+Paths are absolute. Resolution starts at the root or an explicit start dentry,
+splits on `/`, skips empty components and `.`, handles `..` by moving to the
+parent (or back across a mountpoint), and checks execute permission on each
+directory. A non-directory component returns `-ENOTDIR`; a missing name returns
+`-ENOENT`; a relative path returns `-EINVAL`. When a dentry has a mounted
+superblock, resolution continues at that superblock's root. Mounts are stored
+on the mountpoint dentry and in the superblock, and unmount is refused for the
+root, a non-mount, or a superblock that still has open files. Nested mounts must
+be unmounted before their parent; unmount does not scan for them.
+
+Permissions use the low nine mode bits and owner/group/other classes against a
+`struct vfs_cred` of uid/gid. uid 0 bypasses mode checks. `chmod` is restricted
+to uid 0. Create, lookup, mkdir, rmdir, unlink, and rename check the parent
+directory's write/execute permission and the target as appropriate. Rename
+refuses an existing target and cannot cross superblocks.
+
+### Regular files, page cache, and syscalls
+
+`vfs_open` resolves the path, checks flags and permissions, and allocates a
+`struct vfs_file`. For a regular file it also allocates a `vm_file` cache.
+`read` fills the cache from the inode on a miss and returns bytes from the
+requested offset; `write` extends the cache and inode, updates timestamps, and
+calls the inode's write operation; `lseek` validates `SEEK_SET`, `SEEK_CUR`,
+and `SEEK_END`; `ftruncate`/`truncate` shrink or zero-extend both the inode and
+the cache. `fsync` writes dirty cache pages back through the inode's `sync`
+operation and then asks the superblock to sync.
+
+`getdents` calls the inode's `readdir` operation with a monotonically
+increasing index and emits `struct uapi_dirent` records (inode, type, name).
+`stat`/`fstat` fill `struct uapi_stat` with type, mode, uid/gid, size, blocks,
+inode number, link count, and timestamps. `mkdir`, `rmdir`, `unlink`, `rename`,
+and `chmod` delegate to the filesystem through `inode_ops`.
+
+A shared `mmap` of a VFS descriptor maps the same `vm_file` cache used by
+`read`/`write`, so a write through the mapping is visible to `fsync` and to
+later reads. A private mapping uses COW and never changes the file. Because the
+cache is a `vm_file`, it participates in the existing VM reference counting,
+writeback, and reclaim paths. The cache is capped at 128 pages (512 KiB), and
+the VM pool has only 16 `vm_file` objects, so at most 16 regular files can have
+a live cache at once even though 64 descriptors may be open.
+
+### tmpfs and initramfs
+
+`kernel/fs/tmpfs.c` provides both the root filesystem and mountable tmpfs
+instances. It has four mount slots (the root uses one) and 256 nodes per mount.
+A node owns a
+`vfs_inode`, an optional data buffer allocated in 4 KiB chunks, mode/uid/gid,
+link count, size/blocks, and timestamps. Directories store fixed 64-byte
+entries with a 32-bit inode number, type byte, length byte, and 56-byte name.
+Create, mkdir, unlink, rmdir, rename, read, write, truncate, readdir, setattr,
+and sync are implemented over those nodes.
+
+At boot `vfs_boot_init()` mounts a tmpfs root. If Limine module 3 is present,
+`vfs_unpack_initramfs_locked()` parses a newc cpio archive: it reads the ASCII
+header, validates the magic, name length, file size, and alignment, creates
+directories and regular files, applies the archive mode, and skips the
+trailer. Leading `/` and `./` are stripped, `.` and `..` entries are skipped,
+duplicate directories are tolerated, duplicate regular files are rejected,
+unsupported entry types are ignored, and malformed or truncated archives are
+rejected. `..` components inside entry names are not rejected, and CRC
+archives are accepted without checking the CRC. The build stages `/etc/motd`,
+`/bin/hello`, and `/mnt` and `tools/make-initramfs.sh` produces a reproducible
+archive with `cpio -H newc --reproducible`.
+
+### Block devices
+
+`kernel/block.c` is a small named block-device registry. Each
+`struct block_device` has a name, sector count, sector size, read-only flag,
+and read/write callbacks. `block_init()` registers four devices on the QEMU
+harness:
+
+| Name | Backend | Size | Use |
+| --- | --- | --- | --- |
+| `ata0` | ATA primary master, polling PIO | 16 MiB harness image | Swap |
+| `ata1` | ATA primary slave, polling PIO | 16 MiB harness image | Persistent KFS |
+| `ram0` | Static RAM | 64 sectors | Block-layer test |
+| `ram1` | Static RAM | 2,048 sectors (1 MiB) | KFS tests |
+
+Reads and writes validate the device, range, count, and read-only state.
+`block_find()` resolves a name; the mount syscall uses it to turn a KFS source
+string such as `ata1` into a device. There is no request queue, DMA,
+partitioning, or hotplug.
+
+### KFS: on-disk layout
+
+`kernel/fs/kfs.c` implements KFS, the persistent filesystem. It uses 4 KiB
+blocks, at most 4,096 blocks and 256 inodes, and this fixed layout:
+
+| Blocks | Contents |
+| --- | --- |
+| 0–1 | Two superblock copies |
+| 2 | Block bitmap (4,096 bits) |
+| 3 | Inode bitmap (256 bits) |
+| 4–11 | Inode table, 32 inodes per block |
+| 12–43 | Journal, 32 blocks |
+| 44+ | Data blocks |
+
+The superblock records `KFS1M7` magic, version, block size, total blocks, data
+start, inode count, bitmap/inode-table/journal locations, root inode, and a
+generation/checksum. Format writes identical copies at blocks 0 and 1; mount
+validates block 0 and falls back to block 1 when block 0 is invalid. Inodes are
+128 bytes and contain mode, uid/gid, link count, size,
+timestamps, 12 direct block pointers, one single-indirect pointer, an unused
+`double_indirect` field, generation, block count, and checksum. Directory
+entries are 64 bytes with a 32-bit inode number, type byte, length byte, and
+56-byte name. Root inode 1 is a directory.
+
+A transaction stages at most `KFS_TXN_MAX` = 12 blocks in memory. Commit
+writes a checksummed descriptor block containing sequence, count, target
+blocks, and per-data-block checksums; writes the data blocks; writes a
+checksummed commit block with the same sequence/count; and only then writes
+the home blocks and clears the journal. `kfs_test_set_crash_after_commit()`
+stops after the commit record, leaving the home blocks stale.
+
+Mount scans the journal for a descriptor with a valid checksum and plausible
+sequence/count, verifies a matching commit record, verifies every data block's
+checksum, copies valid data to the target blocks, advances the sequence, and
+clears the used slots. Invalid or incomplete transactions are discarded.
+`kfs_fsck()` cross-checks the block bitmap, inode bitmap, inode validity, block
+ownership, directory entries, and link counts, repairs mismatches, and reports
+errors/fixes/blocks fixed/inodes fixed/journal replays/free blocks/free inodes.
+`kfs_test_corrupt_block_bitmap()` injects a bitmap error for the repair test.
+
+KFS supports two mounted instances in its static pool and one filesystem per
+mount. The release path formats `ata1` when it is not already formatted, runs
+fsck, mounts it at `/mnt`, and maintains a small persistent counter.
+
+### Initialization and ownership boundary
+
+`block_init()` is called from the M7 block test in self-test builds and from
+`release_storage_boot()` in release builds. `vfs_boot_init()` mounts the tmpfs
+root and unpacks module 3. In self-test builds both are deferred until the M7
+test section so the frozen M2 heap-accounting tests see the same heap state as
+before M7; in release builds `release_storage_boot()` runs immediately after
+`pmm_reclaim_bootloader()`.
+
+The VFS and filesystems are kernel code. The three ELFs and the initramfs
+archive are separate userland/build artifacts consumed through Limine modules;
+no user object, archive byte, or user symbol is linked into `kernel.elf`. The
+M7 syscall layer copies paths with the checked user-copy helpers and never
+dereferences a user pointer directly.
+
 ## Subsystems
 
 ### Serial and logging
@@ -469,12 +660,12 @@ TSC-deadline support. MSR helpers use `rdmsr`/`wrmsr`; control-register and
 `cpu.controls` repeats the readback in the test suite. `cpu.msr` saves,
 writes, verifies, and restores `MSR_IA32_LSTAR`.
 
-NX is enabled at the CPU level, and M3–M6 retain the kernel-owned page tables
+NX is enabled at the CPU level, and M3–M7 retain the kernel-owned page tables
 that apply W^X/NX policy to the kernel image (see
 [Kernel page tables](#kernel-page-tables)). SMEP/SMAP are enabled when
-available. M5 added user mappings, and M6 gives each process its own user page
-tables while routing every user access through the checked copy helpers rather
-than raw dereferences.
+available. M5 added user mappings, M6 gives each process its own user page
+tables, and M7 routes filesystem syscalls through the same checked copy
+helpers rather than raw dereferences.
 
 ### GDT, TSS, and IST stacks
 
@@ -504,7 +695,7 @@ their distinctness, and that IST1 lies inside the kernel image.
 The CPU owns the accessed bit on loaded segment descriptors and the busy bit on
 the loaded TSS. The test masks those hardware-updated bits when checking the
 configured attributes, then checks the live selectors and task register
-separately. The user code/data descriptors are used by the M5/M6 ring-3
+separately. The user code/data descriptors are used by the M5–M7 ring-3
 transition; the TSS `rsp0` remains the kernel-stack target for CPL3 traps.
 
 ### IDT, exception stubs, and dispatch
@@ -679,12 +870,12 @@ counts, overflow, and out-of-range results fail initialization.
 The calibrated timer is then programmed in periodic mode but left masked, so
 boot-time tests and CPU fault probes cannot take an asynchronous interrupt.
 `timer_start()` clears and reloads the counter, unmasks the LVT timer with the
-periodic bit, and marks the timer started. M5/M6 inherit the per-CPU timer
+periodic bit, and marks the timer started. M5–M7 inherit the per-CPU timer
 startup through `timer_start_ap()`. The release build starts the BSP timer,
 adopts the BSP boot context, starts every AP timer as the AP enters the
 scheduler, executes `sti`, starts the separate ring-3 init process, waits for
-it to exit with status 0, prints `M6 boot complete; ring-3 init exited
-status=0; VM/swap active; SMP scheduler active on 4 CPUs, idling`, and idles
+it to exit with status 0, prints `M7 boot complete; ring-3 init exited
+status=0; VFS/KFS active; SMP scheduler active on 4 CPUs, idling`, and idles
 in the per-CPU idle threads. The self-test build starts the BSP timer for the M3
 timer tests and the full per-CPU timer set when `sched.init` starts the
 scheduler; interrupts are disabled again around tests that do not need them.
@@ -822,18 +1013,21 @@ sleeping.
 The userland is a separate build, not part of the kernel. `user/` contains
 `entry.asm` (process entry, aligned stack handoff), `start.c` (calls
 `user_main` and then `user_exit`), `init.c` (the M5 ring-3 checks),
-`m6test.c` (the M6 VM/fork/file checks), `include/userlib.h` (inline syscall
-wrappers), `user.lds`, and its own `Makefile`. Both programs link at
-`0x400000` with their own `_start`, and the only header they share with the
-kernel is `uapi/syscall.h`.
+`m6test.c` (the M6 VM/fork/file checks), `m7test.c` (the M7 VFS/filesystem
+checks), `initramfs/` (the staged `/etc/motd`, `/bin/hello`, and `/mnt`),
+`include/userlib.h` (inline syscall wrappers), `user.lds`, and its own
+`Makefile`. The three programs link at `0x400000` with their own `_start`, and
+the only header they share with the kernel is `uapi/syscall.h`.
 
-The top-level build produces `build/<kind>/user/init.elf` and
-`build/<kind>/user/m6test.elf` with that Makefile; `tools/make-iso.sh`
-installs them as `/boot/init.elf` and `/boot/m6test.elf`, and `limine.conf`
-lists both module paths. The kernel command line deliberately stays `m4`
-because the frozen M2 `boot.snapshot` test asserts that exact string. The
-milestone is identified by the build banner and evidence, not by changing the
-tested command line.
+The top-level build produces `build/<kind>/user/init.elf`,
+`build/<kind>/user/m6test.elf`, and `build/<kind>/user/m7test.elf` with that
+Makefile, plus `build/<kind>/initramfs.cpio` from
+`tools/make-initramfs.sh`. `tools/make-iso.sh` installs them as
+`/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, and
+`/boot/initramfs.cpio`, and `limine.conf` lists all four module paths. The
+kernel command line deliberately stays `m4` because the frozen M2
+`boot.snapshot` test asserts that exact string. The milestone is identified by
+the build banner and evidence, not by changing the tested command line.
 
 `kernel/module.c` requests the Limine module response, limits the list to 8
 modules and 128-byte paths, rejects images larger than 16 MiB, and copies each
@@ -842,8 +1036,9 @@ happens before `pmm_reclaim_bootloader()`, because Limine owns the original
 pages. The arena is deliberately not heap-backed: module initialization runs
 before the frozen M2 heap/slab tests, whose exact accounting would otherwise
 change. `module_report()` prints the count and arena use; `module_get(0)` is
-the init image and `module_get(1)` is the M6 test image. No userland bytes or
-user symbols are compiled into the kernel image.
+the init image, `module_get(1)` the M6 test image, `module_get(2)` the M7 test
+image, and `module_get(3)` the initramfs archive. No userland bytes or user
+symbols are compiled into the kernel image.
 
 ### ELF64 validation and loading
 
@@ -908,8 +1103,13 @@ syscall number; arguments 1–6 use `rdi`, `rsi`, `rdx`, `r10`, `r8`, `r9`; the
 return value is in `rax`, and negative values are `-UAPI_E*`. The frozen M5
 prefix is `write=1`, `exit=2`, `getpid=3`, `yield=4`, `gettid=5`; M6 adds
 `mmap=6`, `munmap=7`, `mprotect=8`, `fork=9`, `waitpid=10`,
-`memfd_create=11`, `read=12`, `lseek=13`, and `close=14`. Zero and numbers
-above 14 return `-UAPI_ENOSYS`.
+`memfd_create=11`, `read=12`, `lseek=13`, and `close=14`; M7 adds `open=15`,
+`mkdir=16`, `rmdir=17`, `unlink=18`, `rename=19`, `truncate=20`,
+`ftruncate=21`, `getdents=22`, `stat=23`, `fstat=24`, `fsync=25`, `chmod=26`,
+`mount=27`, and `umount=28`. `UAPI_SYSCALL_MAX` is `UAPI_SYS_UMOUNT`; zero and
+numbers above 28 return `-UAPI_ENOSYS`. The frozen `UAPI_SYSCALL_M5_MAX` and
+`UAPI_SYSCALL_M6_MAX` prefixes let older tests assert their original table
+boundaries.
 
 `write` accepts stdout (1) and stderr (2), copies through a bounded kernel
 buffer, and writes with `console_write`; `exit` records the status and never
@@ -918,14 +1118,20 @@ thread id + 1; `yield` calls `sched_yield()`. `mmap`/`munmap`/`mprotect`
 validate flags and delegate to the VM layer; `fork` clones the current process;
 `waitpid` reaps a direct child; `memfd_create` allocates a page-cache file;
 `read`/`write` copy through checked buffers at the descriptor offset; `lseek`
-updates that offset; `close` drops the descriptor reference. Every handler uses
-the checked-copy helpers and returns `-UAPI_EFAULT`, `-UAPI_EBADF`,
-`-UAPI_EINVAL`, `-UAPI_ENOMEM`, or `-UAPI_EAGAIN` as appropriate.
+updates that offset; `close` drops the descriptor reference. M7 `open` copies
+the path and calls `vfs_open`; `mkdir`, `rmdir`, `unlink`, `rename`, `truncate`,
+`chmod`, and `mount`/`umount` copy paths and delegate to the VFS;
+`ftruncate`, `getdents`, `fstat`, and `fsync` operate on a descriptor;
+`stat` resolves a path. `mount` accepts type `tmpfs` (source ignored) or `kfs`
+(source is a block-device name such as `ata1`), rejects unknown types with
+`-ENODEV`, and requires zero flags. Every handler uses the checked-copy helpers
+and returns `-UAPI_EFAULT`, `-UAPI_EBADF`, `-UAPI_EINVAL`, `-UAPI_ENOMEM`, or
+`-UAPI_EAGAIN` as appropriate.
 
 `syscall_init()` programs EFER.SCE, STAR with the kernel CS/SS selectors,
 LSTAR with `syscall_entry`, and FMASK to clear IF, TF, DF, AC, and NT. It reads
 EFER and LSTAR back and fails initialization if the values did not stick. The
-MSRs are programmed on the BSP, the only CPU that enters ring 3 in M6.
+MSRs are programmed on the BSP, the only CPU that enters ring 3 in M5–M7.
 
 `usermode_enter()` loads user data selectors, builds an `iretq` frame with user
 CS `0x23`, SS `0x1B`, and RFLAGS `0x202`, clears the general registers, executes
@@ -967,12 +1173,13 @@ cannot mistake the CPU for a nested exception.
 `user_process_wait()` spins with interrupts enabled until the thread is
 finished and the process completed, with a TSC deadline. The release path
 waits up to 30 seconds and panics unless init exits with status 0, prints
-`M6 boot complete; ring-3 init exited status=0; VM/swap active; SMP scheduler
+`M7 boot complete; ring-3 init exited status=0; VFS/KFS active; SMP scheduler
 active on 4 CPUs, idling`, and enters the idle loop. The self-test `user.init`
 uses the same wait, validates the syscall statistics, then destroys the process
 and unmaps its pages. The M6 `user.m6_program` test launches module 1 as pid 2
 on the running scheduler; it forks twice, waits twice, and exits 0 before the
-test destroys it.
+test destroys it. The M7 `user.m7_program` test launches module 2 as pid 5,
+exercises the VFS/filesystem calls, and exits 0.
 
 ### Panic reports, unwinder, and symbols
 
@@ -1000,12 +1207,12 @@ address is resolved through the generated symbol table. The build uses
 3. The second link fills the reservation. Because the reservation size is
    fixed, no code or data address moves.
 
-The recorded M6 self-test table is at `0xffffffff807c3000`, size `0x20000`;
-`__kernel_end` is `0xffffffff807e3000`. First-pass and final addresses match
+The recorded M7 self-test table is at `0xffffffff8092d000`, size `0x20000`;
+`__kernel_end` is `0xffffffff8094d000`. First-pass and final addresses match
 for `__kernel_start`, `__kernel_end`, `__ksymtab_start`, `__ksymtab_end`,
 `_start`, and `kmain`. `symbols_init()` validates ordering, names, and the
-terminator; lookup is a binary search. The table holds 1,913 symbols in
-self-test/panic builds and 1,661 in release builds. The exact M1 link values
+terminator; lookup is a binary search. The table holds 2,351 symbols in
+self-test/panic builds and 2,059 in release builds. The exact M1 link values
 remain in the M1 evidence record.
 
 The unwinder is frame-pointer-only and covers only the main kernel stack. It
@@ -1094,7 +1301,11 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/mm/slab.c` | Page-backed slab caches |
 | `kernel/mm/vm.c` | VMAs, mmap/munmap/mprotect, faults, page cache, COW clone, reclaim |
 | `kernel/mm/swap.c` | ATA swap slots, header, bitmap, RAM fallback |
-| `kernel/drivers/ata.c` | ATA PIO primary-master block I/O |
+| `kernel/block.c` | Named block-device registry over ATA master/slave and RAM devices |
+| `kernel/vfs.c` | VFS objects, path/mount resolution, permissions, files, initramfs |
+| `kernel/fs/tmpfs.c` | tmpfs root/mount implementation |
+| `kernel/fs/kfs.c` | KFS format, inodes/directories, journal, replay, fsck |
+| `kernel/drivers/ata.c` | ATA PIO primary-master/slave block I/O |
 | `kernel/boot.c` | Limine requests, boot/MP snapshot, accessors, report |
 | `kernel/acpi.c` | RSDP/RSDT/XSDT/FADT/MADT/HPET discovery |
 | `kernel/irq.c` | External IRQ registry, dispatch, stats, LAPIC EOI |
@@ -1114,7 +1325,7 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/lib/string.c` | Freestanding memory/string routines |
 | `kernel/lib/printf.c` | Formatter |
 | `kernel/tests/ktest.c` | Test registration, reporting, exit |
-| `kernel/tests/selftests.c` | M0–M6 test order and panic injection hook |
+| `kernel/tests/selftests.c` | M0–M7 test order and panic injection hook |
 | `kernel/tests/m0_tests.c` | Thirteen M0 boot/library tests |
 | `kernel/tests/m1_tests.c` | Fifteen M1 CPU/exception/diagnostic tests |
 | `kernel/tests/m2_tests.c` | Nineteen PMM/paging/heap/slab tests |
@@ -1122,9 +1333,13 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/tests/m4_tests.c` | Ten SMP/IPI/scheduler tests |
 | `kernel/tests/m5_tests.c` | Five ELF/syscall/ring-3 tests |
 | `kernel/tests/m6_tests.c` | Ten VM/VMA/fault/page-cache/COW/reclaim/swap/ring-3 tests |
-| `kernel/main.c` | Boot orchestration and M6 ordering |
+| `kernel/tests/m7_tests.c` | Fourteen block/VFS/tmpfs/KFS/syscall/ring-3 tests |
+| `kernel/main.c` | Boot orchestration and M7 ordering |
 | `kernel/linker.lds` | High-half layout, program headers, `.ksymtab` reservation |
 | `tools/gen-symbols.py` | Two-pass runtime symbol table generator |
+| `tools/make-initramfs.sh` | Reproducible newc cpio initramfs builder |
+| `tools/make-iso.sh` | Installs the kernel and four modules into the hybrid ISO |
+| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS disks, result-marker validation |
 | `include/` | Kernel headers and freestanding C headers |
 | `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland |
 | `user/Makefile` | Separate freestanding userland build |
@@ -1132,12 +1347,14 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `user/start.c` | Calls `user_main` and exits through the ABI |
 | `user/init.c` | Ring-3 init checks, writable marker, syscall stress |
 | `user/m6test.c` | Ring-3 mmap/demand/file/COW/fork checks |
+| `user/m7test.c` | Ring-3 VFS/file/directory/mount/mmap checks |
+| `user/initramfs/` | Staged `/etc/motd`, `/bin/hello`, and `/mnt` |
 | `user/include/userlib.h` | Inline user-side syscall wrappers |
 | `user/user.lds` | User image at `0x400000` with RX/RW segments |
 | `third_party/limine/limine.h` | Pinned 0BSD Limine protocol header |
 | `third_party/fonts/font8x8_basic.h` | Pinned public-domain 8×8 font |
 
-## Ownership boundary after M6
+## Ownership boundary after M7
 
 The kernel owns:
 
@@ -1157,15 +1374,21 @@ The kernel owns:
   static worker stacks, per-thread process/CR3 state, and scheduling
   statistics;
 - the static 2 MiB module arena and its kernel-owned copies of the Limine
-  modules, including `/boot/init.elf` and `/boot/m6test.elf`;
+  modules, including `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`,
+  and `/boot/initramfs.cpio`;
 - the 16-entry process table, per-process PML4s and user page-table
   hierarchies, VMA arrays, descriptor tables, COW/fork state, and
   `waitpid` lifecycle;
 - the ELF loader, eagerly loaded image pages, demand-paged stack, checked
-  user-copy helpers, syscall MSRs and 14-call table;
+  user-copy helpers, syscall MSRs, and the 28-call table;
+- the VFS pools, dentry cache, mount tree, path resolver, permission checks,
+  and regular-file page caches;
+- the tmpfs root and mounts, initramfs parser, block-device registry, and the
+  persistent KFS with its journal, replay, and fsck;
 - the VM page cache, managed-page descriptors, clock reclaim, reverse lookup,
   and swap slots;
-- the ATA PIO driver and the selected swap backend;
+- the ATA PIO driver, both ATA disks, the RAM block devices, and the selected
+  swap backend;
 - the physical frame allocator over Limine's memory map, including the
   kernel image, frame 0, ACPI, framebuffer, and non-usable reservations;
 - the 8 MiB heap and its slab caches;
@@ -1184,9 +1407,11 @@ The kernel runs in ring 0 and supports multiple CPL3 processes on the BSP, each
 with its own PML4 and VMAs. Every I/O APIC redirection and the legacy PIC
 remain masked, so device interrupts are not delivered; the per-CPU LAPIC timers
 and IPIs are the only enabled sources. `exec`, signals, multi-threaded
-processes, KPTI, SMP user execution, filesystems, and persistent storage are
-later work. The heap, PMM, and slab allocators are not concurrency-safe, and no
-interrupt handler allocates; the VM layer has its own IRQ-safe lock. The
-scheduler has no load balancing, migration, priorities, or sleep queues, and a
-maximum of 32 pinned threads. The static CPU limit is eight (four tested).
-Stage 5, not Stage 4, is the next milestone.
+processes, KPTI, SMP user execution, PCI, networking, and container isolation
+are later work. The VFS, tmpfs, initramfs, block layer, and KFS are owned by
+the kernel, but their limits are those listed above. The heap, PMM, and slab
+allocators are not concurrency-safe, and no interrupt handler allocates; the VM
+and VFS layers have their own IRQ-safe locks. The scheduler has no load
+balancing, migration, priorities, or sleep queues, and a maximum of 32 pinned
+threads. The static CPU limit is eight (four tested). Stage 6, not Stage 5, is
+the next milestone.

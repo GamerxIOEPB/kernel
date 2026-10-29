@@ -1414,6 +1414,123 @@ bool vm_file_writeback(struct vm_file *file)
     return true;
 }
 
+static bool vm_file_resize_locked(struct vm_file *file, uint64_t capacity)
+{
+    uint64_t maximum = VM_FILE_MAX_PAGES * KERNEL_PAGE_SIZE;
+    uint8_t *data;
+
+    if (file == NULL || !file->used) {
+        return false;
+    }
+    if (capacity == 0) {
+        capacity = KERNEL_PAGE_SIZE;
+    }
+    if (capacity > maximum) {
+        return false;
+    }
+    capacity = mm_align_up(capacity, KERNEL_PAGE_SIZE);
+    if (capacity > maximum) {
+        return false;
+    }
+    if (capacity <= file->capacity) {
+        return true;
+    }
+    data = heap_zalloc((size_t)capacity);
+    if (data == NULL) {
+        return false;
+    }
+    if (file->data != NULL && file->size > 0) {
+        memcpy(data, file->data, (size_t)file->size);
+    }
+    if (file->owns_data && file->data != NULL) {
+        heap_free(file->data);
+    }
+    file->data = data;
+    file->capacity = capacity;
+    file->owns_data = true;
+    return true;
+}
+
+static bool vm_file_truncate_locked(struct vm_file *file, uint64_t size)
+{
+    uint64_t old_size;
+    uint64_t begin;
+    uint64_t end;
+
+    if (file == NULL || !file->used) {
+        return false;
+    }
+    if (size > file->capacity && !vm_file_resize_locked(file, size)) {
+        return false;
+    }
+    old_size = file->size;
+    if (size == old_size) {
+        return true;
+    }
+    begin = size < old_size ? size : old_size;
+    end = size < old_size ? old_size : size;
+    if (end > file->capacity) {
+        end = file->capacity;
+    }
+    if (file->data != NULL && end > begin) {
+        memset(file->data + begin, 0, (size_t)(end - begin));
+    }
+    for (uint32_t i = 0; i < VM_FILE_MAX_PAGES; i++) {
+        uint64_t page_base = (uint64_t)i * KERNEL_PAGE_SIZE;
+        uint64_t page_end = page_base + KERNEL_PAGE_SIZE;
+        uint64_t zero_begin;
+        uint64_t zero_end;
+
+        if (!file->pages[i].valid) {
+            continue;
+        }
+        zero_begin = begin > page_base ? begin : page_base;
+        zero_end = end < page_end ? end : page_end;
+        if (zero_end > zero_begin) {
+            memset((uint8_t *)paging_phys_to_virt(file->pages[i].physical) +
+                       (zero_begin - page_base),
+                   0, (size_t)(zero_end - zero_begin));
+            file->pages[i].dirty = true;
+            struct vm_page_desc *descriptor =
+                vm_lookup_locked(file->pages[i].physical);
+
+            if (descriptor != NULL) {
+                descriptor->flags |= VM_PAGE_DIRTY;
+            }
+        }
+    }
+    file->size = size;
+    return true;
+}
+
+bool vm_file_resize(struct vm_file *file, uint64_t capacity)
+{
+    uint64_t flags;
+    bool result;
+
+    if (file == NULL) {
+        return false;
+    }
+    flags = spinlock_lock_irqsave(&vm_lock);
+    result = vm_file_resize_locked(file, capacity);
+    spinlock_unlock_irqrestore(&vm_lock, flags);
+    return result;
+}
+
+bool vm_file_truncate(struct vm_file *file, uint64_t size)
+{
+    uint64_t flags;
+    bool result;
+
+    if (file == NULL) {
+        return false;
+    }
+    flags = spinlock_lock_irqsave(&vm_lock);
+    result = vm_file_truncate_locked(file, size);
+    spinlock_unlock_irqrestore(&vm_lock, flags);
+    return result;
+}
+
 uint64_t vm_file_size(const struct vm_file *file)
 {
     return file != NULL ? file->size : 0;

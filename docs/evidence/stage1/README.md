@@ -1,10 +1,11 @@
-# Stage 1 evidence (M0, M1, M2, M3, M4, M5, and M6)
+# Stage 1 evidence (M0, M1, M2, M3, M4, M5, M6, and M7)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
 their original bytes, M1 files use the `m1-` prefix, M2 files use the `m2-`
 prefix, M3 files use the `m3-` prefix, M4 files use the `m4-` prefix, M5 files
-use the `m5-` prefix, and M6 files use the `m6-` prefix.
+use the `m5-` prefix, M6 files use the `m6-` prefix, and M7 files use the `m7-`
+prefix.
 
 ## M0 (unchanged)
 
@@ -747,6 +748,233 @@ The UEFI/KVM M6 capture required three attempts: two stalls occurred inside
 Limine before kernel entry, and the third attempt passed 82/82. The recorded
 `m6-uefi-kvm.log` is the successful third run. This is the same pre-kernel
 OVMF/QEMU/Limine flake documented for M1, M3, M4, and M5, not a kernel test
+failure.
+
+## M7
+
+The four positive M7 logs share one frozen self-test build,
+`m7-dev (2026-10-28T11:59:57Z)`. No `make` invocation was run between the four
+boots and the hash capture. Every boot used QEMU `-smp 4`, a fresh 16 MiB ATA
+primary-master swap image, and a 16 MiB ATA primary-slave KFS image. All four
+logs contain `[TEST] summary: 96 passed, 0 failed` and `[TEST] exit: PASS`.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m7-bios-tcg.log` | BIOS | QEMU TCG | 96 passed, 0 failed, exit PASS | `de68518d82a87ce9e48172aeda56f82c66d732aa80497578a33d97c93ed84626` |
+| `m7-uefi-tcg.log` | UEFI64 | QEMU TCG | 96 passed, 0 failed, exit PASS | `9c6cc6ce5e5ae5bdaad066325886b00b6a61f9ef8cc127f8180b133b3f2b323a` |
+| `m7-bios-kvm.log` | BIOS | QEMU KVM | 96 passed, 0 failed, exit PASS | `cff7addc0914be24444df906562c615f0c3412b853a9925a058ade815fd0129c` |
+| `m7-uefi-kvm.log` | UEFI64 | QEMU KVM | 96 passed, 0 failed, exit PASS | `685bc1ffbcd53edf6e8fa4acf6de0417e71aa4aee4862e91963b13ef1b3efaed` |
+
+The M7 gate is covered by these tests:
+
+- the block-device layer and its `ram0`/`ram1` test devices, including
+  out-of-range rejection and an ATA read (`block.device`);
+- the tmpfs root, initramfs `/etc/motd` and `/bin/hello`, `stat`, and missing
+  path handling (`vfs.root`);
+- absolute path resolution with `.`, `..`, repeated slashes, ENOTDIR, EEXIST,
+  and relative-path rejection (`vfs.path`);
+- create/write/read/seek/truncate/fstat, directory iteration, and persistence
+  through `fsync` (`vfs.file_io`);
+- rename, unlink, rmdir, ENOTEMPTY, and EISDIR behavior
+  (`vfs.rename_unlink`);
+- uid/gid/mode permission checks and root chmod (`vfs.permissions`);
+- tmpfs mount/unmount, nested-mount independence, and absent-mount failure
+  (`vfs.mount`);
+- VFS page-cache integration and a shared `mmap` of a filesystem file
+  (`vfs.page_cache`);
+- KFS formatting, magic, fsck on a fresh filesystem, and mount
+  (`kfs.format`);
+- KFS file persistence across unmount/remount and clean fsck
+  (`kfs.persistence`);
+- journal replay after a simulated crash immediately after commit
+  (`kfs.recovery`);
+- block-bitmap corruption detection and repair, followed by clean fsck and
+  data readback (`kfs.fsck`);
+- the 28-call ABI, including the frozen M6 prefix ending at `close=14`
+  (`syscall.m7_table`);
+- the separate ring-3 `m7test.elf`, which exercises file I/O, directory
+  iteration, rename/chmod, shared file mmap, tmpfs mount/unmount, unlink, and
+  rmdir through the syscall layer (`user.m7_program`);
+- the retained M0–M6 CPU, exception, memory, ACPI, interrupt, timer, SMP,
+  scheduler, ELF, init, VM, COW, reclaim, and swap tests, which still run with
+  all four CPUs online.
+
+The userland is not linked into the kernel. `user/` builds `init.elf`,
+`m6test.elf`, and `m7test.elf` against the shared `uapi/syscall.h`;
+`tools/make-initramfs.sh` builds the newc `initramfs.cpio`. All four are
+installed as `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, and
+`/boot/initramfs.cpio`, and copied into a static 2 MiB kernel arena from the
+Limine module response before `pmm_reclaim_bootloader()`. `nm` finds no
+`user_main`, `user_start_c`, `init_data_marker`, or `m7test` symbol in
+`kernel.elf`; those exist only in the userland ELFs.
+
+The recorded diagnostics are consistent across the matrix:
+
+```text
+[INFO] module: copied=4 capacity=8 arena=101344/2097152 bytes
+[INFO] module: [0] path="/boot/init.elf" size=20016
+[INFO] module: [1] path="/boot/m6test.elf" size=40216
+[INFO] module: [2] path="/boot/m7test.elf" size=40080
+[INFO] module: [3] path="/boot/initramfs.cpio" size=1024
+[INFO] syscall: ABI=1..28 count=28 entry=0xffffffff80037eb0
+[INFO] m7: block devices=4 ata1_sectors=32768
+[INFO] m7: fresh kfs fsck errors=0 fixed=0 blocks=0 inodes=0 free_blocks=211 free_inodes=255
+[INFO] user: pid=1 scheduled as thread=18 on cpu[0]
+init: hello from ring 3
+init: invalid user pointer rejected
+init: ring 3 syscall checks passed
+[INFO] user: pid=1 tid=19 exited status=0
+m6test: ring 3 VM checks starting
+m6test: all ring 3 VM checks passed
+[INFO] user: pid=2 tid=19 exited status=0
+m7test: starting ring-3 VFS checks
+m7test: ring 3 VFS checks passed
+[INFO] user: pid=5 tid=19 exited status=0
+[INFO] m7: ring-3 program pid=5 opens=6 mounts=1 getdents=1
+```
+
+The exact syscall entry address varies between builds; the value above is from
+the BIOS/TCG log. The init, `m6test`, and `m7test` threads are pinned to the
+BSP; the remaining CPUs stay in the scheduler and never execute user code.
+
+Memory after reclamation differs by firmware because Limine's MP trampoline
+adds reclaimable low memory under UEFI:
+
+| Configuration | Initial free | Released | Final free | Allocated |
+| --- | --- | --- | --- | --- |
+| BIOS/TCG | 125,547 | 2,987 | 126,463 | 2,071 |
+| UEFI/TCG | 114,147 | 12,904 | 124,980 | 2,071 |
+| BIOS/KVM | 125,554 | 2,980 | 126,463 | 2,071 |
+| UEFI/KVM | 114,148 | 12,903 | 124,980 | 2,071 |
+
+The four LAPIC timer frequencies are 62,721,768 Hz (BIOS/TCG), 62,635,928 Hz
+(UEFI/TCG), 62,531,253 Hz (BIOS/KVM), and 62,536,324 Hz (UEFI/KVM). All four
+logs report `smp: detected=4 online=4` and
+`sched: scheduler active on 4 CPUs`.
+
+### M7 deliberate panic
+
+`m7-panic-bios-tcg.log` comes from a separate `PANIC_TEST=1` build,
+`m7-dev (2026-10-28T12:21:19Z)`. All 96 tests pass first, including
+`user.m7_program`; the build then arms a real unmapped read at
+`0xffffffffc0000000`, produces the structured `#PF` panic report and a resolved
+trace, and exits QEMU with status 35. The panic record shows the kernel-owned
+CR3 (`0x7f000`) and resolves `panic_fault_leaf`, `m1_panic_injection`,
+`kernel_selftests_run`, `kmain`, and `_start.hang`. Log SHA-256:
+`8ed0edd00be5658637dc880d4867c0ab6757725009be40dce1a5d6c8516a45d4`.
+
+The earlier M6 panic log remains byte-for-byte unchanged as historical
+evidence; M7 does not replace it.
+
+### M7 release persistence
+
+The release build `m7-dev (2026-10-28T12:21:43Z)` was booted twice with the
+same 16 MiB ATA primary-slave KFS image. Boot 1 created and formatted the
+filesystem, mounted it at `/mnt`, incremented `/mnt/persist`, and fsynced it.
+Boot 2 reused the image without formatting it, fsck reported zero errors, and
+the counter advanced from 1 to 2:
+
+```text
+[INFO] kfs: formatted ata1 (4096 blocks)
+[INFO] kfs: fsck errors=0 fixed=0 free_blocks=4051 free_inodes=255
+[INFO] kfs: persistent counter=1
+[INFO] vfs: ready=1 mounts=2 inodes=8 dentries=8 files=0 superblocks=2
+[INFO] vfs: lookups=0 opens=1 reads=0 writes=1 syncs=2 mounts=2 umounts=0 denials=0
+[INFO] kernel: M7 boot complete; ring-3 init exited status=0; VFS/KFS active; SMP scheduler active on 4 CPUs, idling
+```
+
+```text
+[INFO] kfs: fsck errors=0 fixed=0 free_blocks=4050 free_inodes=254
+[INFO] kfs: persistent counter=2
+[INFO] vfs: ready=1 mounts=2 inodes=8 dentries=8 files=0 superblocks=2
+[INFO] vfs: lookups=0 opens=1 reads=1 writes=1 syncs=2 mounts=2 umounts=0 denials=0
+[INFO] kernel: M7 boot complete; ring-3 init exited status=0; VFS/KFS active; SMP scheduler active on 4 CPUs, idling
+```
+
+The release logs also report the four block devices (`ata0`, `ata1`, `ram0`,
+`ram1`), the four-module snapshot, `smp: detected=4 online=4`, and
+`sched: scheduler active on 4 CPUs`. Exit 124 is expected. Log SHA-256 values:
+boot 1 `77f5bccae28681400b8d58f49d73dd44ae443e423d945b0ddbc1b5189ff6df05`,
+boot 2 `10e68f0142a996178ddc893aa9468d2d11bea0af3d3b39cc4c0019807261b7f5`.
+The persisted KFS image after boot 2 is 16,777,216 bytes, SHA-256
+`90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff`.
+
+### M7 secondary superblock fallback
+
+A supplementary boot of the same frozen release build used a copy of the
+persisted image with superblock copy 0 zeroed. Copy 1 remained intact. The
+release path still mounted KFS, reported `kfs: fsck errors=0 fixed=0`, and
+advanced the counter to 3, proving that the secondary superblock was used and
+the earlier data was preserved. The original recorded image was not modified.
+
+```text
+[INFO] kernel: M7 build m7-dev (2026-10-28T12:21:43Z)
+[INFO] kfs: fsck errors=0 fixed=0 free_blocks=4050 free_inodes=254
+[INFO] kfs: persistent counter=3
+[INFO] vfs: ready=1 mounts=2 inodes=8 dentries=8 files=0 superblocks=2
+```
+
+The corrupted input image was 16,777,216 bytes with SHA-256
+`1f270641de973d5f2b9d8e4bca5ee79b495a81db0d9a2bab6f5b0dd8c11ac383`; after the
+boot it was 16,777,216 bytes with SHA-256
+`b6efa098f4b67019b3b29d92bb993d5c64688d30516201d60d74bd85283aed29`. Log
+SHA-256: `a152ae45f51920131ea6ce857de324b4ee276f67f40cc1a071fd19b0017c41a1`.
+
+### M7 framebuffer screenshot
+
+`m7-framebuffer.png` is a 1280×800 screenshot captured from the release build
+with `-smp 4`, a fresh swap image, and a fresh KFS image through QEMU's HMP
+`screendump` command. It shows the four-module snapshot, the four block
+devices, the KFS format/fsck/persistent-counter lines, the VFS report, the
+ring-3 `init:` lines, and the M7 idle banner without character interleaving.
+SHA-256:
+`baaef846c4d2fe14900d73a84505b42167d91a70a1efe8f2c1b61d878464375d`. The
+matching serial capture is `m7-framebuffer-serial.log`, SHA-256
+`83c50d730b358c8084b09bf9924ac2391c1f895ace142b71d066ae13e5fef95b`.
+
+The framebuffer gate is satisfied independently by the in-kernel `fb.pixels`
+and `fb.console` readback tests in all four self-test configurations. The
+screenshot is supplementary visual evidence.
+
+### M7 environment and artifacts
+
+[`m7-environment.txt`](m7-environment.txt) records:
+
+- final artifact sizes and hashes for the self-test, panic, and release builds,
+  all three userland ELFs, the initramfs, and the persisted KFS image;
+- the 2,351/2,351/2,059 runtime symbol counts;
+- kernel and user ELF segment/section layouts, key symbol addresses, and entry
+  points;
+- the log, screenshot, secondary-superblock-fallback log, and
+  historical-evidence hashes;
+- four-module snapshot, block-device, VFS, KFS, PMM, timer, and SMP
+  diagnostics;
+- toolchain versions and host asset hashes;
+- the exact build, boot, panic, persistence, fallback, screenshot, and
+  module-separation procedures with `-smp 4`, the ATA swap disk, and the ATA
+  KFS disk;
+- the scope limits and the recorded OVMF/QEMU/Limine UEFI/KVM flake.
+
+Recorded M7 artifacts:
+
+```text
+self-test  ELF 10,867,272 bytes  64cd3b9ed14f7899395e057154341fa39f5fba7aff2c69396bb51d9fc1017143
+           ISO 15,298,560 bytes  f3acfec583241b99ee9413de38e1d3e6e84d7ccb078b01a1edf24fecc74eab2c
+init       ELF     20,016 bytes  6cef8360a462c3e4f15c9a6cf4f6a7b48d19d7ae0a3dd28894d33c91691ea027
+m6test     ELF     40,216 bytes  6de4a4dd0148349340aae6628fb6e14579025325d8bcfe6c3f05b107f372ad0b
+m7test     ELF     40,080 bytes  c7341ac3502162df2b7b66c538397cf4ab8d725ea7fff245c935a09d2203bd2d
+initramfs  CPIO     1,024 bytes  d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6
+panic      ELF 10,867,408 bytes  f2460cdc8de085cfabaa38e08e41d90891f28909cf2728e9e16afe786cc08f67
+           ISO 15,298,560 bytes  a7793a36b84229f534e2264e43282ed57039111f4f469e69bbc5e2bf59f7df9f
+release    ELF 10,472,288 bytes  f5ff3eddc0b41e4ae406bef9d3fa8ce10e15fd60ece27744ade768fa643478e3
+           ISO 14,903,296 bytes  d34d9666163aead35387727d5ddee34b31bc1a19d71b5e5042c0a1208ac2f86d
+KFS image  raw 16,777,216 bytes  90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff
+```
+
+The UEFI/KVM M7 capture required six attempts: five stalls occurred inside
+Limine before kernel entry, and the sixth attempt passed 96/96. The recorded
+`m7-uefi-kvm.log` is the successful sixth run. This is the same pre-kernel
+OVMF/QEMU/Limine flake documented for M1, M3, M4, M5, and M6, not a kernel test
 failure.
 
 ## Log format notes

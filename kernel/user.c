@@ -20,6 +20,7 @@
 #include <kernel/string.h>
 #include <kernel/syscall.h>
 #include <kernel/user.h>
+#include <kernel/vfs.h>
 #include <kernel/vm.h>
 
 #define USER_INIT_PID 1
@@ -147,7 +148,27 @@ int user_fd_alloc(struct user_process *process, struct vm_file *file)
         if (!process->fds[fd].used) {
             process->fds[fd].used = true;
             process->fds[fd].file = file;
+            process->fds[fd].vfs_file = NULL;
             process->fds[fd].offset = 0;
+            process->fds[fd].flags = 0;
+            return fd;
+        }
+    }
+    return -UAPI_EMFILE;
+}
+
+int user_fd_alloc_vfs(struct user_process *process, struct vfs_file *file)
+{
+    if (process == NULL || file == NULL) {
+        return -UAPI_EINVAL;
+    }
+    for (int fd = 3; fd < (int)USER_MAX_FDS; fd++) {
+        if (!process->fds[fd].used) {
+            process->fds[fd].used = true;
+            process->fds[fd].file = NULL;
+            process->fds[fd].vfs_file = file;
+            process->fds[fd].offset = 0;
+            process->fds[fd].flags = 0;
             return fd;
         }
     }
@@ -170,7 +191,9 @@ void user_fd_close(struct user_process *process, int fd)
     if (entry == NULL) {
         return;
     }
-    if (entry->file != NULL) {
+    if (entry->vfs_file != NULL) {
+        vfs_file_put(entry->vfs_file);
+    } else if (entry->file != NULL) {
         vm_file_unref(entry->file);
     }
     memset(entry, 0, sizeof(*entry));
@@ -596,7 +619,11 @@ long user_fork_current(struct syscall_frame *frame)
 
     for (int fd = 3; fd < (int)USER_MAX_FDS; fd++) {
         if (parent->fds[fd].used) {
-            vm_file_ref(parent->fds[fd].file);
+            if (parent->fds[fd].vfs_file != NULL) {
+                vfs_file_ref(parent->fds[fd].vfs_file);
+            } else if (parent->fds[fd].file != NULL) {
+                vm_file_ref(parent->fds[fd].file);
+            }
             child->fds[fd] = parent->fds[fd];
         }
     }

@@ -100,6 +100,90 @@ static inline long user_close(int fd)
     return user_syscall6(UAPI_SYS_CLOSE, fd, 0, 0, 0, 0, 0);
 }
 
+static inline long user_open(const char *path, int flags, int mode)
+{
+    return user_syscall6(UAPI_SYS_OPEN, (long)(uintptr_t)path, flags, mode, 0,
+                         0, 0);
+}
+
+static inline long user_mkdir(const char *path, int mode)
+{
+    return user_syscall6(UAPI_SYS_MKDIR, (long)(uintptr_t)path, mode, 0, 0,
+                         0, 0);
+}
+
+static inline long user_rmdir(const char *path)
+{
+    return user_syscall6(UAPI_SYS_RMDIR, (long)(uintptr_t)path, 0, 0, 0, 0,
+                         0);
+}
+
+static inline long user_unlink(const char *path)
+{
+    return user_syscall6(UAPI_SYS_UNLINK, (long)(uintptr_t)path, 0, 0, 0, 0,
+                         0);
+}
+
+static inline long user_rename(const char *old_path, const char *new_path)
+{
+    return user_syscall6(UAPI_SYS_RENAME, (long)(uintptr_t)old_path,
+                         (long)(uintptr_t)new_path, 0, 0, 0, 0);
+}
+
+static inline long user_truncate(const char *path, long size)
+{
+    return user_syscall6(UAPI_SYS_TRUNCATE, (long)(uintptr_t)path, size, 0, 0,
+                         0, 0);
+}
+
+static inline long user_ftruncate(int fd, long size)
+{
+    return user_syscall6(UAPI_SYS_FTRUNCATE, fd, size, 0, 0, 0, 0);
+}
+
+static inline long user_getdents(int fd, void *buffer, size_t length)
+{
+    return user_syscall6(UAPI_SYS_GETDENTS, fd, (long)(uintptr_t)buffer,
+                         (long)length, 0, 0, 0);
+}
+
+static inline long user_stat(const char *path, struct uapi_stat *status)
+{
+    return user_syscall6(UAPI_SYS_STAT, (long)(uintptr_t)path,
+                         (long)(uintptr_t)status, 0, 0, 0, 0);
+}
+
+static inline long user_fstat(int fd, struct uapi_stat *status)
+{
+    return user_syscall6(UAPI_SYS_FSTAT, fd, (long)(uintptr_t)status, 0, 0,
+                         0, 0);
+}
+
+static inline long user_fsync(int fd)
+{
+    return user_syscall6(UAPI_SYS_FSYNC, fd, 0, 0, 0, 0, 0);
+}
+
+static inline long user_chmod(const char *path, int mode)
+{
+    return user_syscall6(UAPI_SYS_CHMOD, (long)(uintptr_t)path, mode, 0, 0,
+                         0, 0);
+}
+
+static inline long user_mount(const char *source, const char *target,
+                              const char *type, int flags)
+{
+    return user_syscall6(UAPI_SYS_MOUNT, (long)(uintptr_t)source,
+                         (long)(uintptr_t)target, (long)(uintptr_t)type,
+                         flags, 0, 0);
+}
+
+static inline long user_umount(const char *target, int flags)
+{
+    return user_syscall6(UAPI_SYS_UMOUNT, (long)(uintptr_t)target, flags, 0,
+                         0, 0, 0);
+}
+
 __attribute__((noreturn)) static inline void user_exit(int status)
 {
     (void)user_syscall6(UAPI_SYS_EXIT, status, 0, 0, 0, 0, 0);
