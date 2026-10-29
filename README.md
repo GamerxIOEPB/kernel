@@ -1,7 +1,7 @@
-# x86-64 Kernel — Stage 5 (M7)
+# x86-64 Kernel — Stage 6 (M8)
 
 A freestanding monolithic x86-64 kernel built from scratch. The current
-milestone, **M7**, boots through Limine 12.9.6 under BIOS and UEFI64, owns its
+milestone, **M8**, boots through Limine 12.9.6 under BIOS and UEFI64, owns its
 physical frame allocator, per-process 4-level page tables, heap, and slab
 caches, enforces W^X/NX policy and guard pages, discovers ACPI tables, brings up
 the local APIC, one I/O APIC, and the HPET, dispatches external IRQ vectors, and
@@ -11,15 +11,20 @@ shootdowns, and runs a per-CPU preemptive round-robin scheduler. On top of the
 ring-3/syscall and VM foundation it adds a VFS with path resolution, permissions,
 a dentry cache, and a mount tree; a tmpfs root and mountable tmpfs instances; an
 initramfs unpacked from a reproducible newc cpio module; a named block-device
-layer over ATA primary master/slave and two RAM devices; KFS, a persistent
-filesystem with dual superblocks, bitmaps, a checksummed 32-block redo journal,
-mount-time replay, and fsck repair; growable page-cache-backed regular files with
-shared `mmap`; and 14 new syscalls. It runs 96 in-kernel self-tests and drives
-both a serial console and a framebuffer console.
+layer over ATA, RAM, and virtio-blk devices; KFS, a persistent filesystem with
+dual superblocks, bitmaps, a checksummed 32-block redo journal, mount-time
+replay, and fsck repair; growable page-cache-backed regular files with shared
+`mmap`; and 28 syscalls. M8 adds PCI enumeration through ACPI MCFG ECAM with
+legacy CF8/CFC fallback, BAR discovery and mapping, a static driver core with
+bind/unbind, MSI/MSI-X, coherent DMA, legacy and modern virtio PCI transports,
+virtio-blk/net/input drivers, and a framebuffer display driver. It runs 108
+in-kernel self-tests and drives both a serial console and a framebuffer console.
 
-**Status:** M0, M1, M2, M3, M4, M5, M6, and M7 are complete and tested under
-BIOS/UEFI64 with QEMU TCG and KVM, using four emulated CPUs. Stages 1–5 are
-complete. Stages 6–11 are planned, not implemented. See
+**Status:** M0, M1, M2, M3, M4, M5, M6, M7, and M8 are complete and tested
+under BIOS/UEFI64 with QEMU TCG and KVM, using four emulated CPUs. Stages 1–5
+are complete. Stage 6 is in progress: M8 delivers PCI, the driver core,
+MSI/MSI-X, DMA, virtio, and display, while resource assignment, hotplug, IOMMU,
+interrupt remapping, and error recovery remain. Stages 7–11 are planned. See
 [`KERNEL_STATUS.md`](KERNEL_STATUS.md) for the living status, limitations,
 roadmap, and evidence.
 
@@ -55,31 +60,33 @@ build/selftest/initramfs.cpio
 build/selftest/logs/{bios,uefi}-{tcg,kvm}.log
 ```
 
-For a release kernel with no test code, and for the persistent KFS check:
+For a release kernel with no test code, and for the persistent virtio-blk check:
 
 ```bash
 make SELFTEST=0
 make SELFTEST=0 iso
-rm -f build/release/kfs-bios-tcg.img
-TIMEOUT=90 BUILD_DIR=build/release tools/test-qemu.sh bios tcg release
-TIMEOUT=90 BUILD_DIR=build/release tools/test-qemu.sh bios tcg release
+rm -f build/release/virtio-blk-bios-tcg.img build/release/kfs-bios-tcg.img
+TIMEOUT=120 BUILD_DIR=build/release tools/test-qemu.sh bios tcg release
+TIMEOUT=120 BUILD_DIR=build/release tools/test-qemu.sh bios tcg release
 ```
 
 The QEMU harness defaults to `-smp 4`; set `SMP_CPUS` to override it. Each
-self-test boot gets a fresh 16 MiB raw swap image attached as an ATA
-primary-master disk and a 16 MiB KFS image attached as the primary slave on the
-q35 IDE controller, so swap and the persistent filesystem run against real block
-devices rather than RAM fallbacks. The KFS image is reused across boots, which
-is what makes the release persistence check observable.
+self-test boot gets a fresh 16 MiB raw swap image on the ATA primary master, a
+16 MiB KFS image on the ATA primary slave, a fresh 16 MiB virtio-blk image, a
+`virtio-keyboard-pci` device, and a `virtio-net-pci` device on QEMU user-mode
+networking. The release path prefers `vda` and falls back to `ata1` only when
+virtio-blk is absent. The virtio-blk image is reused across release boots, which
+is what makes the persistence check observable.
 
-## What M7 actually does
+## What M8 actually does
 
-- Retains the M0–M6 boot snapshot, physical frame allocator, kernel-owned
+- Retains the M0–M7 boot snapshot, physical frame allocator, kernel-owned
   4-level page tables, W^X/NX image policy, guard pages, 8 MiB heap, slab
   caches, ACPI discovery, APIC/HPET setup, IRQ dispatch, LAPIC timer, SMP
   bring-up, IPIs, preemptive scheduler, separate userland, ELF loader, ring 3,
   checked user copies, per-process address spaces, VMAs, demand/file-backed
-  paging, COW `fork`, reclaim, swap, and custom syscall ABI.
+  paging, COW `fork`, reclaim, swap, VFS, tmpfs/initramfs, KFS, and custom
+  syscall ABI.
 - Implements a VFS object model with static pools of 256 inodes, 512 dentries,
   64 open files, 8 superblocks, and 16 mounts under one IRQ-safe spinlock.
   Paths are absolute, shorter than 256 bytes, and resolved through `.`, `..`,
@@ -97,9 +104,9 @@ is what makes the release persistence check observable.
   malformed or truncated archives. The staged archive contains `/etc/motd`,
   `/bin/hello`, and `/mnt`.
 - Provides a named block-device registry: `ata0` (primary master, used by swap),
-  `ata1` (primary slave, used by KFS), `ram0` (64 sectors), and `ram1` (2,048
-  sectors), all with 512-byte sectors. Reads and writes validate device, range,
-  count, and read-only state.
+  `ata1` (primary slave, KFS fallback), `ram0` (64 sectors), and `ram1` (2,048
+  sectors), all with 512-byte sectors, plus virtio-blk `vda`/`vdb` devices.
+  Reads and writes validate device, range, count, and read-only state.
 - Implements KFS with 4 KiB blocks, at most 4,096 blocks and 256 inodes, dual
   superblock copies, block and inode bitmaps, 32 inodes per table block, 12
   direct block pointers plus one single-indirect block per inode, and 64-byte
@@ -130,25 +137,63 @@ is what makes the release persistence check observable.
   `stat`/`fstat`, `fsync`, `chmod`, tmpfs mount/umount, and file-backed `mmap`,
   then exits 0. The kernel test asserts the process status and the
   open/mount/getdents statistics.
-- Runs 96 self-tests, including 14 M7 block/VFS/tmpfs/KFS/syscall/ring-3 tests.
-  Pass writes `0x10` to QEMU port `0x501` (exit 33); failure or panic writes
-  `0x11` (exit 35).
-- Release builds initialize the block layer and VFS, mount the initramfs root,
-  format `ata1` if needed, run fsck, mount KFS at `/mnt`, increment and fsync
-  `/mnt/persist`, start the scheduler on all four CPUs, enable
-  interrupts, launch the separate init module, wait for status 0, print
-  `M7 boot complete; ring-3 init exited status=0; VFS/KFS active; SMP scheduler
-  active on 4 CPUs, idling`, and halt in the idle threads with the LAPIC timers
-  running. The release build does not start `m6test.elf` or `m7test.elf`; those
-  are exercised by the self-test suite.
+- Runs 108 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/
+  virtio/display tests. Pass writes `0x10` to QEMU port `0x501` (exit 33);
+  failure or panic writes `0x11` (exit 35).
+- M8 adds a 64-device static PCI registry scanned through ACPI MCFG ECAM with
+  legacy CF8/CFC fallback, BAR sizing and mapping into a 128 MiB uncached/NX
+  window, a 16-entry driver table with match/probe/remove and bind/unbind, an
+  IRQ vector allocator (`0x50`–`0xDF`), MSI/MSI-X programming to the LAPIC, and
+  a 32-region coherent DMA allocator.
+- Implements legacy and modern virtio PCI transports. virtio-blk binds
+  `1af4:1001`/`1af4:1042`, registers `vda`/`vdb`, and performs synchronous
+  sector I/O over a split virtqueue with a completion interrupt. virtio-net
+  binds `1af4:1000`/`1af4:1041` and exposes raw frame TX/RX. virtio-input binds
+  `1af4:1012`/`1af4:1052` through the modern transport and delivers real
+  `EV_KEY`/`EV_SYN` events.
+- Binds PCI class `0x03` to the Limine framebuffer through a display driver
+  that records the physical address, geometry, pitch, and bits per pixel; the
+  M1 framebuffer console remains the output path.
+- Release builds initialize PCI, DMA, the block layer, and the four drivers,
+  mount the initramfs root, prefer virtio-blk `vda` (falling back to `ata1`),
+  format it if needed, run fsck, mount KFS at `/mnt`, increment and fsync
+  `/mnt/persist`, start the scheduler on all four CPUs, enable interrupts,
+  launch the separate init module, wait for status 0, print
+  `M8 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers
+  active; SMP scheduler active on 4 CPUs, idling`, and halt in the idle threads
+  with the LAPIC timers running. The release build does not start `m6test.elf`
+  or `m7test.elf`; those are exercised by the self-test suite.
 
-## What M7 does not do
+## What M8 does not do
 
-No device interrupts, MSI/MSI-X, I/O APIC routing, or interrupt affinity.
-Every I/O APIC redirection remains masked; the LAPIC timers and IPIs are the
-only enabled interrupt sources. x2APIC is unsupported, exactly one I/O APIC is
-accepted, and the static CPU limit is eight (four tested). ACPI tables, the
-LAPIC, the I/O APIC, and the HPET must be below 4 GiB.
+Legacy INTx is not routed. Every I/O APIC redirection and the legacy PIC remain
+masked; device interrupts arrive only through MSI/MSI-X messages to the LAPIC,
+alongside the per-CPU LAPIC timers and IPIs. There is no interrupt affinity
+control, interrupt remapping, bottom-half, or deferred-work mechanism. x2APIC is
+unsupported, exactly one I/O APIC is accepted, and the static CPU limit is eight
+(four tested). ACPI tables, the LAPIC, the I/O APIC, and the HPET must be below
+4 GiB.
+
+PCI support does not assign or relocate resources, recurse through bridges,
+enumerate PCIe extended capabilities beyond ECAM offsets, handle ACPI/PCIe
+hotplug, or recover from AER errors. There is no IOMMU, so DMA and MSI/MSI-X
+addresses are physical and devices are not isolated. BAR mappings are
+monotonic in a fixed 128 MiB window and are never unmapped, so repeated
+unbind/rebind eventually exhausts it. A virtio device exposing neither MSI nor
+MSI-X cannot be probed.
+
+The DMA allocator has 32 static regions, requires physically contiguous frames,
+caps each allocation at 1 MiB, and requires exact-size release. It has no
+streaming DMA API, scatter-gather list, bounce buffer, or cache-coherency
+management beyond uncached MMIO mappings.
+
+virtio-blk issues one synchronous request at a time. virtio-net is not a network
+stack: there is no IPv4/IPv6, ARP cache, routing, socket layer, checksum offload,
+or multi-queue, and the recorded evidence is one ARP request/reply against QEMU
+user-mode networking. virtio-input is polled by the test rather than delivered
+through an input subsystem. There is no virtio-gpu, virtio-scsi, virtio-console,
+or device passthrough. The display driver binds the existing Limine framebuffer
+and does not program a GPU, modeset, EDID, or acceleration.
 
 No `exec`, signals, process groups, sessions, credentials beyond the simple
 VFS uid/gid model, or multi-threaded processes. `fork` is supported only for
@@ -170,9 +215,9 @@ thread or delayed allocation; dirty data is persisted by `fsync`, truncate,
 unmount, or filesystem write-through. tmpfs is memory-only with four instances
 (the root plus up to three mounts) and 256 nodes each. KFS has a static
 two-mount pool, 4,096 blocks, 256 inodes, and no double-indirect use. The
-initramfs parser accepts only uncompressed newc/CRC cpio. The block layer is
-polling PIO or static RAM only: no DMA, request queue, partition table,
-hotplug, or non-ATA transport.
+initramfs parser accepts only uncompressed newc/CRC cpio. ATA remains polling
+PIO; virtio-blk uses coherent DMA but has no request queue, elevator, partition
+table, hotplug, or TRIM.
 
 `mmap` supports only the fixed user window, page-aligned offsets, and a 128-page
 cache per file. There is no `mremap`, `madvise`, `msync`, `mlock`, userfaultfd,
@@ -189,8 +234,8 @@ primary master only, and the harness swap image is 16 MiB. The RAM fallback is
 Ring 3 still runs only on the BSP in the recorded matrix. The scheduler can
 switch CR3 per thread, but user processes are pinned to the BSP at creation, and
 there is no load balancing, migration, priority/deadline policy, sleep/wakeup
-queue, or blocking wait other than the `waitpid` spin. The heap, PMM, and slab
-allocators remain non-concurrency-safe; the VM and VFS layers have their own
+queue, or blocking wait other than the `waitpid` spin. The heap, PMM, slab, and
+DMA allocators remain non-concurrency-safe; the VM and VFS layers have their own
 IRQ-safe spinlocks, but user faults are expected on the BSP in this milestone.
 
 The allocator still covers only physical memory below 4 GiB; the HHDM maps
@@ -207,46 +252,45 @@ are not acceptable. The current ABI is this kernel's own contract in
 
 ## Verification
 
-The recorded M7 matrix is 96/96 in all four configurations, each with
+The recorded M8 matrix is 108/108 in all four configurations, each with
 `-smp 4`:
 
 | Firmware | Acceleration | Result |
 | --- | --- | --- |
-| BIOS | QEMU TCG | PASS, 96/96 |
-| UEFI64 | QEMU TCG | PASS, 96/96 |
-| BIOS | QEMU KVM | PASS, 96/96 |
-| UEFI64 | QEMU KVM | PASS, 96/96 |
+| BIOS | QEMU TCG | PASS, 108/108 |
+| UEFI64 | QEMU TCG | PASS, 108/108 |
+| BIOS | QEMU KVM | PASS, 108/108 |
+| UEFI64 | QEMU KVM | PASS, 108/108 |
 
-Every positive log reports `M7 build m7-dev (2026-10-28T11:59:57Z)`,
+Every positive log reports `M8 build m8-dev (2026-10-29T06:21:38Z)`,
 `module: copied=4`, `syscall: ABI=1..28 count=28`, `block: devices=4`,
 `swap: device=ata slots=4095`, `smp: detected=4 online=4`,
-`sched: scheduler active on 4 CPUs`, the ring-3 init output,
+`sched: scheduler active on 4 CPUs`, `m8: pci devices=9 ecam=1`,
+`driver: registered=4 bound=4`, `display: devices=1`, the ring-3 init output,
 `user: pid=1 ... exited status=0`, the `m6test` and `m7test` ring-3 lines,
 `user: pid=5 ... exited status=0`,
-`m7: ring-3 program pid=5 opens=6 mounts=1 getdents=1`, and
-`[TEST] summary: 96 passed, 0 failed`. The deliberate page-fault build runs all
-96 tests, then produces a structured `#PF` panic report and resolved trace,
-with QEMU exit 35. The release build formats/mounts KFS, persists a counter, and
-reaches the M7 idle message with the VFS/KFS layers and scheduler running on all
-four CPUs. Three boots of the same KFS image lineage report
-`kfs: persistent counter=1`, `=2`, and, after zeroing primary superblock copy
-0 on a copy of the boot-2 image, `=3` through the secondary copy, with
-`kfs: fsck errors=0 fixed=0` every time and the expected timeout (exit 124).
+`m7: ring-3 program pid=5 opens=6 mounts=1 getdents=1`, the virtio/display
+results, and `[TEST] summary: 108 passed, 0 failed`. The deliberate page-fault
+build runs all 108 tests, then produces a structured `#PF` panic report and
+resolved trace, with QEMU exit 35. The release build formats/mounts KFS on
+virtio-blk `vda`, persists a counter, and reaches the M8 idle message with the
+PCI/driver layer, VFS/KFS, and scheduler running on all four CPUs. Two boots of
+the same virtio-blk image report `kfs: persistent counter=1` and `=2`, with
+`kfs: fsck errors=0 fixed=0` both times and the expected timeout (exit 124).
 
-Logs, the 1280×800 framebuffer screenshot, the persistent KFS image hash, and
-the environment record are in
+Logs, the 1280×800 framebuffer screenshot, the persistent virtio-blk image
+hash, and the environment record are in
 [`docs/evidence/stage1/`](docs/evidence/stage1/). The four normal logs share
-self-test build `m7-dev (2026-10-28T11:59:57Z)`; the panic build is
-`12:21:19Z` and the release build is `12:21:43Z`. The UEFI/KVM capture stalled
-inside Limine before kernel entry on five attempts and passed on the sixth; this
-is the same pre-kernel OVMF/QEMU/Limine flake recorded for earlier milestones,
-not a kernel test failure.
+self-test build `m8-dev (2026-10-29T06:21:38Z)`; the panic build is
+`06:27:00Z` and the release build is `06:14:19Z`. The M8 matrix passed on its
+first attempts; earlier milestones recorded a pre-kernel OVMF/QEMU/Limine
+UEFI/KVM stall that is not a kernel test failure.
 
 Recorded self-test artifacts:
 
 ```text
-kernel.elf    10,867,272 bytes  sha256 64cd3b9ed14f7899395e057154341fa39f5fba7aff2c69396bb51d9fc1017143
-kernel.iso    15,298,560 bytes  sha256 f3acfec583241b99ee9413de38e1d3e6e84d7ccb078b01a1edf24fecc74eab2c
+kernel.elf    11,095,600 bytes  sha256 7f7cefabc7f8f588ec8f74732264361c5d6a6b5bf22db0f13fb51feb514074dd
+kernel.iso    15,525,888 bytes  sha256 8ba08cee3a004213e2682e9b45abd9ec7ce83a63e79a9702d5a8c40bf9361947
 init.elf          20,016 bytes  sha256 6cef8360a462c3e4f15c9a6cf4f6a7b48d19d7ae0a3dd28894d33c91691ea027
 m6test.elf        40,216 bytes  sha256 6de4a4dd0148349340aae6628fb6e14579025325d8bcfe6c3f05b107f372ad0b
 m7test.elf        40,080 bytes  sha256 c7341ac3502162df2b7b66c538397cf4ab8d725ea7fff245c935a09d2203bd2d
@@ -254,31 +298,32 @@ initramfs.cpio     1,024 bytes  sha256 d7e0938c992316975a496799be336f173ea4d4641
 ```
 
 The panic and release hashes, per-log hashes, section layout, module/userland
-layout, VFS/KFS diagnostics, syscall statistics, per-CPU timer values, PMM
-counts, and the screenshot and KFS-image hashes are in
-[`docs/evidence/stage1/m7-environment.txt`](docs/evidence/stage1/m7-environment.txt).
-M0, M1, M2, M3, M4, M5, and M6 evidence remains byte-for-byte unchanged in the
-same directory; the M6 matrix still records 82/82, M5 72/72, M4 67/67, M3 57/57,
-M2 47/47, M1 28/28, and M0 13/13.
+layout, PCI/BAR/DMA/driver/display/virtio diagnostics, syscall statistics,
+per-CPU timer values, PMM counts, and the screenshot and virtio-blk-image hashes
+are in
+[`docs/evidence/stage1/m8-environment.txt`](docs/evidence/stage1/m8-environment.txt).
+M0–M7 evidence remains byte-for-byte unchanged in the same directory; the M7
+matrix still records 96/96, M6 82/82, M5 72/72, M4 67/67, M3 57/57, M2 47/47,
+M1 28/28, and M0 13/13.
 
 ## Documentation
 
 - [`KERNEL_STATUS.md`](KERNEL_STATUS.md) — implemented / partial / planned
-  status, M7 and retained M6–M1 gates, M0–M7 test matrix, Stage 1–11 roadmap,
+  status, M8 and retained M7–M1 gates, M0–M8 test matrix, Stage 1–11 roadmap,
   and evidence rules.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — boot flow, linker layout,
   boot snapshot, PMM, per-process page tables, VMAs, page cache, COW, reclaim,
-  swap, ATA, VFS/tmpfs/initramfs/block/KFS design, heap/slab,
-  ACPI/APIC/IRQ/timer design, SMP/per-CPU/IPI/scheduler design, module snapshot,
-  ELF loader, ring-3 and syscall design, CPU/exception design, and ownership
-  boundaries.
-- [`docs/TESTING.md`](docs/TESTING.md) — build and QEMU instructions, all 96
-  test assertions, `-smp 4` procedures, swap/KFS-disk setup, panic, release
-  persistence and secondary-superblock fallback, framebuffer verification, and
+  swap, ATA, VFS/tmpfs/initramfs/block/KFS design, PCI/driver/virtio/DMA/display
+  design, heap/slab, ACPI/APIC/IRQ/timer design, SMP/per-CPU/IPI/scheduler
+  design, module snapshot, ELF loader, ring-3 and syscall design,
+  CPU/exception design, and ownership boundaries.
+- [`docs/TESTING.md`](docs/TESTING.md) — build and QEMU instructions, all 108
+  test assertions, `-smp 4` procedures, swap/KFS/virtio-blk-disk setup, input
+  injection, panic, release persistence, framebuffer verification, and
   reproducibility notes.
 - [`docs/evidence/stage1/`](docs/evidence/stage1/) — captured serial logs,
-  environment records, hashes, framebuffer screenshots, and the persistent KFS
-  record.
+  environment records, hashes, framebuffer screenshots, and the persistent
+  virtio-blk record.
 - [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) — vendored Limine header
   and font provenance/licensing.
 
@@ -293,18 +338,22 @@ user/                     separate freestanding userland: entry, start, init,
 kernel/arch/x86_64/       entry, serial, CPUID/MSR, GDT/TSS, IDT/stubs,
                           exceptions, syscall/ring-3 entry, PIC, APIC,
                           timer, paging, QEMU exit
-kernel/mm/                physical frame allocator, heap, slab, VM/VMA/page
-                          cache/reclaim, swap
+kernel/mm/                physical frame allocator, heap, slab, coherent DMA,
+                          VM/VMA/page cache/reclaim, swap
 kernel/fs/                tmpfs and KFS implementations
 kernel/vfs.c              VFS objects, path/mount resolution, files, initramfs
 kernel/block.c            named block-device registry
-kernel/drivers/           framebuffer console, ATA PIO master/slave disk
+kernel/pci.c              PCI enumeration, ECAM/legacy config, BARs, MSI/MSI-X
+kernel/driver.c           driver initialization order and bound-device reporting
+kernel/display.c          PCI class-0x03 display driver over the Limine framebuffer
+kernel/drivers/           framebuffer console, ATA PIO disk, virtio PCI transport,
+                          virtio-blk, virtio-net, and virtio-input
 kernel/debug/             logging, console lock, panic, symbols, unwinder
 kernel/lib/               string/memory and formatter
-kernel/tests/             in-kernel test framework, M0–M7 tests
+kernel/tests/             in-kernel test framework, M0–M8 tests
 kernel/boot.c             Limine requests, boot snapshot, MP snapshot, report
 kernel/acpi.c             RSDP/RSDT/XSDT/FADT/MADT/HPET discovery
-kernel/irq.c              external IRQ registry, dispatch, stats, LAPIC EOI
+kernel/irq.c              IRQ registry, dispatch, stats, vector allocator, LAPIC EOI
 kernel/smp.c              AP startup, IPIs, cross-CPU calls, TLB shootdown
 kernel/percpu.c           per-CPU state, GS base, stack layout
 kernel/sched.c            per-CPU run queues, context switch, CR3 switch
@@ -318,5 +367,6 @@ third_party/fonts/        pinned public-domain 8x8 font
 tools/gen-symbols.py      two-pass runtime symbol table generator
 tools/make-initramfs.sh   reproducible newc cpio initramfs builder
 tools/make-iso.sh         hybrid ISO assembly with four modules
-tools/test-qemu.sh        QEMU boot, swap/KFS disks, exit-code/marker validation
+tools/test-qemu.sh        QEMU boot, swap/KFS/virtio-blk disks, input injection,
+                          exit-code/marker validation
 ```
