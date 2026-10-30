@@ -197,7 +197,7 @@ static void virtio_blk_release(struct virtio_blk_device *device)
     virtio_legacy_disable_msi(&device->vdev);
     virtio_legacy_teardown_queue(&device->queue);
     if (device->dma != NULL) {
-        dma_free_coherent(device->dma, VIRTIO_BLK_DMA_SIZE);
+        (void)dma_free_coherent(device->dma, VIRTIO_BLK_DMA_SIZE);
         device->dma = NULL;
     }
     memset(device, 0, sizeof(*device));

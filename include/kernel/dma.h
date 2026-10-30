@@ -17,7 +17,7 @@ struct dma_region {
 
 void dma_init(void);
 void *dma_alloc_coherent(size_t size, uint64_t *physical_address);
-void dma_free_coherent(void *virtual_address, size_t size);
+bool dma_free_coherent(void *virtual_address, size_t size);
 bool dma_region_info(const void *virtual_address, uint64_t *physical_address,
                      size_t *size);
 uint32_t dma_region_count(void);

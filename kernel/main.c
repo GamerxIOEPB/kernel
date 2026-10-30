@@ -121,7 +121,7 @@ void kmain(void)
 {
     serial_init();
 
-    pr_info("kernel: M8 build %s (%s)", kernel_build_id(), kernel_build_date());
+    pr_info("kernel: M9 build %s (%s)", kernel_build_id(), kernel_build_date());
     pr_info("kernel: entered on the bootstrap processor");
 
     /*
@@ -301,7 +301,7 @@ void kmain(void)
             kpanic("ring-3 init exited with status %d", status);
         }
     }
-    pr_info("kernel: M8 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers active; SMP scheduler active on %u CPUs, idling",
+    pr_info("kernel: M9 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers active; SMP scheduler active on %u CPUs, idling",
             (unsigned int)percpu_online_count());
     sched_enter_idle();
 #endif

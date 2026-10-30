@@ -78,11 +78,11 @@ static void virtio_net_release(struct virtio_net_device *device)
     virtio_legacy_teardown_queue(&device->receive_queue);
     virtio_legacy_teardown_queue(&device->transmit_queue);
     if (device->receive_buffer != NULL) {
-        dma_free_coherent(device->receive_buffer, VIRTIO_NET_BUFFER_SIZE);
+        (void)dma_free_coherent(device->receive_buffer, VIRTIO_NET_BUFFER_SIZE);
         device->receive_buffer = NULL;
     }
     if (device->transmit_buffer != NULL) {
-        dma_free_coherent(device->transmit_buffer, VIRTIO_NET_BUFFER_SIZE);
+        (void)dma_free_coherent(device->transmit_buffer, VIRTIO_NET_BUFFER_SIZE);
         device->transmit_buffer = NULL;
     }
     memset(device, 0, sizeof(*device));

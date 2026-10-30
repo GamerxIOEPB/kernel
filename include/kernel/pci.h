@@ -8,8 +8,14 @@
 #define PCI_MAX_DEVICES 64u
 #define PCI_MAX_DRIVERS 16u
 #define PCI_MAX_BARS 6u
+#define PCI_MAX_BUSES 256u
 #define PCI_CONFIG_SPACE_SIZE 4096u
 #define PCI_VENDOR_INVALID 0xFFFFu
+
+#define PCI_RESOURCE_MMIO_BASE 0x00000000C0000000ull
+#define PCI_RESOURCE_MMIO_SIZE 0x10000000ull
+#define PCI_RESOURCE_IO_BASE   0x00001000u
+#define PCI_RESOURCE_IO_SIZE   0x0000E000u
 
 #define PCI_COMMAND_IO          0x0001u
 #define PCI_COMMAND_MEMORY      0x0002u
@@ -50,6 +56,19 @@ struct pci_bar {
     uint64_t mapped_size;
 };
 
+struct pci_bridge_info {
+    bool present;
+    uint8_t primary_bus;
+    uint8_t secondary_bus;
+    uint8_t subordinate_bus;
+    uint32_t io_base;
+    uint32_t io_limit;
+    uint32_t mem_base;
+    uint32_t mem_limit;
+    uint64_t pref_base;
+    uint64_t pref_limit;
+};
+
 struct pci_msi_info {
     bool present;
     uint8_t capability;
@@ -86,6 +105,8 @@ struct pci_device {
     uint16_t command;
     uint16_t status;
     struct pci_bar bars[PCI_MAX_BARS];
+    struct pci_bridge_info bridge;
+    struct pci_device *parent_bridge;
     struct pci_msi_info msi;
     struct pci_msix_info msix;
     bool ecam;
@@ -107,9 +128,18 @@ void pci_report(void);
 
 bool pci_ecam_available(void);
 uint32_t pci_count(void);
+uint32_t pci_bridge_count(void);
+uint32_t pci_bus_count(void);
 struct pci_device *pci_get(uint32_t index);
 struct pci_device *pci_find(uint16_t vendor_id, uint16_t device_id);
 struct pci_device *pci_find_class(uint8_t class_code, uint8_t subclass);
+struct pci_device *pci_bridge_for_device(const struct pci_device *device);
+
+bool pci_legacy_route(const struct pci_device *device, uint32_t *gsi,
+                      bool *active_low, bool *level_triggered);
+bool pci_assign_resources(void);
+bool pci_program_bridge_windows(void);
+void pci_resource_report(void);
 
 uint8_t pci_config_read8(const struct pci_device *device, uint16_t offset);
 uint16_t pci_config_read16(const struct pci_device *device, uint16_t offset);

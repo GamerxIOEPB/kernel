@@ -436,7 +436,7 @@ void virtio_legacy_teardown_queue(struct virtio_queue *queue)
     if (queue == NULL || !queue->active) {
         return;
     }
-    dma_free_coherent(queue->memory, VIRTIO_QUEUE_MEMORY_SIZE);
+    (void)dma_free_coherent(queue->memory, VIRTIO_QUEUE_MEMORY_SIZE);
     memset(queue, 0, sizeof(*queue));
 }
 

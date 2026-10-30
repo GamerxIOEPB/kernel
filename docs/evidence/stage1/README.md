@@ -1,11 +1,11 @@
-# Stage 1 evidence (M0, M1, M2, M3, M4, M5, M6, M7, and M8)
+# Stage 1 evidence (M0, M1, M2, M3, M4, M5, M6, M7, M8, and M9)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
 their original bytes, M1 files use the `m1-` prefix, M2 files use the `m2-`
 prefix, M3 files use the `m3-` prefix, M4 files use the `m4-` prefix, M5 files
 use the `m5-` prefix, M6 files use the `m6-` prefix, M7 files use the `m7-`
-prefix, and M8 files use the `m8-` prefix.
+prefix, M8 files use the `m8-` prefix, and M9 files use the `m9-` prefix.
 
 ## M0 (unchanged)
 
@@ -1163,6 +1163,154 @@ virtio-blk image   16,777,216 bytes  90e654bd93033e348116bbb8b091e6dba69c6d4840d
 All four M8 normal runs passed on their first attempts; M8 did not reproduce
 the OVMF/QEMU/Limine UEFI/KVM pre-kernel stall seen in earlier milestones.
 
+## M9
+
+The four positive M9 logs share one frozen self-test build,
+`m9-dev (2026-10-30T09:46:35Z)`. No `make` invocation was run between the four
+boots and the hash capture. Every boot used QEMU `-smp 4`, the ATA swap and KFS
+images, a fresh 16 MiB virtio-blk image, a `pci-bridge` at `00:04.0`, an
+`e1000` at `01:01.0`, an `ivshmem-plain` at `01:02.0`, a
+`virtio-keyboard-pci` at `00:05.0`, and a `virtio-net-pci` at `00:06.0` on
+QEMU user-mode networking. All four logs contain
+`[TEST] summary: 114 passed, 0 failed` and `[TEST] exit: PASS`.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m9-bios-tcg.log` | BIOS | QEMU TCG | 114 passed, 0 failed, exit PASS | `1215f54c6313544570f02f231494d26e5408cd45b1999b3dffd9c64ef1491349` |
+| `m9-uefi-tcg.log` | UEFI64 | QEMU TCG | 114 passed, 0 failed, exit PASS | `820b4d8fb1866935d6f4780a0ed2f1a220d45068951e2b59c853dad896a3a586` |
+| `m9-bios-kvm.log` | BIOS | QEMU KVM | 114 passed, 0 failed, exit PASS | `d3656a245661c742952c9c89b95ed221f8a225257a546a7f7c7ce14ad1f192c5` |
+| `m9-uefi-kvm.log` | UEFI64 | QEMU KVM | 114 passed, 0 failed, exit PASS | `f1a6741b62c9cd131a03db25a9ee8a0ed14a7b01b57fc1c0268d86e349c44658` |
+
+The M9 gate is covered by these tests:
+
+- `pci.bridge`: recursive enumeration finds the bridge at `00:04.0`, the
+  e1000 at `01:01.0`, and the ivshmem at `01:02.0`; `pci_bus_count() >= 2` and
+  `pci_bridge_count() >= 1`; ECAM and legacy config reads agree behind the
+  bridge.
+- `pci.resources`: the test clears the bridge windows and both children's BARs,
+  then rebuilds them from the fixed pools; it verifies non-overlap, natural
+  alignment, config-space readback, the e1000 I/O and MMIO BARs, the ivshmem
+  64-bit prefetchable BAR, and a mapped e1000 control register.
+- `pci.intx_route`: the e1000 pin-B swizzle through the bridge resolves to the
+  root slot-4 pin B, the root `_PRT` entry maps to GSIF, and the `_CRS`/`_UID`
+  resolution yields GSI 21, level-triggered and active-high.
+- `irq.intx`: vector 83 is allocated, the I/O APIC redirection entry is
+  programmed, the e1000 interrupt is unmasked, and two real interrupts are
+  observed before the route is removed and the vector freed.
+- `irq.stress`: four full allocate/exhaust/free rounds over
+  `0x50`–`0xDF`, baseline preservation, duplicate-registration rejection, and
+  free/unregister validation.
+- `dma.stress`: 24 concurrent allocations of 4–96 KiB, pattern verification,
+  exact-size free rejection, complete release, a 512 KiB allocation, and
+  zero/NULL rejection.
+
+Recorded M9 diagnostics:
+
+```text
+[INFO] m9: bridge 00:04.0 secondary=1 bus_count=2 bridge_count=1 child=01:01.0 pref_child=01:02.0
+[INFO] m9: resources mmio_bar=0 mmio=0xc0000000 io_bar=1 io=0x1000 pref=0xc8000000 mem=[0xc0000000-0xc00fffff] io=[0x1000-0x1fff] pref_win=[0xc8000000-0xc80fffff]
+[INFO] m9: intx route pin=B slot=4 gsi=21 level=1 active_low=0 entries=128
+[INFO] m9: intx gsi=21 vector=83 count=2
+[INFO] m9: irq stress baseline=3 rounds=4
+[INFO] m9: dma stress baseline=8 blocks=24 large=9400320
+[TEST] summary: 114 passed, 0 failed
+```
+
+The UEFI runs report `large=9633792` because the frame allocator state differs
+from the BIOS runs; the test asserts alignment, non-overlap, and exact release,
+not a fixed physical address.
+
+### M9 deliberate panic
+
+`m9-panic-bios-tcg.log` comes from a separate `PANIC_TEST=1` build,
+`m9-dev (2026-10-30T09:46:43Z)`. All 114 tests pass first, including the six M9
+tests, and then the armed unmapped read at `0xffffffffc0000000` raises vector
+14. The report resolves `panic_fault_leaf`, `m1_panic_injection`,
+`kernel_selftests_run`, `kmain`, and `_start.hang`; QEMU exits 35. SHA-256:
+`09a63c69a9ef5b077d311d893ead026b521aaf98c0150f6acfd8b37c389a1188`.
+
+The M8 panic log remains byte-for-byte unchanged and still records the M8 build
+and 108 passing tests.
+
+### M9 release persistence
+
+The release build `m9-dev (2026-10-30T09:46:52Z)` was booted twice with the
+same 16 MiB virtio-blk image
+(`build/m9-release/virtio-blk-bios-tcg.img`). Boot 1 formats the image, reports
+`kfs: persistent counter=1`, and leaves a clean fsck. Boot 2 reports
+`kfs: persistent counter=2` with a clean fsck. Both reach
+`M9 boot complete` and are killed by the expected 120-second timeout.
+
+```text
+[INFO] pci: devices=12 ecam=1 drivers=4 buses=2 bridges=1
+[INFO] pci: resources mmio=[0xc0000000-0xcfffffff] io=[0x1000-0xefff] buses=2 bridges=1
+[INFO] pci: bridge [4] 00:04.0 secondary=1 subordinate=1 io=[0xc000-0xcfff] mem=[0xfe800000-0xfe8fffff] pref=[0xfe000000-0xfe0fffff]
+[INFO] kfs: fsck errors=0 fixed=0 free_blocks=4051 free_inodes=255
+[INFO] kfs: persistent counter=1
+[INFO] kernel: M9 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers active; SMP scheduler active on 4 CPUs, idling
+```
+
+Boot 2 reports `free_blocks=4050 free_inodes=254` and `persistent counter=2`.
+The release firmware windows already cover both children, so they are
+preserved; the self-test resource rebuild produces the `0xc...` windows shown
+above. Evidence:
+[`m9-release-boot1.log`](m9-release-boot1.log), SHA-256
+`fd71b96f79c5a861957a83b9448509dbac5646c326e2f33a24c5020a698ead91`, and
+[`m9-release-boot2.log`](m9-release-boot2.log), SHA-256
+`9ed64dab715e42466e484bd18e4246800d8a21731fd912487cd7dd6dafcc22df`.
+
+### M9 framebuffer screenshot
+
+`m9-framebuffer.png` is a 1280×800 screenshot captured from the release build
+with QEMU's HMP `screendump` command. It shows the M9 build banner, the
+`pci: bridge [4]` line with the preserved I/O, memory, and prefetchable
+windows, the driver report, the ring-3 `init:` lines, and the M9 idle banner
+without character interleaving. SHA-256:
+`b8508eb55036183d74e7097e9802c3bb35ca64e55f681ae29b279485096acef2`. The
+matching serial capture is `m9-framebuffer-serial.log`, SHA-256
+`f0aa01a6c8d2dd20c7c365dd5b359197879d1a4613a7890e6f22c9bcf61a7631`.
+
+The framebuffer gate is satisfied independently by the in-kernel `fb.pixels`
+and `fb.console` readback tests in all four self-test configurations. The
+screenshot is supplementary visual evidence.
+
+### M9 environment and artifacts
+
+[`m9-environment.txt`](m9-environment.txt) records:
+
+- final artifact sizes and hashes for the self-test, panic, and release builds,
+  the three userland ELFs, the initramfs, and the persisted virtio-blk image;
+- the 1,365/1,365/1,195 runtime symbol counts and 2,735/2,735/2,395 total `nm`
+  symbol counts;
+- kernel entry points, section sizes, and the unchanged userland hashes;
+- the log, screenshot, and panic hashes;
+- the bridge, resource-window, INTx/GSI, IRQ-stress, and DMA-stress
+  diagnostics;
+- toolchain versions and host asset hashes;
+- the exact build, boot, input-injection, panic, persistence, screenshot, and
+  module-separation procedures with `-smp 4`, the bridge/e1000/ivshmem
+  topology, the ATA swap disk, and the virtio-blk image;
+- the scope limits and the fact that Stage 6 remains in progress.
+
+Recorded M9 artifacts:
+
+```text
+self-test  ELF 11,229,080 bytes  86d7705575c8173176d79fa7c1f5c6313202a81bc4a5bbd4d5ff5a18bbb32f34
+           ISO 15,659,008 bytes  c9ae8c8ef3c2c441df4f1893257e7e0dfe9892cf0117ab13379d7a56b32d2247
+init       ELF     20,016 bytes  6cef8360a462c3e4f15c9a6cf4f6a7b48d19d7ae0a3dd28894d33c91691ea027
+m6test     ELF     40,216 bytes  6de4a4dd0148349340aae6628fb6e14579025325d8bcfe6c3f05b107f372ad0b
+m7test     ELF     40,080 bytes  c7341ac3502162df2b7b66c538397cf4ab8d725ea7fff245c935a09d2203bd2d
+initramfs  CPIO     1,024 bytes  d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6
+panic      ELF 11,229,216 bytes  71415090d462803c2d3b00b179e41fb55cae743cde73ff49504e5e6d1d8a5522
+           ISO 15,661,056 bytes  052cda5962d0a592b6958f7d540a347273516569d3cf461f07c986b4d4a43ab6
+release    ELF 10,740,960 bytes  0aa0cc71cb2f899b0e9a1eddaf462ac91efaff08a20d3efbba4b60b3ec04ce82
+           ISO 15,171,584 bytes  d54153f977d3c0b60c2b153dd16f22d4b78efd25dcf36b0ed68449ae15793478
+virtio-blk image   16,777,216 bytes  90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff
+```
+
+All four M9 normal runs passed on their first attempts; M9 did not reproduce
+the OVMF/QEMU/Limine UEFI/KVM pre-kernel stall seen in earlier milestones.
+
 ## Log format notes
 
 - Serial output uses CRLF, so lines end with `\r`.
@@ -1171,13 +1319,13 @@ the OVMF/QEMU/Limine UEFI/KVM pre-kernel stall seen in earlier milestones.
 - Kernel build timestamps in each log identify the link that produced it.
   Because `build_info.o` is rebuilt on every `make`, later rebuilds will have a
   different timestamp and hash even with identical sources.
-- M0 logs and `environment.txt` are retained byte-for-byte; M1–M8 records are
-  additive and use the `m1-`, `m2-`, `m3-`, `m4-`, `m5-`, `m6-`, `m7-`, and
-  `m8-` prefixes. Earlier logs were not rewritten.
+- M0 logs and `environment.txt` are retained byte-for-byte; M1–M9 records are
+  additive and use the `m1-`, `m2-`, `m3-`, `m4-`, `m5-`, `m6-`, `m7-`,
+  `m8-`, and `m9-` prefixes. Earlier logs were not rewritten.
 - Console output is serialized by a global spinlock from M4 onward, so
   diagnostics from different CPUs are not character-interleaved. AP startup
   and report ordering can still vary between boots.
 
-The full matrix, M8 gate, and limitations are summarized in
+The full matrix, M9 gate, and limitations are summarized in
 [`../../../KERNEL_STATUS.md`](../../../KERNEL_STATUS.md). Test procedures are in
 [`../../TESTING.md`](../../TESTING.md).

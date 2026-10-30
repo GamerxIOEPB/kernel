@@ -30,6 +30,12 @@ irq_handler_t irq_handler(uint8_t vector);
 int irq_alloc_vector(void);
 bool irq_free_vector(uint8_t vector);
 bool irq_vector_is_allocated(uint8_t vector);
+bool irq_route_gsi(uint32_t gsi, uint8_t vector,
+                   uint32_t destination_apic_id, bool level_triggered,
+                   bool active_low);
+bool irq_unroute_gsi(uint32_t gsi);
+bool irq_gsi_is_routed(uint32_t gsi);
+uint8_t irq_gsi_vector(uint32_t gsi);
 void irq_dispatch(struct exception_frame *frame);
 const struct irq_stats *irq_get_stats(void);
 void irq_report(void);

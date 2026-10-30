@@ -10,6 +10,7 @@
 #include <kernel/m6_tests.h>
 #include <kernel/m7_tests.h>
 #include <kernel/m8_tests.h>
+#include <kernel/m9_tests.h>
 #include <kernel/tests.h>
 
 void kernel_selftests_run(void)
@@ -139,6 +140,14 @@ void kernel_selftests_run(void)
     ktest_run("virtio.input", m8_test_virtio_input);
     ktest_run("virtio.net", m8_test_virtio_net);
     ktest_run("display.vga", m8_test_display);
+
+    pr_info("selftest: starting M9 PCI bridge/resource/INTx tests");
+    ktest_run("pci.bridge", m9_test_pci_bridge);
+    ktest_run("pci.resources", m9_test_pci_resources);
+    ktest_run("pci.intx_route", m9_test_pci_intx_route);
+    ktest_run("irq.intx", m9_test_irq_intx);
+    ktest_run("irq.stress", m9_test_irq_stress);
+    ktest_run("dma.stress", m9_test_dma_stress);
 
 #if CONFIG_PANIC_TEST
     if (ktest_failed_count() == 0) {

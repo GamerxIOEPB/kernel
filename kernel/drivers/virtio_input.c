@@ -119,7 +119,7 @@ static void virtio_input_release(struct virtio_input_device *device)
     virtio_legacy_disable_msi(&device->vdev);
     virtio_legacy_teardown_queue(&device->queue);
     if (device->event_buffer != NULL) {
-        dma_free_coherent(device->event_buffer, VIRTIO_INPUT_DMA_SIZE);
+        (void)dma_free_coherent(device->event_buffer, VIRTIO_INPUT_DMA_SIZE);
         device->event_buffer = NULL;
     }
     memset(device, 0, sizeof(*device));

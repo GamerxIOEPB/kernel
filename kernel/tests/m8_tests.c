@@ -201,8 +201,8 @@ void m8_test_dma(void)
     KTEST_ASSERT(second != first);
     KTEST_ASSERT(second_physical != first_physical);
     KTEST_ASSERT(dma_region_count() == 2);
-    dma_free_coherent(first, 4096);
-    dma_free_coherent(second, 8192);
+    KTEST_ASSERT(dma_free_coherent(first, 4096));
+    KTEST_ASSERT(dma_free_coherent(second, 8192));
     KTEST_ASSERT(dma_region_count() == 0);
 
     for (uint32_t i = 0; i < ARRAY_SIZE(blocks); i++) {
@@ -213,7 +213,7 @@ void m8_test_dma(void)
     }
     KTEST_ASSERT(dma_region_count() == ARRAY_SIZE(blocks));
     for (uint32_t i = 0; i < ARRAY_SIZE(blocks); i++) {
-        dma_free_coherent(blocks[i], 4096);
+        KTEST_ASSERT(dma_free_coherent(blocks[i], 4096));
     }
     KTEST_ASSERT(dma_region_count() == 0);
     pr_info("m8: dma regions=%u", (unsigned int)dma_region_count());

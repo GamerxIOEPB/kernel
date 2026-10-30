@@ -5,11 +5,11 @@
 **Stage 3: COMPLETE (M5) — ring 3, custom syscalls, ELF64 loader, and a separate init process**
 **Stage 4: COMPLETE (M6) — per-process address spaces, VMAs, demand/file-backed paging, COW fork, reclaim, and swap**
 **Stage 5: COMPLETE (M7) — VFS, tmpfs/initramfs, block devices, and persistent KFS with journaling and fsck**
-**Stage 6: IN PROGRESS (M8 complete) — PCI/ECAM enumeration, driver core, MSI/MSI-X, coherent DMA, virtio block/net/input, and framebuffer display**
-**Next: Stage 6 remaining work (resource assignment, hotplug, IOMMU, error recovery); Stages 7–11 are plans**
+**Stage 6: IN PROGRESS (M9 complete) — bridge-aware PCI enumeration, BAR/resource assignment, ACPI `_PRT` INTx routing, driver core, MSI/MSI-X, coherent DMA, virtio block/net/input, and framebuffer display**
+**Next: Stage 6 remaining work (PCIe/ACPI hotplug, IOMMU/interrupt remapping, AER/error recovery, streaming DMA); Stages 7–11 are plans**
 
-Last verified: 2026-10-29 (Asia/Kolkata); the M8 evidence builds are stamped
-2026-10-29 in UTC.
+Last verified: 2026-10-30 (Asia/Kolkata); the M9 evidence builds are stamped
+2026-10-30 in UTC.
 
 This is a living status document. A feature is listed as **complete** only
 when it is implemented in this tree and has executable evidence. A successful
@@ -17,8 +17,9 @@ compile, a code review, or a roadmap entry is never sufficient. Items that are
 implemented only in part, or tested only in a narrower configuration, are
 listed under [Partial / limited](#partial--limited). Stage 2 is complete as of
 M4, Stage 3 is complete as of M5, Stage 4 is complete as of M6, Stage 5 is
-complete as of M7, and M8 is the first complete milestone of Stage 6; Stage 6
-as a whole is in progress, and Stages 7–11 are plans, not implemented features.
+complete as of M7, M8 is the first complete milestone of Stage 6, and M9 is
+the second; Stage 6 as a whole is in progress, and Stages 7–11 are plans, not
+implemented features.
 
 ## Current snapshot
 
@@ -42,55 +43,57 @@ as a whole is in progress, and Stages 7–11 are plans, not implemented features
 | VFS | Static pools of 256 inodes, 512 dentries, 64 open files, 8 superblocks, and 16 mounts; absolute-path resolution, permissions, dentry cache, mount tree, and growable page-cache-backed regular files |
 | Filesystems | tmpfs root plus up to 3 additional tmpfs mounts (four-instance pool, 256 nodes each); initramfs newc cpio unpacked from module 3; KFS persistent filesystem with 4 KiB blocks, 256 inodes, bitmaps, dual superblocks, a 32-block redo journal, replay, and fsck |
 | Block devices | ATA primary master `ata0` (swap) and primary slave `ata1` (KFS fallback), virtio-blk `vda`/`vdb`, plus RAM test devices `ram0` (64 sectors) and `ram1` (2,048 sectors) |
-| PCI | 64-device static registry; legacy CF8/CFC and ACPI MCFG ECAM; BAR sizing/mapping; class and vendor/device lookup |
+| PCI | 64-device static registry; hierarchical type-1 bridge scan with flat fallback; legacy CF8/CFC and ACPI MCFG ECAM; BAR sizing/mapping; bridge window decode; class and vendor/device lookup |
+| PCI resources | Static allocator over I/O `[0x1000-0xEFFF]`, non-prefetchable MMIO `[0xC0000000-0xC7FFFFFF]`, and prefetchable MMIO `[0xC8000000-0xCFFFFFFF]`; preserves firmware assignments, fills unassigned root BARs, and rebuilds invalid bridge subtrees; 64-bit prefetchable BAR support |
+| PCI routing | Root DSDT/SSDT `_PRT`/`PRTA` parser with 128-entry table; `_CRS`/`_UID` GSI-link resolution; standard bridge swizzling; per-bridge `_PRT` tables are not parsed |
 | Driver core | 16-entry static driver table with match/probe/remove; bind/unbind; four bound drivers (`virtio-blk`, `virtio-net`, `virtio-input`, `framebuffer`) |
-| Interrupts | LAPIC enabled; per-CPU 100 Hz LAPIC timer; all IPI vectors; MSI/MSI-X vectors `0x50`–`0xDF`; legacy PIC and every I/O APIC redirection masked (no INTx routing) |
-| DMA | 32-region coherent allocator, physically contiguous frames, 1 MiB per allocation; no IOMMU or streaming DMA |
+| Interrupts | LAPIC enabled; per-CPU 100 Hz LAPIC timer; all IPI vectors; MSI/MSI-X vectors `0x50`–`0xDF`; I/O APIC GSI routing for legacy INTx with level/active-low programming; legacy PIC masked |
+| DMA | 32-region coherent allocator, physically contiguous frames, 1 MiB per allocation, exact-size free validation; no IOMMU or streaming DMA |
 | Display | PCI class `0x03` driver bound to the Limine framebuffer; 1280×800×32 in the recorded matrix |
 | Clock | Monotonic 10 ms BSP tick counter for the global clock; per-CPU timer ticks used as scheduler statistics |
 | Physical memory | 4 GiB allocator window, 4 KiB frames, 128 KiB used + 128 KiB allocated bitmaps |
 | Page tables | Per-process PML4 with user half zeroed and kernel half shared; HHDM `0..4 GiB` as 2 MiB RW/NX pages; W^X kernel image; fixed APIC/HPET and PCI BAR MMIO windows; U/S propagated through user page-table levels |
 | Heap and slab | 8 MiB first-fit heap at `0xffffc00000000000`; page-backed slab caches |
 | Module storage | Static 2 MiB kernel arena, up to 8 modules; four modules copied before bootloader reclamation; not heap-backed |
-| Self-test build | `m8-dev`, `2026-10-29T06:21:38Z` |
-| Self-test kernel | `build/m8-selftest/kernel.elf`, 11,095,600 bytes |
-| Self-test ISO | `build/m8-selftest/kernel.iso`, 15,525,888 bytes |
-| User init ELF | `build/m8-selftest/user/init.elf`, 20,016 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m6test ELF | `build/m8-selftest/user/m6test.elf`, 40,216 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m7test ELF | `build/m8-selftest/user/m7test.elf`, 40,080 bytes; `0x400000`, 2 PT_LOAD segments |
-| Initramfs | `build/m8-selftest/initramfs.cpio`, 1,024 bytes; reproducible newc archive |
-| Panic-test build | `m8-dev`, `2026-10-29T06:27:00Z` |
-| Panic-test kernel | `build/m8-panic/kernel.elf`, 11,095,744 bytes |
-| Panic-test ISO | `build/m8-panic/kernel.iso`, 15,525,888 bytes |
-| Release build | `m8-dev`, `2026-10-29T06:14:19Z` |
-| Release kernel | `build/m8-release/kernel.elf`, 10,654,112 bytes |
-| Release ISO | `build/m8-release/kernel.iso`, 15,085,568 bytes |
-| In-kernel tests | 108 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8) |
-| Runtime symbols | 1,321 in self-test/panic builds; 1,163 in release builds (2,647/2,331 total `nm` symbols) |
+| Self-test build | `m9-dev`, `2026-10-30T09:46:35Z` |
+| Self-test kernel | `build/m9-selftest/kernel.elf`, 11,229,080 bytes |
+| Self-test ISO | `build/m9-selftest/kernel.iso`, 15,659,008 bytes |
+| User init ELF | `build/m9-selftest/user/init.elf`, 20,016 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m6test ELF | `build/m9-selftest/user/m6test.elf`, 40,216 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m7test ELF | `build/m9-selftest/user/m7test.elf`, 40,080 bytes; `0x400000`, 2 PT_LOAD segments |
+| Initramfs | `build/m9-selftest/initramfs.cpio`, 1,024 bytes; reproducible newc archive |
+| Panic-test build | `m9-dev`, `2026-10-30T09:46:43Z` |
+| Panic-test kernel | `build/m9-panic/kernel.elf`, 11,229,216 bytes |
+| Panic-test ISO | `build/m9-panic/kernel.iso`, 15,661,056 bytes |
+| Release build | `m9-dev`, `2026-10-30T09:46:52Z` |
+| Release kernel | `build/m9-release/kernel.elf`, 10,740,960 bytes |
+| Release ISO | `build/m9-release/kernel.iso`, 15,171,584 bytes |
+| In-kernel tests | 114 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9) |
+| Runtime symbols | 1,365 in self-test/panic builds; 1,195 in release builds (2,735/2,395 total `nm` symbols) |
 
 The self-test ELF and ISO hashes for the recorded matrix are:
 
 ```text
-ELF  7f7cefabc7f8f588ec8f74732264361c5d6a6b5bf22db0f13fb51feb514074dd
-ISO  8ba08cee3a004213e2682e9b45abd9ec7ce83a63e79a9702d5a8c40bf9361947
+ELF  86d7705575c8173176d79fa7c1f5c6313202a81bc4a5bbd4d5ff5a18bbb32f34
+ISO  c9ae8c8ef3c2c441df4f1893257e7e0dfe9892cf0117ab13379d7a56b32d2247
 ```
 
 The separate userland artifacts are
 `6cef8360a462c3e4f15c9a6cf4f6a7b48d19d7ae0a3dd28894d33c91691ea027`
-(`build/m8-selftest/user/init.elf`, 20,016 bytes),
+(`build/m9-selftest/user/init.elf`, 20,016 bytes),
 `6de4a4dd0148349340aae6628fb6e14579025325d8bcfe6c3f05b107f372ad0b`
-(`build/m8-selftest/user/m6test.elf`, 40,216 bytes),
+(`build/m9-selftest/user/m6test.elf`, 40,216 bytes),
 `c7341ac3502162df2b7b66c538397cf4ab8d725ea7fff245c935a09d2203bd2d`
-(`build/m8-selftest/user/m7test.elf`, 40,080 bytes), and
+(`build/m9-selftest/user/m7test.elf`, 40,080 bytes), and
 `d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6`
-(`build/m8-selftest/initramfs.cpio`, 1,024 bytes). The recorded deliberate
+(`build/m9-selftest/initramfs.cpio`, 1,024 bytes). The recorded deliberate
 panic build is
-`2353d9050b0f2164baad12316c4f6d8d1e2ca5fafc8f28e7bebe57b5dc7b0399`
-(ELF) and `db16c1739719104f390c0f547a7b9cdf122ba49a25395c75e19b60fbe67aafa6`
+`71415090d462803c2d3b00b179e41fb55cae743cde73ff49504e5e6d1d8a5522`
+(ELF) and `052cda5962d0a592b6958f7d540a347273516569d3cf461f07c986b4d4a43ab6`
 (ISO). The release build is
-`8337703082435bc338a6095ca322b4be91fad7dd17b4c1fc4143630710f40f64`
-(ELF) and `57fb60fa2816aeedd260c2d85f85bab0e087921f593f67eb2ff9baf1d8ee0b57`
-(ISO). See [`docs/evidence/stage1/m8-environment.txt`](docs/evidence/stage1/m8-environment.txt)
+`0aa0cc71cb2f899b0e9a1eddaf462ac91efaff08a20d3efbba4b60b3ec04ce82`
+(ELF) and `d54153f977d3c0b60c2b153dd16f22d4b78efd25dcf36b0ed68449ae15793478`
+(ISO). See [`docs/evidence/stage1/m9-environment.txt`](docs/evidence/stage1/m9-environment.txt)
 for sizes, section layout, log hashes, the persistent virtio-blk image hash,
 toolchain details, and the full capture procedure.
 
@@ -107,27 +110,33 @@ requires exit 35 and the structured panic markers.
 
 | Firmware | Acceleration | Result | Evidence |
 | --- | --- | --- | --- |
-| BIOS | QEMU TCG | **PASS**, 108/108 | [`m8-bios-tcg.log`](docs/evidence/stage1/m8-bios-tcg.log) |
-| UEFI64 | QEMU TCG | **PASS**, 108/108 | [`m8-uefi-tcg.log`](docs/evidence/stage1/m8-uefi-tcg.log) |
-| BIOS | QEMU KVM | **PASS**, 108/108 | [`m8-bios-kvm.log`](docs/evidence/stage1/m8-bios-kvm.log) |
-| UEFI64 | QEMU KVM | **PASS**, 108/108 | [`m8-uefi-kvm.log`](docs/evidence/stage1/m8-uefi-kvm.log) |
-| BIOS | QEMU TCG | **PANIC PASS**, deliberate `#PF`, exit 35 | [`m8-panic-bios-tcg.log`](docs/evidence/stage1/m8-panic-bios-tcg.log) |
-| BIOS | QEMU TCG | **PERSIST**, release boot 1, virtio-blk `vda`, counter 1, fsck clean, timeout 124 expected | [`m8-release-boot1.log`](docs/evidence/stage1/m8-release-boot1.log) |
-| BIOS | QEMU TCG | **PERSIST**, release boot 2, same virtio-blk image, counter 2, fsck clean, timeout 124 expected | [`m8-release-boot2.log`](docs/evidence/stage1/m8-release-boot2.log) |
-| BIOS | QEMU TCG | **SCREENSHOT**, 1280×800 release framebuffer with PCI/driver report | [`m8-framebuffer.png`](docs/evidence/stage1/m8-framebuffer.png) |
+| BIOS | QEMU TCG | **PASS**, 114/114 | [`m9-bios-tcg.log`](docs/evidence/stage1/m9-bios-tcg.log) |
+| UEFI64 | QEMU TCG | **PASS**, 114/114 | [`m9-uefi-tcg.log`](docs/evidence/stage1/m9-uefi-tcg.log) |
+| BIOS | QEMU KVM | **PASS**, 114/114 | [`m9-bios-kvm.log`](docs/evidence/stage1/m9-bios-kvm.log) |
+| UEFI64 | QEMU KVM | **PASS**, 114/114 | [`m9-uefi-kvm.log`](docs/evidence/stage1/m9-uefi-kvm.log) |
+| BIOS | QEMU TCG | **PANIC PASS**, deliberate `#PF`, exit 35 | [`m9-panic-bios-tcg.log`](docs/evidence/stage1/m9-panic-bios-tcg.log) |
+| BIOS | QEMU TCG | **PERSIST**, release boot 1, virtio-blk `vda`, counter 1, fsck clean, timeout 124 expected | [`m9-release-boot1.log`](docs/evidence/stage1/m9-release-boot1.log) |
+| BIOS | QEMU TCG | **PERSIST**, release boot 2, same virtio-blk image, counter 2, fsck clean, timeout 124 expected | [`m9-release-boot2.log`](docs/evidence/stage1/m9-release-boot2.log) |
+| BIOS | QEMU TCG | **SCREENSHOT**, 1280×800 release framebuffer with bridge/resource report | [`m9-framebuffer.png`](docs/evidence/stage1/m9-framebuffer.png) |
 
-All four normal logs contain `M8 build m8-dev (2026-10-29T06:21:38Z)` and
-`[TEST] summary: 108 passed, 0 failed`. Every boot used QEMU `-smp 4`, and each
+All four normal logs contain `M9 build m9-dev (2026-10-30T09:46:35Z)` and
+`[TEST] summary: 114 passed, 0 failed`. Every boot used QEMU `-smp 4`, and each
 log reports `smp: detected=4 online=4`, `module: copied=4`,
 `syscall: ABI=1..28 count=28`, `block: devices=4`,
-`m7: block devices=4 ata1_sectors=32768`, `m8: pci devices=9 ecam=1`,
-`driver: registered=4 bound=4`, `display: devices=1`, the separate init output
-with `user: pid=1 ... exited status=0`, the M6 ring-3 output, the M7 ring-3
-output with `m7: ring-3 program pid=5 opens=6 mounts=1 getdents=1`, and the M8
-virtio/display results. The UEFI logs prefix the banner with ANSI positioning
-escapes from Limine/OVMF, but the build marker and summary are present.
+`m7: block devices=4 ata1_sectors=32768`,
+`m8: pci devices=12 ecam=1 blk=1af4:1001 net=1af4:1000 input=1af4:1052`,
+`m9: bridge 00:04.0 secondary=1 bus_count=2 bridge_count=1`,
+`m9: resources ... mem=[0xc0000000-0xc00fffff] io=[0x1000-0x1fff]
+pref_win=[0xc8000000-0xc80fffff]`, `m9: intx route pin=B slot=4 gsi=21 ...`,
+`m9: intx gsi=21 vector=83 count=2`, `driver: registered=4 bound=4`,
+`display: devices=1`, the separate init output with
+`user: pid=1 ... exited status=0`, the M6 ring-3 output, the M7 ring-3 output
+with `m7: ring-3 program pid=5 opens=6 mounts=1 getdents=1`, and the M8/M9
+virtio, display, bridge, resource, INTx, IRQ-stress, and DMA-stress results.
+The UEFI logs prefix the banner with ANSI positioning escapes from
+Limine/OVMF, but the build marker and summary are present.
 
-The deliberate panic build runs all 108 tests, then executes the real
+The deliberate panic build runs all 114 tests, then executes the real
 `panic_fault_leaf` read at `0xffffffffc0000000`; the log contains the structured
 panic report, a trace resolving `panic_fault_leaf`, `m1_panic_injection`,
 `kernel_selftests_run`, `kmain`, and `_start.hang`, and QEMU exits 35.
@@ -135,7 +144,7 @@ panic report, a trace resolving `panic_fault_leaf`, `m1_panic_injection`,
 The release build runs init as pid 1, mounts KFS on `/mnt`, formats the
 virtio-blk image on the first boot, increments `/mnt/persist`, and prints
 `kfs: persistent counter=1`; a second boot of the same 16 MiB
-`build/m8-release/virtio-blk-bios-tcg.img` reads and increments the counter to
+`build/m9-release/virtio-blk-bios-tcg.img` reads and increments the counter to
 2. Both boots report `kfs: fsck errors=0 fixed=0` and are killed by the
 expected 120-second timeout (status 124). The release path prefers `vda` and
 falls back to `ata1` only when virtio-blk is absent. The image after the second
@@ -143,18 +152,35 @@ boot is 16,777,216 bytes with SHA-256
 `90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff`.
 The framebuffer screenshot was captured from the release build at 1280×800 with
 `-smp 4` through QEMU's HMP `screendump` command; its serial capture is
-[`m8-framebuffer-serial.log`](docs/evidence/stage1/m8-framebuffer-serial.log).
+[`m9-framebuffer-serial.log`](docs/evidence/stage1/m9-framebuffer-serial.log).
 The framebuffer gate itself is satisfied independently by the in-kernel
 `fb.pixels`, `fb.console`, and `display.vga` tests.
 
-The M7 evidence remains unchanged and still records 96/96 in all four
-configurations from build `m7-dev (2026-10-28T11:59:57Z)`, including its panic,
-release, fallback, and screenshot runs. The M6 matrix remains 82/82, M5 72/72,
+The M8 evidence remains unchanged and still records 108/108 in all four
+configurations from build `m8-dev (2026-10-29T06:21:38Z)`, including its panic,
+release, and screenshot runs. The M7 matrix remains 96/96, M6 82/82, M5 72/72,
 M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13. None of the historical
-matrices is rewritten by M8; see
+matrices is rewritten by M9; see
 [`docs/evidence/stage1/README.md`](docs/evidence/stage1/README.md).
 
-### M8 gate
+### M9 gate
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Recursive bridge enumeration | **PASS** | `pci.bridge`; bridge `00:04.0`, e1000 `01:01.0`, ivshmem `01:02.0`, `bus_count=2`, `bridge_count=1` in all four logs |
+| BAR/resource assignment and relocation | **PASS** | `pci.resources`; cleared child BARs and bridge windows are rebuilt, naturally aligned, non-overlapping, inside their windows, and read back from config space |
+| Bridge window programming | **PASS** | `pci.resources`; non-prefetchable `[0xc0000000-0xc00fffff]`, I/O `[0x1000-0x1fff]`, prefetchable `[0xc8000000-0xc80fffff]`; `pci_program_bridge_windows()` tightens windows to descendant BARs |
+| 64-bit prefetchable allocation | **PASS** | `pci.resources`; the ivshmem 64-bit BAR is allocated above `0xc8000000`, naturally aligned, read back through both BAR dwords, and kept inside the prefetchable window |
+| ACPI `_PRT` parsing | **PASS** | `pci.intx_route`; 128 root `_PRT` entries, bridge slot-4 pin-B lookup, GSIF `_CRS`/`_UID` resolution to GSI 21, level-triggered and active-high |
+| Legacy INTx through the I/O APIC | **PASS** | `irq.intx`; vector 83, I/O APIC redirection for GSI 21, two real e1000 interrupts, clean unroute/free |
+| IRQ allocator stress | **PASS** | `irq.stress`; four full exhaust/free rounds, baseline preservation, duplicate-registration and double-free rejection |
+| DMA allocator stress | **PASS** | `dma.stress`; 24 concurrent regions, exact-size accounting, wrong-size free rejection, 512 KiB allocation, full release |
+| Full matrix | **PASS** | 114/114 on BIOS/UEFI64 with TCG/KVM from one frozen self-test build |
+| Deliberate panic after all tests | **PASS** | [`m9-panic-bios-tcg.log`](docs/evidence/stage1/m9-panic-bios-tcg.log); all 114 pass, real `#PF`, resolved trace, exit 35 |
+| Persistent release boot | **PASS** | [`m9-release-boot1.log`](docs/evidence/stage1/m9-release-boot1.log) and [`m9-release-boot2.log`](docs/evidence/stage1/m9-release-boot2.log); same virtio-blk image reports `persistent counter=1` then `=2`, fsck clean |
+| Framebuffer output | **PASS** | [`m9-framebuffer.png`](docs/evidence/stage1/m9-framebuffer.png); 1280×800 release capture shows the M9 banner, bridge windows, and prefetchable range |
+
+### M8 gate (retained)
 
 | Gate item | Result | Evidence |
 | --- | --- | --- |
@@ -717,9 +743,10 @@ initialization before reclamation; see the M3 integration note below.
   and a body of at least 56 bytes; it records the event-timer block ID,
   address, number, minimum tick, and page-protection field.
 - Tables are accessed through the existing HHDM. There is no separate ACPI
-  table copy, AML interpreter, MCFG/SRAT/other table consumer, or table unmap
-  path. The physical-window checks reject any table, LAPIC, I/O APIC, or HPET
-  address at or above 4 GiB.
+  table copy or general AML interpreter. M9 adds a limited root `_PRT`/`PRTA`
+  package walker for PCI INTx routing; there is no SRAT/other table consumer
+  and no table unmap path. The physical-window checks reject any table, LAPIC,
+  I/O APIC, or HPET address at or above 4 GiB.
 
 #### LAPIC, I/O APIC, HPET, and MMIO
 
@@ -1407,7 +1434,8 @@ M8 adds the first Stage 6 device layer:
   buses outside the MCFG range. It records identity, class, header type, IRQ
   line/pin, command/status, six BARs, and MSI/MSI-X capabilities in a
   64-device static registry. It follows multifunction bit 7 and probes
-  functions 1–7. There is no recursive bridge scan or resource assignment.
+  functions 1–7. M8 itself has no recursive bridge scan or resource
+  assignment; M9 adds them.
 - **BARs:** each BAR is saved, sized by writing all ones, and restored. I/O
   BARs up to 64 KiB and 32/64-bit memory BARs up to 4 GiB are supported.
   `pci_map_bar()` maps memory BARs into a fixed 128 MiB window at
@@ -1423,8 +1451,9 @@ M8 adds the first Stage 6 device layer:
   entry with the LAPIC message address and the allocated vector, unmasks it,
   sets the enable bit, and disables INTx. `pci_msi_enable()` handles
   conventional 32/64-bit MSI capabilities and per-vector masks.
-  `pci_msi_disable()` masks the table and clears the enable state. MSI/MSI-X
-  messages go to the LAPIC; the I/O APIC remains unused.
+  `pci_msi_disable()` masks the table and clears the enable state. In M8,
+  MSI/MSI-X messages go to the LAPIC and the I/O APIC remains unused; M9 adds
+  explicit I/O APIC routing for legacy INTx.
 - **Coherent DMA:** `kernel/mm/dma.c` allocates up to 32 physically contiguous
   regions of at most 1 MiB, zero-fills them, records the HHDM virtual and
   physical addresses, and releases them by exact size. There is no IOMMU,
@@ -1479,22 +1508,84 @@ adds no user object or symbol. `limine.conf` keeps `cmdline: m4`.
 | 107 | `virtio.net` | An ARP request is sent; a 42+ byte reply with EtherType `0x0806`, opcode 2, and sender 10.0.2.2 arrives; the interrupt count advances |
 | 108 | `display.vga` | A class-`0x03` device is bound as `framebuffer`; its address, width, height, pitch, and bpp match Limine |
 
+### M9: PCI bridges, resource assignment, ACPI INTx, and allocator stress
+
+M9 extends the device layer:
+
+- **Bridge enumeration:** `pci_scan_bus()` marks visited buses, records the
+  parent bridge on every child, and recurses through type-1 bridges when the
+  secondary bus is programmed and the subordinate bus covers it. A
+  `bus_seen[]` bitmap prevents duplicate enumeration. If firmware leaves a
+  bridge's secondary bus unprogrammed, `pci_init()` flat-scans the buses the
+  hierarchy did not reach. Devices record their parent bridge, and type-1
+  headers record primary/secondary/subordinate buses and decoded I/O, memory,
+  and prefetchable windows.
+- **Resource assignment:** `pci_assign_resources()` runs at the end of
+  `pci_init()`, before driver probes. It preserves valid firmware assignments,
+  fills only unassigned root-bus BARs, and checks each bridge subtree. A
+  subtree is rebuilt from the fixed root pools when a child BAR is unassigned
+  or lies outside its bridge window. The pools are I/O
+  `[0x1000-0xEFFF]`, non-prefetchable MMIO `[0xC0000000-0xC7FFFFFF]`, and
+  prefetchable MMIO `[0xC8000000-0xCFFFFFFF]`. Allocation is power-of-two
+  sized and naturally aligned; `pci_pool_alloc()` skips preserved root-bus BAR
+  ranges and fails cleanly on exhaustion. `pci_program_bridge_windows()`
+  tightens each bridge window to the actual descendant extent, with
+  `0x1000` I/O and `0x100000` memory alignment. Empty windows are disabled.
+- **ACPI `_PRT` and INTx:** `kernel/acpi_pci.c` parses the FADT DSDT and every
+  SSDT for a named `PRTA` or `_PRT` package, stores up to 128 routes, and
+  resolves source names such as `GSIF` through the link device's `_CRS` buffer
+  or `_UID`. QEMU q35 resolves `GSIA`–`GSIH` to GSI 16–23. The parser records
+  active-low and level-triggered flags. `pci_legacy_route()` applies standard
+  bridge swizzling from the device pin and bridge slot numbers up to the root,
+  then looks up the root slot/pin. Without an ACPI route it falls back to the
+  device's nonzero, non-`0xFF` IRQ line as active-high level.
+- **I/O APIC routing:** `irq_route_gsi()` validates the GSI against the first
+  I/O APIC's base and redirection count, requires a masked destination entry,
+  rejects an already-routed GSI, writes the destination APIC ID, vector,
+  active-low bit 13, and level-triggered bit 15, verifies the low-word
+  readback, and records the route. `irq_unroute_gsi()` masks the entry and
+  clears the record. GSI sharing is not supported.
+- **DMA exact-size free:** `dma_free_coherent()` now returns `bool` and
+  rejects a wrong-size or stale free without changing the region table.
+- **Topology and tests:** the QEMU harness adds a `pci-bridge` at `00:04.0`,
+  an `e1000` at `01:01.0` (MMIO BAR, I/O BAR, pin B), and an
+  `ivshmem-plain` at `01:02.0` (64-bit prefetchable BAR). Six tests cover the
+  bridge, resource rebuild, ACPI route, real INTx delivery, IRQ allocator
+  stress, and DMA allocator stress.
+
+The userland remains unchanged: `user/` still builds `init.elf`, `m6test.elf`,
+and `m7test.elf`, plus `initramfs.cpio`; all four remain Limine modules, and
+M9 adds no user object or symbol. `limine.conf` keeps `cmdline: m4`.
+
+### M9 test inventory
+
+| # | Test | What it establishes |
+| ---: | --- | --- |
+| 109 | `pci.bridge` | Bridge `00:04.0` has secondary bus 1 and subordinate bus 1; `pci_bus_count() >= 2` and `pci_bridge_count() >= 1`; e1000 `01:01.0` and ivshmem `01:02.0` share the bridge as parent; ECAM and legacy reads agree behind the bridge; child BARs lie inside the decoded bridge windows |
+| 110 | `pci.resources` | Clearing all bridge windows and child BARs and calling `pci_assign_resources()` rebuilds non-prefetchable, I/O, and prefetchable windows from `0xc0000000`, `0x1000`, and `0xc8000000`; every BAR is aligned, non-overlapping, inside its window, and reads back; the e1000 MMIO BAR maps and reads a real register; `pci_program_bridge_windows()` keeps the windows covering the children |
+| 111 | `pci.intx_route` | The e1000 pin-B route swizzles through bridge slot 4 to root pin B; the root `_PRT` entry resolves through `GSIF` to GSI 21, level-triggered, active-high; `pci_legacy_route()` agrees with `acpi_pci_route_lookup()`; at least 32 routes parse |
+| 112 | `irq.intx` | Vector 83 allocates and registers; `irq_route_gsi(21, ...)` programs the I/O APIC entry with level/active-high and the BSP destination; the e1000 interrupt is unmasked and two real interrupts arrive; the mask is restored, the GSI unrouted, and the vector freed |
+| 113 | `irq.stress` | Driver vectors `0x50`–`0x52` stay allocated; four rounds exhaust the free `0x50`–`0xDF` space, verify the bitmap and allocation failure, free every vector, and restore the baseline; duplicate registration is rejected, and unregister/free reject a second call |
+| 114 | `dma.stress` | 24 concurrent 4–96 KiB allocations are page-aligned, physically non-overlapping, pattern-preserving, and counted exactly; a wrong-size free fails without changing the count; all regions release to the baseline; a 512 KiB allocation succeeds and releases; zero-size, NULL-physical, NULL-free, and stale-free calls fail |
+
 ## Partial / limited
 
 These items are real code but are deliberately not claimed as complete
 features:
 
 - **Interrupts:** the LAPIC and one I/O APIC are initialized, and every CPU
-  runs a 100 Hz LAPIC timer. Device interrupts are delivered only through
-  MSI/MSI-X messages to the LAPIC, using vectors `0x50`–`0xDF` from a bitmap
-  allocator. The legacy PIC remains fully masked and every I/O APIC
-  redirection remains masked, so there is no legacy INTx routing. There is no
-  interrupt affinity control, interrupt remapping, bottom halves, or
-  deferred-work/IRQ-thread mechanism. IDT gates are interrupt gates, so
-  handlers do not nest. Console output is serialized by a global spinlock, but
-  the heap, PMM, slab, DMA, and most other subsystems are not interrupt-safe
-  or thread-safe; no interrupt handler allocates, and the scheduler performs
-  no allocation after boot.
+  runs a 100 Hz LAPIC timer. MSI/MSI-X messages to the LAPIC use vectors
+  `0x50`–`0xDF` from a bitmap allocator. M9 adds legacy INTx routing through
+  `irq_route_gsi()`, which programs a single I/O APIC redirection entry with
+  the resolved level/active-low flags; the legacy PIC remains fully masked.
+  The root `_PRT` table is parsed, but per-bridge `_PRT` tables and GSI sharing
+  are not supported, and INTx has only been exercised on one e1000 behind one
+  bridge. There is no interrupt affinity control, interrupt remapping, bottom
+  halves, or deferred-work/IRQ-thread mechanism. IDT gates are interrupt
+  gates, so handlers do not nest. Console output is serialized by a global
+  spinlock, but the heap, PMM, slab, DMA, and most other subsystems are not
+  interrupt-safe or thread-safe; no interrupt handler allocates, and the
+  scheduler performs no allocation after boot.
 - **SMP:** application-processor startup, per-CPU state, IPIs, TLB shootdown,
   and cross-CPU calls are implemented and tested with four CPUs. The static
   limit is eight CPUs (`KERNEL_MAX_CPUS`), only four have been exercised, and
@@ -1569,19 +1660,25 @@ features:
   virtio-blk requests over coherent DMA. It has no request queue, elevator,
   partition table, block hotplug, or filesystem-level discard/TRIM.
 - **PCI and driver core:** the registry holds at most 64 devices and 16
-  drivers. Enumeration is a flat scan of buses 0–255 that follows the
-  multifunction bit but does not recurse through PCI-to-PCI bridges; there is
-  no resource assignment, BAR relocation, bus renumbering, PCIe extended
-  configuration beyond ECAM offsets, AER/error recovery, or ACPI/PCIe hotplug.
-  There is no IOMMU or interrupt remapping, so DMA and MSI/MSI-X addresses are
-  physical and device isolation is absent. Driver matching is a linear scan
-  with no autoload, refcount, deferred probe, or device tree. BAR mappings are
+  drivers. M9 enumerates type-1 bridges recursively and falls back to a flat
+  scan of unreached buses, but there is no bus renumbering, PCIe
+  extended-capability walk, MPS/MRR programming, AER/error recovery, or
+  ACPI/PCIe hotplug. Resource assignment is static at boot: it preserves
+  valid firmware BARs and bridge windows, fills only unassigned root-bus BARs,
+  and rebuilds a bridge subtree from the fixed root pools when its windows do
+  not cover its children. There is no hotplug rebalancing or dynamic resize,
+  and the resource tree is limited to the single root bus. The root
+  `_PRT`/`PRTA` table is parsed, but per-bridge `_PRT` tables are not, GSI
+  sharing is unsupported, and the fallback uses the device IRQ line. There is
+  no IOMMU or interrupt remapping, so DMA and MSI/MSI-X addresses are physical
+  and device isolation is absent. Driver matching is a linear scan with no
+  autoload, refcount, deferred probe, or device tree. BAR mappings are
   monotonic in a fixed 128 MiB window and are never released, so repeated
   unbind/rebind eventually exhausts the window. `pci_init()` runs once and
   does not rescan. The four bound drivers are `virtio-blk`, `virtio-net`,
   `virtio-input`, and `framebuffer`; each is exercised only with QEMU's device
-  models. A virtio device exposing neither MSI nor MSI-X cannot be probed
-  because legacy INTx is not routed.
+  models. A virtio device exposing neither MSI nor MSI-X still cannot be
+  probed; the e1000 is used only as an INTx endpoint, not as a network driver.
 - **DMA:** the coherent allocator has 32 static regions, allocates physically
   contiguous frames, caps each allocation at 1 MiB, and requires exact-size
   release. It is not IOMMU-aware, has no streaming DMA API, scatter-gather
@@ -1645,7 +1742,7 @@ features:
   configurations. Serialized console output prevents character interleaving,
   but AP startup and report ordering can still vary between boots.
 - **Symbols:** static linked symbols only, fixed 128 KiB table, no modules, no
-  dynamic symbol resolution, and 2,351 versus 2,059 symbols depending on
+  dynamic symbol resolution, and 2,735 versus 2,395 symbols depending on
   whether test objects are linked.
 - **Formatter and strings:** the M0 limitations still apply: no floating
   point, `%n`, `*` width/precision, wide characters, or locale; several
@@ -1658,10 +1755,12 @@ features:
 - **ACPI:** RSDP, RSDT/XSDT, FADT, MADT, and HPET are parsed and validated; at
   most 32 tables (1 MiB each) are retained, with exactly one FADT and MADT and
   at most one HPET. All ACPI tables and all ACPI-described MMIO must be below
-  4 GiB. There is no AML interpreter, no MCFG/SRAT/other table consumer, no
-  ACPI hotplug, no S3/S4, no ACPI interrupt/event handling, and no table
-  unmap. Root and child tables stay mapped through the HHDM for the kernel
-  lifetime.
+  4 GiB. M9 adds a limited AML package walker for the root DSDT/SSDT
+  `_PRT`/`PRTA` table and its `_CRS`/`_UID` link devices; it is not a general
+  AML interpreter. There is no SRAT/other table consumer, no per-bridge `_PRT`
+  lookup, no ACPI hotplug, no S3/S4, no ACPI interrupt/event handling, and no
+  table unmap. Root and child tables stay mapped through the HHDM for the
+  kernel lifetime.
 - **APIC:** xAPIC only. x2APIC is unsupported; firmware that leaves x2APIC
   enabled makes APIC initialization fail rather than misprogram the interrupt
   hardware. Exactly one I/O APIC is required, and a MADT describing additional
@@ -1723,9 +1822,10 @@ binaries are build dependencies rather than vendored files.
 The roadmap below is the target architecture in stages. Stage 1 M0, M1, M2,
 M3, and M4 are complete; Stage 2 is complete; Stage 3 is complete as of M5;
 Stage 4 is complete as of M6; Stage 5 is complete as of M7. Stage 6 is in
-progress: M8 delivers PCI, the driver core, MSI/MSI-X, DMA, virtio, and display,
-while resource assignment, hotplug, IOMMU, and error recovery remain. Stages
-7–11 are plans, not implemented features.
+progress: M8 delivers PCI, the driver core, MSI/MSI-X, DMA, virtio, and
+display; M9 delivers bridge enumeration, BAR/resource assignment, ACPI INTx
+routing, and allocator stress, while hotplug, IOMMU/interrupt remapping, and
+error recovery remain. Stages 7–11 are plans, not implemented features.
 
 | Stage | Scope | Status |
 | --- | --- | --- |
@@ -1742,7 +1842,8 @@ while resource assignment, hotplug, IOMMU, and error recovery remain. Stages
 | 5 M7 | VFS, tmpfs/initramfs, block devices, persistent KFS with journal/fsck | **COMPLETE** |
 | 5 | Stage 5 overall (M7) | **COMPLETE** |
 | 6 M8 | PCI/ECAM, driver core, MSI/MSI-X, DMA, virtio, display | **COMPLETE** |
-| 6 | Stage 6 overall (M8 plus resource assignment, hotplug, IOMMU, recovery) | **IN PROGRESS** |
+| 6 M9 | Bridge enumeration, BAR/resource assignment, ACPI `_PRT` INTx, allocator stress | **COMPLETE** |
+| 6 | Stage 6 overall (M8 + M9 plus hotplug, IOMMU/remapping, recovery) | **IN PROGRESS** |
 | 7 | Networking | **PLANNED** |
 | 8 | Modules, namespaces, EEVDF, tracing | **PLANNED** |
 | 9 | Containers | **PLANNED** |
@@ -1942,7 +2043,7 @@ configurations (`m7-bios-tcg.log`, `m7-uefi-tcg.log`, `m7-bios-kvm.log`,
 hashes, KFS image hash, section layout, and procedures are in
 [`docs/evidence/stage1/m7-environment.txt`](docs/evidence/stage1/m7-environment.txt).
 
-### Stage 6: PCI and device drivers (M8 complete; stage in progress)
+### Stage 6: PCI and device drivers (M9 complete; stage in progress)
 
 Delivered in M8:
 
@@ -1955,29 +2056,40 @@ Delivered in M8:
 - Legacy and modern virtio PCI transports, virtio-blk (`vda`/`vdb`),
   virtio-net raw frames, and modern virtio-input, plus a PCI class-`0x03`
   framebuffer display driver.
-- Twelve new in-kernel tests and a release path that prefers virtio-blk `vda`
+- Twelve in-kernel tests and a release path that prefers virtio-blk `vda`
   with an `ata1` fallback.
 
-Gate evidence: `pci.enum`, `pci.ecam`, `pci.bars`, `irq.vectors`, `dma.alloc`,
-`driver.core`, `pci.msix`, `virtio.blk`, `virtio.blk_recover`,
-`virtio.input`, `virtio.net`, and `display.vga` pass in all four normal
-configurations (`m8-bios-tcg.log`, `m8-uefi-tcg.log`, `m8-bios-kvm.log`,
-`m8-uefi-kvm.log`), 108/108. The deliberate panic run is
-`m8-panic-bios-tcg.log`; the release virtio-blk image boots twice, reporting
-`kfs: persistent counter=1` then `=2` with a clean fsck both times, in
-`m8-release-boot1.log` and `m8-release-boot2.log`, and
-`m8-framebuffer.png` records the PCI/driver report on the framebuffer. The
-exact artifacts, hashes, image hash, section layout, and procedures are in
-[`docs/evidence/stage1/m8-environment.txt`](docs/evidence/stage1/m8-environment.txt).
+Delivered in M9:
+
+- Recursive type-1 bridge enumeration with parent-bridge tracking, bridge
+  bus/window decode, and a flat fallback for unreached buses.
+- Static BAR/resource assignment and relocation over fixed I/O,
+  non-prefetchable MMIO, and prefetchable MMIO pools, including 64-bit
+  prefetchable BARs, subtree rebuilds, and bridge-window tightening.
+- A root DSDT/SSDT `_PRT`/`PRTA` parser with `_CRS`/`_UID` GSI-link
+  resolution, standard PCI bridge swizzling, and I/O APIC redirection
+  programming for legacy INTx.
+- Exact-size DMA free validation and IRQ/DMA allocator stress.
+
+Gate evidence: the M9 tests `pci.bridge`, `pci.resources`, `pci.intx_route`,
+`irq.intx`, `irq.stress`, and `dma.stress` pass with the retained M0–M8
+suite in all four normal configurations (`m9-bios-tcg.log`,
+`m9-uefi-tcg.log`, `m9-bios-kvm.log`, `m9-uefi-kvm.log`), 114/114. The
+deliberate panic run is `m9-panic-bios-tcg.log`; the release virtio-blk image
+boots twice, reporting `kfs: persistent counter=1` then `=2` with a clean fsck
+both times, in `m9-release-boot1.log` and `m9-release-boot2.log`, and
+`m9-framebuffer.png` records the bridge/resource report on the framebuffer.
+The exact artifacts, hashes, image hash, section layout, and procedures are in
+[`docs/evidence/stage1/m9-environment.txt`](docs/evidence/stage1/m9-environment.txt).
 
 Still planned for Stage 6:
 
-- PCI resource assignment and BAR relocation, PCIe/ACPI hotplug, bridge
-  enumeration, and device error recovery (AER).
-- IOMMU and interrupt remapping, streaming DMA and scatter-gather, and legacy
-  INTx routing through the I/O APIC.
-- Additional drivers beyond QEMU virtio, a request queue for block I/O, a
-  virtio-gpu driver, and a real network stack (Stage 7).
+- PCIe/ACPI hotplug and device error recovery (AER); dynamic resource
+  rebalancing and per-bridge `_PRT` tables.
+- IOMMU and interrupt remapping; GSI sharing and interrupt affinity.
+- Streaming DMA and scatter-gather, additional drivers beyond QEMU virtio, a
+  request queue for block I/O, a virtio-gpu driver, and a real network stack
+  (Stage 7).
 
 ### Stage 7: networking
 
@@ -2058,50 +2170,53 @@ hardening does not break the normal boot/test matrix.
    evidence.
 5. A new milestone must update this file, the test inventory, the evidence
    README, and the artifact/environment record in the same change.
-6. M0, M1, and M2 evidence is retained byte-for-byte. M3, M4, M5, M6, M7, and
-   M8 evidence use the `m3-`, `m4-`, `m5-`, `m6-`, `m7-`, and `m8-` prefixes,
-   and future milestones must use their own prefix, so historical matrices
-   remain distinguishable. No earlier prefixed file may be overwritten.
+6. M0, M1, and M2 evidence is retained byte-for-byte. M3–M9 evidence use the
+   `m3-`, `m4-`, `m5-`, `m6-`, `m7-`, `m8-`, and `m9-` prefixes, and future
+   milestones must use their own prefix, so historical matrices remain
+   distinguishable. No earlier prefixed file may be overwritten.
 7. A milestone may complete only part of a stage. M3 completed Stage 2's
    interrupt and timekeeping portion; M4 completed its SMP and scheduler
    portion, so Stage 2 is **COMPLETE**. M5 completes Stage 3, so Stage 3 is
    **COMPLETE**. M6 completes Stage 4, so Stage 4 is **COMPLETE**. M7 completes
    Stage 5, so Stage 5 is **COMPLETE**. M8 completes the first Stage 6
-   milestone (PCI, driver core, MSI/MSI-X, DMA, virtio, display); Stage 6
-   remains **IN PROGRESS** until resource assignment, hotplug, IOMMU, and error
-   recovery are implemented and tested.
+   milestone (PCI, driver core, MSI/MSI-X, DMA, virtio, display), and M9
+   completes the second (bridge enumeration, resource assignment, ACPI INTx,
+   allocator stress); Stage 6 remains **IN PROGRESS** until hotplug,
+   IOMMU/interrupt remapping, and error recovery are implemented and tested.
 
 ## Reproduce
 
 Build the self-test kernel and ISO once:
 
 ```bash
-make -j4 BUILD_DIR=build/m8-selftest SELFTEST=1 all iso
+make -j4 BUILD_DIR=build/m9-selftest SELFTEST=1 all iso
 ```
 
 That command also builds the separate userland at
-`build/m8-selftest/user/init.elf`, `build/m8-selftest/user/m6test.elf`, and
-`build/m8-selftest/user/m7test.elf`, plus
-`build/m8-selftest/initramfs.cpio`, and installs them in the ISO as
+`build/m9-selftest/user/init.elf`, `build/m9-selftest/user/m6test.elf`, and
+`build/m9-selftest/user/m7test.elf`, plus
+`build/m9-selftest/initramfs.cpio`, and installs them in the ISO as
 `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, and
 `/boot/initramfs.cpio`; no user object is linked into the kernel.
 
 Run the four configurations directly so they share one link. The harness
 defaults to QEMU `-smp 4`; `SMP_CPUS` overrides it. Each run creates a fresh
 16 MiB raw swap image and attaches it as an ATA primary-master disk on q35, a
-fresh 16 MiB virtio-blk image, a `virtio-keyboard-pci` device, and a
-`virtio-net-pci` device on user-mode networking; it also creates a 16 MiB ATA
-primary-slave KFS image if one does not exist and reuses that image on later
-runs. The keyboard test injects `sendkey a` through the QEMU monitor:
+fresh 16 MiB virtio-blk image, a `pci-bridge` at `00:04.0`, an `e1000` at
+`01:01.0`, an `ivshmem-plain` at `01:02.0`, a `virtio-keyboard-pci` at
+`00:05.0`, and a `virtio-net-pci` at `00:06.0` on user-mode networking; it
+also creates a 16 MiB ATA primary-slave KFS image if one does not exist and
+reuses that image on later runs. The keyboard test injects `sendkey a` through
+the QEMU monitor:
 
 ```bash
-BUILD_DIR=build/m8-selftest ISO=build/m8-selftest/kernel.iso TIMEOUT=240 \
+BUILD_DIR=build/m9-selftest ISO=build/m9-selftest/kernel.iso TIMEOUT=240 \
     tools/test-qemu.sh bios tcg
-BUILD_DIR=build/m8-selftest ISO=build/m8-selftest/kernel.iso TIMEOUT=240 \
+BUILD_DIR=build/m9-selftest ISO=build/m9-selftest/kernel.iso TIMEOUT=240 \
     tools/test-qemu.sh uefi tcg
-BUILD_DIR=build/m8-selftest ISO=build/m8-selftest/kernel.iso TIMEOUT=240 \
+BUILD_DIR=build/m9-selftest ISO=build/m9-selftest/kernel.iso TIMEOUT=240 \
     tools/test-qemu.sh bios kvm
-BUILD_DIR=build/m8-selftest ISO=build/m8-selftest/kernel.iso TIMEOUT=240 \
+BUILD_DIR=build/m9-selftest ISO=build/m9-selftest/kernel.iso TIMEOUT=240 \
     tools/test-qemu.sh uefi kvm
 ```
 
@@ -2112,32 +2227,32 @@ build plus direct harness commands when the evidence must share a build ID.
 Deliberate panic:
 
 ```bash
-make -j4 BUILD_DIR=build/m8-panic PANIC_TEST=1 all iso
-BUILD_DIR=build/m8-panic TIMEOUT=240 tools/test-qemu.sh bios tcg panic
+make -j4 BUILD_DIR=build/m9-panic PANIC_TEST=1 all iso
+BUILD_DIR=build/m9-panic TIMEOUT=240 tools/test-qemu.sh bios tcg panic
 ```
 
 Release persistence (same virtio-blk image across two boots):
 
 ```bash
-make -j4 BUILD_DIR=build/m8-release SELFTEST=0 all iso
-rm -f build/m8-release/virtio-blk-bios-tcg.img \
-      build/m8-release/kfs-bios-tcg.img
-BUILD_DIR=build/m8-release TIMEOUT=120 \
+make -j4 BUILD_DIR=build/m9-release SELFTEST=0 all iso
+rm -f build/m9-release/virtio-blk-bios-tcg.img \
+      build/m9-release/kfs-bios-tcg.img
+BUILD_DIR=build/m9-release TIMEOUT=120 \
     tools/test-qemu.sh bios tcg release
-BUILD_DIR=build/m8-release TIMEOUT=120 \
+BUILD_DIR=build/m9-release TIMEOUT=120 \
     tools/test-qemu.sh bios tcg release
 ```
 
 The release run is intentionally killed after 120 seconds; status 124 is the
-expected result after the M8 idle banner. Boot 1 must print
+expected result after the M9 idle banner. Boot 1 must print
 `kfs: persistent storage device=vda` and `kfs: persistent counter=1`; boot 2
 must print `kfs: persistent counter=2` from the same
-`build/m8-release/virtio-blk-bios-tcg.img`. Both boots should report
-`kfs: fsck errors=0 fixed=0`, the four-module snapshot, the PCI/driver report,
-the VFS report, and `user: pid=1 ... exited status=0`. The release path falls
-back to `ata1` only when virtio-blk is absent. The M8 framebuffer screenshot
-procedure, including the HMP `screendump` call, is documented in
-[`docs/evidence/stage1/m8-environment.txt`](docs/evidence/stage1/m8-environment.txt).
+`build/m9-release/virtio-blk-bios-tcg.img`. Both boots should report
+`kfs: fsck errors=0 fixed=0`, the four-module snapshot, the PCI bridge/resource
+report, the VFS report, and `user: pid=1 ... exited status=0`. The release path
+falls back to `ata1` only when virtio-blk is absent. The M9 framebuffer
+screenshot procedure, including the HMP `screendump` call, is documented in
+[`docs/evidence/stage1/m9-environment.txt`](docs/evidence/stage1/m9-environment.txt).
 The M7, M6, M5, M4, M3, M2, and M1 capture procedures remain in
 [`docs/evidence/stage1/m7-environment.txt`](docs/evidence/stage1/m7-environment.txt),
 [`docs/evidence/stage1/m6-environment.txt`](docs/evidence/stage1/m6-environment.txt),

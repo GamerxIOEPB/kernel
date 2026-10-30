@@ -44,30 +44,34 @@ void *dma_alloc_coherent(size_t size, uint64_t *physical_address)
         regions[i].used = true;
         regions[i].virtual_address = virtual_address;
         regions[i].physical_address = physical;
-        regions[i].size = pages * KERNEL_PAGE_SIZE;
+        regions[i].size = size;
         *physical_address = physical;
         return virtual_address;
     }
     return NULL;
 }
 
-void dma_free_coherent(void *virtual_address, size_t size)
+bool dma_free_coherent(void *virtual_address, size_t size)
 {
-    (void)size;
+    size_t pages;
 
-    if (virtual_address == NULL) {
-        return;
+    if (virtual_address == NULL || size == 0) {
+        return false;
     }
     for (uint32_t i = 0; i < DMA_MAX_REGIONS; i++) {
         if (!regions[i].used ||
             regions[i].virtual_address != virtual_address) {
             continue;
         }
-        pmm_free_frames(regions[i].physical_address,
-                        regions[i].size / KERNEL_PAGE_SIZE);
+        if (regions[i].size != size) {
+            return false;
+        }
+        pages = (size + KERNEL_PAGE_SIZE - 1u) / KERNEL_PAGE_SIZE;
+        pmm_free_frames(regions[i].physical_address, pages);
         memset(&regions[i], 0, sizeof(regions[i]));
-        return;
+        return true;
     }
+    return false;
 }
 
 bool dma_region_info(const void *virtual_address, uint64_t *physical_address,

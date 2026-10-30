@@ -1,4 +1,4 @@
-# Testing — Stage 6, M8
+# Testing — Stage 6, M9
 
 ## Tested environment
 
@@ -15,7 +15,9 @@
 | UEFI firmware | `/usr/share/edk2/x64/OVMF.4m.fd` |
 
 The exact artifact, log, screenshot, persistent-image, toolchain, and host-asset
-hashes for M8 are in
+hashes for M9 are in
+[`evidence/stage1/m9-environment.txt`](evidence/stage1/m9-environment.txt).
+The M8 record remains at
 [`evidence/stage1/m8-environment.txt`](evidence/stage1/m8-environment.txt).
 The M7 record remains at
 [`evidence/stage1/m7-environment.txt`](evidence/stage1/m7-environment.txt).
@@ -43,8 +45,8 @@ make SELFTEST=0 iso      # release/idle kernel: build/release/
 
 The build is strict: all warnings are errors. Self-test, panic-test, and release
 builds use separate object directories and ISO paths, so switching modes cannot
-reuse a stale image. The M8 self-test suite is 108 tests (96 retained plus 12
-new PCI/driver/virtio/display tests).
+reuse a stale image. The M9 self-test suite is 114 tests (108 retained plus 6
+new bridge/resource/INTx/IRQ-stress/DMA-stress tests).
 
 `make iso` builds the separate userland first. `user/Makefile` produces
 `build/<kind>/user/init.elf`, `build/<kind>/user/m6test.elf`, and
@@ -75,8 +77,8 @@ The symbol table is produced by two links. `tools/gen-symbols.py` reads the
 first-pass `nm` output and generates assembly for the reserved `.ksymtab`
 region. If the table exceeds 128 KiB, the build fails rather than silently
 truncating symbols. `debug.symbols` checks lookup and formatting at runtime. The
-recorded M8 self-test/panic links carry 1,321 runtime symbols (2,647 total `nm`
-symbols) and the release link carries 1,163 runtime symbols (2,331 total).
+recorded M9 self-test/panic links carry 1,365 runtime symbols (2,735 total `nm`
+symbols) and the release link carries 1,195 runtime symbols (2,395 total).
 
 ## Running QEMU
 
@@ -105,14 +107,19 @@ The harness boots with:
 -drive id=kfs,if=none,format=raw,file=<kfs image>
 -device ide-hd,drive=kfs,bus=ide.0,unit=1
 -drive id=vblk,if=none,format=raw,file=<virtio-blk image>
--device virtio-blk-pci,drive=vblk
--device virtio-keyboard-pci
+-device virtio-blk-pci,drive=vblk,addr=3.0
+-device pci-bridge,chassis_nr=1,id=br0,addr=4.0
+-device virtio-keyboard-pci,addr=5.0
 -netdev user,id=net0
--device virtio-net-pci,netdev=net0,mac=52:54:00:12:34:56
+-device virtio-net-pci,netdev=net0,mac=52:54:00:12:34:56,addr=6.0
+-netdev user,id=net1
+-device e1000,bus=br0,addr=1.0,netdev=net1
+-object memory-backend-ram,size=1M,id=ivsh0
+-device ivshmem-plain,memdev=ivsh0,bus=br0,addr=2.0
 -cdrom <iso> -boot order=d
 ```
 
-The M8 harness defaults to four CPUs; `SMP_CPUS` overrides the count. TCG uses
+The M9 harness defaults to four CPUs; `SMP_CPUS` overrides the count. TCG uses
 `-accel tcg,thread=single -cpu max`. KVM uses `-accel kvm -cpu host` and is
 skipped with exit 77 if `/dev/kvm` is not readable and writable. Each run
 creates a fresh 16 MiB raw swap image under `build/<kind>/logs/` (or the
@@ -125,6 +132,14 @@ The 16 MiB virtio-blk image defaults to
 so the block test always starts from a blank device, while release runs keep it
 across boots. `SWAP_IMAGE`, `SWAP_SIZE`, `KFS_IMAGE`, `KFS_SIZE`,
 `VIRTIO_BLK_IMAGE`, and `VIRTIO_BLK_SIZE` override those paths and sizes.
+
+The M9 topology places a QEMU `pci-bridge` at `00:04.0`. The e1000 at
+`01:01.0` provides a real MMIO BAR, an I/O BAR, and a legacy INTx pin behind
+the bridge; its QEMU user-mode network is `net1`. The `ivshmem-plain` at
+`01:02.0` provides a 64-bit prefetchable MMIO BAR backed by a 1 MiB RAM
+object. These devices exist for `pci.bridge`, `pci.resources`,
+`pci.intx_route`, and `irq.intx`; they are not bound to a network or shared
+memory driver.
 
 The virtio-input test waits for a physical key press and prints
 `m8: input waiting`. For normal and panic runs, the harness watches the serial
@@ -139,8 +154,8 @@ pflash drive, so NVRAM state never leaks between runs.
 Each run is killed after 180 seconds by default (`TIMEOUT` overrides this).
 Serial output is captured under
 `build/<kind>/logs/<firmware>-<accel>[-panic|-release].log`. Release mode
-expects exit 124 after the M8 idle banner and requires the
-`kfs: persistent counter=`, `pci: devices=`, `driver: registered=`,
+expects exit 124 after the M9 idle banner and requires the
+`kfs: persistent counter=`, `pci: devices=`, `pci: bridge`, `driver: registered=`,
 `display: devices=`, and `kfs: persistent storage device=vda` markers.
 
 ### One frozen build for the matrix
@@ -258,11 +273,18 @@ Expected self-test tail:
 [TEST] virtio.input ... PASS
 [TEST] virtio.net ... PASS
 [TEST] display.vga ... PASS
-[TEST] summary: 108 passed, 0 failed
+[INFO] selftest: starting M9 PCI bridge/resource/INTx tests
+[TEST] pci.bridge ... PASS
+[TEST] pci.resources ... PASS
+[TEST] pci.intx_route ... PASS
+[TEST] irq.intx ... PASS
+[TEST] irq.stress ... PASS
+[TEST] dma.stress ... PASS
+[TEST] summary: 114 passed, 0 failed
 [TEST] exit: PASS
 ```
 
-The M8 tests run after the M7 tests and the scheduler are active. Their log
+The M9 tests run after the M8 tests and the scheduler are active. Their log
 includes the four-module snapshot, the ring-3 init lines,
 `m5: init exited status=0; syscalls ...`, the `m6test` ring-3 lines,
 `user: pid=2 ... exited status=0`, the `m7test` ring-3 lines,
@@ -273,7 +295,8 @@ The M7 section also prints `m7: block devices=4 ata1_sectors=32768` and
 free_inodes=255`. The M8 section prints the PCI/BAR/DMA/driver/display
 diagnostics, the `virtio-blk`/`virtio-input`/`virtio-net` probe lines, and
 `m8: virtio-blk`, `m8: virtio-input`, `m8: virtio-net`, and `m8: display`
-results.
+results. The M9 section prints the bridge, resource-window, INTx route,
+delivered-vector, IRQ-stress, and DMA-stress lines listed above.
 
 The normal logs also contain expected negative-path warnings: PMM rejection of
 zero, free+1, and max+1 frame requests; heap rejection of zero size, invalid
@@ -298,8 +321,8 @@ pointer `-EFAULT`. These are test inputs, not regressions.
 
 `tools/make-iso.sh` creates the directory tree, runs `xorriso` with both El
 Torito boot images, then runs `limine bios-install` on the resulting image. The
-image has a protective MBR and a GPT. The recorded M8 self-test ISO is
-15,525,888 bytes, contains two El Torito boot images (BIOS and UEFI), and
+image has a protective MBR and a GPT. The recorded M9 self-test ISO is
+15,659,008 bytes, contains two El Torito boot images (BIOS and UEFI), and
 includes the separate `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`,
 and `/boot/initramfs.cpio` modules alongside the kernel.
 
@@ -445,6 +468,17 @@ host has no way to fake those responses without changing the boot image.
 | 95 | `syscall.m7_table` | `UAPI_SYSCALL_MAX == UAPI_SYS_UMOUNT`; 28 calls are valid; the frozen M6 prefix is shorter; all 14 new names match; 0/max+1 return `-ENOSYS` |
 | 96 | `user.m7_program` | The separate `m7test.elf` runs in ring 3 as pid 5, exercises the M7 file/directory/mount/mmap calls, exits 0, and advances the user/syscall statistics |
 
+## M9 test cases
+
+| # | Name | Main assertions |
+| ---: | --- | --- |
+| 109 | `pci.bridge` | A bridge exists at `00:04.0`; `pci_bridge_count() >= 1` and `pci_bus_count() >= 2`; the e1000 is at `01:01.0` and the ivshmem at `01:02.0`; both report the same parent bridge; ECAM and legacy config reads agree behind the bridge; the e1000 MMIO/I/O BARs lie inside the bridge memory/I/O windows and the ivshmem 64-bit prefetchable BAR lies inside the prefetchable window |
+| 110 | `pci.resources` | With both bridge windows and every child BAR cleared, `pci_assign_resources()` rebuilds them; the non-prefetchable window starts at `0xc0000000`, the I/O window at `0x1000`, and the prefetchable window at `0xc8000000`; every BAR is naturally aligned, non-overlapping, inside its window, and reads back from config space; the e1000 MMIO BAR maps and reads a non-`0xFFFFFFFF` control register; `pci_program_bridge_windows()` keeps all three windows covering their children |
+| 111 | `pci.intx_route` | The e1000 pin-B swizzle through the bridge resolves to root slot 4 pin B; the root `_PRT` lookup yields GSI 21, level-triggered, active-high; `pci_legacy_route()` agrees with the direct `acpi_pci_route_lookup()` result; at least 32 routing entries are parsed |
+| 112 | `irq.intx` | Vector 83 allocates and registers; `irq_route_gsi(21, ...)` programs the I/O APIC redirection entry with the level/active-high bits and the BSP destination; the route reports the vector; the e1000 interrupt is unmasked and two real interrupts arrive; the mask is restored, the GSI unrouted, and the vector freed |
+| 113 | `irq.stress` | Driver vectors `0x50`–`0x52` remain allocated; four rounds exhaust the free `0x50`–`0xDF` space, verify the full bitmap and allocation failure, free every vector, and restore the baseline; duplicate registration is rejected, and unregister/free reject a second call |
+| 114 | `dma.stress` | 24 concurrent 4–96 KiB allocations are page-aligned, physically non-overlapping, pattern-preserving, and counted exactly; a wrong-size free fails without changing the region count; all regions release to the baseline; a 512 KiB allocation succeeds and releases; zero-size, NULL-physical, NULL-free, and stale-free calls fail |
+
 ## M8 test cases
 
 | # | Name | Main assertions |
@@ -461,6 +495,34 @@ host has no way to fake those responses without changing the boot image.
 | 106 | `virtio.input` | The modern virtio keyboard reports key-A support; a QEMU-injected `a` key produces `EV_KEY`/code 30/value 1; the interrupt count advances |
 | 107 | `virtio.net` | virtio-net has a MAC; an ARP request for 10.0.2.2 is sent; a 42+ byte ARP reply arrives with EtherType `0x0806`, opcode 2, and sender 10.0.2.2; the interrupt count advances |
 | 108 | `display.vga` | A display device exists and is bound to the `framebuffer` driver; its physical address, width, height, pitch, and bpp match the Limine framebuffer |
+
+## M9 gate verification
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Recursive bridge enumeration | **PASS** | `pci.bridge`; bridge `00:04.0`, e1000 `01:01.0`, ivshmem `01:02.0`, `bus_count=2`, `bridge_count=1` in all four logs |
+| BAR/resource assignment and relocation | **PASS** | `pci.resources`; cleared child BARs and bridge windows are rebuilt, aligned, non-overlapping, inside their windows, and read back from config space |
+| Bridge window programming | **PASS** | `pci.resources`; non-prefetchable `[0xc0000000-0xc00fffff]`, I/O `[0x1000-0x1fff]`, prefetchable `[0xc8000000-0xc80fffff]`; `pci_program_bridge_windows()` tightens windows to descendant BARs |
+| 64-bit prefetchable allocation | **PASS** | `pci.resources`; ivshmem 64-bit BAR is allocated above `0xc8000000`, naturally aligned, read back through both BAR dwords, and kept inside the prefetchable window |
+| ACPI `_PRT` parsing | **PASS** | `pci.intx_route`; 128 root `_PRT` entries, bridge slot-4 pin-B lookup, GSIF `_CRS`/`_UID` resolution to GSI 21, level/active-high |
+| Legacy INTx through the I/O APIC | **PASS** | `irq.intx`; vector 83, I/O APIC redirection for GSI 21, two real e1000 interrupts, clean unroute/free |
+| IRQ allocator stress | **PASS** | `irq.stress`; four full exhaust/free rounds, baseline preservation, duplicate-registration and double-free rejection |
+| DMA allocator stress | **PASS** | `dma.stress`; 24 concurrent regions, exact-size accounting, wrong-size free rejection, 512 KiB allocation, full release |
+| Full matrix | **PASS** | 114/114 on BIOS/UEFI64 with TCG/KVM from one frozen self-test build |
+| Deliberate panic after all tests | **PASS** | [`m9-panic-bios-tcg.log`](evidence/stage1/m9-panic-bios-tcg.log); all 114 pass, real `#PF`, resolved trace, exit 35 |
+| Persistent release boot | **PASS** | [`m9-release-boot1.log`](evidence/stage1/m9-release-boot1.log) and [`m9-release-boot2.log`](evidence/stage1/m9-release-boot2.log); same virtio-blk image reports `persistent counter=1` then `=2`, fsck clean |
+| Framebuffer output | **PASS** | [`m9-framebuffer.png`](evidence/stage1/m9-framebuffer.png); 1280×800 release capture with the M9 banner, bridge windows, and prefetchable range |
+
+All four positive M9 logs report `-smp 4`, `smp: detected=4 online=4`,
+`sched: scheduler active on 4 CPUs`, `module: copied=4`,
+`syscall: ABI=1..28 count=28`, `block: devices=4`, `swap: device=ata slots=4095`,
+`m8: pci devices=12 ecam=1`, `m9: bridge ... bus_count=2 bridge_count=1`,
+`m9: resources ...`, `m9: intx ... gsi=21`, `driver: registered=4 bound=4`,
+`display: devices=1`, the three `init:` lines, `user: pid=1 ... exited
+status=0`, the `m6test`/`m7test` lines, and 114 passing tests. The M9 tests run
+after the M8 tests. The e1000 is behind the QEMU bridge; the test allocates a
+vector, programs the I/O APIC, and observes real INTx delivery before restoring
+the route.
 
 ## M8 gate verification
 
@@ -671,7 +733,49 @@ Limine pointer or a use-after-free remained.
 
 The M1 evidence is historical and is not rewritten by the M2 or M3 runs.
 
-## M8 panic procedure
+## M9 panic procedure
+
+The panic build runs all 114 tests and, only if they pass, arms the deliberate
+unmapped read at `0xffffffffc0000000`.
+
+```bash
+make -j4 BUILD_DIR=build/m9-panic PANIC_TEST=1 all iso
+BUILD_DIR=build/m9-panic TIMEOUT=240 tools/test-qemu.sh bios tcg panic
+```
+
+The recorded panic build is `m9-dev (2026-10-30T09:46:43Z)`. The harness accepts
+it only with QEMU exit 35 and the markers listed under
+[Result contract](#result-contract). Selected output:
+
+```text
+[TEST] dma.stress ... PASS
+[TEST] panic.injection ... ARMED (deliberate page fault)
+
+*** KERNEL PANIC ***
+build: m9-dev (2026-10-30T09:46:43Z)
+reason: unhandled CPU exception
+[EXC] fatal vector=14 (page fault) error=0x0 rip=0xffffffff8002ccd0
+state: cs=0x8 rflags=0x10046 rsp=0xffffffff80944f90 ss=0x10
+fault: cr2=0xffffffffc0000000 cr3=0x7f000 cr0=0x80010011 cr4=0x3000a0 efer=0xd01
+page-fault flags: present=0 write=0 user=0 reserved=0 instruction=0 pk=0 shadow_stack=0 sgx=0
+[TRACE] exception stack
+[TRACE] #0 0xffffffff8002ccd0 panic_fault_leaf+0x0
+[TRACE] #1 0xffffffff8002e96e m1_panic_injection+0x1e
+[TRACE] #2 0xffffffff80044076 kernel_selftests_run+0x946
+[TRACE] #3 0xffffffff80016fde kmain+0x2be
+[TRACE] #4 0xffffffff80044113 _start.hang+0x0
+*** SYSTEM HALTED ***
+```
+
+The panic occurs with all four CPUs online, the scheduler started, the VFS/KFS
+layers exercised, and the PCI/bridge/resource/INTx tests complete. Evidence:
+[`m9-panic-bios-tcg.log`](evidence/stage1/m9-panic-bios-tcg.log), SHA-256
+`09a63c69a9ef5b077d311d893ead026b521aaf98c0150f6acfd8b37c389a1188`.
+
+The earlier M8 panic run (`m8-panic-bios-tcg.log`, build `06:27:00Z`, 108
+tests) remains byte-for-byte unchanged as historical evidence.
+
+## M8 panic procedure (retained)
 
 The panic build runs all 108 tests and, only if they pass, arms the deliberate
 unmapped read at `0xffffffffc0000000`.
@@ -762,7 +866,49 @@ tracing is not implemented. Evidence:
 The earlier M6 panic run (`m6-panic-bios-tcg.log`, build `10:44:11Z`, 82
 tests) remains byte-for-byte unchanged as historical evidence.
 
-## M8 release and persistence verification
+## M9 release and persistence verification
+
+`make SELFTEST=0 iso` builds a kernel with no test objects linked. The M9
+release build is `m9-dev (2026-10-30T09:46:52Z)`; it initializes PCI through
+`driver_init()`, prints the bridge/resource report, mounts KFS on virtio-blk
+`vda`, and reaches the M9 idle banner.
+
+```bash
+make -j4 BUILD_DIR=build/m9-release SELFTEST=0 all iso
+rm -f build/m9-release/virtio-blk-bios-tcg.img \
+      build/m9-release/kfs-bios-tcg.img
+BUILD_DIR=build/m9-release TIMEOUT=120 \
+    tools/test-qemu.sh bios tcg release
+BUILD_DIR=build/m9-release TIMEOUT=120 \
+    tools/test-qemu.sh bios tcg release
+```
+
+The release run is intentionally killed after 120 seconds; status 124 is the
+expected result after the M9 idle banner. Boot 1 must print:
+
+```text
+[INFO] pci: devices=12 ecam=1 drivers=4 buses=2 bridges=1
+[INFO] pci: resources mmio=[0xc0000000-0xcfffffff] io=[0x1000-0xefff] buses=2 bridges=1
+[INFO] pci: bridge [4] 00:04.0 secondary=1 subordinate=1 io=[0xc000-0xcfff] mem=[0xfe800000-0xfe8fffff] pref=[0xfe000000-0xfe0fffff]
+[INFO] kfs: persistent storage device=vda
+[INFO] kfs: fsck errors=0 fixed=0 free_blocks=4051 free_inodes=255
+[INFO] kfs: persistent counter=1
+[INFO] kernel: M9 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers active; SMP scheduler active on 4 CPUs, idling
+```
+
+Boot 2 reuses `build/m9-release/virtio-blk-bios-tcg.img` and reports
+`free_blocks=4050 free_inodes=254`, `persistent counter=2`, and the same idle
+banner. Both boots report a clean fsck. The firmware bridge windows at
+`0xfe800000`/`0xfe000000` already cover both children, so they are preserved;
+the self-test path rebuilds windows from the root pools. Evidence:
+[`m9-release-boot1.log`](evidence/stage1/m9-release-boot1.log), SHA-256
+`fd71b96f79c5a861957a83b9448509dbac5646c326e2f33a24c5020a698ead91`, and
+[`m9-release-boot2.log`](evidence/stage1/m9-release-boot2.log), SHA-256
+`9ed64dab715e42466e484bd18e4246800d8a21731fd912487cd7dd6dafcc22df`.
+The persisted image is 16,777,216 bytes with SHA-256
+`90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff`.
+
+## M8 release and persistence verification (retained)
 
 `make SELFTEST=0 iso` builds a kernel with no test objects linked. The M8
 release path initializes PCI, DMA, the block layer, the four drivers, and the
@@ -880,7 +1026,60 @@ recorded image `build/release/kfs-bios-tcg.img` was not modified.
 The earlier M6 release/idle run (`m6-release-idle.log`, build `10:44:26Z`,
 two-module snapshot) remains byte-for-byte unchanged as historical evidence.
 
-## M8 framebuffer screenshot
+## M9 framebuffer screenshot
+
+`m9-framebuffer.png` is a 1280×800 PNG captured from the M9 release build with
+QEMU's HMP `screendump` command. It shows the M9 banner, the `pci: bridge [4]`
+line with the preserved I/O/memory/prefetchable windows, the driver report, the
+ring-3 `init:` lines, and the M9 idle banner. The serial capture is
+`m9-framebuffer-serial.log`.
+
+The full command is recorded in
+[`evidence/stage1/m9-environment.txt`](evidence/stage1/m9-environment.txt);
+the essential sequence is:
+
+```bash
+rm -f /tmp/opencode/m9shot.sock /tmp/opencode/m9shot.ppm \
+      /tmp/opencode/m9shot-serial.log /tmp/opencode/m9shot-swap.img \
+      /tmp/opencode/m9shot-kfs.img /tmp/opencode/m9shot-vblk.img
+truncate -s 16M /tmp/opencode/m9shot-swap.img
+truncate -s 16M /tmp/opencode/m9shot-kfs.img
+truncate -s 16M /tmp/opencode/m9shot-vblk.img
+qemu-system-x86_64 -accel tcg,thread=single -cpu max -M q35 -m 512M \
+    -smp 4 -display none \
+    -monitor unix:/tmp/opencode/m9shot.sock,server=on,wait=off \
+    -serial file:/tmp/opencode/m9shot-serial.log -no-reboot \
+    -device isa-debug-exit,iobase=0x501,iosize=4 \
+    -device piix3-ide,id=ide \
+    -drive id=swap,if=none,format=raw,file=/tmp/opencode/m9shot-swap.img \
+    -device ide-hd,drive=swap,bus=ide.0,unit=0 \
+    -drive id=kfs,if=none,format=raw,file=/tmp/opencode/m9shot-kfs.img \
+    -device ide-hd,drive=kfs,bus=ide.0,unit=1 \
+    -drive id=vblk,if=none,format=raw,file=/tmp/opencode/m9shot-vblk.img \
+    -device virtio-blk-pci,drive=vblk,addr=3.0 \
+    -device pci-bridge,chassis_nr=1,id=br0,addr=4.0 \
+    -device virtio-keyboard-pci,addr=5.0 \
+    -netdev user,id=net0 \
+    -device virtio-net-pci,netdev=net0,mac=52:54:00:12:34:56,addr=6.0 \
+    -netdev user,id=net1 \
+    -device e1000,bus=br0,addr=1.0,netdev=net1 \
+    -object memory-backend-ram,size=1M,id=ivsh0 \
+    -device ivshmem-plain,memdev=ivsh0,bus=br0,addr=2.0 \
+    -cdrom build/m9-release/kernel.iso -boot order=d &
+# wait for "M9 boot complete", then:
+(echo 'screendump /tmp/opencode/m9shot.ppm'; sleep 3; echo 'quit') | \
+    timeout 15 socat - UNIX-CONNECT:/tmp/opencode/m9shot.sock
+ffmpeg -y -loglevel error -i /tmp/opencode/m9shot.ppm \
+    /tmp/opencode/m9shot.png
+```
+
+SHA-256: `b8508eb55036183d74e7097e9802c3bb35ca64e55f681ae29b279485096acef2`
+(PNG) and
+`f0aa01a6c8d2dd20c7c365dd5b359197879d1a4613a7890e6f22c9bcf61a7631`
+(serial). The in-kernel `fb.pixels` and `fb.console` tests satisfy the
+framebuffer gate independently in all four configurations.
+
+## M8 framebuffer screenshot (retained)
 
 The framebuffer gate is the in-kernel `fb.pixels`, `fb.console`, and
 `display.vga` tests. A screenshot is supplementary visual evidence captured
@@ -1020,7 +1219,7 @@ grep -R "TEMPORARY FAULT INJECTION\|KTEST_ASSERT(0)" kernel || true
 ```
 
 The current tree contains the intentional `m1_panic_injection()` path, but it is
-compiled only under `CONFIG_PANIC_TEST` and is reached only after all 108 tests
+compiled only under `CONFIG_PANIC_TEST` and is reached only after all 114 tests
 pass. It is the panic-mode test, not a hidden self-test failure.
 
 ### M1 panic mode
@@ -1029,7 +1228,65 @@ The M1 panic evidence remains in
 [`m1-panic-bios-tcg.log`](evidence/stage1/m1-panic-bios-tcg.log). That run was
 captured from the M1 build and is not replaced by the M8 panic log.
 
-## Recorded M8 matrix
+## Recorded M9 matrix
+
+Self-test build: `m9-dev (2026-10-30T09:46:35Z)`. Every boot used `-smp 4`, the
+harness ATA swap disk, the 16 MiB ATA primary-slave KFS image, a fresh 16 MiB
+virtio-blk image, the `pci-bridge`/e1000/ivshmem topology, a
+`virtio-keyboard-pci` device, and a `virtio-net-pci` device on QEMU user-mode
+networking. The harness injected `sendkey a` after `m8: input waiting`.
+
+| Firmware | Acceleration | Result | Log | SHA-256 |
+| --- | --- | --- | --- | --- |
+| BIOS | TCG | PASS, 114/114 | [`m9-bios-tcg.log`](evidence/stage1/m9-bios-tcg.log) | `1215f54c6313544570f02f231494d26e5408cd45b1999b3dffd9c64ef1491349` |
+| UEFI64 | TCG | PASS, 114/114 | [`m9-uefi-tcg.log`](evidence/stage1/m9-uefi-tcg.log) | `820b4d8fb1866935d6f4780a0ed2f1a220d45068951e2b59c853dad896a3a586` |
+| BIOS | KVM | PASS, 114/114 | [`m9-bios-kvm.log`](evidence/stage1/m9-bios-kvm.log) | `d3656a245661c742952c9c89b95ed221f8a225257a546a7f7c7ce14ad1f192c5` |
+| UEFI64 | KVM | PASS, 114/114 | [`m9-uefi-kvm.log`](evidence/stage1/m9-uefi-kvm.log) | `f1a6741b62c9cd131a03db25a9ee8a0ed14a7b01b57fc1c0268d86e349c44658` |
+
+Supplementary runs:
+
+| Kind | Build | Result | Log/image | SHA-256 |
+| --- | --- | --- | --- | --- |
+| Deliberate `#PF` panic | `09:46:43Z` | all 114 pass, QEMU exit 35, panic PASS | [`m9-panic-bios-tcg.log`](evidence/stage1/m9-panic-bios-tcg.log) | `09a63c69a9ef5b077d311d893ead026b521aaf98c0150f6acfd8b37c389a1188` |
+| Release persistence boot 1 | `09:46:52Z` | timeout 124 expected, formats `vda`, `persistent counter=1`, fsck clean | [`m9-release-boot1.log`](evidence/stage1/m9-release-boot1.log) | `fd71b96f79c5a861957a83b9448509dbac5646c326e2f33a24c5020a698ead91` |
+| Release persistence boot 2 | `09:46:52Z` | same virtio-blk image, timeout 124 expected, `persistent counter=2`, fsck clean | [`m9-release-boot2.log`](evidence/stage1/m9-release-boot2.log) | `9ed64dab715e42466e484bd18e4246800d8a21731fd912487cd7dd6dafcc22df` |
+| Framebuffer screenshot | release ISO | 1280×800 PNG, M9 banner, bridge windows, prefetchable range | [`m9-framebuffer.png`](evidence/stage1/m9-framebuffer.png) | `b8508eb55036183d74e7097e9802c3bb35ca64e55f681ae29b279485096acef2` |
+| Framebuffer serial | release ISO | M9 banner, bridge windows, `persistent counter=1` | [`m9-framebuffer-serial.log`](evidence/stage1/m9-framebuffer-serial.log) | `f0aa01a6c8d2dd20c7c365dd5b359197879d1a4613a7890e6f22c9bcf61a7631` |
+
+Artifacts:
+
+```text
+self-test  ELF 11,229,080 bytes  86d7705575c8173176d79fa7c1f5c6313202a81bc4a5bbd4d5ff5a18bbb32f34
+           ISO 15,659,008 bytes  c9ae8c8ef3c2c441df4f1893257e7e0dfe9892cf0117ab13379d7a56b32d2247
+init       ELF     20,016 bytes  6cef8360a462c3e4f15c9a6cf4f6a7b48d19d7ae0a3dd28894d33c91691ea027
+m6test     ELF     40,216 bytes  6de4a4dd0148349340aae6628fb6e14579025325d8bcfe6c3f05b107f372ad0b
+m7test     ELF     40,080 bytes  c7341ac3502162df2b7b66c538397cf4ab8d725ea7fff245c935a09d2203bd2d
+initramfs  cpio     1,024 bytes  d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6
+panic      ELF 11,229,216 bytes  71415090d462803c2d3b00b179e41fb55cae743cde73ff49504e5e6d1d8a5522
+           ISO 15,661,056 bytes  052cda5962d0a592b6958f7d540a347273516569d3cf461f07c986b4d4a43ab6
+release    ELF 10,740,960 bytes  0aa0cc71cb2f899b0e9a1eddaf462ac91efaff08a20d3efbba4b60b3ec04ce82
+           ISO 15,171,584 bytes  d54153f977d3c0b60c2b153dd16f22d4b78efd25dcf36b0ed68449ae15793478
+virtio-blk image   16,777,216 bytes  90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff
+```
+
+The persisted image is `build/m9-release/virtio-blk-bios-tcg.img` after boot 2.
+Boot 1 formats it and reports `free_blocks=4051 free_inodes=255`; boot 2 reports
+`free_blocks=4050 free_inodes=254` and `persistent counter=2`. Both runs are
+killed by the expected 120-second timeout (exit 124) after the M9 idle banner.
+
+UEFI serial logs contain ANSI positioning escapes from Limine/OVMF before the
+kernel banner. They do not affect the marker checks. To read them comfortably:
+
+```bash
+sed 's/\x1b\[[0-9;]*[A-Za-z]//g' docs/evidence/stage1/m9-uefi-tcg.log
+```
+
+All four M9 normal runs passed on their first attempts; M9 did not reproduce the
+OVMF/QEMU/Limine UEFI/KVM pre-kernel stall seen in earlier milestones. The M8,
+M7, M6, M5, M4, M3, M2, M1, and M0 matrices below are retained unchanged as
+historical evidence.
+
+## Recorded M8 matrix (retained)
 
 Self-test build: `m8-dev (2026-10-29T06:21:38Z)`. Every boot used `-smp 4`, the
 harness ATA swap disk, the 16 MiB ATA primary-slave KFS image, a fresh 16 MiB
@@ -1380,10 +1637,10 @@ remains documented in the M1 evidence; it is not a current M2 result.
   pinned.
 - KVM results depend on the host CPU features and kernel; TCG `-cpu max`
   provides a software model independent of the host.
-- M8 has only been exercised under QEMU, not physical hardware. The recorded
+- M9 has only been exercised under QEMU, not physical hardware. The recorded
   matrix uses four emulated CPUs; the static limit is eight.
-- The recorded M8 evidence was captured from the source tree before the M8
-  commit. M0–M7 evidence files were not modified. The frozen self-test logs
+- The recorded M9 evidence was captured from the source tree before the M9
+  commit. M0–M8 evidence files were not modified. The frozen self-test logs
   record `/boot/init.elf` at 20,016 bytes, `/boot/m6test.elf` at 40,216 bytes,
   `/boot/m7test.elf` at 40,080 bytes, `/boot/initramfs.cpio` at 1,024 bytes,
   and their SHA-256 values; a change to any of those artifacts requires
@@ -1391,19 +1648,22 @@ remains documented in the M1 evidence; it is not a current M2 result.
 - The allocator is tested with 512 MiB of guest RAM. The 4 GiB bitmap covers the
   full managed window regardless of installed memory, and the logs note physical
   memory above 4 GiB when present.
-- Each normal M8 run attaches a fresh 16 MiB raw swap image and a fresh 16 MiB
+- Each normal M9 run attaches a fresh 16 MiB raw swap image and a fresh 16 MiB
   virtio-blk image. The 16 MiB KFS image is created if missing and reused on
   later runs; do not reuse an image between concurrent runs. The release
   persistence check deliberately reuses the same virtio-blk image across two
   boots.
 - UEFI/KVM runs can occasionally stall inside Limine before kernel entry, as
-  recorded for M1, M3, M4, M5, M6, and M7. The M8 matrix did not reproduce that
+  recorded for M1, M3, M4, M5, M6, and M7. The M9 matrix did not reproduce that
   stall; if it occurs, retry before treating it as a kernel failure.
-- The M8 virtio tests depend on QEMU's device model: `virtio-blk-pci`,
-  `virtio-keyboard-pci`, and `virtio-net-pci` on user-mode networking. The
-  keyboard test also requires `socat` and the HMP monitor socket for
-  `sendkey a`; the network test expects the QEMU user-network gateway
-  `10.0.2.2` to answer ARP.
+- The M9 bridge/resource/INTx tests depend on QEMU's device model and topology:
+  a `pci-bridge` at `00:04.0`, an `e1000` at `01:01.0`, and an
+  `ivshmem-plain` at `01:02.0` with a 1 MiB memory backend. The q35 DSDT must
+  expose the 128-entry `PRTA` table and the `GSIA`–`GSIH` link devices. The
+  M8 virtio tests still depend on `virtio-blk-pci`, `virtio-keyboard-pci`, and
+  `virtio-net-pci`; the keyboard test requires `socat` and the HMP monitor
+  socket for `sendkey a`, and the network test expects the QEMU user-network
+  gateway `10.0.2.2` to answer ARP.
 
 ## Troubleshooting
 
@@ -1423,7 +1683,7 @@ remains documented in the M1 evidence; it is not a current M2 result.
 | `heap.exhaustion` reports no failure | The heap must be fixed-size 8 MiB; check that the test actually consumes it with 64 KiB allocations |
 | `slab.grow` uses fewer than three slabs | Check the object/alignment calculation and the one-page slab size |
 | `acpi.rsdp` or `acpi.tables` fails | Check the RSDP signature/checksums, that tables are below 4 GiB, and that FADT/MADT/HPET headers and lengths are valid |
-| `apic.ioapic` fails | M3–M7 require exactly one I/O APIC; verify the MADT count and that every redirection reads back masked |
+| `apic.ioapic` fails | M3–M9 require exactly one I/O APIC; verify the MADT count and that every redirection reads back masked before M9 routes GSI 21 |
 | `acpi.madt` fails | Check the LAPIC/IO APIC addresses, ISO mapping for ISA IRQ0, and NMI source records |
 | `apic.local` fails | Check that firmware did not leave x2APIC enabled, that `IA32_APIC_BASE` is valid, and that the MMIO window maps the LAPIC page |
 | `apic.hpet` fails | Check the HPET address alignment, revision, timer count, counter width, and period |
@@ -1456,6 +1716,12 @@ remains documented in the M1 evidence; it is not a current M2 result.
 | `pci.enum` fails | Confirm QEMU attached `virtio-blk-pci`, `virtio-net-pci`, `virtio-keyboard-pci`, and a display device; check `pci_init()` and the `1af4:1001`/`1af4:1000`/`1af4:1052` IDs |
 | `pci.ecam` fails | Check the ACPI MCFG table, that the ECAM base is below 4 GiB and mapped, and that `pci_config_read32_legacy()` still works through CF8/CFC |
 | `pci.bars` fails | Inspect BAR sizing: the virtio-blk I/O BAR should be 128 bytes and its 64-bit MMIO BAR 16 KiB; verify the display BAR contains the Limine framebuffer |
+| `pci.bridge` fails | Confirm the QEMU topology has `pci-bridge` at `00:04.0`, `e1000` at `01:01.0`, and `ivshmem-plain` at `01:02.0`; check `pci_scan_bus()` recursion, `secondary_bus`/`subordinate_bus`, and that `parent_bridge` is recorded |
+| `pci.resources` fails | Check the fixed root pools, bridge window alignment (`0x1000` I/O, `0x100000` memory), BAR natural alignment, config-space readback, and that `pci_pool_alloc()` skips preserved root-bus BAR ranges |
+| `pci.intx_route` fails | Confirm the q35 `PRTA` table parsed 128 entries, the e1000 pin is B, the bridge slot is 4, and the swizzle reaches root pin B; check `GSIF` `_CRS`/`_UID` resolution to GSI 21 |
+| `irq.intx` fails | Verify vector allocation, `irq_register()`, `irq_route_gsi()` polarity/trigger bits, the e1000 IMS/ICS registers, and that interrupts are enabled while waiting for delivery |
+| `irq.stress` fails | Check the `0x50`–`0xDF` bitmap, baseline preservation for driver vectors, duplicate-registration rejection, and that every allocated vector is freed before the next round |
+| `dma.stress` fails | Check exact-size accounting in `dma_free_coherent()`, 32-region capacity, page alignment, non-overlap, zero/NULL rejection, and that the driver baseline is restored |
 | `irq.vectors` fails | Check the `0x50`–`0xDF` allocator bitmap, double-free rejection, and that vector 0 is reserved |
 | `dma.alloc` fails | Check `pmm_alloc_frames()` contiguity, HHDM translation, zero fill, and the 32-region table; the limit is 1 MiB per allocation |
 | `driver.core` or `virtio.blk_recover` fails | Inspect `pci_bind_all()`, the driver match table, `block_register`/`block_unregister`, and that unbind tears down the virtqueue before rebind |
@@ -1469,7 +1735,7 @@ remains documented in the M1 evidence; it is not a current M2 result.
 | UEFI run does not reach the kernel | Check the OVMF path and that the ISO has `/EFI/BOOT/BOOTX64.EFI`; retry a Limine pre-kernel stall |
 | BIOS run does not reach the kernel | Verify `limine bios-install` ran and `/boot/limine/limine-bios.sys` exists |
 | KVM run exits 77 | `/dev/kvm` is not accessible; use TCG |
-| QEMU times out in a self-test run | Inspect the log; the 108 tests should finish well inside 240 seconds; `virtio.input` waits up to 5 seconds for the injected key |
+| QEMU times out in a self-test run | Inspect the log; the 114 tests should finish well inside 240 seconds; `virtio.input` waits up to 5 seconds for the injected key, and `irq.intx` waits up to 100 timer ticks for the e1000 interrupt |
 | Panic mode does not exit 35 | Build with `PANIC_TEST=1`; a normal self-test build exits 35 only on failure |
 | No serial output | Confirm `-serial stdio` (or the screenshot command's serial file) and that COM1 is not disabled in QEMU |
 | `fb.pixels` or `fb.console` fails | Inspect the reported framebuffer geometry/format; QEMU BIOS/TCG uses 1280×800, 32 bpp here |

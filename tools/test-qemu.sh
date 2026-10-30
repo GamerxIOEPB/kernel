@@ -125,10 +125,15 @@ qemu_args=(
     -drive id=kfs,if=none,format=raw,file="$kfs_image"
     -device ide-hd,drive=kfs,bus=ide.0,unit=1
     -drive id=vblk,if=none,format=raw,file="$virtio_blk_image"
-    -device virtio-blk-pci,drive=vblk
-    -device virtio-keyboard-pci
+    -device virtio-blk-pci,drive=vblk,addr=3.0
+    -device pci-bridge,chassis_nr=1,id=br0,addr=4.0
+    -device virtio-keyboard-pci,addr=5.0
     -netdev user,id=net0
-    -device virtio-net-pci,netdev=net0,mac=52:54:00:12:34:56
+    -device virtio-net-pci,netdev=net0,mac=52:54:00:12:34:56,addr=6.0
+    -netdev user,id=net1
+    -device e1000,bus=br0,addr=1.0,netdev=net1
+    -object memory-backend-ram,size=1M,id=ivsh0
+    -device ivshmem-plain,memdev=ivsh0,bus=br0,addr=2.0
     -cdrom "$iso"
     -boot order=d
 )
@@ -143,7 +148,7 @@ if [[ "$mode" == "uefi" ]]; then
     qemu_args+=(-drive "if=pflash,format=raw,file=$firmware_copy")
 fi
 
-# The M8 input test waits for a physical 'a' key press. Watch the serial log
+# The M8/M9 input test waits for a physical 'a' key press. Watch the serial log
 # for its prompt and inject the key through the QEMU monitor socket.
 inject_pid=""
 if [[ "$expect" != "release" ]] && command -v socat >/dev/null 2>&1; then
@@ -187,7 +192,7 @@ if [[ "$expect" == "release" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M8 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M9 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1

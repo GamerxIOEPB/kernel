@@ -1,0 +1,317 @@
+Stage 6 M9 verification environment
+Captured: 2026-10-30 (Asia/Kolkata); evidence builds stamped 2026-10-30 UTC
+Working tree: /home/abhinav/Projects/kernel
+Parent commit at capture: c9b3d4a (M8 README)
+M9 source state at capture: uncommitted working tree; this record describes the
+captured build timestamps and hashes, not a commit hash.
+
+M9 adds bridge-aware PCI enumeration, BAR/resource assignment with bridge
+windows, ACPI _PRT legacy INTx routing through the I/O APIC, and IRQ/DMA
+allocator stress. It adds six in-kernel tests, bringing the suite to 114. The
+separate userland is unchanged: user/ still builds init.elf, m6test.elf, and
+m7test.elf against uapi/syscall.h, tools/make-initramfs.sh still builds
+initramfs.cpio, and none is linked into kernel.elf.
+
+Host
+  uname:        Linux archlinux 7.2.11-arch1-1 #1 SMP PREEMPT_DYNAMIC
+                Fri, 16 Oct 2026 00:28:58 +0000 x86_64 GNU/Linux
+  CPU:          Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+  Topology:     2 cores, 2 threads per core, 4 logical CPUs, VT-x enabled
+  /dev/kvm:     character device 10,232, readable/writable
+
+Toolchain
+  gcc:          gcc (GCC) 16.2.1 20260810
+  ld:           GNU ld (GNU Binutils) 2.47
+  nasm:         NASM version 3.02 compiled on Jun 30 2026
+  qemu:         QEMU emulator version 11.1.2
+  xorriso:      xorriso 1.5.8.pl02
+  limine:       Limine 12.9.6
+  ffmpeg:       ffmpeg version n9.0.2
+  cpio:         GNU cpio 2.15
+  socat:        socat 1.8.1.3
+
+Host build assets
+  /usr/share/limine:
+                BOOTX64.EFI              389120 bytes
+                sha256 e486ae7abd7d5b88f98f43cfd6e8f9057ff975ecd667dfb33f1581de36e00982
+                limine-bios.sys          342220 bytes
+                sha256 1028c759053597ae299bf05197570ad97f7869f1b6e9fbc17893d3395016d168
+                limine-bios-cd.bin        28672 bytes
+                sha256 691be8c7763577facb8447812556ac72a813ebbfde9d40c616641e4f3896c2c4
+                limine-uefi-cd.bin      3145728 bytes
+                sha256 ea7e8139540ac2ce11f421fd6b282d1f6ccc4723d598b0e62da871c24af91924
+  OVMF:         /usr/share/edk2/x64/OVMF.4m.fd
+                4194304 bytes
+                sha256 2a489a243844bc210f46c6d2093766830a97763ee1456ef83f8b3ae033f41f4c
+
+  These are host-installed build assets, not vendored files. The kernel
+  protocol request remains base revision 6.
+
+Vendored third-party pins
+  third_party/limine/limine.h
+  source:       https://github.com/Limine-Bootloader/limine-protocol
+  commit:       3a0526b700e356f0eac1b71a77697b3fd1c707a3
+  file:         include/limine.h
+  sha256:       0aadf2633c85d8cb145344c968add158aeb1deb68af567d55ba8431c492b6d4c
+  license:      0BSD (SPDX header preserved)
+  requested base revision: 6
+
+  third_party/fonts/font8x8_basic.h
+  source:       https://github.com/dhepper/font8x8
+  commit:       8e279d2d864e79128e96188a6b9526cfa3fbfef9
+  file:         font8x8_basic.h
+  sha256:       49d8df366296b203ca3211bc0672cf2a762135bf12710735b6292756b19dffd5
+  license:      Public Domain
+  author:       Daniel Hepper, based on Marcel Sondaar / IBM public-domain VGA
+                fonts
+
+Recorded builds and artifacts
+
+  Self-test build: m9-dev (2026-10-30T09:46:35Z)
+    kernel.elf  build/m9-selftest/kernel.elf   11229080 bytes on disk
+                sha256 86d7705575c8173176d79fa7c1f5c6313202a81bc4a5bbd4d5ff5a18bbb32f34
+                text 277764, rodata 77644, data 1060, bss 9355264,
+                ksymtab 131072 bytes
+                entry point 0xffffffff800440e0
+                runtime symbols 1365; total nm symbols 2735
+    kernel.iso  build/m9-selftest/kernel.iso   15659008 bytes
+                sha256 c9ae8c8ef3c2c441df4f1893257e7e0dfe9892cf0117ab13379d7a56b32d2247
+
+  Panic build: m9-dev (2026-10-30T09:46:43Z)
+    kernel.elf  build/m9-panic/kernel.elf      11229216 bytes on disk
+                sha256 71415090d462803c2d3b00b179e41fb55cae743cde73ff49504e5e6d1d8a5522
+                text 277796, rodata 77708, data 1060, bss 9355264,
+                ksymtab 131072 bytes
+                entry point 0xffffffff80044100
+                runtime symbols 1365; total nm symbols 2735
+    kernel.iso  build/m9-panic/kernel.iso      15661056 bytes
+                sha256 052cda5962d0a592b6958f7d540a347273516569d3cf461f07c986b4d4a43ab6
+
+  Release build: m9-dev (2026-10-30T09:46:52Z)
+    kernel.elf  build/m9-release/kernel.elf    10740960 bytes on disk
+                sha256 0aa0cc71cb2f899b0e9a1eddaf462ac91efaff08a20d3efbba4b60b3ec04ce82
+                text 179780, rodata 26040, data 1052, bss 9338880,
+                ksymtab 131072 bytes
+                entry point 0xffffffff8002c220
+                runtime symbols 1195; total nm symbols 2395
+    kernel.iso  build/m9-release/kernel.iso    15171584 bytes
+                sha256 d54153f977d3c0b60c2b153dd16f22d4b78efd25dcf36b0ed68449ae15793478
+
+  Userland artifacts (identical in all three builds)
+    init.elf    build/m9-selftest/user/init.elf      20016 bytes
+                sha256 6cef8360a462c3e4f15c9a6cf4f6a7b48d19d7ae0a3dd28894d33c91691ea027
+                text 624, data 8, bss 0, entry 0x400000, 2 PT_LOAD
+    m6test.elf  build/m9-selftest/user/m6test.elf    40216 bytes
+                sha256 6de4a4dd0148349340aae6628fb6e14579025325d8bcfe6c3f05b107f372ad0b
+                text 3233, data 8, bss 8192, entry 0x400000, 2 PT_LOAD
+    m7test.elf  build/m9-selftest/user/m7test.elf    40080 bytes
+                sha256 c7341ac3502162df2b7b66c538397cf4ab8d725ea7fff245c935a09d2203bd2d
+                text 3057, data 0, bss 4672, entry 0x400000, 2 PT_LOAD
+    initramfs   build/m9-selftest/initramfs.cpio      1024 bytes
+                sha256 d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6
+
+  Persisted release image after boot 2
+    build/m9-release/virtio-blk-bios-tcg.img   16777216 bytes
+                sha256 90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff
+    The harness also creates build/m9-release/kfs-bios-tcg.img (16 MiB, unused
+    by the release path because virtio-blk vda is preferred).
+
+Evidence logs and screenshots
+
+  m9-bios-tcg.log          21406 bytes
+                           sha256 1215f54c6313544570f02f231494d26e5408cd45b1999b3dffd9c64ef1491349
+  m9-uefi-tcg.log          27375 bytes
+                           sha256 820b4d8fb1866935d6f4780a0ed2f1a220d45068951e2b59c853dad896a3a586
+  m9-bios-kvm.log          21305 bytes
+                           sha256 d3656a245661c742952c9c89b95ed221f8a225257a546a7f7c7ce14ad1f192c5
+  m9-uefi-kvm.log          27187 bytes
+                           sha256 f1a6741b62c9cd131a03db25a9ee8a0ed14a7b01b57fc1c0268d86e349c44658
+  m9-panic-bios-tcg.log    22318 bytes
+                           sha256 09a63c69a9ef5b077d311d893ead026b521aaf98c0150f6acfd8b37c389a1188
+  m9-release-boot1.log     13296 bytes
+                           sha256 fd71b96f79c5a861957a83b9448509dbac5646c326e2f33a24c5020a698ead91
+  m9-release-boot2.log     13256 bytes
+                           sha256 9ed64dab715e42466e484bd18e4246800d8a21731fd912487cd7dd6dafcc22df
+  m9-framebuffer.png       37720 bytes
+                           sha256 b8508eb55036183d74e7097e9802c3bb35ca64e55f681ae29b279485096acef2
+  m9-framebuffer-serial.log 13227 bytes
+                           sha256 f0aa01a6c8d2dd20c7c365dd5b359197879d1a4613a7890e6f22c9bcf61a7631
+
+Recorded M9 diagnostics
+
+  All four normal logs share the self-test build and report 114 passed, 0
+  failed. The common M9 diagnostics are:
+
+    [INFO] m8: pci devices=12 ecam=1 blk=1af4:1001 net=1af4:1000 input=1af4:1052
+    [INFO] m9: bridge 00:04.0 secondary=1 bus_count=2 bridge_count=1 child=01:01.0 pref_child=01:02.0
+    [INFO] m9: resources mmio_bar=0 mmio=0xc0000000 io_bar=1 io=0x1000 pref=0xc8000000 mem=[0xc0000000-0xc00fffff] io=[0x1000-0x1fff] pref_win=[0xc8000000-0xc80fffff]
+    [INFO] m9: intx route pin=B slot=4 gsi=21 level=1 active_low=0 entries=128
+    [INFO] m9: intx gsi=21 vector=83 count=2
+    [INFO] m9: irq stress baseline=3 rounds=4
+    [INFO] m9: dma stress baseline=8 blocks=24 large=9400320  (BIOS/TCG and BIOS/KVM)
+    [INFO] m9: dma stress baseline=8 blocks=24 large=9633792  (UEFI/TCG and UEFI/KVM)
+    [TEST] summary: 114 passed, 0 failed
+    [TEST] exit: PASS
+
+  The e1000 is behind the QEMU pci-bridge at 00:04.0, so its INTx pin B is
+  swizzled through the bridge to the root slot-4 pin B. The q35 DSDT PRTA
+  table resolves that to GSIF, whose _CRS/_UID gives GSI 21 with level
+  triggering and active-high polarity. The test allocates vector 83, programs
+  the I/O APIC redirection entry, raises the e1000 interrupt mask, and observes
+  two delivered interrupts before restoring the mask, unrouting the GSI, and
+  freeing the vector.
+
+  The DMA stress baseline is the number of live driver DMA regions. The large
+  allocation address differs between firmware runs because the physical frame
+  allocator state differs; the test asserts page alignment, non-overlap, exact
+  size accounting, and full release, not a fixed address.
+
+  Release boot 1 (m9-release-boot1.log):
+    [INFO] pci: devices=12 ecam=1 drivers=4 buses=2 bridges=1
+    [INFO] pci: resources mmio=[0xc0000000-0xcfffffff] io=[0x1000-0xefff] buses=2 bridges=1
+    [INFO] pci: bridge [4] 00:04.0 secondary=1 subordinate=1 io=[0xc000-0xcfff] mem=[0xfe800000-0xfe8fffff] pref=[0xfe000000-0xfe0fffff]
+    [INFO] driver: registered=4 bound=4
+    [INFO] kfs: persistent storage device=vda
+    [INFO] kfs: formatted vda (4096 blocks)
+    [INFO] kfs: fsck errors=0 fixed=0 free_blocks=4051 free_inodes=255
+    [INFO] kfs: persistent counter=1
+    [INFO] kernel: M9 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers active; SMP scheduler active on 4 CPUs, idling
+
+  Release boot 2 (m9-release-boot2.log) reuses the same virtio-blk image:
+    [INFO] kfs: fsck errors=0 fixed=0 free_blocks=4050 free_inodes=254
+    [INFO] kfs: persistent counter=2
+    [INFO] kernel: M9 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers active; SMP scheduler active on 4 CPUs, idling
+
+  The release firmware leaves the bridge windows at 0xfe800000/0xfe000000 and
+  they already cover both children, so the allocator preserves them. In the
+  self-test path, pci.resources clears the bridge windows and child BARs and
+  rebuilds them from the 256 MiB root pool; the resulting non-prefetchable
+  window is 0xc0000000-0xc00fffff, the I/O window is 0x1000-0x1fff, and the
+  64-bit prefetchable window is 0xc8000000-0xc80fffff.
+
+  Panic build (m9-panic-bios-tcg.log): all 114 tests pass, then the armed
+  unmapped read at 0xffffffffc0000000 raises vector 14. The report resolves
+  panic_fault_leaf, m1_panic_injection, kernel_selftests_run, kmain, and
+  _start.hang. QEMU exits 35.
+
+Build and capture procedures
+
+  Self-test matrix (one frozen link):
+
+    make -j4 BUILD_DIR=build/m9-selftest SELFTEST=1 all iso
+    BUILD_DIR=build/m9-selftest TIMEOUT=240 tools/test-qemu.sh bios tcg
+    BUILD_DIR=build/m9-selftest TIMEOUT=240 tools/test-qemu.sh uefi tcg
+    BUILD_DIR=build/m9-selftest TIMEOUT=240 tools/test-qemu.sh bios kvm
+    BUILD_DIR=build/m9-selftest TIMEOUT=240 tools/test-qemu.sh uefi kvm
+
+  The harness uses q35, 512 MiB RAM, four CPUs, a fresh 16 MiB ATA swap image,
+  a persistent 16 MiB ATA KFS image, a fresh 16 MiB virtio-blk image, a
+  virtio-keyboard-pci device, and a virtio-net-pci device on QEMU user-mode
+  networking with MAC 52:54:00:12:34:56. The M9 topology adds:
+
+    -device virtio-blk-pci,drive=vblk,addr=3.0
+    -device pci-bridge,chassis_nr=1,id=br0,addr=4.0
+    -device virtio-keyboard-pci,addr=5.0
+    -netdev user,id=net0
+    -device virtio-net-pci,netdev=net0,mac=52:54:00:12:34:56,addr=6.0
+    -netdev user,id=net1
+    -device e1000,bus=br0,addr=1.0,netdev=net1
+    -object memory-backend-ram,size=1M,id=ivsh0
+    -device ivshmem-plain,memdev=ivsh0,bus=br0,addr=2.0
+
+  The e1000 at 01:01.0 supplies a real MMIO BAR, an I/O BAR, and a legacy INTx
+  pin behind a bridge. The ivshmem-plain at 01:02.0 supplies a 64-bit
+  prefetchable MMIO BAR. The bridge itself is the QEMU `pci-bridge` at 00:04.0.
+  For normal and panic runs, the harness watches the serial log for
+  `m8: input waiting` and sends `sendkey a` through the monitor with socat so
+  the virtio-input test observes a real key event. Release runs do not inject
+  input.
+
+  Deliberate panic:
+
+    make -j4 BUILD_DIR=build/m9-panic PANIC_TEST=1 all iso
+    BUILD_DIR=build/m9-panic TIMEOUT=240 tools/test-qemu.sh bios tcg panic
+
+  Release persistence (same virtio-blk image across two boots):
+
+    make -j4 BUILD_DIR=build/m9-release SELFTEST=0 all iso
+    rm -f build/m9-release/virtio-blk-bios-tcg.img \
+          build/m9-release/kfs-bios-tcg.img
+    BUILD_DIR=build/m9-release TIMEOUT=120 \
+        tools/test-qemu.sh bios tcg release
+    cp build/m9-release/logs/bios-tcg-release.log \
+       docs/evidence/stage1/m9-release-boot1.log
+    BUILD_DIR=build/m9-release TIMEOUT=120 \
+        tools/test-qemu.sh bios tcg release
+    cp build/m9-release/logs/bios-tcg-release.log \
+       docs/evidence/stage1/m9-release-boot2.log
+
+  Framebuffer screenshot (release ISO, fresh virtio-blk image):
+
+    qemu-system-x86_64 -accel tcg,thread=single -cpu max -M q35 -m 512M \
+        -smp 4 -display none \
+        -monitor unix:/tmp/opencode/m9shot.sock,server=on,wait=off \
+        -serial file:/tmp/opencode/m9shot-serial.log -no-reboot \
+        -device isa-debug-exit,iobase=0x501,iosize=4 \
+        -device piix3-ide,id=ide \
+        -drive id=swap,if=none,format=raw,file=/tmp/opencode/m9shot-swap.img \
+        -device ide-hd,drive=swap,bus=ide.0,unit=0 \
+        -drive id=kfs,if=none,format=raw,file=/tmp/opencode/m9shot-kfs.img \
+        -device ide-hd,drive=kfs,bus=ide.0,unit=1 \
+        -drive id=vblk,if=none,format=raw,file=/tmp/opencode/m9shot-vblk.img \
+        -device virtio-blk-pci,drive=vblk,addr=3.0 \
+        -device pci-bridge,chassis_nr=1,id=br0,addr=4.0 \
+        -device virtio-keyboard-pci,addr=5.0 \
+        -netdev user,id=net0 \
+        -device virtio-net-pci,netdev=net0,mac=52:54:00:12:34:56,addr=6.0 \
+        -netdev user,id=net1 \
+        -device e1000,bus=br0,addr=1.0,netdev=net1 \
+        -object memory-backend-ram,size=1M,id=ivsh0 \
+        -device ivshmem-plain,memdev=ivsh0,bus=br0,addr=2.0 \
+        -cdrom build/m9-release/kernel.iso -boot order=d &
+    # wait for "M9 boot complete", then:
+    (echo 'screendump /tmp/opencode/m9shot.ppm'; sleep 3; echo 'quit') | \
+        timeout 15 socat - UNIX-CONNECT:/tmp/opencode/m9shot.sock
+    ffmpeg -y -loglevel error -i /tmp/opencode/m9shot.ppm \
+        /tmp/opencode/m9shot.png
+
+  Separation and invariant checks:
+
+    nm build/m9-selftest/kernel.elf | \
+        grep -Ei 'm6test|m7test|user_main|user_start_c|init_data_marker'
+    # no output
+    grep -n 'cmdline' limine.conf
+    # 15:    cmdline: m4
+
+  The kernel links no user object or user symbol. The userland ELFs remain
+  separate Limine modules, and limine.conf still carries the frozen M2
+  command line `m4`.
+
+Scope limits
+
+  M9 is the second Stage 6 milestone. ACPI routing parses the root DSDT/SSDT
+  _PRT (QEMU q35 exposes it as PRTA) and applies standard PCI bridge
+  swizzling; it does not parse per-bridge _PRT tables or _CRS routing for
+  arbitrary bridges. GSI sharing is not supported: irq_route_gsi() rejects a
+  GSI that is already routed, and the e1000 test unroutes it before releasing
+  the vector. INTx is exercised on one device behind one bridge.
+
+  PCI resource assignment is static at boot. It preserves valid firmware
+  assignments, fills only unassigned root-bus BARs, and rebuilds a bridge
+  subtree from the fixed root pools only when its windows do not cover its
+  children or a child BAR is unassigned. There is no hotplug resource
+  rebalancing, no PCIe extended-capability walk, no MPS/MRR programming, and
+  no device error recovery (AER). BAR mappings remain monotonic in the fixed
+  128 MiB window and are never unmapped.
+
+  M9 still does not implement PCIe/ACPI hotplug, an IOMMU, interrupt
+  remapping, streaming DMA or scatter-gather, a block request queue,
+  virtio-gpu, or a full network stack. The e1000 is used as an INTx endpoint,
+  not as a network driver. Stage 6 remains in progress.
+
+Historical evidence
+
+  M0-M8 evidence files are unchanged. M9 evidence uses the m9- prefix. The
+  earlier M8 matrix (108/108), M7 matrix (96/96), M6 matrix (82/82), M5 matrix
+  (72/72), M4 matrix (67/67), M3 (57/57), M2 (47/47), M1 (28/28), and M0
+  (13/13) remain valid historical records.
