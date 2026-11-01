@@ -8,6 +8,7 @@
 #include <kernel/driver.h>
 #include <kernel/fb.h>
 #include <kernel/io.h>
+#include <kernel/iommu.h>
 #include <kernel/irq.h>
 #include <kernel/ktest.h>
 #include <kernel/log.h>
@@ -266,10 +267,20 @@ void m8_test_msix(void)
                  mapped_size - blk->msix.table_offset);
     table = (volatile uint32_t *)((volatile uint8_t *)mapped +
                                   blk->msix.table_offset);
-    KTEST_ASSERT(table[2] != 0);
+    if (iommu_ir_enabled()) {
+        /* Interrupt remapping encodes the IRTE handle in the address. */
+        KTEST_ASSERT(blk->irte_handle >= 0);
+        KTEST_ASSERT(table[0] == (0xFEE00000u |
+                                  ((uint32_t)blk->irte_handle << 5) |
+                                  (1u << 4)));
+        KTEST_ASSERT(table[2] == 0);
+    } else {
+        KTEST_ASSERT(table[2] != 0);
+    }
     KTEST_ASSERT((table[3] & 1u) == 0);
-    pr_info("m8: msix entries=%u bar=%u vector=%u",
-            blk->msix.table_size, blk->msix.table_bar, table[2]);
+    pr_info("m8: msix entries=%u bar=%u vector=%u ir=%u",
+            blk->msix.table_size, blk->msix.table_bar, table[2],
+            iommu_ir_enabled() ? 1u : 0u);
 }
 
 void m8_test_virtio_blk(void)

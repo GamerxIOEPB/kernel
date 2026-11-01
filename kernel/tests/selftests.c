@@ -11,6 +11,7 @@
 #include <kernel/m7_tests.h>
 #include <kernel/m8_tests.h>
 #include <kernel/m9_tests.h>
+#include <kernel/m10_tests.h>
 #include <kernel/tests.h>
 
 void kernel_selftests_run(void)
@@ -148,6 +149,16 @@ void kernel_selftests_run(void)
     ktest_run("irq.intx", m9_test_irq_intx);
     ktest_run("irq.stress", m9_test_irq_stress);
     ktest_run("dma.stress", m9_test_dma_stress);
+
+    pr_info("selftest: starting M10 IOMMU/hotplug/AER tests");
+    ktest_run("iommu.dmar", m10_test_iommu_dmar);
+    ktest_run("iommu.dma", m10_test_iommu_dma);
+    ktest_run("iommu.fault", m10_test_iommu_fault);
+    ktest_run("iommu.ir", m10_test_iommu_ir);
+    ktest_run("pci.hotplug", m10_test_pci_hotplug);
+    ktest_run("pci.hotplug_add", m10_test_pci_hotplug_add);
+    ktest_run("pci.aer", m10_test_pci_aer);
+    ktest_run("pci.aer_recover", m10_test_pci_aer_recover);
 
 #if CONFIG_PANIC_TEST
     if (ktest_failed_count() == 0) {

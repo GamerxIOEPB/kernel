@@ -27,6 +27,49 @@
 #define PCI_CAP_ID_MSI  0x05u
 #define PCI_CAP_ID_MSIX 0x11u
 #define PCI_CAP_ID_VENDOR 0x09u
+#define PCI_CAP_ID_PCIE 0x10u
+
+#define PCI_EXT_CAP_ID_AER 0x0001u
+
+#define PCIE_TYPE_ROOT_PORT       4u
+#define PCIE_TYPE_DOWNSTREAM_PORT 6u
+
+#define PCIE_SLOT_STATUS_ABP  0x0001u
+#define PCIE_SLOT_STATUS_PDC  0x0008u
+#define PCIE_SLOT_STATUS_CC   0x0010u
+#define PCIE_SLOT_STATUS_PDS  0x0040u
+
+#define PCIE_SLOT_CAP_HPC     0x0040u
+
+#define PCIE_SLOT_CONTROL_ABPE 0x0001u
+#define PCIE_SLOT_CONTROL_PDCE 0x0008u
+#define PCIE_SLOT_CONTROL_CCIE 0x0010u
+#define PCIE_SLOT_CONTROL_HPIE 0x0020u
+#define PCIE_SLOT_CONTROL_PIC  0x0300u
+#define PCIE_SLOT_CONTROL_PIC_ON  0x0100u
+#define PCIE_SLOT_CONTROL_PIC_OFF 0x0300u
+#define PCIE_SLOT_CONTROL_PCC  0x0400u
+
+#define PCI_EXP_DEVSTA_CED    0x0001u
+#define PCI_EXP_DEVSTA_NFED   0x0002u
+#define PCI_EXP_DEVSTA_FED    0x0004u
+#define PCI_EXP_DEVSTA_URD    0x0008u
+
+#define PCI_ERR_ROOT_COR_EN       0x00000001u
+#define PCI_ERR_ROOT_NONFATAL_EN  0x00000002u
+#define PCI_ERR_ROOT_FATAL_EN     0x00000004u
+#define PCI_ERR_ROOT_MULTI_COR_RCV 0x00000002u
+#define PCI_ERR_ROOT_UNCOR_RCV    0x00000004u
+#define PCI_ERR_ROOT_MULTI_UNCOR_RCV 0x00000008u
+#define PCI_ERR_ROOT_FIRST_FATAL  0x00000010u
+#define PCI_ERR_ROOT_REPORT_MASK  0x0000007Fu
+
+#define PCI_HOTPLUG_EVENT_NONE    0u
+#define PCI_HOTPLUG_EVENT_ADDED   (1u << 0)
+#define PCI_HOTPLUG_EVENT_REMOVED (1u << 1)
+
+#define PCI_AER_EVENT_CORRECTABLE   (1u << 0)
+#define PCI_AER_EVENT_UNCORRECTABLE (1u << 1)
 
 #define PCI_HEADER_TYPE_MULTIFUNCTION 0x80u
 #define PCI_HEADER_TYPE_MASK          0x7Fu
@@ -86,6 +129,24 @@ struct pci_msix_info {
     uint32_t pba_offset;
 };
 
+struct pci_pcie_info {
+    bool present;
+    uint8_t capability;
+    uint8_t device_type;
+    bool slot_implemented;
+    uint16_t slot_capability;
+    uint16_t slot_control;
+    uint16_t slot_status;
+};
+
+struct pci_aer_info {
+    bool present;
+    uint16_t capability;
+    uint32_t uncorrectable_severity;
+};
+
+struct iommu_domain;
+
 struct pci_driver;
 
 struct pci_device {
@@ -109,9 +170,13 @@ struct pci_device {
     struct pci_device *parent_bridge;
     struct pci_msi_info msi;
     struct pci_msix_info msix;
+    struct pci_pcie_info pcie;
+    struct pci_aer_info aer;
     bool ecam;
     bool msix_enabled;
     bool msi_enabled;
+    int irte_handle;
+    struct iommu_domain *iommu_domain;
     const struct pci_driver *driver;
     void *driver_data;
 };
@@ -171,5 +236,16 @@ bool pci_bind_device(struct pci_device *device);
 bool pci_unbind_device(struct pci_device *device);
 uint32_t pci_bind_all(void);
 const char *pci_driver_name(const struct pci_device *device);
+
+bool pci_hotplug_supported(const struct pci_device *device);
+uint32_t pci_hotplug_poll(void);
+bool pci_rescan_bus(uint8_t bus);
+
+bool pci_aer_supported(const struct pci_device *device);
+bool pci_aer_status(const struct pci_device *device,
+                    uint32_t *correctable, uint32_t *uncorrectable);
+void pci_aer_clear(struct pci_device *device);
+uint32_t pci_aer_poll(void);
+bool pci_aer_recover(struct pci_device *device);
 
 #endif /* KERNEL_PCI_H */

@@ -1,4 +1,4 @@
-# Architecture — Stage 6, M9
+# Architecture — Stage 6, M10
 
 ## Scope
 
@@ -71,25 +71,42 @@ firmware BARs and windows, fills only unassigned root-bus BARs, and rebuilds a
 bridge subtree from the fixed root pools when its windows do not cover its
 children. The DMA free path now validates the exact requested size.
 
-M9 still **does not** implement PCIe or ACPI hotplug, an IOMMU, interrupt
-remapping, a general `ioremap`/`vmalloc`, a block request queue, virtio-gpu, or
-a full network stack. Per-bridge `_PRT` tables are not parsed, GSI sharing is
-not supported, and INTx is exercised on one device behind one bridge. There is
-no `exec`,
-signals, process groups, multi-threaded process, user thread creation, KPTI,
-user huge page, page migration, or user execution on an AP; user processes are
-pinned to the BSP even though the scheduler can switch CR3 per thread. The VFS
-accepts absolute paths only and has no symlinks, hard links, device nodes,
-FIFOs, sockets, cwd, or cross-superblock rename. File caches are capped at
-128 pages (512 KiB) and 16 concurrent `vm_file` objects, tmpfs to a
-four-instance pool (the root plus up to three mounts) with 256 nodes each, KFS
-to 4,096 blocks and 256 inodes, and the ATA path remains polling PIO. Swap is
-polling PIO on the ATA primary master. The allocator covers only physical
-memory below 4 GiB, the PCI MMIO window is fixed at 128 MiB, the DMA allocator
-has 32 static regions and a 1 MiB per-allocation limit, and the heap does not
-grow. Those boundaries are part of the M9 result: passing the M9 gate is not a
-claim that Stage 6 is complete or that the kernel is a general-purpose or
-Linux-compatible system.
+M10 completes the device layer with Intel VT-d DMA and interrupt remapping,
+PCIe native hotplug, and PCIe AER status/recovery. `iommu_init()` parses the
+ACPI DMAR table, validates the first segment-0 DRHD, maps its register page,
+builds a 256-bus root table and one 4 KiB context table per bus, and starts
+every device in identity domain 1 over `0–4 GiB`. Up to eight restricted
+domains use 4 KiB second-level pages and a 256-entry queued-invalidation ring.
+When interrupt remapping is available, MSI/MSI-X allocation programs a
+256-entry IRT and the MSI address carries the IRTE handle. The PCIe capability
+walk records slot capability/control/status, enables hotplug reporting, and
+polls attention, presence-detect, and data-link-change events. Removal powers
+the slot off and rescans; addition powers it on, rescans, assigns resources,
+and binds drivers. AER discovery enables correctable, non-fatal, fatal, and
+unsupported-request reporting; recovery clears status, resets the secondary
+bus, rescans, and rebinds.
+
+M10 still **does not** implement ACPI PCI hotplug, dynamic resource
+rebalancing, per-bridge `_PRT` tables, GSI sharing, interrupt affinity,
+streaming DMA/scatter-gather, a general `ioremap`/`vmalloc`, a block request
+queue, virtio-gpu, or a full network stack. The IOMMU uses the first
+segment-0 DRHD only, a `0–4 GiB` identity map, eight restricted domains, and
+256-entry QI/IRT rings; faults are polled, IRTEs use xAPIC destinations, and
+source IDs are not validated. INTx is exercised on one device behind one
+bridge. There is no `exec`, signals, process groups, multi-threaded process,
+user thread creation, KPTI, user huge page, page migration, or user execution
+on an AP; user processes are pinned to the BSP even though the scheduler can
+switch CR3 per thread. The VFS accepts absolute paths only and has no symlinks,
+hard links, device nodes, FIFOs, sockets, cwd, or cross-superblock rename.
+File caches are capped at 128 pages (512 KiB) and 16 concurrent `vm_file`
+objects, tmpfs to a four-instance pool (the root plus up to three mounts) with
+256 nodes each, KFS to 4,096 blocks and 256 inodes, and the ATA path remains
+polling PIO. Swap is polling PIO on the ATA primary master. The allocator
+covers only physical memory below 4 GiB, the PCI MMIO window is fixed at
+128 MiB, the DMA allocator has 32 static regions and a 1 MiB per-allocation
+limit, and the heap does not grow. Those boundaries are part of the M10 result:
+passing the M10 gate means the three requested Stage 6 features are complete,
+not that the kernel is a general-purpose or Linux-compatible system.
 
 ## Boot path
 
@@ -108,7 +125,7 @@ BIOS or UEFI firmware
                           +-- entry.asm: cli, cld, switch to the kernel stack
                           +-- kmain:
                                 serial_init
-                                print the M9 build banner
+                                print the M10 build banner
                                 validate Limine base revision 6
                                 boot_snapshot (copy and detach Limine data)
                                 symbols_init (generated .ksymtab)
@@ -130,11 +147,12 @@ BIOS or UEFI firmware
                                 acpi_init + acpi_report
                                 apic_init + apic_report
                                 timer_init + timer_report
+                                iommu_init + iommu_report (DMAR/VT-d, optional)
                                 smp_init (MP validation, AP startup)
                                 pmm_reclaim_bootloader
                                 self-tests -> QEMU exit 33/35
                                   or release_storage_boot:
-                                     driver_init (PCI, DMA, block, drivers)
+                                     driver_init (PCI/hotplug/AER, DMA, block, drivers)
                                      vfs_boot_init (tmpfs root + initramfs)
                                      mkdir /mnt
                                      kfs_is_formatted/format + fsck
@@ -154,8 +172,11 @@ or a timer can deliver; and the page tables are active before the heap or MMIO
 window is mapped. ACPI/APIC/HPET/timer initialization and AP startup run while
 bootloader memory is still reserved because those paths allocate page-table
 frames for the fixed MMIO window and the Limine MP records must stay live until
-every AP has switched to kernel state. The MP records are detached before the
-PMM releases bootloader memory. The VM and swap layers are initialized before
+every AP has switched to kernel state. The IOMMU is initialized after the timer
+and before AP startup so DMA translation and interrupt remapping are active
+before any driver programs MSI/MSI-X; a missing DMAR table leaves physical DMA
+and legacy MSI in place. The MP records are detached before the PMM releases
+bootloader memory. The VM and swap layers are initialized before
 the module snapshot and before any user process can fault; `swap_init()` finds
 the harness ATA disk or selects the RAM fallback. The module snapshot also
 precedes reclamation: Limine owns the module bytes, so `init.elf`, `m6test.elf`,
@@ -174,28 +195,28 @@ immediately. The menu is still available by holding a key during boot.
 ## Linker and runtime layout
 
 The kernel is a non-PIE ELF64 executable linked in the topmost 2 GiB, as
-required by the Limine protocol. The recorded M9 self-test build has this
+required by the Limine protocol. The recorded M10 self-test build has this
 layout:
 
 | Virtual address | Section | Size | Permissions | Purpose |
 | --- | --- | ---: | --- | --- |
 | `0xffffffff80000000` | `.limine_requests` | `0x370` | RW | Base revision, markers, twelve requests |
-| `0xffffffff80001000` | `.text` | `0x43d04` | RX | Entry, CPU, memory, interrupt, SMP, scheduler, VM, VFS/filesystem, PCI bridge/resource/ACPI routing, driver/virtio, user/syscall code, tests |
-| `0xffffffff80045000` | `.rodata` | `0x12f4c` | R | Strings, tables, constant data |
-| `0xffffffff80058000` | `.data` | `0x424` | RW | Initialized writable state |
-| `0xffffffff80059000` | `.bss` | `0x8ec000` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, VFS/tmpfs/KFS pools, PCI bridge/resource/ACPI-route/DMA/driver state, per-CPU state, stacks, GDT/IDT/TSS, 2 MiB module arena |
-| `0xffffffff80945000` | `.ksymtab` | `0x20000` | RW | Fixed-size runtime symbol table |
-| `0xffffffff80965000` | `__kernel_end` | — | — | End of the loaded image |
+| `0xffffffff80001000` | `.text` | `0x49114` | RX | Entry, CPU, memory, interrupt, SMP, scheduler, VM, VFS/filesystem, PCI bridge/resource/ACPI routing, PCIe hotplug/AER, VT-d, driver/virtio, user/syscall code, tests |
+| `0xffffffff8004b000` | `.rodata` | `0x1442c` | R | Strings, tables, constant data |
+| `0xffffffff80060000` | `.data` | `0x424` | RW | Initialized writable state |
+| `0xffffffff80061000` | `.bss` | `0x8ec000` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, VFS/tmpfs/KFS pools, PCI bridge/resource/ACPI-route/DMA/driver state, IOMMU tables/domains/IRT/QI, per-CPU state, stacks, GDT/IDT/TSS, 2 MiB module arena |
+| `0xffffffff8094d000` | `.ksymtab` | `0x20000` | RW | Fixed-size runtime symbol table |
+| `0xffffffff8096d000` | `__kernel_end` | — | — | End of the loaded image |
 
 `__kernel_start` is exactly `0xffffffff80000000`; the recorded self-test entry
-point is `0xffffffff800440e0` (`_start`). The physical load address is chosen
+point is `0xffffffff800494f0` (`_start`). The physical load address is chosen
 by Limine. Release builds omit the test objects, so their section sizes and
 addresses differ; the fixed `.ksymtab` reservation and layout rules are the
 same.
 
 The linker script defines `__bss_start` at `__data_end`
-(`0xffffffff80058424`), while the `.bss` output section begins at the next
-4 KiB boundary, `0xffffffff80059000`. The 0x0bdc-byte gap is inside the RW
+(`0xffffffff80060424`), while the `.bss` output section begins at the next
+4 KiB boundary, `0xffffffff80061000`. The 0x0bdc-byte gap is inside the RW
 segment and is covered by the zero-filled BSS mapping. The four program headers
 separate the request block (writable because Limine stores response pointers
 there), executable text, read-only data, and writable data/BSS. `.bss` is
@@ -225,7 +246,7 @@ machine-check IST stacks. All of these stacks live in `.bss` (inside
 page directly below them; the main stack's guard is proven by
 `paging.guards`, and the per-CPU and scheduler guards are unmapped during
 initialization. The per-CPU TSS `rsp0` points at that CPU's current kernel
-stack top. M5–M9 use it for the actual CPL3→CPL0 transition: both syscalls and
+stack top. M5–M10 use it for the actual CPL3→CPL0 transition: both syscalls and
 hardware interrupts from a user thread land on that thread's kernel stack.
 
 The Limine-provided stack is abandoned before entering C. Its
@@ -326,7 +347,7 @@ Unmapping a leaf does not free intermediate kernel-half tables.
 ### Per-process address spaces
 
 `paging_create_address_space()` allocates a zeroed PML4 and copies entries
-256–511 from the kernel PML4. The kernel image, HHDM, fixed MMIO window, and
+256–511 from the kernel PML4. The kernel image, HHDM, fixed MMIO windows, and
 per-CPU structures are therefore shared by every process without duplicating
 their page tables, while entries 0–255 are private. `paging_destroy_address_space()`
 walks the private half and frees every user page-table frame; the shared kernel
@@ -668,7 +689,10 @@ registers (including the 16-bit upper halves), the 32-bit memory base/limit
 registers, and the 64-bit prefetchable base/limit registers. The implied low
 address bits (`0xFFF` for I/O and `0xFFFFF` for memory) are ORed into each
 limit after decoding, because firmware may leave them clear in the register
-image. There is still no PCIe hotplug or IOMMU support.
+image. M10 adds a PCIe extended-capability walk, records the PCIe capability
+type, slot capability/control/status, and AER capability/severity, and uses the
+native slot registers for hotplug. IOMMU discovery is separate, in
+`kernel/iommu.c`.
 
 ### Resource assignment and bridge windows
 
@@ -700,8 +724,10 @@ descendant BAR from the child pools. `pci_program_bridge_windows()` then
 tightens each bridge window to the actual extent of its descendant BARs,
 rounding the base down and the limit up to the window alignment. A window with
 no descendants is disabled with the standard all-ones base and zero limit.
-The allocator is static: there is no hotplug rebalancing, no bridge-window
-resize after drivers bind, and no resource tree beyond the single root bus.
+The allocator is static: hotplug addition re-runs assignment and driver
+binding for the affected root-port subtree, but there is no dynamic
+rebalancing, no bridge-window resize after drivers bind, and no resource tree
+beyond the single root bus.
 
 ### ACPI `_PRT` and legacy INTx
 
@@ -720,7 +746,8 @@ device's INTx pin (`A`–`D` mapped to 0–3), adds the slot number of each brid
 while walking up to the root, and looks up the resulting root slot/pin in the
 parsed table. If ACPI has no route, it falls back to the device's nonzero,
 non-`0xFF` IRQ line as an active-high level interrupt. There is no per-bridge
-`_PRT` lookup, no GSI sharing/refcounting, and no interrupt remapping.
+`_PRT` lookup and no GSI sharing/refcounting. Legacy INTx is not remapped by
+VT-d; the interrupt-remapping path covers MSI/MSI-X, described below.
 
 `irq_route_gsi()` in `kernel/irq.c` programs the I/O APIC. It validates the
 GSI against the first I/O APIC's GSI base and redirection count, the vector
@@ -774,6 +801,78 @@ enable bits, and restores INTx. MSI/MSI-X messages target the LAPIC. Legacy
 INTx is separate: `irq_route_gsi()` programs an I/O APIC redirection entry to
 the same per-vector dispatch path, and the M9 e1000 test uses it for GSI 21.
 
+### PCIe hotplug and AER
+
+`pci_parse_pcie()` reads the PCIe capability type, slot-implemented bit, and
+the slot capability/control/status registers. `pci_hotplug_supported()` accepts
+a device that has a PCIe capability, implements a slot, and advertises
+hotplug-capable. `pci_hotplug_init()` enables attention-button,
+power-controller, data-link-change, and presence-detect reporting and clears
+the stale status bits. `pci_hotplug_poll()` reads the slot status and returns
+`PCI_HOTPLUG_EVENT_ADDED` or `PCI_HOTPLUG_EVENT_REMOVED`.
+
+On an attention-button press without presence-detect, the guest powers the
+slot off (`PIC=OFF`, `PCC=1`), waits for command-complete, removes every device
+on the secondary bus, and reports removal. On a presence-detect change with
+`PDS=1`, it powers the slot on (`PIC=ON`), rescans the secondary bus, re-runs
+`pci_assign_resources()`, and binds drivers. On a presence-detect change with
+`PDS=0`, it removes the secondary-bus devices. The implementation uses native
+PCIe slot registers only; it does not implement ACPI PCI hotplug or surprise
+link-down recovery.
+
+`pci_parse_extended_capabilities()` walks the PCIe extended capability list
+when ECAM is available, records the AER capability offset and uncorrectable
+severity vector, and `pci_aer_init_device()` enables correctable, non-fatal,
+fatal, and unsupported-request reporting. Root and downstream ports also
+enable the root error command bits. `pci_aer_status()` reads the correctable
+and uncorrectable status words, `pci_aer_clear()` writes back the set bits and
+clears the PCIe device status and root status, and `pci_aer_poll()` reports
+pending correctable/uncorrectable events. `pci_aer_recover()` clears status;
+for an uncorrectable error on a bridge it asserts the secondary bus reset for
+20 ms, releases it, removes and rescans the secondary bus, and rebinds. There
+is no per-driver recovery callback, firmware-first/APEI path, or AER interrupt
+handler; status is polled.
+
+### IOMMU and interrupt remapping
+
+`kernel/iommu.c` owns VT-d. `iommu_init()` finds the ACPI DMAR table through
+`acpi_find_table("DMAR")`, validates its length and host-address width, walks
+the remapping structures, and selects the first segment-0 DRHD with a nonzero
+base. It maps the 4 KiB register page at `0xffffc80000000000` with
+PCD/PWT/NX/global flags and reads version, capability, and extended capability.
+
+The root table has 256 entries, one per bus. A contiguous 256-page allocation
+holds one 4 KiB context table per bus; every one of the 256 devfns initially
+points at identity domain 1 with a 48-bit address width. The identity domain's
+second-level tables map `0–4 GiB` using 2 MiB huge pages. `iommu_setup_qi()`
+enables a 256-entry queued-invalidation ring, and `iommu_enable_translation()`
+sets the root table pointer and translation-enable bit, then issues global
+context-cache and IOTLB invalidations.
+
+`iommu_domain_create()` allocates one of eight restricted domains with a fresh
+4 KiB second-level table; domain IDs start at 2. `iommu_domain_map()` maps
+page-aligned 4 KiB ranges with present/write bits and counts `mapped_pages`.
+`iommu_attach()` rewrites the device's context entry to the domain's table and
+domain ID, updates attachment counts, and issues context-cache and IOTLB
+invalidations; `iommu_detach()` reattaches identity domain 1. A device records
+its current `iommu_domain`.
+
+When `DMAR_ECAP_IR` is set, `iommu_setup_ir()` allocates a 256-entry
+interrupt-remap table, programs IRTA with size code 7, and enables IR. MSI and
+MSI-X allocation calls `iommu_ir_alloc()`, which finds a free IRTE, programs
+the vector and xAPIC destination, and returns the handle. The MSI address
+becomes `0xfee00000 | (handle << 5) | (1 << 4)` with zero data, so the IOMMU
+translates the message through the IRTE. `iommu_ir_free()` clears the entry and
+issues an IEC invalidation. There is no source-ID validation, x2APIC/EIM
+destination support, or legacy INTx remapping.
+
+`iommu_poll_fault()` reads the fault status and fault-record registers, prints
+the source/reason/address, clears the pending bit, and increments the fault
+count. The fault interrupt is masked, so faults are reported only when polled.
+A missing DMAR table is not fatal: `iommu_init()` returns false, PCI devices
+keep physical DMA addresses, and MSI/MSI-X uses the legacy LAPIC message
+format.
+
 ### Coherent DMA
 
 `kernel/mm/dma.c` provides a 32-entry coherent allocator.
@@ -784,8 +883,9 @@ requests. `dma_free_coherent()` is a `bool` function: it validates that the
 virtual address names a live region and that the requested size exactly
 matches the recorded size, then returns the frames. A wrong-size or stale free
 returns `false` without changing the region table. `dma_region_info()` looks up
-a virtual address. The allocator is not IOMMU-aware and does not provide
-streaming DMA or bounce buffers.
+a virtual address. The allocator supplies physical frames that can be mapped
+into restricted IOMMU domains; it does not provide streaming DMA, scatter-
+gather lists, or bounce buffers.
 
 ### Virtio PCI transport
 
@@ -839,26 +939,33 @@ so display output and the screenshot gate exercise the same pixels.
 
 ### Initialization and ownership boundary
 
-`driver_init()` runs `pci_init()`, `dma_init()`, `block_init()`, then registers
-the four drivers (`virtio-blk`, `virtio-net`, `virtio-input`, and
-`framebuffer`) and calls `pci_bind_all()`. `pci_init()` now ends with
-`acpi_pci_routing_init()` and `pci_assign_resources()`, so every driver probe
-sees final BAR addresses and bridge windows. In self-test builds
-`driver_init()` is invoked from the M8 test section, after the M7 tests; in
-release builds it runs from `release_storage_boot()` before the VFS/KFS mount.
-This keeps the frozen M2 heap-accounting tests and the M7 `ram1` tests
+`iommu_init()` runs in `kmain()` after the timer and before AP startup, so
+translation and interrupt remapping are active before any driver programs
+MSI/MSI-X. `driver_init()` runs `pci_init()`, `dma_init()`, `block_init()`,
+then registers the four drivers (`virtio-blk`, `virtio-net`, `virtio-input`,
+and `framebuffer`) and calls `pci_bind_all()`. `pci_init()` ends with
+`acpi_pci_routing_init()`, `pci_assign_resources()`, `pci_hotplug_init()`, and
+`pci_aer_init()`, so every driver probe sees final BAR addresses, bridge
+windows, enabled hotplug reporting, and enabled AER reporting. In self-test
+builds `driver_init()` is invoked from the M8 test section, after the M7 tests;
+in release builds it runs from `release_storage_boot()` before the VFS/KFS
+mount. This keeps the frozen M2 heap-accounting tests and the M7 `ram1` tests
 unchanged. The M9 tests call `pci_init()` again (subsequent calls are no-ops)
-and then exercise the resource allocator and INTx path.
+and then exercise the resource allocator and INTx path. The M10 tests call
+`pci_hotplug_poll()`, which handles the monitor's remove/add handshake, and
+`pci_aer_recover()`, which resets and rescans the root-port bus.
 
 The kernel owns the PCI registry, configuration-space access, BAR mappings,
-bridge windows, resource pools, ACPI `_PRT` route table, driver table, IRQ
-vector bitmap, MSI/MSI-X state, I/O APIC GSI routes, DMA regions, virtqueues,
-and the `vda` block device. Device MMIO is only reachable through the PCI
-window; device memory is mapped uncached/NX. The userland has no PCI access and
-no device driver ABI; no user object is linked into the kernel. Stage 6 remains
-in progress: PCIe/ACPI hotplug, IOMMU, interrupt remapping, error recovery
-(AER), streaming DMA/scatter-gather, and a general networking stack are later
-work.
+bridge windows, resource pools, ACPI `_PRT` route table, PCIe slot and AER
+state, driver table, IRQ vector bitmap, MSI/MSI-X state, I/O APIC GSI routes,
+VT-d root/context/identity/restricted tables, queued-invalidation ring,
+interrupt-remap table, DMA regions, virtqueues, and the `vda` block device.
+Device MMIO is only reachable through the PCI window; device memory is mapped
+uncached/NX. The userland has no PCI access and no device driver ABI; no user
+object is linked into the kernel. Stage 6 is complete as of M10. ACPI PCI
+hotplug, dynamic resource rebalancing, per-bridge `_PRT`, GSI sharing,
+interrupt affinity, streaming DMA/scatter-gather, and the general networking
+stack remain later work.
 
 ## Subsystems
 
@@ -910,7 +1017,7 @@ TSC-deadline support. MSR helpers use `rdmsr`/`wrmsr`; control-register and
 `cpu.controls` repeats the readback in the test suite. `cpu.msr` saves,
 writes, verifies, and restores `MSR_IA32_LSTAR`.
 
-NX is enabled at the CPU level, and M3–M9 retain the kernel-owned page tables
+NX is enabled at the CPU level, and M3–M10 retain the kernel-owned page tables
 that apply W^X/NX policy to the kernel image (see
 [Kernel page tables](#kernel-page-tables)). SMEP/SMAP are enabled when
 available. M5 added user mappings, M6 gives each process its own user page
@@ -945,7 +1052,7 @@ their distinctness, and that IST1 lies inside the kernel image.
 The CPU owns the accessed bit on loaded segment descriptors and the busy bit on
 the loaded TSS. The test masks those hardware-updated bits when checking the
 configured attributes, then checks the live selectors and task register
-separately. The user code/data descriptors are used by the M5–M9 ring-3
+separately. The user code/data descriptors are used by the M5–M10 ring-3
 transition; the TSS `rsp0` remains the kernel-stack target for CPL3 traps.
 
 ### IDT, exception stubs, and dispatch
@@ -1120,11 +1227,11 @@ counts, overflow, and out-of-range results fail initialization.
 The calibrated timer is then programmed in periodic mode but left masked, so
 boot-time tests and CPU fault probes cannot take an asynchronous interrupt.
 `timer_start()` clears and reloads the counter, unmasks the LVT timer with the
-periodic bit, and marks the timer started. M5–M9 inherit the per-CPU timer
+periodic bit, and marks the timer started. M5–M10 inherit the per-CPU timer
 startup through `timer_start_ap()`. The release build starts the BSP timer,
 adopts the BSP boot context, starts every AP timer as the AP enters the
 scheduler, executes `sti`, starts the separate ring-3 init process, waits for
-it to exit with status 0, prints `M9 boot complete; ring-3 init exited
+it to exit with status 0, prints `M10 boot complete; ring-3 init exited
 status=0; VFS/KFS active; PCI/drivers active; SMP scheduler active on 4 CPUs,
 idling`, and idles
 in the per-CPU idle threads. The self-test build starts the BSP timer for the M3
@@ -1382,7 +1489,7 @@ and returns `-UAPI_EFAULT`, `-UAPI_EBADF`, `-UAPI_EINVAL`, `-UAPI_ENOMEM`, or
 `syscall_init()` programs EFER.SCE, STAR with the kernel CS/SS selectors,
 LSTAR with `syscall_entry`, and FMASK to clear IF, TF, DF, AC, and NT. It reads
 EFER and LSTAR back and fails initialization if the values did not stick. The
-MSRs are programmed on the BSP, the only CPU that enters ring 3 in M5–M9.
+MSRs are programmed on the BSP, the only CPU that enters ring 3 in M5–M10.
 
 `usermode_enter()` loads user data selectors, builds an `iretq` frame with user
 CS `0x23`, SS `0x1B`, and RFLAGS `0x202`, clears the general registers, executes
@@ -1424,14 +1531,14 @@ cannot mistake the CPU for a nested exception.
 `user_process_wait()` spins with interrupts enabled until the thread is
 finished and the process completed, with a TSC deadline. The release path
 waits up to 30 seconds and panics unless init exits with status 0, prints
-`M9 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers
+`M10 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers
 active; SMP scheduler active on 4 CPUs, idling`, and enters the idle loop. The
 self-test `user.init` uses the same wait, validates the syscall statistics,
 then destroys the process and unmaps its pages. The M6 `user.m6_program` test
 launches module 1 as pid 2 on the running scheduler; it forks twice, waits
 twice, and exits 0 before the test destroys it. The M7 `user.m7_program` test
 launches module 2 as pid 5, exercises the VFS/filesystem calls, and exits 0.
-The M8 and M9 tests do not add a userland program; they run in the kernel after
+The M8, M9, and M10 tests do not add a userland program; they run in the kernel after
 the M7 program.
 
 ### Panic reports, unwinder, and symbols
@@ -1460,12 +1567,12 @@ address is resolved through the generated symbol table. The build uses
 3. The second link fills the reservation. Because the reservation size is
    fixed, no code or data address moves.
 
-The recorded M9 self-test table is at `0xffffffff80945000`, size `0x20000`;
-`__kernel_end` is `0xffffffff80965000`. First-pass and final addresses match
+The recorded M10 self-test table is at `0xffffffff8094d000`, size `0x20000`;
+`__kernel_end` is `0xffffffff8096d000`. First-pass and final addresses match
 for `__kernel_start`, `__kernel_end`, `__ksymtab_start`, `__ksymtab_end`,
 `_start`, and `kmain`. `symbols_init()` validates ordering, names, and the
-terminator; lookup is a binary search. The table holds 1,365 runtime symbols in
-self-test/panic builds and 1,195 in release builds (2,735 and 2,395 total `nm`
+terminator; lookup is a binary search. The table holds 1,446 runtime symbols in
+self-test/panic builds and 1,261 in release builds (2,897 and 2,527 total `nm`
 symbols respectively). The exact M1 link values remain in the M1 evidence
 record.
 
@@ -1560,7 +1667,8 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/vfs.c` | VFS objects, path/mount resolution, permissions, files, initramfs |
 | `kernel/fs/tmpfs.c` | tmpfs root/mount implementation |
 | `kernel/fs/kfs.c` | KFS format, inodes/directories, journal, replay, fsck |
-| `kernel/pci.c` | PCI enumeration, ECAM/legacy config access, BARs, MSI/MSI-X, driver binding |
+| `kernel/pci.c` | PCI enumeration, ECAM/legacy config access, BARs, PCIe slot hotplug, AER, MSI/MSI-X, driver binding |
+| `kernel/iommu.c` | VT-d DMAR/DRHD parse, root/context tables, identity and restricted domains, QI, IR, faults |
 | `kernel/driver.c` | Driver initialization order and bound-device reporting |
 | `kernel/display.c` | PCI class-`0x03` display driver over the Limine framebuffer |
 | `kernel/drivers/virtio_pci.c` | Legacy and modern virtio PCI transports, virtqueues, MSI setup |
@@ -1588,7 +1696,7 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/lib/string.c` | Freestanding memory/string routines |
 | `kernel/lib/printf.c` | Formatter |
 | `kernel/tests/ktest.c` | Test registration, reporting, exit |
-| `kernel/tests/selftests.c` | M0–M9 test order and panic injection hook |
+| `kernel/tests/selftests.c` | M0–M10 test order and panic injection hook |
 | `kernel/tests/m0_tests.c` | Thirteen M0 boot/library tests |
 | `kernel/tests/m1_tests.c` | Fifteen M1 CPU/exception/diagnostic tests |
 | `kernel/tests/m2_tests.c` | Nineteen PMM/paging/heap/slab tests |
@@ -1599,12 +1707,13 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/tests/m7_tests.c` | Fourteen block/VFS/tmpfs/KFS/syscall/ring-3 tests |
 | `kernel/tests/m8_tests.c` | Twelve PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/virtio/display tests |
 | `kernel/tests/m9_tests.c` | Six bridge/resource/INTx/IRQ-stress/DMA-stress tests |
-| `kernel/main.c` | Boot orchestration and M9 ordering |
+| `kernel/tests/m10_tests.c` | Eight DMAR/DMA/fault/IR/hotplug/AER tests |
+| `kernel/main.c` | Boot orchestration, IOMMU placement, and M10 ordering |
 | `kernel/linker.lds` | High-half layout, program headers, `.ksymtab` reservation |
 | `tools/gen-symbols.py` | Two-pass runtime symbol table generator |
 | `tools/make-initramfs.sh` | Reproducible newc cpio initramfs builder |
 | `tools/make-iso.sh` | Installs the kernel and four modules into the hybrid ISO |
-| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem topology, input injection, result-marker validation |
+| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, input/hotplug/AER monitor injection, result-marker validation |
 | `include/` | Kernel headers and freestanding C headers |
 | `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland |
 | `user/Makefile` | Separate freestanding userland build |
@@ -1619,7 +1728,7 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `third_party/limine/limine.h` | Pinned 0BSD Limine protocol header |
 | `third_party/fonts/font8x8_basic.h` | Pinned public-domain 8×8 font |
 
-## Ownership boundary after M9
+## Ownership boundary after M10
 
 The kernel owns:
 
@@ -1629,7 +1738,8 @@ The kernel owns:
 - the CPU control bits it explicitly enables on every CPU;
 - the PIC remap/mask state, each CPU's LAPIC, one I/O APIC with its
   redirection entries, and the initialized HPET;
-- the fixed LAPIC/I/O APIC/HPET MMIO window and the page tables backing it;
+- the fixed LAPIC/I/O APIC/HPET MMIO window, the VT-d register window, and the
+  page tables backing them;
 - the IRQ registry, dispatch counters, LAPIC EOI path, and four IPI vectors;
 - the calibrated 100 Hz LAPIC timer on every CPU and the BSP-driven monotonic
   10 ms clock;
@@ -1660,8 +1770,13 @@ The kernel owns:
   window, and its uncached/NX mappings;
 - the ACPI `_PRT` route table, GSI-link resolution, bridge swizzling, and the
   I/O APIC redirection entries programmed by `irq_route_gsi()`;
+- the PCIe slot capability/control/status state, hotplug reporting and rescan
+  path, AER capability/severity state, and AER recovery path;
+- the VT-d root/context tables, identity and restricted domains, second-level
+  page tables, queued-invalidation ring, interrupt-remap table, IRTE bitmap,
+  and the 4 KiB IOMMU register window;
 - the PCI driver table, bind/unbind state, MSI/MSI-X capabilities and table
-  programming, and the IRQ vector bitmap;
+  programming, IRTE-aware MSI address programming, and the IRQ vector bitmap;
 - the coherent DMA region table and every virtqueue, descriptor ring, and
   device buffer allocated through it;
 - the virtio-blk, virtio-net, virtio-input, and framebuffer display drivers
@@ -1677,22 +1792,25 @@ copied into `.bss` before `bootloader-reclaimable` frames are released, the
 module bytes are copied into the static arena, and the live MP records are
 detached only after every AP has switched to kernel CR3, stacks, GDT/TSS, and
 per-CPU state. ACPI tables, the LAPIC, the I/O APIC, and the HPET are accessed
-through the HHDM or the fixed MMIO window; the bootloader stack is abandoned
+through the HHDM or the fixed MMIO windows; the bootloader stack is abandoned
 and its reclaimable pages are returned to the PMM.
 
 The kernel runs in ring 0 and supports multiple CPL3 processes on the BSP, each
 with its own PML4 and VMAs. The legacy PIC remains fully masked. Device
-interrupts arrive through MSI/MSI-X messages to the LAPIC and, for explicitly
-routed legacy INTx lines, through I/O APIC redirection entries programmed by
-`irq_route_gsi()`; the M9 e1000 test uses GSI 21. `exec`, signals,
-multi-threaded processes, KPTI, SMP user execution, PCIe/ACPI hotplug, an
-IOMMU, interrupt remapping, AER recovery, a full network stack, and container
-isolation are later work. The VFS, tmpfs, initramfs, block layer, KFS, PCI
-core, bridge/resource allocator, ACPI `_PRT` router, driver core, and
-virtio/display drivers are owned by the kernel, but their limits are those
-listed above. The heap, PMM, slab, and DMA allocators are not concurrency-safe,
-and no interrupt handler allocates; the VM and VFS layers have their own
-IRQ-safe locks. The scheduler has no load balancing, migration, priorities, or
-sleep queues, and a maximum of 32 pinned threads. The static CPU limit is eight
-(four tested). Stage 6 remains in progress; the M9 milestone is complete but
-hotplug, IOMMU/interrupt remapping, and error recovery are not.
+interrupts arrive through MSI/MSI-X messages to the LAPIC, remapped through
+VT-d IRTEs when IR is available, and, for explicitly routed legacy INTx lines,
+through I/O APIC redirection entries programmed by `irq_route_gsi()`; the M9
+e1000 test uses GSI 21. `exec`, signals, multi-threaded processes, KPTI, SMP
+user execution, ACPI PCI hotplug, dynamic resource rebalancing, per-bridge
+`_PRT`, GSI sharing, interrupt affinity, streaming DMA/scatter-gather, a full
+network stack, and container isolation are later work. The VFS, tmpfs,
+initramfs, block layer, KFS, PCI core, bridge/resource allocator, ACPI `_PRT`
+router, PCIe hotplug/AER path, VT-d tables, driver core, and virtio/display
+drivers are owned by the kernel, but their limits are those listed above. The
+heap, PMM, slab, and DMA allocators are not concurrency-safe, and no interrupt
+handler allocates; the VM and VFS layers have their own IRQ-safe locks. The
+scheduler has no load balancing, migration, priorities, or sleep queues, and a
+maximum of 32 pinned threads. The static CPU limit is eight (four tested).
+Stage 6 is complete as of M10; the three requested device features — PCIe
+native hotplug, VT-d DMA/interrupt remapping, and AER recovery — are
+implemented and tested.

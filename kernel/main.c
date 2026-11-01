@@ -14,6 +14,7 @@
 #include <kernel/io.h>
 #include <kernel/kfs.h>
 #include <kernel/irq.h>
+#include <kernel/iommu.h>
 #include <kernel/log.h>
 #include <kernel/main.h>
 #include <kernel/module.h>
@@ -121,7 +122,7 @@ void kmain(void)
 {
     serial_init();
 
-    pr_info("kernel: M9 build %s (%s)", kernel_build_id(), kernel_build_date());
+    pr_info("kernel: M10 build %s (%s)", kernel_build_id(), kernel_build_date());
     pr_info("kernel: entered on the bootstrap processor");
 
     /*
@@ -248,6 +249,16 @@ void kmain(void)
     timer_report();
 
     /*
+     * Bring up DMA and interrupt remapping before any PCI driver programs an
+     * MSI/MSI-X vector. A missing DMAR table is not fatal: devices then use
+     * physical DMA addresses and legacy MSI messages.
+     */
+    if (!iommu_init()) {
+        pr_warn("iommu: continuing without DMA remapping");
+    }
+    iommu_report();
+
+    /*
      * Release the application processors while bootloader memory is still
      * reserved. APs switch to the kernel page tables and per-CPU stacks, park
      * with their timers masked, and report online before boot_mp_detach() drops
@@ -301,7 +312,7 @@ void kmain(void)
             kpanic("ring-3 init exited with status %d", status);
         }
     }
-    pr_info("kernel: M9 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers active; SMP scheduler active on %u CPUs, idling",
+    pr_info("kernel: M10 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; SMP scheduler active on %u CPUs, idling",
             (unsigned int)percpu_online_count());
     sched_enter_idle();
 #endif

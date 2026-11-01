@@ -1,11 +1,12 @@
-# Stage 1 evidence (M0, M1, M2, M3, M4, M5, M6, M7, M8, and M9)
+# Stage 1 evidence (M0, M1, M2, M3, M4, M5, M6, M7, M8, M9, and M10)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
 their original bytes, M1 files use the `m1-` prefix, M2 files use the `m2-`
 prefix, M3 files use the `m3-` prefix, M4 files use the `m4-` prefix, M5 files
 use the `m5-` prefix, M6 files use the `m6-` prefix, M7 files use the `m7-`
-prefix, M8 files use the `m8-` prefix, and M9 files use the `m9-` prefix.
+prefix, M8 files use the `m8-` prefix, M9 files use the `m9-` prefix, and M10
+files use the `m10-` prefix.
 
 ## M0 (unchanged)
 
@@ -1311,6 +1312,192 @@ virtio-blk image   16,777,216 bytes  90e654bd93033e348116bbb8b091e6dba69c6d4840d
 All four M9 normal runs passed on their first attempts; M9 did not reproduce
 the OVMF/QEMU/Limine UEFI/KVM pre-kernel stall seen in earlier milestones.
 
+## M10
+
+The four positive M10 logs share one frozen self-test build,
+`m10-dev (2026-10-31T16:42:57Z)`. No `make` invocation was run between the four
+boots and the hash capture. Every boot used QEMU `-smp 4`, the ATA swap and KFS
+images, a fresh 16 MiB virtio-blk image, the M9 `pci-bridge` at `00:04.0` with
+its `e1000` at `01:01.0` and `ivshmem-plain` at `01:02.0`, a
+`virtio-keyboard-pci` at `00:05.0`, and a `virtio-net-pci` at `00:06.0`. M10
+adds an `intel-iommu,intremap=on`, a `pcie-root-port` at `00:07.0`, a hotplug
+`e1000` behind it at `02:00.0`, and an `e1000e` at `00:08.0`. All four logs
+contain `[TEST] summary: 122 passed, 0 failed` and `[TEST] exit: PASS`.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m10-bios-tcg.log` | BIOS | QEMU TCG | 122 passed, 0 failed, exit PASS | `0c3faf0d15372598bb7749c5ccfa4b8e2c2d9747893018c6c81b97f1fbcb9a48` |
+| `m10-uefi-tcg.log` | UEFI64 | QEMU TCG | 122 passed, 0 failed, exit PASS | `e19afd8430905fdd4365233187dbf1ae0f70380c9a8e0a2e49b815a529c14701` |
+| `m10-bios-kvm.log` | BIOS | QEMU KVM | 122 passed, 0 failed, exit PASS | `769e8a9765128c4ffb68073b790be14248a2fd550bdaf92a2b8105b7d86560cc` |
+| `m10-uefi-kvm.log` | UEFI64 | QEMU KVM | 122 passed, 0 failed, exit PASS | `cce64898c12f9e1605567ccbbbad1077a17a571fcc78ac9404a5d3d8215e015b` |
+
+The M10 gate is covered by these tests:
+
+- `iommu.dmar`: the DMAR table parses, the first segment-0 DRHD is at a
+  page-aligned base, the hardware reports queued invalidation and interrupt
+  remapping, translation and IR are enabled, and the identity domain is active
+  with a nonzero root table.
+- `iommu.dma`: a restricted domain maps two 4 KiB pages at
+  `0x20000000`/`0x20001000` and is attached to the `e1000e`. The device's
+  transmit descriptor and buffer use those IOVAs, the descriptor completes,
+  the transmit head advances to 1, and no IOMMU fault is recorded.
+- `iommu.fault`: an empty restricted domain is attached to the `e1000e` and
+  the device is pointed at an unmapped `0x30000000` descriptor. The IOMMU
+  reports exactly one new fault, the fault is consumed, and the device is
+  detached back to the identity domain.
+- `iommu.ir`: MSI is enabled on the `e1000e`, which allocates an IRTE and
+  programs the MSI address to `0xfee00000 | (handle << 5) | (1 << 4)` with
+  zero data; a real interrupt is delivered, the IRTE is released on MSI
+  disable, and the remap count returns to its baseline.
+- `pci.hotplug`: the root port at `00:07.0` advertises hotplug, the `e1000`
+  child at `02:00.0` is present and powered, and after the monitor removes it
+  the slot reports power-controller removal, the child disappears, and the
+  registry shrinks.
+- `pci.hotplug_add`: after the monitor re-adds the same device, the slot
+  reports a power-controller add event, the child reappears with a valid
+  config-space vendor/device ID, and BAR 0 is assigned and nonzero.
+- `pci.aer`: the root port exposes AER; a correctable receiver error sets the
+  correctable status and is cleared, then an uncorrectable unexpected
+  completion sets bit 16 of the uncorrectable status and the severity vector.
+- `pci.aer_recover`: recovery clears both status words, performs a secondary
+  bus reset, removes and rescans bus 2, and verifies the child and its BAR
+  return with no pending uncorrectable event.
+
+Recorded M10 diagnostics:
+
+```text
+[INFO] m10: iommu dmar base=0xfed90000 version=0x10 drhd=1 cap=0x80d2008c222f0606 ecap=0xf00f4a ir=1
+[INFO] m10: iommu dma domain=2 iova=0x20000000 physical=0x33000 head=1 faults=0
+[INFO] m10: iommu fault iova=0x30000000 count=1 baseline=0
+[INFO] m10: iommu ir vector=83 handle=3 count=1 address=0xfee00070
+[INFO] m10: hotplug port 00:07.0 secondary=2 slot_cap=0x7b control=0x3f9 status=0x50
+[INFO] m10: hotplug remove request port=00:07.0 bus=2 child=02:00.0
+[INFO] m10: hotplug port 00:07.0 removal request completed
+[INFO] m10: hotplug removed port=00:07.0 bus=2 devices=15
+[INFO] m10: hotplug add waiting port=00:07.0 bus=2
+[INFO] m10: hotplug port 00:07.0 add event
+[INFO] m10: hotplug added port=00:07.0 child=02:00.0 bar0=0xfe600000 devices=15
+[INFO] m10: aer device 00:07.0 cap=0x100 severity=0x462030
+[INFO] m10: aer device 00:08.0 cap=0x100 severity=0x462030
+[INFO] m10: aer correctable request port=00:07.0 cap=0x100
+[INFO] m10: aer uncorrectable request port=00:07.0 severity=0x462030
+[INFO] m10: aer status cor=0x0 uncor=0x10000 severity=0x462030
+[INFO] m10: aer recover 00:07.0 cor=0x0 uncor=0x10000
+[INFO] m10: aer recovered port=00:07.0 child=02:00.0 bar0=0xfe600000 devices=15
+[TEST] summary: 122 passed, 0 failed
+```
+
+The KVM runs report `ecap=0xf00f5a` because KVM exposes the extended
+interrupt-mode bit; TCG reports `0xf00f4a`. The UEFI runs allocate the
+`e1000e` DMA descriptor at physical `0x930000` and assign the re-added
+hotplug BAR0 at `0x81000000`; the BIOS runs use `0x33000` and `0xfe600000`.
+The tests assert page alignment, a nonzero BAR, requester/child identity, and
+translation success, not fixed physical addresses.
+
+The harness drives QEMU's monitor from the serial log. It removes `hot0` with
+`device_del`; the guest sees the attention button, powers the slot off, QEMU
+clears presence-detect and sets the change bit, and the guest rescans and
+removes the child. The monitor then adds the same `e1000` with `device_add`;
+QEMU sets presence-detect, data-link-change, and attention, and the guest
+powers the slot on and rescans. The monitor injects AER errors with
+`pcie_aer_inject_error -c rp0 0x1` and
+`pcie_aer_inject_error rp0 0x10000`. KVM uses
+`-M q35,kernel-irqchip=split` because VT-d interrupt remapping requires a
+split irqchip; TCG uses plain `-q35`. The harness also passes
+`-global ICH9-LPC.acpi-pci-hotplug-with-bridge-support=off` so Q35 uses the
+root port's native PCIe slot registers instead of the ACPI PCI hotplug
+handler.
+
+### M10 deliberate panic
+
+`m10-panic-bios-tcg.log` comes from a separate `PANIC_TEST=1` build,
+`m10-dev (2026-10-31T16:46:22Z)`. All 122 tests pass first, including the eight
+M10 tests, and then the armed unmapped read at `0xffffffffc0000000` raises
+vector 14. The report resolves `panic_fault_leaf`, `m1_panic_injection`,
+`kernel_selftests_run`, `kmain`, and `_start.hang`; QEMU exits 35. SHA-256:
+`05eab82ac9b60b79817e0336f75f68ed6084da4a108ac6516b92ca48e9780bcc`.
+
+### M10 release persistence
+
+The release build `m10-dev (2026-10-31T16:47:39Z)` was booted twice with the
+same 16 MiB virtio-blk image
+(`build/m10-release/virtio-blk-bios-tcg.img`). Boot 1 formats the image, reports
+`kfs: persistent counter=1`, and leaves a clean fsck. Boot 2 reports
+`kfs: persistent counter=2` with a clean fsck. Both reach
+`M10 boot complete` and are killed by the expected 120-second timeout.
+
+```text
+[INFO] pci: devices=15 used=15 ecam=1 drivers=4 buses=3 bridges=2
+[INFO] pci: resources mmio=[0xc0000000-0xcfffffff] io=[0x1000-0xefff] buses=3 bridges=2
+[INFO] pci: bridge [4] 00:04.0 secondary=1 subordinate=1 io=[0xd000-0xdfff] mem=[0xfe800000-0xfe8fffff] pref=[0xfe200000-0xfe2fffff]
+[INFO] pci: bridge [9] 00:07.0 secondary=2 subordinate=2 io=[0xc000-0xcfff] mem=[0xfe600000-0xfe6fffff] pref=[0x0-0x0]
+[INFO] iommu: DMA translation=1 identity_domain=1 ir=1 irtes=0 faults=0
+[INFO] kfs: fsck errors=0 fixed=0 free_blocks=4051 free_inodes=255
+[INFO] kfs: persistent counter=1
+[INFO] kernel: M10 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; SMP scheduler active on 4 CPUs, idling
+```
+
+Boot 2 reports `free_blocks=4050 free_inodes=254` and `persistent counter=2`.
+Evidence: [`m10-release-boot1.log`](m10-release-boot1.log), SHA-256
+`e7917b3dc36c56f2ce1d422860cb0b4470cd3baf45dcb83b5f63864dca68f5b8`, and
+[`m10-release-boot2.log`](m10-release-boot2.log), SHA-256
+`2f532629987e5b8cec13e219a7c88f4063f15c98033f741490fefb188f179974`. The
+persisted image is 16,777,216 bytes with SHA-256
+`90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff`.
+
+### M10 framebuffer screenshot
+
+`m10-framebuffer.png` is a 1280×800 screenshot captured from the release build
+with QEMU's HMP `screendump` command. It shows the M10 build banner, the PCI
+device list including both bridges, the driver report, the KFS/VFS report,
+ring-3 `init:` output, and the M10 idle banner with
+`IOMMU/hotplug/AER active`. SHA-256:
+`69f551a3ea8deb918327f1120f3b2237f37ab44c02d9d448b72c0b4f8c997d1a`. The
+matching serial capture is `m10-framebuffer-serial.log`, SHA-256
+`781f9ee8a9dd1bccb4d58cafd65d87f8c6e28848aabdd5af187c8a10b64a4787`; it also
+contains the DMAR/DRHD and IOMMU enablement lines, which scrolled off the
+1280×800 screen.
+
+The framebuffer gate is satisfied independently by the in-kernel `fb.pixels`
+and `fb.console` readback tests in all four self-test configurations. The
+screenshot is supplementary visual evidence.
+
+### M10 environment and artifacts
+
+[`m10-environment.txt`](m10-environment.txt) records:
+
+- final artifact sizes and hashes for the self-test, panic, and release builds,
+  the three userland ELFs, the initramfs, and the persisted virtio-blk image;
+- the 1,446/1,446/1,261 runtime symbol counts and 2,897/2,897/2,527 total `nm`
+  symbol counts;
+- kernel entry points, section sizes, and the unchanged userland hashes;
+- the log, screenshot, and panic hashes;
+- the DMAR/DRHD, DMA, fault, IR, hotplug, and AER diagnostics;
+- toolchain versions and host asset hashes;
+- the exact build, boot, monitor handshake, panic, persistence, screenshot, and
+  module-separation procedures with the M10 IOMMU/root-port/e1000e topology;
+- the scope limits and the fact that the three M10 Stage 6 features are
+  complete.
+
+Recorded M10 artifacts:
+
+```text
+self-test  ELF 11,365,880 bytes  ef055e6c7fa3d7065b1c51763d379e03f830936962e8a85c53aa23b3ab7fc567
+           ISO 15,796,224 bytes  302740059a00a49ebf2db85378553f757c37992a1e4fb98f9bda133570abcf84
+init       ELF     20,016 bytes  6cef8360a462c3e4f15c9a6cf4f6a7b48d19d7ae0a3dd28894d33c91691ea027
+m6test     ELF     40,216 bytes  6de4a4dd0148349340aae6628fb6e14579025325d8bcfe6c3f05b107f372ad0b
+m7test     ELF     40,080 bytes  c7341ac3502162df2b7b66c538397cf4ab8d725ea7fff245c935a09d2203bd2d
+initramfs  CPIO     1,024 bytes  d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6
+panic      ELF 11,366,024 bytes  6406f8e203c5651e561de0cbdb06a91ee58e54adbf6b15419a6999d1bc910092
+           ISO 15,796,224 bytes  e7c6e4ae630d4a1dc58a2b358d755a69517535e77242f0219278273ba7df52b2
+release    ELF 10,814,728 bytes  94b8ef5c7a7ff5a151065058514dd161221ce130e901ccf81da22fd350f91dfd
+           ISO 15,245,312 bytes  155f52ce4fb019329fd9eefd6c6602dfc49f26114b681c2e44fa036943c854a2
+virtio-blk image   16,777,216 bytes  90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff
+```
+
+All four M10 normal runs passed on their first attempts; M10 did not reproduce
+the OVMF/QEMU/Limine UEFI/KVM pre-kernel stall seen in earlier milestones.
+
 ## Log format notes
 
 - Serial output uses CRLF, so lines end with `\r`.
@@ -1319,13 +1506,13 @@ the OVMF/QEMU/Limine UEFI/KVM pre-kernel stall seen in earlier milestones.
 - Kernel build timestamps in each log identify the link that produced it.
   Because `build_info.o` is rebuilt on every `make`, later rebuilds will have a
   different timestamp and hash even with identical sources.
-- M0 logs and `environment.txt` are retained byte-for-byte; M1–M9 records are
+- M0 logs and `environment.txt` are retained byte-for-byte; M1–M10 records are
   additive and use the `m1-`, `m2-`, `m3-`, `m4-`, `m5-`, `m6-`, `m7-`,
-  `m8-`, and `m9-` prefixes. Earlier logs were not rewritten.
+  `m8-`, `m9-`, and `m10-` prefixes. Earlier logs were not rewritten.
 - Console output is serialized by a global spinlock from M4 onward, so
   diagnostics from different CPUs are not character-interleaved. AP startup
   and report ordering can still vary between boots.
 
-The full matrix, M9 gate, and limitations are summarized in
+The full matrix, M10 gate, and limitations are summarized in
 [`../../../KERNEL_STATUS.md`](../../../KERNEL_STATUS.md). Test procedures are in
 [`../../TESTING.md`](../../TESTING.md).

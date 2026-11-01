@@ -53,6 +53,7 @@ esac
 case "$accel" in
     tcg)
         accel_args=(-accel tcg,thread=single -cpu max)
+        machine_args=(-M q35)
         ;;
     kvm)
         if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
@@ -60,6 +61,8 @@ case "$accel" in
             exit 77
         fi
         accel_args=(-accel kvm -cpu host)
+        # VT-d interrupt remapping requires a split irqchip under KVM.
+        machine_args=(-M q35,kernel-irqchip=split)
         ;;
     *)
         echo "error: acceleration must be tcg or kvm" >&2
@@ -111,7 +114,7 @@ fi
 rm -f "$monitor_socket" "$log"
 
 qemu_args=(
-    -M q35
+    "${machine_args[@]}"
     -m 512M
     -smp "$smp_cpus"
     -display none
@@ -134,6 +137,16 @@ qemu_args=(
     -device e1000,bus=br0,addr=1.0,netdev=net1
     -object memory-backend-ram,size=1M,id=ivsh0
     -device ivshmem-plain,memdev=ivsh0,bus=br0,addr=2.0
+    -device intel-iommu,intremap=on
+    # Use the root port's native PCIe slot registers for hotplug. Q35 otherwise
+    # installs the ACPI PCI hotplug handler on cold-plugged bridge buses, which
+    # bypasses the PCIe slot status bits exercised by the M10 tests.
+    -global ICH9-LPC.acpi-pci-hotplug-with-bridge-support=off
+    -device pcie-root-port,id=rp0,addr=7.0,hotplug=on
+    -netdev user,id=net2
+    -device e1000,id=hot0,netdev=net2,bus=rp0,addr=0
+    -netdev user,id=net3
+    -device e1000e,id=eth3,netdev=net3,addr=8.0
     -cdrom "$iso"
     -boot order=d
 )
@@ -148,27 +161,58 @@ if [[ "$mode" == "uefi" ]]; then
     qemu_args+=(-drive "if=pflash,format=raw,file=$firmware_copy")
 fi
 
-# The M8/M9 input test waits for a physical 'a' key press. Watch the serial log
-# for its prompt and inject the key through the QEMU monitor socket.
-inject_pid=""
+# The M8/M9 input test waits for a physical 'a' key press. The M10 tests ask
+# the harness to remove and re-add the hotplug e1000 and to inject AER errors.
+# Watch the serial log and drive each request through the QEMU monitor.
+monitor_pid=""
+monitor_command() {
+    local command=$1
+    for _ in $(seq 1 100); do
+        if [[ -S "$monitor_socket" ]]; then
+            { sleep 0.1; printf '%s\n' "$command"; sleep 0.3; } \
+                | socat - "UNIX-CONNECT:$monitor_socket" \
+                    >/dev/null 2>&1 && return 0
+        fi
+        sleep 0.05
+    done
+    return 1
+}
 if [[ "$expect" != "release" ]] && command -v socat >/dev/null 2>&1; then
     (
-        for _ in $(seq 1 1800); do
-            if grep -q 'm8: input waiting' "$log" 2>/dev/null; then
-                for _ in $(seq 1 100); do
-                    if [[ -S "$monitor_socket" ]]; then
-                        { sleep 0.1; printf 'sendkey a\n'; sleep 0.3; } \
-                            | socat - "UNIX-CONNECT:$monitor_socket" \
-                                >/dev/null 2>&1 && exit 0
-                    fi
-                    sleep 0.05
-                done
-                exit 0
+        input_sent=0
+        remove_sent=0
+        add_sent=0
+        correctable_sent=0
+        uncorrectable_sent=0
+        for _ in $(seq 1 7200); do
+            if [[ $input_sent -eq 0 ]] &&
+               grep -q 'm8: input waiting' "$log" 2>/dev/null; then
+                monitor_command 'sendkey a' && input_sent=1
             fi
-            sleep 0.1
+            if [[ $remove_sent -eq 0 ]] &&
+               grep -q 'm10: hotplug remove request' "$log" 2>/dev/null; then
+                monitor_command 'device_del hot0' && remove_sent=1
+            fi
+            if [[ $add_sent -eq 0 ]] &&
+               grep -q 'm10: hotplug add waiting' "$log" 2>/dev/null; then
+                monitor_command \
+                    'device_add e1000,id=hot0,netdev=net2,bus=rp0,addr=0' &&
+                    add_sent=1
+            fi
+            if [[ $correctable_sent -eq 0 ]] &&
+               grep -q 'm10: aer correctable request' "$log" 2>/dev/null; then
+                monitor_command 'pcie_aer_inject_error -c rp0 0x1' &&
+                    correctable_sent=1
+            fi
+            if [[ $uncorrectable_sent -eq 0 ]] &&
+               grep -q 'm10: aer uncorrectable request' "$log" 2>/dev/null; then
+                monitor_command 'pcie_aer_inject_error rp0 0x10000' &&
+                    uncorrectable_sent=1
+            fi
+            sleep 0.05
         done
     ) &
-    inject_pid=$!
+    monitor_pid=$!
 fi
 
 echo "boot: mode=$mode accel=$accel expect=$expect smp=$smp_cpus iso=$iso"
@@ -180,9 +224,9 @@ timeout --foreground "$timeout_seconds" \
 rc=$?
 set -e
 
-if [[ -n "$inject_pid" ]]; then
-    kill "$inject_pid" 2>/dev/null || true
-    wait "$inject_pid" 2>/dev/null || true
+if [[ -n "$monitor_pid" ]]; then
+    kill "$monitor_pid" 2>/dev/null || true
+    wait "$monitor_pid" 2>/dev/null || true
 fi
 rm -f "$monitor_socket"
 
@@ -192,7 +236,7 @@ if [[ "$expect" == "release" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M9 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M10 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -204,6 +248,21 @@ if [[ "$expect" == "release" ]]; then
     fi
     if ! grep -q '^\[INFO\] driver: registered=' "$log"; then
         echo "FAIL: driver registration marker missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] iommu: DMA translation=1' "$log"; then
+        echo "FAIL: IOMMU translation marker missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] m10: hotplug port ' "$log"; then
+        echo "FAIL: hotplug port marker missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] m10: aer device ' "$log"; then
+        echo "FAIL: AER device marker missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
@@ -309,6 +368,22 @@ if ! grep -q '^\[TEST\] exit: PASS' "$log"; then
     tail -n 100 "$log" >&2 || true
     exit 1
 fi
+
+for marker in \
+    '^\[INFO\] m10: iommu dmar ' \
+    '^\[INFO\] m10: iommu dma ' \
+    '^\[INFO\] m10: iommu fault ' \
+    '^\[INFO\] m10: iommu ir ' \
+    '^\[INFO\] m10: hotplug removed ' \
+    '^\[INFO\] m10: hotplug added ' \
+    '^\[INFO\] m10: aer status ' \
+    '^\[INFO\] m10: aer recovered '; do
+    if ! grep -q "$marker" "$log"; then
+        echo "FAIL: M10 evidence marker missing: $marker; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+done
 
 echo "PASS: $mode/$accel"
 grep -E '^\[(INFO|WARN|ERROR|FATAL)\] (boot|kernel|cpu|arch|fb|symbols|selftest)|^\[TEST\]' "$log" \

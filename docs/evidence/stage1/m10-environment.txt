@@ -1,0 +1,397 @@
+Stage 6 M10 verification environment
+Captured: 2026-10-31 (Asia/Kolkata); evidence builds stamped 2026-10-31 UTC
+Working tree: /home/abhinav/Projects/kernel
+Parent commit at capture: 07c95c0 (M9 README)
+M10 source state at capture: uncommitted working tree; this record describes the
+captured build timestamps and hashes, not a commit hash.
+
+M10 completes the remaining Stage 6 device features: PCIe native hotplug,
+Intel VT-d DMA remapping, VT-d interrupt remapping, and PCIe AER status
+reporting and recovery. It adds eight in-kernel tests, bringing the suite to
+122. The separate userland is unchanged: user/ still builds init.elf,
+m6test.elf, and m7test.elf against uapi/syscall.h,
+tools/make-initramfs.sh still builds initramfs.cpio, and none is linked into
+kernel.elf.
+
+Host
+  uname:        Linux archlinux 7.2.11-arch1-1 #1 SMP PREEMPT_DYNAMIC
+                Fri, 16 Oct 2026 00:28:58 +0000 x86_64 GNU/Linux
+  CPU:          Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+  Topology:     2 cores, 2 threads per core, 4 logical CPUs, VT-x enabled
+  /dev/kvm:     character device 10,232, readable/writable
+
+Toolchain
+  gcc:          gcc (GCC) 16.2.1 20260810
+  ld:           GNU ld (GNU Binutils) 2.47
+  nasm:         NASM version 3.02 compiled on Jun 30 2026
+  qemu:         QEMU emulator version 11.1.3
+  xorriso:      xorriso 1.5.8.pl02
+  limine:       Limine 12.9.6
+  ffmpeg:       ffmpeg version n9.0.2
+  cpio:         GNU cpio 2.15
+  socat:        socat 1.8.1.3
+
+Host build assets
+  /usr/share/limine:
+                BOOTX64.EFI              389120 bytes
+                sha256 e486ae7abd7d5b88f98f43cfd6e8f9057ff975ecd667dfb33f1581de36e00982
+                limine-bios.sys          342220 bytes
+                sha256 1028c759053597ae299bf05197570ad97f7869f1b6e9fbc17893d3395016d168
+                limine-bios-cd.bin        28672 bytes
+                sha256 691be8c7763577facb8447812556ac72a813ebbfde9d40c616641e4f3896c2c4
+                limine-uefi-cd.bin      3145728 bytes
+                sha256 ea7e8139540ac2ce11f421fd6b282d1f6ccc4723d598b0e62da871c24af91924
+  OVMF:         /usr/share/edk2/x64/OVMF.4m.fd
+                4194304 bytes
+                sha256 2a489a243844bc210f46c6d2093766830a97763ee1456ef83f8b3ae033f41f4c
+
+  These are host-installed build assets, not vendored files. The kernel
+  protocol request remains base revision 6.
+
+Vendored third-party pins
+  third_party/limine/limine.h
+  source:       https://github.com/Limine-Bootloader/limine-protocol
+  commit:       3a0526b700e356f0eac1b71a77697b3fd1c707a3
+  file:         include/limine.h
+  sha256:       0aadf2633c85d8cb145344c968add158aeb1deb68af567d55ba8431c492b6d4c
+  license:      0BSD (SPDX header preserved)
+  requested base revision: 6
+
+  third_party/fonts/font8x8_basic.h
+  source:       https://github.com/dhepper/font8x8
+  commit:       8e279d2d864e79128e96188a6b9526cfa3fbfef9
+  file:         font8x8_basic.h
+  sha256:       49d8df366296b203ca3211bc0672cf2a762135bf12710735b6292756b19dffd5
+  license:      Public Domain
+  author:       Daniel Hepper, based on Marcel Sondaar / IBM public-domain VGA
+                fonts
+
+Recorded builds and artifacts
+
+  Self-test build: m10-dev (2026-10-31T16:42:57Z)
+    kernel.elf  build/selftest/kernel.elf      11365880 bytes on disk
+                sha256 ef055e6c7fa3d7065b1c51763d379e03f830936962e8a85c53aa23b3ab7fc567
+                text 299284, rodata 82988, data 1060, bss 9355264,
+                ksymtab 131072 bytes
+                entry point 0xffffffff800494f0
+                runtime symbols 1446; total nm symbols 2897
+    kernel.iso  build/selftest/kernel.iso      15796224 bytes
+                sha256 302740059a00a49ebf2db85378553f757c37992a1e4fb98f9bda133570abcf84
+
+  Panic build: m10-dev (2026-10-31T16:46:22Z)
+    kernel.elf  build/m10-panic/kernel.elf     11366024 bytes on disk
+                sha256 6406f8e203c5651e561de0cbdb06a91ee58e54adbf6b15419a6999d1bc910092
+                text 299316, rodata 83052, data 1060, bss 9355264,
+                ksymtab 131072 bytes
+                entry point 0xffffffff80049510
+                runtime symbols 1446; total nm symbols 2897
+    kernel.iso  build/m10-panic/kernel.iso     15796224 bytes
+                sha256 e7c6e4ae630d4a1dc58a2b358d755a69517535e77242f0219278273ba7df52b2
+
+  Release build: m10-dev (2026-10-31T16:47:39Z)
+    kernel.elf  build/m10-release/kernel.elf   10814728 bytes on disk
+                sha256 94b8ef5c7a7ff5a151065058514dd161221ce130e901ccf81da22fd350f91dfd
+                text 190468, rodata 27416, data 1052, bss 9338880,
+                ksymtab 131072 bytes
+                entry point 0xffffffff8002ebe0
+                runtime symbols 1261; total nm symbols 2527
+    kernel.iso  build/m10-release/kernel.iso   15245312 bytes
+                sha256 155f52ce4fb019329fd9eefd6c6602dfc49f26114b681c2e44fa036943c854a2
+
+  Userland artifacts (identical in all three builds)
+    init.elf    build/selftest/user/init.elf      20016 bytes
+                sha256 6cef8360a462c3e4f15c9a6cf4f6a7b48d19d7ae0a3dd28894d33c91691ea027
+                text 516, data 8, bss 0, entry 0x400000, 2 PT_LOAD
+    m6test.elf  build/selftest/user/m6test.elf    40216 bytes
+                sha256 6de4a4dd0148349340aae6628fb6e14579025325d8bcfe6c3f05b107f372ad0b
+                text 3140, data 8, bss 8192, entry 0x400000, 2 PT_LOAD
+    m7test.elf  build/selftest/user/m7test.elf    40080 bytes
+                sha256 c7341ac3502162df2b7b66c538397cf4ab8d725ea7fff245c935a09d2203bd2d
+                text 2852, bss 4672, entry 0x400000, 2 PT_LOAD
+    initramfs   build/selftest/initramfs.cpio      1024 bytes
+                sha256 d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6
+
+  Persisted release image after boot 2
+    build/m10-release/virtio-blk-bios-tcg.img   16777216 bytes
+                sha256 90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff
+    The harness also creates build/m10-release/kfs-bios-tcg.img (16 MiB, unused
+    by the release path because virtio-blk vda is preferred).
+
+Evidence logs and screenshots
+
+  m10-bios-tcg.log          23731 bytes
+                            sha256 0c3faf0d15372598bb7749c5ccfa4b8e2c2d9747893018c6c81b97f1fbcb9a48
+  m10-uefi-tcg.log          30003 bytes
+                            sha256 e19afd8430905fdd4365233187dbf1ae0f70380c9a8e0a2e49b815a529c14701
+  m10-bios-kvm.log          23632 bytes
+                            sha256 769e8a9765128c4ffb68073b790be14248a2fd550bdaf92a2b8105b7d86560cc
+  m10-uefi-kvm.log          29505 bytes
+                            sha256 cce64898c12f9e1605567ccbbbad1077a17a571fcc78ac9404a5d3d8215e015b
+  m10-panic-bios-tcg.log    24644 bytes
+                            sha256 05eab82ac9b60b79817e0336f75f68ed6084da4a108ac6516b92ca48e9780bcc
+  m10-release-boot1.log     14252 bytes
+                            sha256 e7917b3dc36c56f2ce1d422860cb0b4470cd3baf45dcb83b5f63864dca68f5b8
+  m10-release-boot2.log     14211 bytes
+                            sha256 2f532629987e5b8cec13e219a7c88f4063f15c98033f741490fefb188f179974
+  m10-framebuffer.png       38285 bytes
+                            sha256 69f551a3ea8deb918327f1120f3b2237f37ab44c02d9d448b72c0b4f8c997d1a
+  m10-framebuffer-serial.log 14182 bytes
+                            sha256 781f9ee8a9dd1bccb4d58cafd65d87f8c6e28848aabdd5af187c8a10b64a4787
+
+Recorded M10 diagnostics
+
+  All four normal logs share the self-test build and report 122 passed, 0
+  failed. The common M10 diagnostics are:
+
+    [INFO] m10: hotplug port 00:07.0 secondary=2 slot_cap=0x7b control=0x3f9 status=0x50
+    [INFO] m10: aer device 00:07.0 cap=0x100 severity=0x462030
+    [INFO] m10: aer device 00:08.0 cap=0x100 severity=0x462030
+    [INFO] m10: iommu dmar base=0xfed90000 version=0x10 drhd=1 cap=0x80d2008c222f0606 ecap=0xf00f4a ir=1
+    [INFO] m10: iommu dma domain=2 iova=0x20000000 physical=0x33000 head=1 faults=0
+    [INFO] m10: iommu fault iova=0x30000000 count=1 baseline=0
+    [INFO] m10: iommu ir vector=83 handle=3 count=1 address=0xfee00070
+    [INFO] m10: hotplug remove request port=00:07.0 bus=2 child=02:00.0
+    [INFO] m10: hotplug port 00:07.0 removal request completed
+    [INFO] m10: hotplug removed port=00:07.0 bus=2 devices=15
+    [INFO] m10: hotplug add waiting port=00:07.0 bus=2
+    [INFO] m10: hotplug port 00:07.0 add event
+    [INFO] m10: hotplug added port=00:07.0 child=02:00.0 bar0=0xfe600000 devices=15
+    [INFO] m10: aer correctable request port=00:07.0 cap=0x100
+    [INFO] m10: aer uncorrectable request port=00:07.0 severity=0x462030
+    [INFO] m10: aer status cor=0x0 uncor=0x10000 severity=0x462030
+    [INFO] m10: aer recover 00:07.0 cor=0x0 uncor=0x10000
+    [INFO] m10: aer recovered port=00:07.0 child=02:00.0 bar0=0xfe600000 devices=15
+    [TEST] summary: 122 passed, 0 failed
+    [TEST] exit: PASS
+
+  The KVM runs report ecap=0xf00f5a (the extra EIM bit); TCG reports
+  0xf00f4a. The UEFI runs allocate the e1000e DMA descriptor at physical
+  0x930000 and the re-added hotplug e1000 BAR0 at 0x81000000; the BIOS runs use
+  0x33000 and 0xfe600000. The tests assert page alignment, a nonzero BAR, the
+  expected requester/child identity, and translation success, not fixed
+  physical addresses.
+
+  M10 topology and handshakes:
+    - intel-iommu at the QEMU default location with intremap=on.
+    - pcie-root-port id=rp0 at 00:07.0 with hotplug=on.
+    - e1000 id=hot0 behind rp0 at 02:00.0 on net2.
+    - e1000e id=eth3 at 00:08.0 on net3 for DMA/fault/MSI-IR tests.
+    - The harness passes
+      -global ICH9-LPC.acpi-pci-hotplug-with-bridge-support=off
+      so Q35 uses the root port's native PCIe slot registers. Q35 otherwise
+      installs the ACPI PCI hotplug handler on cold-plugged bridge buses and
+      bypasses the slot status bits.
+    - KVM uses -M q35,kernel-irqchip=split because VT-d interrupt remapping
+      requires a split irqchip. TCG uses plain -M q35.
+    - The monitor removes hot0 with device_del. The guest sees ABP, powers the
+      slot off with PCC=1 and PIC=OFF, QEMU clears PDS and sets PDC, and the
+      guest rescans/removes the child. The monitor then adds the same e1000
+      with device_add; QEMU sets PDS|PDC|ABP, and the guest powers the slot on
+      and rescans. pci.hotplug_add re-runs resource assignment and driver
+      binding so the new child gets a BAR in the root-port window.
+    - AER errors are injected with
+      pcie_aer_inject_error -c rp0 0x1 (correctable receiver error) and
+      pcie_aer_inject_error rp0 0x10000 (uncorrectable unexpected completion).
+      The correctable test clears the status. The uncorrectable test leaves it
+      set, then pci.aer_recover clears it, performs a secondary bus reset on
+      rp0, removes and rescans bus 2, and verifies the child returns.
+
+  Release boot 1 (m10-release-boot1.log):
+    [INFO] pci: devices=15 used=15 ecam=1 drivers=4 buses=3 bridges=2
+    [INFO] pci: resources mmio=[0xc0000000-0xcfffffff] io=[0x1000-0xefff] buses=3 bridges=2
+    [INFO] pci: bridge [4] 00:04.0 secondary=1 subordinate=1 io=[0xd000-0xdfff] mem=[0xfe800000-0xfe8fffff] pref=[0xfe200000-0xfe2fffff]
+    [INFO] pci: bridge [9] 00:07.0 secondary=2 subordinate=2 io=[0xc000-0xcfff] mem=[0xfe600000-0xfe6fffff] pref=[0x0-0x0]
+    [INFO] iommu: DMA translation=1 identity_domain=1 ir=1 irtes=0 faults=0
+    [INFO] m10: hotplug port 00:07.0 secondary=2 slot_cap=0x7b control=0x3f9 status=0x50
+    [INFO] m10: aer device 00:07.0 cap=0x100 severity=0x462030
+    [INFO] m10: aer device 00:08.0 cap=0x100 severity=0x462030
+    [INFO] kfs: persistent storage device=vda
+    [INFO] kfs: formatted vda (4096 blocks)
+    [INFO] kfs: fsck errors=0 fixed=0 free_blocks=4051 free_inodes=255
+    [INFO] kfs: persistent counter=1
+    [INFO] kernel: M10 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; SMP scheduler active on 4 CPUs, idling
+
+  Release boot 2 (m10-release-boot2.log) reuses the same virtio-blk image:
+    [INFO] kfs: fsck errors=0 fixed=0 free_blocks=4050 free_inodes=254
+    [INFO] kfs: persistent counter=2
+    [INFO] kernel: M10 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; SMP scheduler active on 4 CPUs, idling
+
+  The release firmware leaves the bridge windows at 0xfe800000/0xfe200000
+  (br0) and 0xfe600000 (rp0), and they cover their children, so the allocator
+  preserves them. In the self-test path, pci.resources clears bridge windows
+  and child BARs and rebuilds them from the 256 MiB root pool; the resulting
+  windows are non-prefetchable 0xc0000000-0xc00fffff, I/O 0x1000-0x1fff, and
+  prefetchable 0xc8000000-0xc80fffff.
+
+  Panic build (m10-panic-bios-tcg.log): all 122 tests pass, then the armed
+  unmapped read at 0xffffffffc0000000 raises vector 14. The report resolves
+  panic_fault_leaf, m1_panic_injection, kernel_selftests_run, kmain, and
+  _start.hang. QEMU exits 35.
+
+  Framebuffer screenshot (m10-framebuffer.png) is a separate release boot on
+  a fresh 16 MiB virtio-blk image. The serial capture records build
+  16:47:39Z, the DMAR/DRHD lines, IOMMU DMA translation=1 ir=1, the hotplug
+  port at 00:07.0, AER devices at 00:07.0 and 00:08.0, KFS counter=1, and the
+  M10 idle banner. The screen is 1280x800 and shows the PCI device list, both
+  bridges, the driver report, the KFS/VFS report, scheduler startup, ring-3
+  init, and the idle banner with IOMMU/hotplug/AER active.
+
+Build and capture procedures
+
+  Self-test matrix (one frozen link):
+
+    make -j4 BUILD_DIR=build/selftest SELFTEST=1 all iso
+    BUILD_DIR=build/selftest TIMEOUT=240 tools/test-qemu.sh bios tcg
+    BUILD_DIR=build/selftest TIMEOUT=240 tools/test-qemu.sh uefi tcg
+    BUILD_DIR=build/selftest TIMEOUT=240 tools/test-qemu.sh bios kvm
+    BUILD_DIR=build/selftest TIMEOUT=240 tools/test-qemu.sh uefi kvm
+
+  The harness uses q35, 512 MiB RAM, four CPUs, a fresh 16 MiB ATA swap image,
+  a persistent 16 MiB ATA KFS image, a fresh 16 MiB virtio-blk image, a
+  virtio-keyboard-pci device, and a virtio-net-pci device on QEMU user-mode
+  networking with MAC 52:54:00:12:34:56. The full device list is:
+
+    -device virtio-blk-pci,drive=vblk,addr=3.0
+    -device pci-bridge,chassis_nr=1,id=br0,addr=4.0
+    -device virtio-keyboard-pci,addr=5.0
+    -netdev user,id=net0
+    -device virtio-net-pci,netdev=net0,mac=52:54:00:12:34:56,addr=6.0
+    -netdev user,id=net1
+    -device e1000,bus=br0,addr=1.0,netdev=net1
+    -object memory-backend-ram,size=1M,id=ivsh0
+    -device ivshmem-plain,memdev=ivsh0,bus=br0,addr=2.0
+    -device intel-iommu,intremap=on
+    -global ICH9-LPC.acpi-pci-hotplug-with-bridge-support=off
+    -device pcie-root-port,id=rp0,addr=7.0,hotplug=on
+    -netdev user,id=net2
+    -device e1000,id=hot0,netdev=net2,bus=rp0,addr=0
+    -netdev user,id=net3
+    -device e1000e,id=eth3,netdev=net3,addr=8.0
+
+  The e1000 at 01:01.0 behind br0 supplies the M9 INTx and bridge tests. The
+  e1000e at 00:08.0 is a root-bus PCIe device, so QEMU attributes its DMA and
+  MSI traffic to requester 00:08.0 rather than to a bridge. The e1000 behind
+  rp0 is the hotplug child. QEMU attributes DMA behind br0 to the bridge
+  requester 00:04.0, which is why the IOMMU DMA/fault tests use the e1000e.
+
+  For normal and panic runs, the harness watches the serial log and drives the
+  QEMU monitor with socat: it sends the M8 input key, removes and re-adds hot0,
+  and injects the two AER errors at the request points printed by the kernel.
+  Release runs do not inject input or errors.
+
+  Deliberate panic:
+
+    make -j4 BUILD_DIR=build/m10-panic PANIC_TEST=1 all iso
+    BUILD_DIR=build/m10-panic TIMEOUT=240 tools/test-qemu.sh bios tcg panic
+
+  Release persistence (same virtio-blk image across two boots):
+
+    make -j4 BUILD_DIR=build/m10-release SELFTEST=0 all iso
+    rm -f build/m10-release/virtio-blk-bios-tcg.img \
+          build/m10-release/kfs-bios-tcg.img
+    BUILD_DIR=build/m10-release TIMEOUT=120 \
+        tools/test-qemu.sh bios tcg release
+    cp build/m10-release/logs/bios-tcg-release.log \
+       docs/evidence/stage1/m10-release-boot1.log
+    BUILD_DIR=build/m10-release TIMEOUT=120 \
+        tools/test-qemu.sh bios tcg release
+    cp build/m10-release/logs/bios-tcg-release.log \
+       docs/evidence/stage1/m10-release-boot2.log
+
+  Framebuffer screenshot (release ISO, fresh virtio-blk image):
+
+    rm -f /tmp/opencode/m10shot.sock /tmp/opencode/m10shot.ppm \
+          /tmp/opencode/m10shot-serial.log /tmp/opencode/m10shot-swap.img \
+          /tmp/opencode/m10shot-kfs.img /tmp/opencode/m10shot-vblk.img
+    truncate -s 16M /tmp/opencode/m10shot-swap.img
+    truncate -s 16M /tmp/opencode/m10shot-kfs.img
+    truncate -s 16M /tmp/opencode/m10shot-vblk.img
+    qemu-system-x86_64 -accel tcg,thread=single -cpu max -M q35 -m 512M \
+        -smp 4 -display none \
+        -monitor unix:/tmp/opencode/m10shot.sock,server=on,wait=off \
+        -serial file:/tmp/opencode/m10shot-serial.log -no-reboot \
+        -device isa-debug-exit,iobase=0x501,iosize=4 \
+        -device piix3-ide,id=ide \
+        -drive id=swap,if=none,format=raw,file=/tmp/opencode/m10shot-swap.img \
+        -device ide-hd,drive=swap,bus=ide.0,unit=0 \
+        -drive id=kfs,if=none,format=raw,file=/tmp/opencode/m10shot-kfs.img \
+        -device ide-hd,drive=kfs,bus=ide.0,unit=1 \
+        -drive id=vblk,if=none,format=raw,file=/tmp/opencode/m10shot-vblk.img \
+        -device virtio-blk-pci,drive=vblk,addr=3.0 \
+        -device pci-bridge,chassis_nr=1,id=br0,addr=4.0 \
+        -device virtio-keyboard-pci,addr=5.0 \
+        -netdev user,id=net0 \
+        -device virtio-net-pci,netdev=net0,mac=52:54:00:12:34:56,addr=6.0 \
+        -netdev user,id=net1 \
+        -device e1000,bus=br0,addr=1.0,netdev=net1 \
+        -object memory-backend-ram,size=1M,id=ivsh0 \
+        -device ivshmem-plain,memdev=ivsh0,bus=br0,addr=2.0 \
+        -device intel-iommu,intremap=on \
+        -global ICH9-LPC.acpi-pci-hotplug-with-bridge-support=off \
+        -device pcie-root-port,id=rp0,addr=7.0,hotplug=on \
+        -netdev user,id=net2 \
+        -device e1000,id=hot0,netdev=net2,bus=rp0,addr=0 \
+        -netdev user,id=net3 \
+        -device e1000e,id=eth3,netdev=net3,addr=8.0 \
+        -cdrom build/m10-release/kernel.iso -boot order=d &
+    # wait for "M10 boot complete", then:
+    (echo 'screendump /tmp/opencode/m10shot.ppm'; sleep 3; echo 'quit') | \
+        timeout 15 socat - UNIX-CONNECT:/tmp/opencode/m10shot.sock
+    ffmpeg -y -loglevel error -i /tmp/opencode/m10shot.ppm \
+        /tmp/opencode/m10shot.png
+
+  Separation and invariant checks:
+
+    nm build/selftest/kernel.elf | \
+        grep -Ei 'm6test|m7test|user_main|user_start_c|init_data_marker'
+    # no output
+    nm build/m10-release/kernel.elf | \
+        grep -Ei 'm6test|m7test|user_main|user_start_c|init_data_marker'
+    # no output
+    grep -n 'cmdline' limine.conf
+    # 15:    cmdline: m4
+
+  The kernel links no user object or user symbol. The userland ELFs remain
+  separate Limine modules, and limine.conf still carries the frozen M2
+  command line m4. The frozen M7/M8/M9 evidence files and build/m9-* artifacts
+  were not overwritten.
+
+Scope limits
+
+  The IOMMU path parses DMAR and uses the first segment-0 DRHD. It builds one
+  256-bus root table and one 4 KiB context table per bus, with every devfn in
+  the identity domain. The identity domain maps 0-4 GiB with 2 MiB second-level
+  pages. Restricted domains use 4 KiB pages, and at most eight exist. The
+  queued-invalidation ring has 256 16-byte descriptors. The interrupt remap
+  table has 256 entries (IRTA size code 7) and uses xAPIC destination mode;
+  IRTEs do not validate source IDs. IOMMU fault reporting is polled and the
+  hardware fault interrupt is masked. There is no nested translation, PASID,
+  PRI, ATS, device TLB, or per-device domain policy beyond attach/detach.
+
+  Hotplug is native PCIe slot hotplug on QEMU's pcie-root-port. It handles
+  power-controller add/remove events, rescan, BAR assignment, and driver
+  binding. It does not implement ACPI PCI hotplug, surprise-link-down
+  recovery, slot power budgeting, or a userspace uevent interface. Resource
+  assignment still uses fixed root pools and a fixed 128 MiB BAR window.
+
+  AER support walks PCIe extended capabilities, enables correctable,
+  non-fatal, fatal, and unsupported-request reporting, and records the
+  uncorrectable severity vector. Recovery clears status and, for an
+  uncorrectable error on a bridge, performs a secondary bus reset and rescans
+  the secondary bus. There are no per-driver recovery callbacks, no
+  firmware-first/APEI/EINJ path, and no AER interrupt service routine; status
+  is polled. The test injects errors through QEMU's monitor, not physical
+  hardware.
+
+  M10 still has no streaming DMA or scatter-gather API, no general
+  ioremap/vmalloc, no block request queue, no virtio-gpu, and no full network
+  stack. The e1000 is used as an INTx endpoint, not as a network driver.
+  Stage 6 is complete for the three M10 features that were outstanding, but
+  these limitations remain.
+
+Historical evidence
+
+  M0-M9 evidence files are unchanged. M10 evidence uses the m10- prefix. The
+  earlier M9 matrix (114/114), M8 matrix (108/108), M7 matrix (96/96), M6
+  matrix (82/82), M5 matrix (72/72), M4 matrix (67/67), M3 (57/57), M2
+  (47/47), M1 (28/28), and M0 (13/13) remain valid historical records.
