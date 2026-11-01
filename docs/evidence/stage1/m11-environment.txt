@@ -1,0 +1,441 @@
+Stage 7 M11 verification environment
+Captured: 2026-11-01 (Asia/Kolkata); evidence builds stamped 2026-11-01 UTC
+Working tree: /home/abhinav/Projects/kernel
+Parent commit at capture: 5673006 (M10: PCIe hotplug, VT-d DMA/interrupt
+remapping, and AER recovery)
+M11 source state at capture: uncommitted working tree; this record describes the
+captured build timestamps and hashes, not a commit hash.
+
+M11 completes Stage 7 networking: Ethernet framing, ARP, IPv4 and IPv6,
+ICMP/ICMPv6, UDP, TCP, a socket API, packet buffers and checksums, loopback,
+the virtio-net path, a polled e1000 driver, DHCP and DNS clients, routing,
+defensive parsing with deterministic fuzzing, and stress coverage. It adds
+fourteen in-kernel tests, bringing the suite to 136. The separate userland now
+also builds m11test.elf, a ring-3 socket program; init.elf, m6test.elf,
+m7test.elf, m11test.elf, and initramfs.cpio remain separate Limine modules, and
+none is linked into kernel.elf.
+
+Host
+  uname:        Linux archlinux 7.2.11-arch1-1 #1 SMP PREEMPT_DYNAMIC
+                Fri, 16 Oct 2026 00:28:58 +0000 x86_64 GNU/Linux
+  CPU:          Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+  Topology:     2 cores, 2 threads per core, 4 logical CPUs, VT-x enabled
+  /dev/kvm:     character device 10,232, readable/writable
+
+Toolchain
+  gcc:          gcc (GCC) 16.2.1 20260810
+  ld:           GNU ld (GNU Binutils) 2.47
+  nasm:         NASM version 3.02 compiled on Jun 30 2026
+  qemu:         QEMU emulator version 11.1.3
+  xorriso:      xorriso 1.5.8.pl02
+  limine:       Limine 12.9.6
+  ffmpeg:       ffmpeg version n9.0.2
+  cpio:         GNU cpio 2.15
+  socat:        socat 1.8.1.3
+  python:       Python 3.14.8 (M11 host network peer)
+
+Host build assets
+  /usr/share/limine:
+                BOOTX64.EFI              389120 bytes
+                sha256 e486ae7abd7d5b88f98f43cfd6e8f9057ff975ecd667dfb33f1581de36e00982
+                limine-bios.sys          342220 bytes
+                sha256 1028c759053597ae299bf05197570ad97f7869f1b6e9fbc17893d3395016d168
+                limine-bios-cd.bin        28672 bytes
+                sha256 691be8c7763577facb8447812556ac72a813ebbfde9d40c616641e4f3896c2c4
+                limine-uefi-cd.bin      3145728 bytes
+                sha256 ea7e8139540ac2ce11f421fd6b282d1f6ccc4723d598b0e62da871c24af91924
+  OVMF:         /usr/share/edk2/x64/OVMF.4m.fd
+                4194304 bytes
+                sha256 2a489a243844bc210f46c6d2093766830a97763ee1456ef83f8b3ae033f41f4c
+
+  These are host-installed build assets, not vendored files. The kernel
+  protocol request remains base revision 6.
+
+Vendored third-party pins
+  third_party/limine/limine.h
+  source:       https://github.com/Limine-Bootloader/limine-protocol
+  commit:       3a0526b700e356f0eac1b71a77697b3fd1c707a3
+  file:         include/limine.h
+  sha256:       0aadf2633c85d8cb145344c968add158aeb1deb68af567d55ba8431c492b6d4c
+  license:      0BSD (SPDX header preserved)
+  requested base revision: 6
+
+  third_party/fonts/font8x8_basic.h
+  source:       https://github.com/dhepper/font8x8
+  commit:       8e279d2d864e79128e96188a6b9526cfa3fbfef9
+  file:         font8x8_basic.h
+  sha256:       49d8df366296b203ca3211bc0672cf2a762135bf12710735b6292756b19dffd5
+  license:      Public Domain
+  author:       Daniel Hepper, based on Marcel Sondaar / IBM public-domain VGA
+                fonts
+
+Recorded builds and artifacts
+
+  Self-test build: m11-dev (2026-11-01T09:52:50Z)
+    kernel.elf  build/selftest/kernel.elf      12338784 bytes on disk
+                sha256 826d4f7cba5d0412fe33b42a58788710405f1d15646a59e443cf3d97d72f7789
+                text 351924, rodata 92972, data 1060, bss 9883648,
+                ksymtab 262144 bytes
+                entry point 0xffffffff80056290
+                runtime symbols 1645; total nm symbols 3295
+    kernel.iso  build/selftest/kernel.iso      16816128 bytes
+                sha256 e957834edb88fc98f3a867acfd25ebc831b12e10304b11c369d20aca735807d9
+
+  Panic build: m11-dev (2026-11-01T09:54:31Z)
+    kernel.elf  build/m11-panic/kernel.elf     12338928 bytes on disk
+                sha256 569bb0144155785095b87798cd61a3f981616b28da94fd2a50140d39cb3d2206
+                text 351956, rodata 93036, data 1060, bss 9883648,
+                ksymtab 262144 bytes
+                entry point 0xffffffff800562b0
+                runtime symbols 1645; total nm symbols 3295
+    kernel.iso  build/m11-panic/kernel.iso     16816128 bytes
+                sha256 9e034edef0838877166d38f85a725e677b445fba9b339bbff0054a61d7feeb70
+
+  Release build: m11-dev (2026-11-01T09:55:15Z)
+    kernel.elf  build/m11-release/kernel.elf   11709536 bytes on disk
+                sha256 581cefb80725fbcc38f0303b1ca587a962e57aea5b03d4e58ec5ff4e2fe72448
+                text 226308, rodata 28648, data 1052, bss 9863168,
+                ksymtab 262144 bytes
+                entry point 0xffffffff800377e0
+                runtime symbols 1443; total nm symbols 2891
+    kernel.iso  build/m11-release/kernel.iso   16187392 bytes
+                sha256 c174f8015abbd1275f9e011f140e4c1fd8ea9f1b33aafc905cf0193496476f94
+
+  Userland artifacts (identical in all three builds)
+    init.elf    build/selftest/user/init.elf      20016 bytes
+                sha256 ee98f0d76dc5195e6c92c31e1690bb60be86b4f76ee13edc25ac85cfa53c19df
+                text 516, rodata 108, data 8, entry 0x400000, 2 PT_LOAD
+    m6test.elf  build/selftest/user/m6test.elf    40216 bytes
+                sha256 fc65095a89f1789c106a906c41668dec9eb471123b0af67d3c40e0428393a2cd
+                text 3140, rodata 93, data 8, bss 8192, entry 0x400000,
+                2 PT_LOAD
+    m7test.elf  build/selftest/user/m7test.elf    40080 bytes
+                sha256 b5fb8266dfb0e0d99515bb61472e34859bc17cb1da6fabdee38385641bd71cdf
+                text 2852, rodata 205, bss 4672, entry 0x400000, 2 PT_LOAD
+    m11test.elf build/selftest/user/m11test.elf   45744 bytes
+                sha256 112a1342195f5d20a78bff63a3db56117dd6389f333b8ea164277f2c9ad9679d
+                text 3844, rodata 166, bss 4, entry 0x400000, 2 PT_LOAD
+    initramfs   build/selftest/initramfs.cpio      1024 bytes
+                sha256 d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6
+
+  Persisted release image after boot 2
+    build/m11-release/virtio-blk-bios-tcg.img   16777216 bytes
+                sha256 90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff
+    The harness also creates build/m11-release/kfs-bios-tcg.img (16 MiB, unused
+    by the release path because virtio-blk vda is preferred).
+
+Evidence logs and screenshots
+
+  m11-bios-tcg.log          25902 bytes
+                            sha256 87dc1831a56d2ed471fd436310fbba3a027edaf3950aa6ede8e7085a42ac7e98
+  m11-uefi-tcg.log          32712 bytes
+                            sha256 5fd9aa4d164df0ea9f7ca539ad1c1b75f931b7690d32913f50dfa914e21d2116
+  m11-bios-kvm.log          25802 bytes
+                            sha256 e6a3a000231f6c2dca06f9752e1ec8b1d444e485e530055acea682585b8a9921
+  m11-uefi-kvm.log          32213 bytes
+                            sha256 8600869e85c876c4088c88cc7bcc0a3d28203da650d63cd77cad691b0f1cb1b5
+  m11-panic-bios-tcg.log    26815 bytes
+                            sha256 a1d855b6928efb8c2198cc489e5730f32593e407ba94c96bc708ba79da1e0562
+  m11-release-boot1.log     15240 bytes
+                            sha256 fead66f0ea24717e4e5d860aa1fbcbb1a21f0af2cef6bbc43b36d4ff0f1e172d
+  m11-release-boot2.log     15199 bytes
+                            sha256 06b70ba765ff9a530370a300a856fb4f4d678fb7c8a5b37931cf37cf95584481
+  m11-framebuffer.png       37055 bytes
+                            sha256 8f2d2a543403d92d55f1800037c612ca8c084c5297bf7dfb7866c9d3931e080e
+  m11-framebuffer-serial.log 15170 bytes
+                            sha256 0c89f5463e7ca5831801437e2855ddb181a6d0484323b1b8e7b86a1a70cdc4a1
+  m11-peer-bios-tcg.log       582 bytes
+                            sha256 8de7f7bdd02b4578492a7af38b5688f25ac054206aafaa2a0fbf4505ef6fe7ac
+  m11-peer-uefi-tcg.log       582 bytes
+                            sha256 387a01070747b01b08e3b90dbd9a2c1fc4d4b5e265dc07dfb6ac58f3d1da0d4c
+  m11-peer-bios-kvm.log       627 bytes
+                            sha256 2427d2db905aabf83da3624c07a9055762b62d6d82c28a0129567e1079777082
+  m11-peer-uefi-kvm.log       627 bytes
+                            sha256 be6f6418d70dd87c80654382a4fd0c9988abef767ee659c665a01ef128936fc8
+
+Recorded M11 diagnostics
+
+  All four normal logs share the self-test build and report 136 passed, 0
+  failed. The common M11 diagnostics are:
+
+    [INFO] m11: pbuf pool=64 high_watermark=64
+    [INFO] m11: checksums verified ipv4=0x1078 pseudo=0x505d
+    [INFO] e1000: eth1 mac=52:54:00:12:34:57 mmio=0xc0000000 rx=16 tx=16
+    [INFO] e1000: eth2 mac=52:54:00:12:34:58 mmio=0xfe600000 rx=16 tx=16
+    [INFO] net: stack ready interfaces=4 routes=2 default=eth0
+    [INFO] m11: stack devices=4 routes=2 virtio=eth0 e1000=eth1
+    [INFO] m11: loopback icmp/udp/tcp paths verified
+    [INFO] m11: ipv6 icmp/udp/tcp loopback paths verified
+    [INFO] m11: fuzz 256 frames rejected malformed=9 arp_drops=52
+    [INFO] dhcp: eth1 address=10.0.2.15 mask=255.255.255.0 gateway=10.0.2.2 dns=10.0.2.3
+    [INFO] m11: dhcp eth1 address=10.0.2.15 gateway=10.0.2.2 rtt=549 us
+    [INFO] m11: routing longest-prefix and arp cache/resolve verified
+    [INFO] m11: live udp/tcp echo verified through e1000
+    [INFO] m11: dns A=192.0.2.45 AAAA=2001:db8::45
+    [INFO] m11: host-forwarded tcp/udp server paths verified
+    [INFO] m11: socket exhaustion and 4 KiB tcp stream stress verified
+    [INFO] m11: syscall ABI extended to 37 calls
+    [INFO] m11: ring-3 socket program pid=6 sockets=12 sends=5 recvs=5
+    [TEST] summary: 136 passed, 0 failed
+    [TEST] exit: PASS
+
+  The DHCP round-trip time varies with acceleration and firmware: 549 us for
+  BIOS/TCG, 676 us for UEFI/TCG, 78 us for BIOS/KVM, and 57 us for UEFI/KVM.
+  The tests assert the address, netmask, gateway, DHCP exchange counts, and a
+  successful ping to the gateway, not a fixed RTT. The self-test path runs the
+  M10 hotplug tests before net_init(), so the re-added e1000 at 02:00.0 is
+  visible as eth2. The e1000 at 01:01.0 behind the PCI bridge is eth1.
+
+  The four normal logs also carry the M10 hotplug/AER/IOMMU lines and the
+  earlier M0-M9 lines unchanged; M11 is appended after the M10 test section.
+  The full test list and the 136-test summary are in the four m11-*.log files.
+
+  M11 topology and handshakes:
+    - QEMU q35, 512 MiB RAM, four CPUs, 16 MiB ATA swap, persistent 16 MiB ATA
+      KFS, and 16 MiB virtio-blk. The full device list is the M10 list with the
+      e1000 on net1 given host-forwarded TCP/UDP ports.
+    - net0 is virtio-net-pci at 00:06.0 with MAC 52:54:00:12:34:56 (eth0).
+    - net1 is the e1000 at 01:01.0 behind br0 with MAC 52:54:00:12:34:57
+      (eth1). It supplies DHCP, live UDP/TCP echo, and the host-forwarded
+      server path.
+    - net2 is the hotplug e1000 behind rp0 at 02:00.0 with MAC
+      52:54:00:12:34:58 (eth2). It is present after the M10 add test.
+    - net3 is the e1000e at 00:08.0 (00:08.0, device 0x10D3). It remains an
+      M10 IOMMU/AER endpoint and is not bound by the M11 e1000 driver.
+    - QEMU user-mode networking maps 10.0.2.2 to the host and 10.0.2.3 to its
+      DNS service; the guest acquires 10.0.2.15/24 from the slirp DHCP server.
+    - The harness starts tools/m11-peer.py before QEMU. The peer listens on
+      host TCP 39001, UDP 39002, and DNS 39003, and probes the host-forwarded
+      guest TCP 39004 and UDP 39005. QEMU forwards host ports 39004/39005 to
+      the same guest ports on net1.
+    - The peer log records the TCP/UDP echo connections, the two DNS answers,
+      and the host TCP/UDP probes. Its per-run source ports differ; the tests
+      assert payloads and endpoints, not ephemeral ports.
+
+  Release boot 1 (m11-release-boot1.log):
+    [INFO] pci: devices=15 used=15 ecam=1 drivers=4 buses=3 bridges=2
+    [INFO] pci: resources mmio=[0xc0000000-0xcfffffff] io=[0x1000-0xefff] buses=3 bridges=2
+    [INFO] pci: bridge [4] 00:04.0 secondary=1 subordinate=1 io=[0xd000-0xdfff] mem=[0xfe800000-0xfe8fffff] pref=[0xfe200000-0xfe2fffff]
+    [INFO] pci: bridge [9] 00:07.0 secondary=2 subordinate=2 io=[0xc000-0xcfff] mem=[0xfe600000-0xfe6fffff] pref=[0x0-0x0]
+    [INFO] virtio-net: net0 mac=52:54:00:12:34:56 io=0xe0c0 irq=82
+    [INFO] e1000: eth1 mac=52:54:00:12:34:57 mmio=0xfe840000 rx=16 tx=16
+    [INFO] e1000: eth2 mac=52:54:00:12:34:58 mmio=0xfe640000 rx=16 tx=16
+    [INFO] net: stack ready interfaces=4 routes=2 default=eth0
+    [INFO] net: lo driver=loopback mac=02:00:00:00:00:01 mtu=1500 ipv4=127.0.0.1 rx=0 tx=0 drop=0
+    [INFO] net: eth0 driver=virtio-net mac=52:54:00:12:34:56 mtu=1500 ipv4=0.0.0.0 rx=0 tx=0 drop=0
+    [INFO] net: eth1 driver=e1000 mac=52:54:00:12:34:57 mtu=1500 ipv4=0.0.0.0 rx=0 tx=0 drop=0
+    [INFO] net: eth2 driver=e1000 mac=52:54:00:12:34:58 mtu=1500 ipv4=0.0.0.0 rx=0 tx=0 drop=0
+    [INFO] net: stats rx=0 tx=0 malformed=0 arp=0/0 ipv4=0/0 ipv6=0/0 udp=0/0 tcp=0/0 sockets=0/0
+    [INFO] kfs: persistent storage device=vda
+    [INFO] kfs: formatted vda (4096 blocks)
+    [INFO] kfs: fsck errors=0 fixed=0 free_blocks=4051 free_inodes=255
+    [INFO] kfs: persistent counter=1
+    [INFO] kernel: M11 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; SMP scheduler active on 4 CPUs, idling
+
+  Release boot 2 (m11-release-boot2.log) reuses the same virtio-blk image:
+    [INFO] kfs: fsck errors=0 fixed=0 free_blocks=4050 free_inodes=254
+    [INFO] kfs: persistent counter=2
+    [INFO] kernel: M11 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; SMP scheduler active on 4 CPUs, idling
+
+  The release firmware leaves the bridge windows at 0xfe800000/0xfe200000
+  (br0) and 0xfe600000 (rp0). Because e1000 registration is deferred to
+  net_init(), the PCI device report prints driver=none for the three Intel
+  NICs; net_init() then registers the e1000 driver, calls pci_bind_all(), and
+  the NICs appear as eth1/eth2. The e1000e at 00:08.0 stays unbound because
+  the M11 driver matches only 8086:100E.
+
+  Panic build (m11-panic-bios-tcg.log): all 136 tests pass, then the armed
+  unmapped read at 0xffffffffc0000000 raises vector 14. The report resolves
+  panic_fault_leaf, m1_panic_injection, kernel_selftests_run, kmain, and
+  _start.hang. QEMU exits 35.
+
+  Framebuffer screenshot (m11-framebuffer.png) is a separate release boot on
+  a fresh 16 MiB virtio-blk image. The serial capture records build
+  09:55:15Z, the M10 hotplug/AER/IOMMU lines, e1000 eth1/eth2, net stack
+  ready, KFS counter=1, and the M11 idle banner. The screen is 1280x800 and
+  shows the lower part of the boot output: the e1000 lines, net stack report,
+  KFS/VFS report, scheduler startup, ring-3 init, and the M11 idle banner.
+  The build banner and the earliest PCI lines scrolled off the visible screen.
+
+Build and capture procedures
+
+  Self-test matrix (one frozen link):
+
+    make -j4 BUILD_DIR=build/selftest SELFTEST=1 all iso
+    BUILD_DIR=build/selftest TIMEOUT=240 tools/test-qemu.sh bios tcg
+    BUILD_DIR=build/selftest TIMEOUT=240 tools/test-qemu.sh uefi tcg
+    BUILD_DIR=build/selftest TIMEOUT=240 tools/test-qemu.sh bios kvm
+    BUILD_DIR=build/selftest TIMEOUT=240 tools/test-qemu.sh uefi kvm
+
+  The harness uses q35, 512 MiB RAM, four CPUs, a fresh 16 MiB ATA swap image,
+  a persistent 16 MiB ATA KFS image, a fresh 16 MiB virtio-blk image, a
+  virtio-keyboard-pci device, and a virtio-net-pci device on QEMU user-mode
+  networking with MAC 52:54:00:12:34:56. The full device list is:
+
+    -device virtio-blk-pci,drive=vblk,addr=3.0
+    -device pci-bridge,chassis_nr=1,id=br0,addr=4.0
+    -device virtio-keyboard-pci,addr=5.0
+    -netdev user,id=net0
+    -device virtio-net-pci,netdev=net0,mac=52:54:00:12:34:56,addr=6.0
+    -netdev user,id=net1,hostfwd=tcp::39004-:39004,hostfwd=udp::39005-:39005
+    -device e1000,bus=br0,addr=1.0,netdev=net1
+    -object memory-backend-ram,size=1M,id=ivsh0
+    -device ivshmem-plain,memdev=ivsh0,bus=br0,addr=2.0
+    -device intel-iommu,intremap=on
+    -global ICH9-LPC.acpi-pci-hotplug-with-bridge-support=off
+    -device pcie-root-port,id=rp0,addr=7.0,hotplug=on
+    -netdev user,id=net2
+    -device e1000,id=hot0,netdev=net2,bus=rp0,addr=0
+    -netdev user,id=net3
+    -device e1000e,id=eth3,netdev=net3,addr=8.0
+
+  The e1000 at 01:01.0 behind br0 supplies the M9 INTx/bridge tests and the
+  M11 DHCP/live/host-forwarded paths. The e1000 behind rp0 is the M10 hotplug
+  child and the M11 eth2. The e1000e at 00:08.0 remains the M10 IOMMU/AER
+  requester and is deliberately not matched by the M11 driver.
+
+  For normal and panic runs, the harness watches the serial log and drives the
+  QEMU monitor with socat: it sends the M8 input key, removes and re-adds hot0,
+  and injects the two AER errors at the request points printed by the kernel.
+  It also starts tools/m11-peer.py on host ports 39001-39003 and stops it after
+  the run. Release runs do not inject input, errors, or a peer.
+
+  Deliberate panic:
+
+    make -j4 BUILD_DIR=build/m11-panic PANIC_TEST=1 all iso
+    BUILD_DIR=build/m11-panic TIMEOUT=240 tools/test-qemu.sh bios tcg panic
+
+  Release persistence (same virtio-blk image across two boots):
+
+    make -j4 BUILD_DIR=build/m11-release SELFTEST=0 all iso
+    rm -f build/m11-release/virtio-blk-bios-tcg.img \
+          build/m11-release/kfs-bios-tcg.img
+    BUILD_DIR=build/m11-release TIMEOUT=120 \
+        tools/test-qemu.sh bios tcg release
+    cp build/m11-release/logs/bios-tcg-release.log \
+       docs/evidence/stage1/m11-release-boot1.log
+    BUILD_DIR=build/m11-release TIMEOUT=120 \
+        tools/test-qemu.sh bios tcg release
+    cp build/m11-release/logs/bios-tcg-release.log \
+       docs/evidence/stage1/m11-release-boot2.log
+
+  Framebuffer screenshot (release ISO, fresh virtio-blk image):
+
+    rm -f /tmp/opencode/m11shot.sock /tmp/opencode/m11shot.ppm \
+          /tmp/opencode/m11shot-serial.log /tmp/opencode/m11shot-swap.img \
+          /tmp/opencode/m11shot-kfs.img /tmp/opencode/m11shot-vblk.img
+    truncate -s 16M /tmp/opencode/m11shot-swap.img
+    truncate -s 16M /tmp/opencode/m11shot-kfs.img
+    truncate -s 16M /tmp/opencode/m11shot-vblk.img
+    qemu-system-x86_64 -accel tcg,thread=single -cpu max -M q35 -m 512M \
+        -smp 4 -display none \
+        -monitor unix:/tmp/opencode/m11shot.sock,server=on,wait=off \
+        -serial file:/tmp/opencode/m11shot-serial.log -no-reboot \
+        -device isa-debug-exit,iobase=0x501,iosize=4 \
+        -device piix3-ide,id=ide \
+        -drive id=swap,if=none,format=raw,file=/tmp/opencode/m11shot-swap.img \
+        -device ide-hd,drive=swap,bus=ide.0,unit=0 \
+        -drive id=kfs,if=none,format=raw,file=/tmp/opencode/m11shot-kfs.img \
+        -device ide-hd,drive=kfs,bus=ide.0,unit=1 \
+        -drive id=vblk,if=none,format=raw,file=/tmp/opencode/m11shot-vblk.img \
+        -device virtio-blk-pci,drive=vblk,addr=3.0 \
+        -device pci-bridge,chassis_nr=1,id=br0,addr=4.0 \
+        -device virtio-keyboard-pci,addr=5.0 \
+        -netdev user,id=net0 \
+        -device virtio-net-pci,netdev=net0,mac=52:54:00:12:34:56,addr=6.0 \
+        -netdev user,id=net1 \
+        -device e1000,bus=br0,addr=1.0,netdev=net1 \
+        -object memory-backend-ram,size=1M,id=ivsh0 \
+        -device ivshmem-plain,memdev=ivsh0,bus=br0,addr=2.0 \
+        -device intel-iommu,intremap=on \
+        -global ICH9-LPC.acpi-pci-hotplug-with-bridge-support=off \
+        -device pcie-root-port,id=rp0,addr=7.0,hotplug=on \
+        -netdev user,id=net2 \
+        -device e1000,id=hot0,netdev=net2,bus=rp0,addr=0 \
+        -netdev user,id=net3 \
+        -device e1000e,id=eth3,netdev=net3,addr=8.0 \
+        -cdrom build/m11-release/kernel.iso -boot order=d &
+    # wait for "M11 boot complete", then:
+    (echo 'screendump /tmp/opencode/m11shot.ppm'; sleep 3; echo 'quit') | \
+        timeout 15 socat - UNIX-CONNECT:/tmp/opencode/m11shot.sock
+    ffmpeg -y -loglevel error -i /tmp/opencode/m11shot.ppm \
+        /tmp/opencode/m11-framebuffer.png
+
+  Separation and invariant checks:
+
+    nm build/selftest/kernel.elf | \
+        grep -Ei 'm11test|m7test|m6test|user_main|user_start_c|init_data_marker'
+    # no output
+    nm build/m11-release/kernel.elf | \
+        grep -Ei 'm11test|m7test|m6test|user_main|user_start_c|init_data_marker'
+    # no output
+    grep -n 'cmdline' limine.conf
+    # 15:    cmdline: m4
+
+  The kernel links no user object or user symbol. The userland ELFs remain
+  separate Limine modules, and limine.conf still carries the frozen M2
+  command line m4. The frozen M7/M8/M9 evidence files and build/m9-* artifacts
+  were not overwritten.
+
+Scope limits
+
+  The network stack is poll-driven. `net_poll()` drains the virtio-net and
+  e1000 receive rings; the e1000 driver does not install an interrupt handler
+  (`e1000_irq_count()` is 0). Packet buffers are a fixed pool of 64 2 KiB
+  buffers with 160 bytes of headroom. Checksums are computed in software.
+
+  Ethernet supports one optional 802.1Q tag, ARP, IPv4, IPv6, and the
+  registered EtherTypes. ARP has a 16-entry cache and a synchronous resolve
+  with a reentrancy guard. IPv4 validates the header length and checksum and
+  rejects every fragment (MF or nonzero offset); there is no IPv4
+  fragmentation or reassembly. IPv6 walks hop-by-hop, routing, destination,
+  and AH extension headers, rejects fragment headers, and has no fragment
+  reassembly or neighbor discovery. IPv6 is exercised on loopback only; the
+  off-link IPv6 path is not claimed, and IPv6 multicast has link-layer
+  mapping but no ND/MLD.
+
+  ICMP supports echo request/reply for IPv4 and IPv6. UDP validates the
+  pseudo-header checksum and supports zero checksums where the protocol
+  allows. TCP implements a minimal in-order state machine: SYN/SYN-ACK/ACK,
+  data with a fixed 8192-byte receive window and 1400-byte MSS, ACK handling,
+  FIN/close states including TIME_WAIT, and a 5000 ms socket timeout. It
+  retransmits the last segment from a poll (five retries at 500 ms) but has no
+  RTT estimation or timer, no out-of-order reassembly or SACK, no congestion
+  control, no urgent data, and no TIME_WAIT expiry timer.
+
+  The socket layer has 24 sockets total, four queued datagrams per UDP
+  socket, and an 8 KiB TCP receive buffer. It supports IPv4 and IPv6
+  SOCK_STREAM/SOCK_DGRAM sockets, bind/connect/listen/accept, sendto/recvfrom,
+  send/recv, close, ephemeral ports 49152-65535, and the nonblocking
+  `NET_MSG_DONTWAIT` flag internally; there is no select/poll/epoll, no
+  socket-option API, no raw sockets, and no credential passing. Syscalls
+  29-37 copy user buffers through the existing user-pointer validation path.
+
+  DHCP is a client that performs DISCOVER/OFFER/REQUEST/ACK and installs the
+  address, netmask, gateway, and DNS server. It does not renew or release a
+  lease, does not implement a server, and does not persist a lease across
+  boots. DNS resolves A and AAAA records over UDP with a single outstanding
+  query; there is no TCP fallback, cache, search list, or DNSSEC.
+
+  Routing has 24 entries, longest-prefix IPv4 and IPv6 lookup, connected and
+  default routes, and static add/remove. There is no dynamic routing protocol,
+  policy routing, or source-address selection beyond the socket/interface
+  rules in the tests.
+
+  The e1000 driver matches only the Intel 82540EM (8086:100E), supports up to
+  four devices, uses 16-entry RX/TX rings with 2 KiB buffers, and is polled.
+  The virtio-net path reuses the M8 virtio transport. The e1000e, RTL8139,
+  and other NICs are not bound. There is no checksum offload, TSO, RSS, or
+  multi-queue.
+
+  M11 does not add IPv4/IPv6 fragmentation, IPsec, multicast routing, raw
+  sockets, a firewall, NAT, bridging, or a full TCP retransmission engine.
+  Stage 7 is complete for the M11 scope above, but these limitations remain.
+
+Historical evidence
+
+  M0-M10 evidence files are unchanged. M11 evidence uses the m11- prefix. The
+  earlier M10 matrix (122/122), M9 matrix (114/114), M8 matrix (108/108), M7
+  matrix (96/96), M6 matrix (82/82), M5 matrix (72/72), M4 matrix (67/67), M3
+  (57/57), M2 (47/47), M1 (28/28), and M0 (13/13) remain valid historical
+  records.

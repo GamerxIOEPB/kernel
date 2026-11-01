@@ -462,9 +462,9 @@ void m7_test_kfs_fsck(void)
 
 void m7_test_syscall_table(void)
 {
-    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYS_UMOUNT);
+    KTEST_ASSERT(UAPI_SYSCALL_M7_MAX == UAPI_SYS_UMOUNT);
     KTEST_ASSERT(syscall_count() == UAPI_SYSCALL_MAX);
-    KTEST_ASSERT(UAPI_SYSCALL_M6_MAX < UAPI_SYSCALL_MAX);
+    KTEST_ASSERT(UAPI_SYSCALL_M6_MAX < UAPI_SYSCALL_M7_MAX);
 
     for (uint64_t number = UAPI_SYS_OPEN; number <= UAPI_SYSCALL_MAX;
          number++) {

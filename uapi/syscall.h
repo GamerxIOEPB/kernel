@@ -48,11 +48,23 @@
 #define UAPI_SYS_MOUNT        27u
 #define UAPI_SYS_UMOUNT       28u
 
-#define UAPI_SYSCALL_MAX UAPI_SYS_UMOUNT
+/* M11 socket calls. */
+#define UAPI_SYS_SOCKET       29u
+#define UAPI_SYS_BIND         30u
+#define UAPI_SYS_CONNECT      31u
+#define UAPI_SYS_LISTEN       32u
+#define UAPI_SYS_ACCEPT       33u
+#define UAPI_SYS_SENDTO       34u
+#define UAPI_SYS_RECVFROM     35u
+#define UAPI_SYS_SEND         36u
+#define UAPI_SYS_RECV         37u
+
+#define UAPI_SYSCALL_MAX UAPI_SYS_RECV
 
 /* Frozen ABI prefixes. Historical milestone tests check these exact bounds. */
 #define UAPI_SYSCALL_M5_MAX UAPI_SYS_GETTID
 #define UAPI_SYSCALL_M6_MAX UAPI_SYS_CLOSE
+#define UAPI_SYSCALL_M7_MAX UAPI_SYS_UMOUNT
 
 #define UAPI_EPERM        1
 #define UAPI_ENOENT       2
@@ -80,7 +92,18 @@
 #define UAPI_ENOSYS       38
 #define UAPI_ENOTEMPTY    39
 #define UAPI_ELOOP        40
+#define UAPI_EMSGSIZE     90
+#define UAPI_EPROTONOSUPPORT 93
 #define UAPI_ENOTSUP      95
+#define UAPI_EAFNOSUPPORT 97
+#define UAPI_EADDRINUSE   98
+#define UAPI_EADDRNOTAVAIL 99
+#define UAPI_ENETUNREACH  101
+#define UAPI_ECONNRESET   104
+#define UAPI_ENOTCONN     107
+#define UAPI_ETIMEDOUT    110
+#define UAPI_ECONNREFUSED 111
+#define UAPI_EINPROGRESS  115
 
 #define UAPI_STDIN_FILENO  0
 #define UAPI_STDOUT_FILENO 1
@@ -159,6 +182,37 @@ struct uapi_stat {
     uint64_t atime;
     uint64_t mtime;
     uint64_t ctime;
+};
+
+/* M11 socket ABI. Ports and IPv4 addresses use network byte order. */
+#define UAPI_AF_INET  2u
+#define UAPI_AF_INET6 10u
+#define UAPI_SOCK_STREAM 1u
+#define UAPI_SOCK_DGRAM  2u
+#define UAPI_IPPROTO_IP  0u
+#define UAPI_IPPROTO_TCP 6u
+#define UAPI_IPPROTO_UDP 17u
+
+#define UAPI_MSG_DONTWAIT 0x40u
+
+struct uapi_sockaddr_in {
+    uint16_t family;
+    uint16_t port;
+    uint32_t address;
+    uint8_t zero[8];
+};
+
+struct uapi_sockaddr_in6 {
+    uint16_t family;
+    uint16_t port;
+    uint32_t flowinfo;
+    uint8_t address[16];
+    uint32_t scope_id;
+};
+
+struct uapi_sockaddr {
+    uint16_t family;
+    uint8_t data[30];
 };
 
 #define UAPI_MAP_FAILED ((void *)(uintptr_t)-1)

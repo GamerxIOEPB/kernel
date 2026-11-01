@@ -1,12 +1,12 @@
-# Stage 1 evidence (M0, M1, M2, M3, M4, M5, M6, M7, M8, M9, and M10)
+# Stage 1 evidence (M0, M1, M2, M3, M4, M5, M6, M7, M8, M9, M10, and M11)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
 their original bytes, M1 files use the `m1-` prefix, M2 files use the `m2-`
 prefix, M3 files use the `m3-` prefix, M4 files use the `m4-` prefix, M5 files
 use the `m5-` prefix, M6 files use the `m6-` prefix, M7 files use the `m7-`
-prefix, M8 files use the `m8-` prefix, M9 files use the `m9-` prefix, and M10
-files use the `m10-` prefix.
+prefix, M8 files use the `m8-` prefix, M9 files use the `m9-` prefix, M10 files
+use the `m10-` prefix, and M11 files use the `m11-` prefix.
 
 ## M0 (unchanged)
 
@@ -1498,6 +1498,227 @@ virtio-blk image   16,777,216 bytes  90e654bd93033e348116bbb8b091e6dba69c6d4840d
 All four M10 normal runs passed on their first attempts; M10 did not reproduce
 the OVMF/QEMU/Limine UEFI/KVM pre-kernel stall seen in earlier milestones.
 
+## M11
+
+The four positive M11 logs share one frozen self-test build,
+`m11-dev (2026-11-01T09:52:50Z)`. No `make` invocation was run between the four
+boots and the hash capture. Every boot used QEMU `-smp 4`, the ATA swap and KFS
+images, a fresh 16 MiB virtio-blk image, the M9 `pci-bridge` at `00:04.0` with
+its `e1000` at `01:01.0` and `ivshmem-plain` at `01:02.0`, a
+`virtio-keyboard-pci` at `00:05.0`, and a `virtio-net-pci` at `00:06.0`. M11
+keeps the M10 `intel-iommu,intremap=on`, the `pcie-root-port` at `00:07.0`, the
+hotplug `e1000` at `02:00.0`, and the `e1000e` at `00:08.0`, and gives the
+bridge `e1000` host-forwarded TCP/UDP ports 39004/39005. A host peer listens on
+TCP 39001, UDP 39002, and DNS 39003. All four logs contain
+`[TEST] summary: 136 passed, 0 failed` and `[TEST] exit: PASS`.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m11-bios-tcg.log` | BIOS | QEMU TCG | 136 passed, 0 failed, exit PASS | `87dc1831a56d2ed471fd436310fbba3a027edaf3950aa6ede8e7085a42ac7e98` |
+| `m11-uefi-tcg.log` | UEFI64 | QEMU TCG | 136 passed, 0 failed, exit PASS | `5fd9aa4d164df0ea9f7ca539ad1c1b75f931b7690d32913f50dfa914e21d2116` |
+| `m11-bios-kvm.log` | BIOS | QEMU KVM | 136 passed, 0 failed, exit PASS | `e6a3a000231f6c2dca06f9752e1ec8b1d444e485e530055acea682585b8a9921` |
+| `m11-uefi-kvm.log` | UEFI64 | QEMU KVM | 136 passed, 0 failed, exit PASS | `8600869e85c876c4088c88cc7bcc0a3d28203da650d63cd77cad691b0f1cb1b5` |
+
+The M11 gate is covered by these tests:
+
+- `net.pbuf`: the fixed 64-buffer pool allocates to exhaustion, returns
+  `NULL`, tracks the high-water mark, supports push/pull and reference
+  counting, and returns to zero allocated buffers.
+- `net.checksum`: the one's-complement checksum accepts a valid IPv4 header,
+  handles the all-zero case, detects a corrupted header, and matches the
+  pseudo-header helper.
+- `net.stack`: `net_init()` registers loopback, virtio-net, and the e1000
+  devices, reports four interfaces and at least two routes, and leaves the
+  packet pool empty.
+- `net.loopback`: IPv4 ICMP echo, UDP request/reply, and a TCP
+  connect/accept/send/recv exchange all complete over `lo`.
+- `net.ipv6`: IPv6 ICMPv6 echo, UDP request/reply with a 16-byte source
+  address, and TCP connect/accept/send/recv all complete over `lo`.
+- `net.fuzz`: eight hand-built malformed frames and 256 deterministic random
+  frames across IPv4, IPv6, ARP, and VLAN EtherTypes are rejected with
+  increasing malformed/ARP/IP/UDP/TCP counters and no leaked packet buffer or
+  socket.
+- `net.dhcp`: the e1000 client performs DISCOVER/OFFER/REQUEST/ACK, installs
+  `10.0.2.15/24` with gateway `10.0.2.2` and DNS `10.0.2.3`, records at least
+  two DHCP transmits and receives, and pings the gateway.
+- `net.routing`: longest-prefix IPv4 lookup selects the connected route, the
+  default route, and a more-specific static route in turn; IPv6 loopback
+  lookup selects `lo`; the ARP cache populates, flushes, and resolves
+  `10.0.2.2` to a unicast MAC.
+- `net.live_sockets`: a UDP datagram and a TCP stream round-trip through the
+  e1000 to the host peer on ports 39002 and 39001.
+- `net.dns`: A and AAAA queries to the host peer on port 39003 return
+  `192.0.2.45` and `2001:db8::45`, with at least two DNS transmits/receives.
+- `net.hostfwd`: a guest TCP listener on port 39004 and a guest UDP socket on
+  port 39005 accept host-forwarded probes, echo them, and close cleanly.
+- `net.stress`: all 24 socket slots allocate and exhaust, 32 UDP datagrams
+  round-trip over loopback, and a 4 KiB TCP stream plus a 2 KiB reply
+  round-trip in order.
+- `syscall.m11_table`: `UAPI_SYSCALL_MAX == UAPI_SYS_RECV`, the frozen M7
+  boundary is `UAPI_SYS_UMOUNT`, the table has 37 calls with the nine expected
+  names, and number 38 returns `-ENOSYS`.
+- `user.m11_program`: the separate `m11test.elf` runs in ring 3 as pid 6,
+  exercises socket/bind/connect/listen/accept/sendto/recvfrom/send/recv,
+  exits 0, advances all nine syscall counters, and leaves no socket allocated.
+
+Recorded M11 diagnostics:
+
+```text
+[INFO] m11: pbuf pool=64 high_watermark=64
+[INFO] m11: checksums verified ipv4=0x1078 pseudo=0x505d
+[INFO] e1000: eth1 mac=52:54:00:12:34:57 mmio=0xc0000000 rx=16 tx=16
+[INFO] e1000: eth2 mac=52:54:00:12:34:58 mmio=0xfe600000 rx=16 tx=16
+[INFO] net: stack ready interfaces=4 routes=2 default=eth0
+[INFO] m11: stack devices=4 routes=2 virtio=eth0 e1000=eth1
+[INFO] m11: loopback icmp/udp/tcp paths verified
+[INFO] m11: ipv6 icmp/udp/tcp loopback paths verified
+[INFO] m11: fuzz 256 frames rejected malformed=9 arp_drops=52
+[INFO] dhcp: eth1 address=10.0.2.15 mask=255.255.255.0 gateway=10.0.2.2 dns=10.0.2.3
+[INFO] m11: dhcp eth1 address=10.0.2.15 gateway=10.0.2.2 rtt=549 us
+[INFO] m11: routing longest-prefix and arp cache/resolve verified
+[INFO] m11: live udp/tcp echo verified through e1000
+[INFO] m11: dns A=192.0.2.45 AAAA=2001:db8::45
+[INFO] m11: host-forwarded tcp/udp server paths verified
+[INFO] m11: socket exhaustion and 4 KiB tcp stream stress verified
+[INFO] m11: syscall ABI extended to 37 calls
+[INFO] m11: ring-3 socket program pid=6 sockets=12 sends=5 recvs=5
+[TEST] summary: 136 passed, 0 failed
+```
+
+The DHCP round-trip time varies by configuration: 549 us (BIOS/TCG), 676 us
+(UEFI/TCG), 78 us (BIOS/KVM), and 57 us (UEFI/KVM). The test asserts the
+address, mask, gateway, exchange counts, and a successful gateway ping, not a
+fixed RTT. The self-test path runs the M10 hotplug tests before `net_init()`,
+so the re-added e1000 at `02:00.0` appears as `eth2`; the bridge e1000 at
+`01:01.0` is `eth1`. The e1000e at `00:08.0` remains unbound because the M11
+driver matches only `8086:100E`.
+
+The host peer records the TCP/UDP echo connections, both DNS answers, and the
+host-forwarded probes:
+
+```text
+m11-peer: tcp echo listening on 39001
+m11-peer: udp echo listening on 39002
+m11-peer: dns listening on 39003
+m11-peer: ready
+m11-peer: udp echo datagram from 127.0.0.1:46856 (12 bytes)
+m11-peer: tcp echo connection from 127.0.0.1:59080
+m11-peer: dns query from 127.0.0.1:34007 answered
+m11-peer: dns query from 127.0.0.1:37739 answered
+m11-peer: host tcp probe echoed successfully
+m11-peer: host udp probe echoed successfully
+m11-peer: udp echo datagram from 127.0.0.1:56873 (12 bytes)
+m11-peer: tcp echo connection from 127.0.0.1:59094
+m11-peer: host tcp probe echoed successfully
+m11-peer: host udp probe echoed successfully
+```
+
+Peer logs: [`m11-peer-bios-tcg.log`](m11-peer-bios-tcg.log) SHA-256
+`8de7f7bdd02b4578492a7af38b5688f25ac054206aafaa2a0fbf4505ef6fe7ac`,
+[`m11-peer-uefi-tcg.log`](m11-peer-uefi-tcg.log) SHA-256
+`387a01070747b01b08e3b90dbd9a2c1fc4d4b5e265dc07dfb6ac58f3d1da0d4c`,
+[`m11-peer-bios-kvm.log`](m11-peer-bios-kvm.log) SHA-256
+`2427d2db905aabf83da3624c07a9055762b62d6d82c28a0129567e1079777082`, and
+[`m11-peer-uefi-kvm.log`](m11-peer-uefi-kvm.log) SHA-256
+`be6f6418d70dd87c80654382a4fd0c9988abef767ee659c665a01ef128936fc8`.
+
+### M11 deliberate panic
+
+`m11-panic-bios-tcg.log` comes from a separate `PANIC_TEST=1` build,
+`m11-dev (2026-11-01T09:54:31Z)`. All 136 tests pass first, including the
+fourteen M11 tests, and then the armed unmapped read at
+`0xffffffffc0000000` raises vector 14. The report resolves `panic_fault_leaf`,
+`m1_panic_injection`, `kernel_selftests_run`, `kmain`, and `_start.hang`; QEMU
+exits 35. SHA-256:
+`a1d855b6928efb8c2198cc489e5730f32593e407ba94c96bc708ba79da1e0562`.
+
+### M11 release persistence
+
+The release build `m11-dev (2026-11-01T09:55:15Z)` was booted twice with the
+same 16 MiB virtio-blk image
+(`build/m11-release/virtio-blk-bios-tcg.img`). Boot 1 formats the image, reports
+`kfs: persistent counter=1`, and leaves a clean fsck. Boot 2 reports
+`kfs: persistent counter=2` with a clean fsck. Both reach `M11 boot complete`
+and are killed by the expected 120-second timeout. The release logs also show
+the network stack ready with four interfaces and two routes, both e1000 ports,
+and the M11 idle banner with
+`Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active`.
+
+```text
+[INFO] virtio-net: net0 mac=52:54:00:12:34:56 io=0xe0c0 irq=82
+[INFO] e1000: eth1 mac=52:54:00:12:34:57 mmio=0xfe840000 rx=16 tx=16
+[INFO] e1000: eth2 mac=52:54:00:12:34:58 mmio=0xfe640000 rx=16 tx=16
+[INFO] net: stack ready interfaces=4 routes=2 default=eth0
+[INFO] net: stats rx=0 tx=0 malformed=0 arp=0/0 ipv4=0/0 ipv6=0/0 udp=0/0 tcp=0/0 sockets=0/0
+[INFO] kfs: fsck errors=0 fixed=0 free_blocks=4051 free_inodes=255
+[INFO] kfs: persistent counter=1
+[INFO] kernel: M11 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; SMP scheduler active on 4 CPUs, idling
+```
+
+Boot 2 reports `free_blocks=4050 free_inodes=254` and `persistent counter=2`.
+Evidence: [`m11-release-boot1.log`](m11-release-boot1.log), SHA-256
+`fead66f0ea24717e4e5d860aa1fbcbb1a21f0af2cef6bbc43b36d4ff0f1e172d`, and
+[`m11-release-boot2.log`](m11-release-boot2.log), SHA-256
+`06b70ba765ff9a530370a300a856fb4f4d678fb7c8a5b37931cf37cf95584481`. The
+persisted image is 16,777,216 bytes with SHA-256
+`90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff`.
+
+### M11 framebuffer screenshot
+
+`m11-framebuffer.png` is a 1280×800 screenshot captured from the release build
+with QEMU's HMP `screendump` command. The boot output is longer than the
+screen, so the build banner and the earliest PCI lines scrolled off; the
+visible screen starts below them and shows the e1000 `eth1`/`eth2` lines, the
+`net: stack ready` report, the KFS/VFS report, scheduler startup, ring-3
+`init:` output, and the M11 idle banner. SHA-256:
+`8f2d2a543403d92d55f1800037c612ca8c084c5297bf7dfb7866c9d3931e080e`. The
+matching serial capture is `m11-framebuffer-serial.log`, SHA-256
+`0c89f5463e7ca5831801437e2855ddb181a6d0484323b1b8e7b86a1a70cdc4a1`; it
+contains the build banner, the M10 hotplug/AER/IOMMU lines, the e1000 and net
+stack lines, and KFS `persistent counter=1`, which scrolled off the screen.
+
+The framebuffer gate is satisfied independently by the in-kernel `fb.pixels`
+and `fb.console` readback tests in all four self-test configurations. The
+screenshot is supplementary visual evidence.
+
+### M11 environment and artifacts
+
+[`m11-environment.txt`](m11-environment.txt) records:
+
+- final artifact sizes and hashes for the self-test, panic, and release builds,
+  the four userland ELFs, the initramfs, and the persisted virtio-blk image;
+- the 1,645/1,645/1,443 runtime symbol counts and 3,295/3,295/2,891 total `nm`
+  symbol counts;
+- kernel entry points, section sizes, and the unchanged M11 userland hashes;
+- the log, peer, screenshot, and panic hashes;
+- the packet-buffer, checksum, stack, DHCP, fuzz, routing, and ring-3
+  diagnostics;
+- toolchain versions and host asset hashes;
+- the exact build, boot, peer, monitor handshake, panic, persistence,
+  screenshot, and module-separation procedures with the M11 network topology;
+- the scope limits and the fact that the Stage 7 M11 networking scope is
+  complete.
+
+Recorded M11 artifacts:
+
+```text
+self-test  ELF 12,338,784 bytes  826d4f7cba5d0412fe33b42a58788710405f1d15646a59e443cf3d97d72f7789
+           ISO 16,816,128 bytes  e957834edb88fc98f3a867acfd25ebc831b12e10304b11c369d20aca735807d9
+init       ELF     20,016 bytes  ee98f0d76dc5195e6c92c31e1690bb60be86b4f76ee13edc25ac85cfa53c19df
+m6test     ELF     40,216 bytes  fc65095a89f1789c106a906c41668dec9eb471123b0af67d3c40e0428393a2cd
+m7test     ELF     40,080 bytes  b5fb8266dfb0e0d99515bb61472e34859bc17cb1da6fabdee38385641bd71cdf
+m11test    ELF     45,744 bytes  112a1342195f5d20a78bff63a3db56117dd6389f333b8ea164277f2c9ad9679d
+initramfs  CPIO     1,024 bytes  d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6
+panic      ELF 12,338,928 bytes  569bb0144155785095b87798cd61a3f981616b28da94fd2a50140d39cb3d2206
+           ISO 16,816,128 bytes  9e034edef0838877166d38f85a725e677b445fba9b339bbff0054a61d7feeb70
+release    ELF 11,709,536 bytes  581cefb80725fbcc38f0303b1ca587a962e57aea5b03d4e58ec5ff4e2fe72448
+           ISO 16,187,392 bytes  c174f8015abbd1275f9e011f140e4c1fd8ea9f1b33aafc905cf0193496476f94
+virtio-blk image   16,777,216 bytes  90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff
+```
+
+All four M11 normal runs passed on their first attempts; M11 did not reproduce
+the OVMF/QEMU/Limine UEFI/KVM pre-kernel stall seen in earlier milestones.
+
 ## Log format notes
 
 - Serial output uses CRLF, so lines end with `\r`.
@@ -1506,13 +1727,13 @@ the OVMF/QEMU/Limine UEFI/KVM pre-kernel stall seen in earlier milestones.
 - Kernel build timestamps in each log identify the link that produced it.
   Because `build_info.o` is rebuilt on every `make`, later rebuilds will have a
   different timestamp and hash even with identical sources.
-- M0 logs and `environment.txt` are retained byte-for-byte; M1–M10 records are
+- M0 logs and `environment.txt` are retained byte-for-byte; M1–M11 records are
   additive and use the `m1-`, `m2-`, `m3-`, `m4-`, `m5-`, `m6-`, `m7-`,
-  `m8-`, `m9-`, and `m10-` prefixes. Earlier logs were not rewritten.
+  `m8-`, `m9-`, `m10-`, and `m11-` prefixes. Earlier logs were not rewritten.
 - Console output is serialized by a global spinlock from M4 onward, so
   diagnostics from different CPUs are not character-interleaved. AP startup
   and report ordering can still vary between boots.
 
-The full matrix, M10 gate, and limitations are summarized in
+The full matrix, M11 gate, and limitations are summarized in
 [`../../../KERNEL_STATUS.md`](../../../KERNEL_STATUS.md). Test procedures are in
 [`../../TESTING.md`](../../TESTING.md).

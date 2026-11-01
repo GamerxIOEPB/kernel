@@ -184,6 +184,71 @@ static inline long user_umount(const char *target, int flags)
                          0, 0, 0);
 }
 
+static inline int user_socket(int domain, int type, int protocol)
+{
+    return (int)user_syscall6(UAPI_SYS_SOCKET, domain, type, protocol, 0, 0,
+                              0);
+}
+
+static inline int user_bind(int fd, const struct uapi_sockaddr *address,
+                            uint32_t length)
+{
+    return (int)user_syscall6(UAPI_SYS_BIND, fd, (long)(uintptr_t)address,
+                              length, 0, 0, 0);
+}
+
+static inline int user_connect(int fd, const struct uapi_sockaddr *address,
+                               uint32_t length)
+{
+    return (int)user_syscall6(UAPI_SYS_CONNECT, fd,
+                              (long)(uintptr_t)address, length, 0, 0, 0);
+}
+
+static inline int user_listen(int fd, int backlog)
+{
+    return (int)user_syscall6(UAPI_SYS_LISTEN, fd, backlog, 0, 0, 0, 0);
+}
+
+static inline int user_accept(int fd, struct uapi_sockaddr *address,
+                              uint32_t *length)
+{
+    return (int)user_syscall6(UAPI_SYS_ACCEPT, fd,
+                              (long)(uintptr_t)address,
+                              (long)(uintptr_t)length, 0, 0, 0);
+}
+
+static inline long user_sendto(int fd, const void *buffer, size_t length,
+                               int flags,
+                               const struct uapi_sockaddr *address,
+                               uint32_t address_length)
+{
+    return user_syscall6(UAPI_SYS_SENDTO, fd, (long)(uintptr_t)buffer,
+                         (long)length, flags, (long)(uintptr_t)address,
+                         address_length);
+}
+
+static inline long user_recvfrom(int fd, void *buffer, size_t length,
+                                 int flags, struct uapi_sockaddr *address,
+                                 uint32_t *address_length)
+{
+    return user_syscall6(UAPI_SYS_RECVFROM, fd, (long)(uintptr_t)buffer,
+                         (long)length, flags, (long)(uintptr_t)address,
+                         (long)(uintptr_t)address_length);
+}
+
+static inline long user_send(int fd, const void *buffer, size_t length,
+                             int flags)
+{
+    return user_syscall6(UAPI_SYS_SEND, fd, (long)(uintptr_t)buffer,
+                         (long)length, flags, 0, 0);
+}
+
+static inline long user_recv(int fd, void *buffer, size_t length, int flags)
+{
+    return user_syscall6(UAPI_SYS_RECV, fd, (long)(uintptr_t)buffer,
+                         (long)length, flags, 0, 0);
+}
+
 __attribute__((noreturn)) static inline void user_exit(int status)
 {
     (void)user_syscall6(UAPI_SYS_EXIT, status, 0, 0, 0, 0, 0);

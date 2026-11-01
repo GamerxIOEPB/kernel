@@ -2,7 +2,8 @@
 # Build a BIOS/UEFI hybrid Limine ISO around the kernel ELF.
 #
 # Usage: make-iso.sh <kernel.elf> <output.iso>
-# Environment: BUILD_DIR, USER_ELF, USER_M6_ELF, USER_M7_ELF, INITRAMFS, LIMINE, LIMINE_DIR
+# Environment: BUILD_DIR, USER_ELF, USER_M6_ELF, USER_M7_ELF, USER_M11_ELF,
+#              INITRAMFS, LIMINE, LIMINE_DIR
 
 set -euo pipefail
 
@@ -17,13 +18,14 @@ build_dir=${BUILD_DIR:-build/selftest}
 user_elf=${USER_ELF:-$build_dir/user/init.elf}
 user_m6_elf=${USER_M6_ELF:-$build_dir/user/m6test.elf}
 user_m7_elf=${USER_M7_ELF:-$build_dir/user/m7test.elf}
+user_m11_elf=${USER_M11_ELF:-$build_dir/user/m11test.elf}
 initramfs=${INITRAMFS:-$build_dir/initramfs.cpio}
 limine=${LIMINE:-limine}
 limine_dir=${LIMINE_DIR:-/usr/share/limine}
 iso_root="$build_dir/iso_root"
 
 for file in "$kernel" "$user_elf" "$user_m6_elf" "$user_m7_elf" \
-            "$initramfs" limine.conf \
+            "$user_m11_elf" "$initramfs" limine.conf \
             "$limine_dir/limine-bios.sys" \
             "$limine_dir/limine-bios-cd.bin" \
             "$limine_dir/limine-uefi-cd.bin" \
@@ -51,6 +53,7 @@ cp "$kernel" "$iso_root/boot/kernel.elf"
 cp "$user_elf" "$iso_root/boot/init.elf"
 cp "$user_m6_elf" "$iso_root/boot/m6test.elf"
 cp "$user_m7_elf" "$iso_root/boot/m7test.elf"
+cp "$user_m11_elf" "$iso_root/boot/m11test.elf"
 cp "$initramfs" "$iso_root/boot/initramfs.cpio"
 cp limine.conf "$iso_root/boot/limine/limine.conf"
 cp "$limine_dir/limine-bios.sys" "$iso_root/boot/limine/limine-bios.sys"

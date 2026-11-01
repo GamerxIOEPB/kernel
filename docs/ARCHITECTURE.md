@@ -1,4 +1,4 @@
-# Architecture — Stage 6, M10
+# Architecture — Stage 7, M11
 
 ## Scope
 
@@ -86,13 +86,27 @@ and binds drivers. AER discovery enables correctable, non-fatal, fatal, and
 unsupported-request reporting; recovery clears status, resets the secondary
 bus, rescans, and rebinds.
 
-M10 still **does not** implement ACPI PCI hotplug, dynamic resource
+M11 adds network ownership: a poll-driven Ethernet/IP stack with a fixed packet
+pool and software checksums; ARP; IPv4 and IPv6; ICMP/ICMPv6 echo; UDP and a
+minimal in-order TCP; a socket layer with 24 IPv4/IPv6 stream and datagram
+sockets; loopback; virtio-net and a polled e1000 driver; DHCP and DNS clients;
+a longest-prefix route table; syscalls 29–37; a ring-3 `m11test.elf`; and
+deterministic frame fuzzing plus socket/TCP stress. The separate userland now
+builds `init.elf`, `m6test.elf`, `m7test.elf`, and `m11test.elf` plus
+`initramfs.cpio`; all five are Limine modules and none is linked into the
+kernel.
+
+M11 still **does not** implement ACPI PCI hotplug, dynamic resource
 rebalancing, per-bridge `_PRT` tables, GSI sharing, interrupt affinity,
 streaming DMA/scatter-gather, a general `ioremap`/`vmalloc`, a block request
-queue, virtio-gpu, or a full network stack. The IOMMU uses the first
-segment-0 DRHD only, a `0–4 GiB` identity map, eight restricted domains, and
-256-entry QI/IRT rings; faults are polled, IRTEs use xAPIC destinations, and
-source IDs are not validated. INTx is exercised on one device behind one
+queue, virtio-gpu, IPv4/IPv6 fragmentation or reassembly, IPv6 neighbor
+discovery, TCP retransmission/out-of-order/SACK/congestion control, socket
+options or `select`/`poll`/`epoll`, raw sockets, DHCP renew/release/server,
+DNS caching/TCP fallback, dynamic routing, firewall/NAT/bridging, or NIC
+drivers other than virtio-net and the Intel 82540EM e1000. The IOMMU uses the
+first segment-0 DRHD only, a `0–4 GiB` identity map, eight restricted domains,
+and 256-entry QI/IRT rings; faults are polled, IRTEs use xAPIC destinations,
+and source IDs are not validated. INTx is exercised on one device behind one
 bridge. There is no `exec`, signals, process groups, multi-threaded process,
 user thread creation, KPTI, user huge page, page migration, or user execution
 on an AP; user processes are pinned to the BSP even though the scheduler can
@@ -104,9 +118,9 @@ objects, tmpfs to a four-instance pool (the root plus up to three mounts) with
 polling PIO. Swap is polling PIO on the ATA primary master. The allocator
 covers only physical memory below 4 GiB, the PCI MMIO window is fixed at
 128 MiB, the DMA allocator has 32 static regions and a 1 MiB per-allocation
-limit, and the heap does not grow. Those boundaries are part of the M10 result:
-passing the M10 gate means the three requested Stage 6 features are complete,
-not that the kernel is a general-purpose or Linux-compatible system.
+limit, and the heap does not grow. Those boundaries are part of the M11 result:
+passing the M11 gate means the Stage 7 networking scope is complete, not that
+the kernel is a general-purpose or Linux-compatible system.
 
 ## Boot path
 
@@ -125,7 +139,7 @@ BIOS or UEFI firmware
                           +-- entry.asm: cli, cld, switch to the kernel stack
                           +-- kmain:
                                 serial_init
-                                print the M10 build banner
+                                print the M11 build banner
                                 validate Limine base revision 6
                                 boot_snapshot (copy and detach Limine data)
                                 symbols_init (generated .ksymtab)
@@ -139,7 +153,7 @@ BIOS or UEFI firmware
                                 heap_init
                                 vm_init + vm_report
                                 swap_init + swap_report
-                                module_init + module_report (four modules)
+                                module_init + module_report (five modules)
                                 fb_console_init
                                 boot_report
                                 user_init (syscall MSRs)
@@ -153,6 +167,7 @@ BIOS or UEFI firmware
                                 self-tests -> QEMU exit 33/35
                                   or release_storage_boot:
                                      driver_init (PCI/hotplug/AER, DMA, block, drivers)
+                                     net_init + net_report (loopback/virtio/e1000)
                                      vfs_boot_init (tmpfs root + initramfs)
                                      mkdir /mnt
                                      kfs_is_formatted/format + fsck
@@ -180,14 +195,15 @@ bootloader memory. The VM and swap layers are initialized before
 the module snapshot and before any user process can fault; `swap_init()` finds
 the harness ATA disk or selects the RAM fallback. The module snapshot also
 precedes reclamation: Limine owns the module bytes, so `init.elf`, `m6test.elf`,
-`m7test.elf`, and `initramfs.cpio` are copied into the kernel arena while that
-memory is still valid. `user_init` programs the syscall MSRs before any ring-3
-thread can exist. The self-tests therefore run in the post-reclamation state,
-with the APs parked until the scheduler tests start them. In self-test builds
-the block layer and VFS boot initialization are deferred to the M7 tests, and
-PCI/DMA/driver initialization to the M8 tests, so the frozen M2 heap tests see
-the same heap state; in release builds `release_storage_boot()` runs
-immediately after reclamation.
+`m7test.elf`, `m11test.elf`, and `initramfs.cpio` are copied into the kernel
+arena while that memory is still valid. `user_init` programs the syscall MSRs
+before any ring-3 thread can exist. The self-tests therefore run in the
+post-reclamation state, with the APs parked until the scheduler tests start
+them. In self-test builds the block layer and VFS boot initialization are
+deferred to the M7 tests, PCI/DMA/driver initialization to the M8 tests, and
+network initialization to the M11 tests, so the frozen M2 heap tests see the
+same heap state; in release builds `release_storage_boot()` runs immediately
+after reclamation and calls `net_init()` after `driver_init()`.
 
 The Limine configuration uses `timeout: 0`, so the sole entry is selected
 immediately. The menu is still available by holding a key during boot.
@@ -920,8 +936,9 @@ the device re-bindable.
 `kernel/drivers/virtio_net.c` binds `1af4:1000`/`1af4:1041`. It reads the MAC
 from device config, uses two queues (RX/TX), prepends the 10-byte
 `virtio_net_hdr`, and exposes raw `virtio_net_send()`/`virtio_net_receive()`
-frame operations. It is not a network stack: there is no IPv4/IPv6, ARP cache,
-routing, socket layer, or checksum offload.
+frame operations. M11 registers the device as `eth0` through
+`net_register_device()` and drives those frame operations from `net_poll()`;
+the driver itself still has no IP, ARP, routing, or socket logic.
 
 `kernel/drivers/virtio_input.c` binds `1af4:1012`/`1af4:1052`. QEMU's
 `virtio-keyboard-pci` is modern-only, so this driver uses the modern transport.
@@ -953,19 +970,184 @@ mount. This keeps the frozen M2 heap-accounting tests and the M7 `ram1` tests
 unchanged. The M9 tests call `pci_init()` again (subsequent calls are no-ops)
 and then exercise the resource allocator and INTx path. The M10 tests call
 `pci_hotplug_poll()`, which handles the monitor's remove/add handshake, and
-`pci_aer_recover()`, which resets and rescans the root-port bus.
+`pci_aer_recover()`, which resets and rescans the root-port bus. The M11 tests
+call `net_init()`, which registers the loopback and virtio-net devices, then
+registers the e1000 driver and binds it through `pci_bind_all()`; in release
+builds `release_storage_boot()` calls `net_init()` right after `driver_init()`.
 
 The kernel owns the PCI registry, configuration-space access, BAR mappings,
 bridge windows, resource pools, ACPI `_PRT` route table, PCIe slot and AER
 state, driver table, IRQ vector bitmap, MSI/MSI-X state, I/O APIC GSI routes,
 VT-d root/context/identity/restricted tables, queued-invalidation ring,
-interrupt-remap table, DMA regions, virtqueues, and the `vda` block device.
-Device MMIO is only reachable through the PCI window; device memory is mapped
-uncached/NX. The userland has no PCI access and no device driver ABI; no user
-object is linked into the kernel. Stage 6 is complete as of M10. ACPI PCI
-hotplug, dynamic resource rebalancing, per-bridge `_PRT`, GSI sharing,
-interrupt affinity, streaming DMA/scatter-gather, and the general networking
-stack remain later work.
+interrupt-remap table, DMA regions, virtqueues, the `vda` block device, and the
+M11 network device registry, packet pool, ARP cache, route table, sockets, and
+protocol state. Device MMIO is only reachable through the PCI window; device
+memory is mapped uncached/NX. The userland has no PCI access and no device
+driver ABI; no user object is linked into the kernel. Stage 7 is complete as of
+M11. ACPI PCI hotplug, dynamic resource rebalancing, per-bridge `_PRT`, GSI
+sharing, interrupt affinity, streaming DMA/scatter-gather, TCP RTT
+estimation/out-of-order reassembly/SACK/congestion control, IP fragmentation
+and reassembly, IPv6 neighbor discovery, socket options, and the other
+limitations listed in Scope remain later work.
+
+## Networking
+
+M11 adds a poll-driven network stack under `kernel/net/` plus a polled Intel
+82540EM driver in `kernel/drivers/e1000.c`. The stack is deliberately
+synchronous: every blocking socket operation and client exchange loops on
+`net_poll()`, which drains the receive rings of the registered devices. No
+network interrupt handler is installed, and no thread blocks on a network
+condition variable.
+
+### Device registry and polling
+
+`kernel/net/core.c` owns a static registry of eight `struct net_device`
+entries. Each entry records a name (`lo`, `eth0`, …), a driver name, a MAC
+address, an MTU, flags, a send callback, and an optional poll callback. The
+first non-loopback device becomes the default route device. `net_init()` is
+idempotent; it resets the registry, route table, and statistics, initializes
+the packet pool and random seed, creates loopback with `127.0.0.1/8` and
+`::1/128`, registers every virtio-net device through
+`net_register_virtio()`, registers the e1000 driver, calls `pci_bind_all()`,
+and selects the default device. Driver registration is deferred to
+`net_init()` so the M10 hotplug tests can settle the bus first; the e1000
+driver matches only `8086:100E`, leaving the M10 `e1000e` at `00:08.0`
+unbound.
+
+`net_poll()` walks the registry and invokes each device's poll callback. The
+virtio-net callback reuses the M8 `virtio_net_receive()` path; the e1000
+callback scans its 16-entry RX ring, copies frames into packet buffers, and
+recycles descriptors. Both paths call the Ethernet input routine, so receive
+processing happens in the caller's context. The loopback device delivers by
+calling `net_input()` directly. Statistics count receive/transmit frames and
+bytes, malformed frames, ARP requests/replies, IPv4/IPv6 input/output, UDP and
+TCP input/output, socket allocation failures, and DHCP/DNS exchanges.
+
+### Packet buffers and checksums
+
+`kernel/net/pbuf.c` implements a fixed pool of 64 `struct net_pbuf` objects,
+each backed by a 2 KiB buffer with 160 bytes of headroom for link and network
+headers. Buffers support allocation, reference counting, `put` (append),
+`push` (prepend into headroom), `pull` (consume from the front), and length
+queries. Allocation fails with `NULL` when the pool is empty; the high-water
+mark records peak use. Tests assert that exhausting the pool returns `NULL`
+and that freeing every buffer returns the allocated count to zero.
+
+`kernel/net/checksum.c` implements the Internet one's-complement checksum and
+IPv4/IPv6 pseudo-header helpers. Checksums are always computed in software;
+no device offload is negotiated or used.
+
+### Ethernet, ARP, and VLAN
+
+`kernel/net/ethernet.c` validates the minimum frame length, accepts frames
+addressed to the device MAC, the broadcast address, or a joined multicast
+address, and strips one optional 802.1Q tag. It dispatches ARP, IPv4, and
+IPv6 by EtherType and drops unknown types with a counter. The ARP layer
+answers requests for the device address, learns sender mappings from requests
+and replies, maintains a 16-entry cache, and resolves a next hop with a
+timeout while polling. A reentrancy guard (`arp_resolving`) prevents a
+nested poll from recursively entering resolution while a TCP reset or ACK is
+being transmitted.
+
+### IPv4 and IPv6
+
+`kernel/net/ipv4.c` validates the version, IHL, total length, and header
+checksum; rejects every fragment (MF set or nonzero offset); accepts unicast,
+broadcast, and limited-broadcast destinations; and dispatches ICMP, UDP, and
+TCP. There is no fragmentation or reassembly. `kernel/net/ipv6.c` validates
+the fixed header and payload length, walks hop-by-hop, routing, destination,
+and AH extension headers up to eight levels, rejects fragment headers, accepts
+loopback, local, and multicast destinations, and dispatches ICMPv6, UDP, and
+TCP. Neighbor discovery is not implemented, and IPv6 is exercised on loopback
+only; off-link IPv6 is not claimed.
+
+`kernel/net/icmp.c` implements IPv4 ICMP and IPv6 ICMPv6 echo request/reply
+with identifier and sequence matching, and supplies `net_ping()`/`net_ping6()`
+for synchronous tests.
+
+### UDP and TCP
+
+`kernel/net/udp.c` validates the IPv4 or IPv6 pseudo-header checksum, delivers
+datagrams to the matching socket queue, and emits replies with the correct
+source address. Zero checksums are accepted where the protocol allows them.
+
+`kernel/net/tcp.c` implements a minimal in-order state machine:
+SYN/SYN-ACK/ACK handshake, data transfer with a fixed 8,192-byte receive
+window and 1,400-byte MSS, acknowledgement advancement, FIN handling,
+CLOSE_WAIT, LAST_ACK, and TIME_WAIT. Loopback delivery is synchronous, so
+sequence advancement accounts for an ACK that arrives during the send call.
+The socket poll path retransmits the last segment up to five times at 500 ms
+intervals; there is no RTT estimation or timer-driven retransmission engine,
+no out-of-order reassembly or SACK, no congestion control, no urgent data, and
+no TIME_WAIT expiry timer.
+
+### Sockets and syscalls
+
+`kernel/net/socket.c` provides 24 static sockets shared by IPv4 and IPv6,
+`SOCK_STREAM` and `SOCK_DGRAM`. Operations include bind, connect, listen,
+accept, sendto, recvfrom, send, recv, and close; ephemeral ports are allocated
+from 49152–65535. Each UDP socket queues four datagrams and each TCP socket
+has an 8 KiB receive ring. Blocking calls poll with bounded timeouts, and the
+internal `NET_MSG_DONTWAIT` flag provides nonblocking behavior. There is no
+`select`/`poll`/`epoll`, socket-option API, raw socket, or credential passing.
+
+`kernel/syscall.c` maps syscalls 29–37 (`socket`, `bind`, `connect`, `listen`,
+`accept`, `sendto`, `recvfrom`, `send`, `recv`) onto the socket API and copies
+user buffers through the existing checked user-pointer path.
+`UAPI_SYSCALL_MAX` is 37; `UAPI_SYSCALL_M7_MAX` remains `umount` so the frozen
+M7 boundary is still testable. A separate ring-3 program, `user/m11test.c`,
+exercises all nine calls and is installed as its own Limine module.
+
+### DHCP, DNS, and routing
+
+`kernel/net/dhcp.c` is a DHCP client: it broadcasts DISCOVER, waits for OFFER,
+sends REQUEST, validates ACK, and installs the address, netmask, gateway, and
+DNS server on the interface. It does not renew, release, act as a server, or
+persist a lease across boots. `kernel/net/dns.c` encodes A and AAAA queries,
+parses compressed answers, and resolves one address per query over UDP with a
+single outstanding query; there is no TCP fallback, cache, search list, or
+DNSSEC.
+
+`kernel/net/core.c` also owns a 24-entry route table with connected, default,
+and static routes, longest-prefix IPv4 and IPv6 lookup, add/remove operations,
+and next-hop resolution through ARP. There is no dynamic routing protocol,
+policy routing, or source-address selection beyond the socket/interface rules.
+
+### e1000 driver
+
+`kernel/drivers/e1000.c` binds only `8086:100E` (82540EM), supports up to four
+devices, maps BAR 0 uncached, resets the controller, reads the MAC from
+RAL/RAH, and runs 16-entry RX and TX descriptor rings with 2 KiB buffers.
+Transmit is synchronous: the driver posts a descriptor and waits for the
+device to report completion. Receive is polled from `net_poll()`. The driver
+installs no interrupt handler (`e1000_irq_count()` stays zero), and there is
+no checksum offload, TSO, RSS, or multi-queue support.
+
+### Initialization and data flow
+
+In self-test builds `net_init()` runs from the M11 test section after the M10
+tests, so the hotplug tests have already removed and re-added the root-port
+NIC. In release builds `release_storage_boot()` calls `net_init()` right after
+`driver_init()`. A received frame follows this path:
+
+```text
+e1000 RX ring or virtio-net RX queue
+        |
+        +-- net_poll() -> device poll callback -> packet buffer
+              |
+              +-- net_input() (Ethernet)
+                    |
+                    +-- ARP -> cache/answer
+                    +-- IPv4 -> ICMP/UDP/TCP
+                    +-- IPv6 -> ICMPv6/UDP/TCP
+                          |
+                          +-- socket queue -> recv/recvfrom
+```
+
+A transmitted frame is built in a packet buffer, resolved through the route
+table and ARP, wrapped in the link header, and passed to the device send
+callback. The loopback device short-circuits the link layer by calling
+`net_input()` with the same frame.
 
 ## Subsystems
 
@@ -1708,12 +1890,16 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/tests/m8_tests.c` | Twelve PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/virtio/display tests |
 | `kernel/tests/m9_tests.c` | Six bridge/resource/INTx/IRQ-stress/DMA-stress tests |
 | `kernel/tests/m10_tests.c` | Eight DMAR/DMA/fault/IR/hotplug/AER tests |
-| `kernel/main.c` | Boot orchestration, IOMMU placement, and M10 ordering |
+| `kernel/tests/m11_tests.c` | Fourteen packet-buffer/checksum/stack/loopback/IPv6/fuzz/DHCP/routing/live/DNS/host-forwarded/stress/syscall/ring-3 tests |
+| `kernel/net/` | Packet buffers, checksums, Ethernet/ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, sockets, DHCP, DNS, and the device/route core |
+| `kernel/drivers/e1000.c` | Polled Intel 82540EM e1000 network driver |
+| `kernel/main.c` | Boot orchestration, IOMMU placement, and M11 ordering |
 | `kernel/linker.lds` | High-half layout, program headers, `.ksymtab` reservation |
 | `tools/gen-symbols.py` | Two-pass runtime symbol table generator |
 | `tools/make-initramfs.sh` | Reproducible newc cpio initramfs builder |
-| `tools/make-iso.sh` | Installs the kernel and four modules into the hybrid ISO |
-| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, input/hotplug/AER monitor injection, result-marker validation |
+| `tools/make-iso.sh` | Installs the kernel and five modules into the hybrid ISO |
+| `tools/m11-peer.py` | Host TCP/UDP echo and DNS peer for the M11 live tests |
+| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, input/hotplug/AER monitor injection, result-marker validation |
 | `include/` | Kernel headers and freestanding C headers |
 | `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland |
 | `user/Makefile` | Separate freestanding userland build |

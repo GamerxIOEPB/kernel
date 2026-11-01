@@ -12,6 +12,7 @@
 #include <kernel/m8_tests.h>
 #include <kernel/m9_tests.h>
 #include <kernel/m10_tests.h>
+#include <kernel/m11_tests.h>
 #include <kernel/tests.h>
 
 void kernel_selftests_run(void)
@@ -159,6 +160,22 @@ void kernel_selftests_run(void)
     ktest_run("pci.hotplug_add", m10_test_pci_hotplug_add);
     ktest_run("pci.aer", m10_test_pci_aer);
     ktest_run("pci.aer_recover", m10_test_pci_aer_recover);
+
+    pr_info("selftest: starting M11 networking tests");
+    ktest_run("net.pbuf", m11_test_pbuf);
+    ktest_run("net.checksum", m11_test_checksum);
+    ktest_run("net.stack", m11_test_stack_init);
+    ktest_run("net.loopback", m11_test_loopback);
+    ktest_run("net.ipv6", m11_test_ipv6);
+    ktest_run("net.fuzz", m11_test_arp_fuzz);
+    ktest_run("net.dhcp", m11_test_dhcp);
+    ktest_run("net.routing", m11_test_routing);
+    ktest_run("net.live_sockets", m11_test_live_sockets);
+    ktest_run("net.dns", m11_test_dns);
+    ktest_run("net.hostfwd", m11_test_hostfwd);
+    ktest_run("net.stress", m11_test_stress);
+    ktest_run("syscall.m11_table", m11_test_syscall_table);
+    ktest_run("user.m11_program", m11_test_user_program);
 
 #if CONFIG_PANIC_TEST
     if (ktest_failed_count() == 0) {

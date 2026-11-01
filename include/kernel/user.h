@@ -12,6 +12,7 @@
 
 struct exception_frame;
 struct vfs_file;
+struct net_socket;
 
 #define USER_IMAGE_BASE 0x400000ull
 #define USER_ADDRESS_LIMIT 0x0000800000000000ull
@@ -26,6 +27,7 @@ struct user_fd {
     bool used;
     struct vm_file *file;
     struct vfs_file *vfs_file;
+    struct net_socket *socket;
     uint64_t offset;
     uint32_t flags;
 };
@@ -98,6 +100,8 @@ long user_fork_current(struct syscall_frame *frame);
 long user_waitpid_current(int pid, int *status, int options);
 int user_fd_alloc(struct user_process *process, struct vm_file *file);
 int user_fd_alloc_vfs(struct user_process *process, struct vfs_file *file);
+int user_fd_alloc_socket(struct user_process *process,
+                         struct net_socket *socket);
 struct user_fd *user_fd_get(struct user_process *process, int fd);
 void user_fd_close(struct user_process *process, int fd);
 

@@ -39,6 +39,7 @@ USER_BUILD_DIR := $(BUILD_DIR)/user
 USER_ELF  := $(USER_BUILD_DIR)/init.elf
 USER_M6_ELF := $(USER_BUILD_DIR)/m6test.elf
 USER_M7_ELF := $(USER_BUILD_DIR)/m7test.elf
+USER_M11_ELF := $(USER_BUILD_DIR)/m11test.elf
 INITRAMFS_STAGE := $(USER_DIR)/initramfs
 INITRAMFS := $(BUILD_DIR)/initramfs.cpio
 USER_SOURCES := $(shell find $(USER_DIR) -type f \
@@ -88,9 +89,10 @@ DEPS          := $(BASE_OBJECTS:.o=.d)
         test-uefi-kvm test-panic test-panic-run test-panic-kvm inspect \
         clean FORCE
 
-all: $(KERNEL) $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(INITRAMFS)
+all: $(KERNEL) $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
+     $(INITRAMFS)
 
-user: $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF)
+user: $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF)
 
 # The userland is a completely separate build. It shares only the uapi header
 # with the kernel; no user object is ever linked into kernel.elf. A single
@@ -99,7 +101,7 @@ user: $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF)
 user-build: $(USER_SOURCES)
 	$(MAKE) -C $(USER_DIR) BUILD_DIR=$(abspath $(USER_BUILD_DIR))
 
-$(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF): user-build
+$(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF): user-build
 	@test -f $@
 
 $(INITRAMFS): $(INITRAMFS_SOURCES)
@@ -143,10 +145,11 @@ $(KERNEL): $(OBJECTS) kernel/linker.lds
 iso: $(ISO)
 
 $(ISO): $(KERNEL) $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) \
-        $(INITRAMFS) limine.conf tools/make-iso.sh
+        $(USER_M11_ELF) $(INITRAMFS) limine.conf tools/make-iso.sh
 	BUILD_DIR=$(BUILD_DIR) USER_ELF=$(abspath $(USER_ELF)) \
 	    USER_M6_ELF=$(abspath $(USER_M6_ELF)) \
 	    USER_M7_ELF=$(abspath $(USER_M7_ELF)) \
+	    USER_M11_ELF=$(abspath $(USER_M11_ELF)) \
 	    INITRAMFS=$(abspath $(INITRAMFS)) LIMINE=$(LIMINE) \
 	    LIMINE_DIR=$(LIMINE_DIR) tools/make-iso.sh $(KERNEL) $@
 

@@ -12,6 +12,7 @@
 #include <kernel/log.h>
 #include <kernel/mm.h>
 #include <kernel/module.h>
+#include <kernel/net_socket.h>
 #include <kernel/paging.h>
 #include <kernel/panic.h>
 #include <kernel/percpu.h>
@@ -149,6 +150,7 @@ int user_fd_alloc(struct user_process *process, struct vm_file *file)
             process->fds[fd].used = true;
             process->fds[fd].file = file;
             process->fds[fd].vfs_file = NULL;
+            process->fds[fd].socket = NULL;
             process->fds[fd].offset = 0;
             process->fds[fd].flags = 0;
             return fd;
@@ -167,6 +169,27 @@ int user_fd_alloc_vfs(struct user_process *process, struct vfs_file *file)
             process->fds[fd].used = true;
             process->fds[fd].file = NULL;
             process->fds[fd].vfs_file = file;
+            process->fds[fd].socket = NULL;
+            process->fds[fd].offset = 0;
+            process->fds[fd].flags = 0;
+            return fd;
+        }
+    }
+    return -UAPI_EMFILE;
+}
+
+int user_fd_alloc_socket(struct user_process *process,
+                         struct net_socket *socket)
+{
+    if (process == NULL || socket == NULL) {
+        return -UAPI_EINVAL;
+    }
+    for (int fd = 3; fd < (int)USER_MAX_FDS; fd++) {
+        if (!process->fds[fd].used) {
+            process->fds[fd].used = true;
+            process->fds[fd].file = NULL;
+            process->fds[fd].vfs_file = NULL;
+            process->fds[fd].socket = socket;
             process->fds[fd].offset = 0;
             process->fds[fd].flags = 0;
             return fd;
@@ -195,6 +218,8 @@ void user_fd_close(struct user_process *process, int fd)
         vfs_file_put(entry->vfs_file);
     } else if (entry->file != NULL) {
         vm_file_unref(entry->file);
+    } else if (entry->socket != NULL) {
+        (void)net_socket_close(entry->socket);
     }
     memset(entry, 0, sizeof(*entry));
 }
@@ -623,6 +648,8 @@ long user_fork_current(struct syscall_frame *frame)
                 vfs_file_ref(parent->fds[fd].vfs_file);
             } else if (parent->fds[fd].file != NULL) {
                 vm_file_ref(parent->fds[fd].file);
+            } else if (parent->fds[fd].socket != NULL) {
+                net_socket_ref(parent->fds[fd].socket);
             }
             child->fds[fd] = parent->fds[fd];
         }

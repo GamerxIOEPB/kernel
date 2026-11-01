@@ -14,6 +14,12 @@
 #   KFS_SIZE    size used when creating KFS_IMAGE (default: 16M)
 #   VIRTIO_BLK_IMAGE  virtio-blk image (default: $BUILD_DIR/virtio-blk-<mode>-<accel>.img)
 #   VIRTIO_BLK_SIZE   size used when creating VIRTIO_BLK_IMAGE (default: 16M)
+#   M11_PEER          host network peer script (default: tools/m11-peer.py)
+#   M11_TCP_ECHO_PORT host TCP echo port (default: 39001)
+#   M11_UDP_ECHO_PORT host UDP echo port (default: 39002)
+#   M11_DNS_PORT      host DNS port (default: 39003)
+#   M11_TCP_GUEST_PORT host-forwarded guest TCP port (default: 39004)
+#   M11_UDP_GUEST_PORT host-forwarded guest UDP port (default: 39005)
 #
 # Exit status: 0 on PASS, 1 on failure, 2 on invalid arguments, 77 if KVM is
 # requested but unavailable.
@@ -39,6 +45,12 @@ kfs_image=${KFS_IMAGE:-$build_dir/kfs-${mode}-${accel}.img}
 kfs_size=${KFS_SIZE:-16M}
 virtio_blk_image=${VIRTIO_BLK_IMAGE:-$build_dir/virtio-blk-${mode}-${accel}.img}
 virtio_blk_size=${VIRTIO_BLK_SIZE:-16M}
+m11_peer=${M11_PEER:-tools/m11-peer.py}
+m11_tcp_echo_port=${M11_TCP_ECHO_PORT:-39001}
+m11_udp_echo_port=${M11_UDP_ECHO_PORT:-39002}
+m11_dns_port=${M11_DNS_PORT:-39003}
+m11_tcp_guest_port=${M11_TCP_GUEST_PORT:-39004}
+m11_udp_guest_port=${M11_UDP_GUEST_PORT:-39005}
 
 if ! [[ "$smp_cpus" =~ ^[1-9][0-9]*$ ]]; then
     echo "error: SMP_CPUS must be a positive integer" >&2
@@ -133,7 +145,7 @@ qemu_args=(
     -device virtio-keyboard-pci,addr=5.0
     -netdev user,id=net0
     -device virtio-net-pci,netdev=net0,mac=52:54:00:12:34:56,addr=6.0
-    -netdev user,id=net1
+    -netdev "user,id=net1,hostfwd=tcp::${m11_tcp_guest_port}-:${m11_tcp_guest_port},hostfwd=udp::${m11_udp_guest_port}-:${m11_udp_guest_port}"
     -device e1000,bus=br0,addr=1.0,netdev=net1
     -object memory-backend-ram,size=1M,id=ivsh0
     -device ivshmem-plain,memdev=ivsh0,bus=br0,addr=2.0
@@ -215,6 +227,36 @@ if [[ "$expect" != "release" ]] && command -v socat >/dev/null 2>&1; then
     monitor_pid=$!
 fi
 
+peer_pid=""
+peer_log="$build_dir/logs/m11-peer-${mode}-${accel}.log"
+if [[ "$expect" != "release" ]]; then
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "error: python3 is required for the M11 network peer" >&2
+        exit 1
+    fi
+    rm -f "$peer_log"
+    python3 "$m11_peer" \
+        --duration "$((timeout_seconds + 15))" \
+        --tcp-echo-port "$m11_tcp_echo_port" \
+        --udp-echo-port "$m11_udp_echo_port" \
+        --dns-port "$m11_dns_port" \
+        --tcp-guest-port "$m11_tcp_guest_port" \
+        --udp-guest-port "$m11_udp_guest_port" \
+        >"$peer_log" 2>&1 &
+    peer_pid=$!
+    for _ in $(seq 1 100); do
+        if grep -q 'm11-peer: ready' "$peer_log" 2>/dev/null; then
+            break
+        fi
+        if ! kill -0 "$peer_pid" 2>/dev/null; then
+            echo "error: M11 network peer exited during startup" >&2
+            cat "$peer_log" >&2 || true
+            exit 1
+        fi
+        sleep 0.05
+    done
+fi
+
 echo "boot: mode=$mode accel=$accel expect=$expect smp=$smp_cpus iso=$iso"
 echo "disks: swap=$swap_image kfs=$kfs_image virtio_blk=$virtio_blk_image"
 set +e
@@ -228,6 +270,10 @@ if [[ -n "$monitor_pid" ]]; then
     kill "$monitor_pid" 2>/dev/null || true
     wait "$monitor_pid" 2>/dev/null || true
 fi
+if [[ -n "$peer_pid" ]]; then
+    kill "$peer_pid" 2>/dev/null || true
+    wait "$peer_pid" 2>/dev/null || true
+fi
 rm -f "$monitor_socket"
 
 if [[ "$expect" == "release" ]]; then
@@ -236,8 +282,18 @@ if [[ "$expect" == "release" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M10 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M11 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] net: stack ready interfaces=' "$log"; then
+        echo "FAIL: network stack marker missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] e1000: eth' "$log"; then
+        echo "FAIL: e1000 driver marker missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
@@ -377,9 +433,23 @@ for marker in \
     '^\[INFO\] m10: hotplug removed ' \
     '^\[INFO\] m10: hotplug added ' \
     '^\[INFO\] m10: aer status ' \
-    '^\[INFO\] m10: aer recovered '; do
+    '^\[INFO\] m10: aer recovered ' \
+    '^\[INFO\] m11: pbuf ' \
+    '^\[INFO\] m11: checksums verified ' \
+    '^\[INFO\] m11: stack devices=' \
+    '^\[INFO\] m11: loopback icmp/udp/tcp ' \
+    '^\[INFO\] m11: ipv6 icmp/udp/tcp ' \
+    '^\[INFO\] m11: fuzz ' \
+    '^\[INFO\] m11: dhcp eth' \
+    '^\[INFO\] m11: routing longest-prefix ' \
+    '^\[INFO\] m11: live udp/tcp echo ' \
+    '^\[INFO\] m11: dns A=' \
+    '^\[INFO\] m11: host-forwarded tcp/udp ' \
+    '^\[INFO\] m11: socket exhaustion ' \
+    '^\[INFO\] m11: syscall ABI extended ' \
+    '^\[INFO\] m11: ring-3 socket program '; do
     if ! grep -q "$marker" "$log"; then
-        echo "FAIL: M10 evidence marker missing: $marker; log: $log" >&2
+        echo "FAIL: evidence marker missing: $marker; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi

@@ -6,10 +6,11 @@
 **Stage 4: COMPLETE (M6) — per-process address spaces, VMAs, demand/file-backed paging, COW fork, reclaim, and swap**
 **Stage 5: COMPLETE (M7) — VFS, tmpfs/initramfs, block devices, and persistent KFS with journaling and fsck**
 **Stage 6: COMPLETE (M10) — bridge-aware PCI enumeration, BAR/resource assignment, ACPI `_PRT` INTx routing, driver core, MSI/MSI-X, coherent DMA, virtio block/net/input, framebuffer display, PCIe native hotplug, Intel VT-d DMA/interrupt remapping, and PCIe AER recovery**
-**Next: Stage 7 networking (planned); Stages 7–11 are plans**
+**Stage 7: COMPLETE (M11) — Ethernet, ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, socket API, packet buffers and checksums, loopback, virtio-net and e1000, DHCP/DNS clients, routing, defensive parsing, and stress**
+**Next: Stages 8–11 are plans**
 
-Last verified: 2026-10-31 (Asia/Kolkata); the M10 evidence builds are stamped
-2026-10-31 in UTC.
+Last verified: 2026-11-01 (Asia/Kolkata); the M11 evidence builds are stamped
+2026-11-01 in UTC.
 
 This is a living status document. A feature is listed as **complete** only
 when it is implemented in this tree and has executable evidence. A successful
@@ -18,19 +19,19 @@ implemented only in part, or tested only in a narrower configuration, are
 listed under [Partial / limited](#partial--limited). Stage 2 is complete as of
 M4, Stage 3 is complete as of M5, Stage 4 is complete as of M6, Stage 5 is
 complete as of M7, M8 is the first complete milestone of Stage 6, M9 is the
-second, and M10 completes Stage 6; Stages 7–11 are plans, not implemented
-features.
+second, M10 completes Stage 6, and M11 completes Stage 7; Stages 8–11 are
+plans, not implemented features.
 
 ## Current snapshot
 
 | Item | Value |
 | --- | --- |
 | Architecture | x86-64, 4-level paging; per-process PML4s with a shared kernel high half; 4 CPUs tested, 8-CPU static limit; xAPIC with one I/O APIC |
-| Bootloader | Limine 12.9.6, Limine boot protocol base revision 6, Limine MP request with x2APIC disabled, Limine module request for `init.elf`, `m6test.elf`, `m7test.elf`, and `initramfs.cpio` |
+| Bootloader | Limine 12.9.6, Limine boot protocol base revision 6, Limine MP request with x2APIC disabled, Limine module request for `init.elf`, `m6test.elf`, `m7test.elf`, `m11test.elf`, and `initramfs.cpio` |
 | Firmware | x86 BIOS and UEFI64 |
 | CPU mode | Long mode, ring 0 and ring 3; each process has its own PML4, and the scheduler switches CR3 per thread |
-| Userland | Separate `user/` build producing `init.elf`, `m6test.elf`, and `m7test.elf` plus a reproducible newc `initramfs.cpio`; none is linked into the kernel; installed as `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, and `/boot/initramfs.cpio` and snapshotted from the Limine module response |
-| Syscalls | Custom ABI (`rax` number, `rdi/rsi/rdx/r10/r8/r9`, negative `UAPI_E*`); 28 calls: M5 `write`–`gettid`, M6 `mmap`–`close`, and M7 `open`–`umount` |
+| Userland | Separate `user/` build producing `init.elf`, `m6test.elf`, `m7test.elf`, and `m11test.elf` plus a reproducible newc `initramfs.cpio`; none is linked into the kernel; installed as `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`, and `/boot/initramfs.cpio` and snapshotted from the Limine module response |
+| Syscalls | Custom ABI (`rax` number, `rdi/rsi/rdx/r10/r8/r9`, negative `UAPI_E*`); 37 calls: M5 `write`–`gettid`, M6 `mmap`–`close`, M7 `open`–`umount`, and M11 `socket`–`recv` |
 | ELF loader | ELF64 `ET_EXEC`, x86-64, at most 8 PT_LOAD segments, W^X validation; image pages loaded eagerly into anonymous VMAs; 16 KiB demand-paged stack |
 | ACPI | RSDP/RSDT/XSDT/FADT/MADT/HPET validated through the HHDM; tables below 4 GiB |
 | MMIO | Fixed three-page window at `0xffffe00000000000` for LAPIC, I/O APIC, and HPET, mapped PCD/PWT/NX/global; 128 MiB PCI BAR window at `0xffffd00000000000`, mapped PCD/PWT/NX/global; 4 KiB VT-d register window at `0xffffc80000000000` |
@@ -46,7 +47,9 @@ features.
 | PCI | 64-device static registry; hierarchical type-1 bridge scan with flat fallback; legacy CF8/CFC and ACPI MCFG ECAM; BAR sizing/mapping; bridge window decode; class and vendor/device lookup; PCIe capability walk, native slot hotplug, AER status/recovery, and rescan |
 | PCI resources | Static allocator over I/O `[0x1000-0xEFFF]`, non-prefetchable MMIO `[0xC0000000-0xC7FFFFFF]`, and prefetchable MMIO `[0xC8000000-0xCFFFFFFF]`; preserves firmware assignments, fills unassigned root BARs, and rebuilds invalid bridge subtrees; 64-bit prefetchable BAR support; hotplug add re-runs assignment and binding |
 | PCI routing | Root DSDT/SSDT `_PRT`/`PRTA` parser with 128-entry table; `_CRS`/`_UID` GSI-link resolution; standard bridge swizzling; per-bridge `_PRT` tables are not parsed |
-| Driver core | 16-entry static driver table with match/probe/remove; bind/unbind; four bound drivers (`virtio-blk`, `virtio-net`, `virtio-input`, `framebuffer`) |
+| Driver core | 16-entry static driver table with match/probe/remove; bind/unbind; four drivers registered during `driver_init()` (`virtio-blk`, `virtio-net`, `virtio-input`, `framebuffer`), plus the M11 e1000 driver registered by `net_init()` and bound through `pci_bind_all()` |
+| Networking | Poll-driven stack: 64×2 KiB packet pool with 160-byte headroom; Ethernet with one 802.1Q tag; ARP cache (16); IPv4 and IPv6; ICMP/ICMPv6 echo; UDP and TCP; IPv4/IPv6 sockets (24 total, 4 queued datagrams, 8 KiB TCP receive window); DHCP client; A/AAAA DNS client; 24-route longest-prefix table; virtio-net and polled e1000 |
+| Network devices | Loopback `lo`; virtio-net `eth0` (MAC 52:54:00:12:34:56); e1000 `eth1` at 01:01.0 (MAC 52:54:00:12:34:57) and `eth2` at 02:00.0 (MAC 52:54:00:12:34:58); the 00:08.0 e1000e remains an M10 IOMMU/AER endpoint and is not bound |
 | Interrupts | LAPIC enabled; per-CPU 100 Hz LAPIC timer; all IPI vectors; MSI/MSI-X vectors `0x50`–`0xDF`; I/O APIC GSI routing for legacy INTx with level/active-low programming; VT-d interrupt remapping with a 256-entry IRT; legacy PIC masked |
 | IOMMU | Intel VT-d DMAR/DRHD parse; 256-bus root table, per-bus 4 KiB context tables, identity domain 1 over 0–4 GiB, eight restricted 4 KiB domains, 256-entry queued-invalidation ring, polled faults; DMA and MSI/MSI-X are IOVA/IRTE-aware |
 | DMA | 32-region coherent allocator, physically contiguous frames, 1 MiB per allocation, exact-size free validation; IOMMU-attached restricted domains; no streaming DMA or scatter-gather |
@@ -55,48 +58,51 @@ features.
 | Physical memory | 4 GiB allocator window, 4 KiB frames, 128 KiB used + 128 KiB allocated bitmaps |
 | Page tables | Per-process PML4 with user half zeroed and kernel half shared; HHDM `0..4 GiB` as 2 MiB RW/NX pages; W^X kernel image; fixed APIC/HPET and PCI BAR MMIO windows; U/S propagated through user page-table levels |
 | Heap and slab | 8 MiB first-fit heap at `0xffffc00000000000`; page-backed slab caches |
-| Module storage | Static 2 MiB kernel arena, up to 8 modules; four modules copied before bootloader reclamation; not heap-backed |
-| Self-test build | `m10-dev`, `2026-10-31T16:42:57Z` |
-| Self-test kernel | `build/selftest/kernel.elf`, 11,365,880 bytes |
-| Self-test ISO | `build/selftest/kernel.iso`, 15,796,224 bytes |
+| Module storage | Static 2 MiB kernel arena, up to 8 modules; five modules copied before bootloader reclamation; not heap-backed |
+| Self-test build | `m11-dev`, `2026-11-01T09:52:50Z` |
+| Self-test kernel | `build/selftest/kernel.elf`, 12,338,784 bytes |
+| Self-test ISO | `build/selftest/kernel.iso`, 16,816,128 bytes |
 | User init ELF | `build/selftest/user/init.elf`, 20,016 bytes; `0x400000`, 2 PT_LOAD segments |
 | User m6test ELF | `build/selftest/user/m6test.elf`, 40,216 bytes; `0x400000`, 2 PT_LOAD segments |
 | User m7test ELF | `build/selftest/user/m7test.elf`, 40,080 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m11test ELF | `build/selftest/user/m11test.elf`, 45,744 bytes; `0x400000`, 2 PT_LOAD segments |
 | Initramfs | `build/selftest/initramfs.cpio`, 1,024 bytes; reproducible newc archive |
-| Panic-test build | `m10-dev`, `2026-10-31T16:46:22Z` |
-| Panic-test kernel | `build/m10-panic/kernel.elf`, 11,366,024 bytes |
-| Panic-test ISO | `build/m10-panic/kernel.iso`, 15,796,224 bytes |
-| Release build | `m10-dev`, `2026-10-31T16:47:39Z` |
-| Release kernel | `build/m10-release/kernel.elf`, 10,814,728 bytes |
-| Release ISO | `build/m10-release/kernel.iso`, 15,245,312 bytes |
-| In-kernel tests | 122 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10) |
-| Runtime symbols | 1,446 in self-test/panic builds; 1,261 in release builds (2,897/2,527 total `nm` symbols) |
+| Panic-test build | `m11-dev`, `2026-11-01T09:54:31Z` |
+| Panic-test kernel | `build/m11-panic/kernel.elf`, 12,338,928 bytes |
+| Panic-test ISO | `build/m11-panic/kernel.iso`, 16,816,128 bytes |
+| Release build | `m11-dev`, `2026-11-01T09:55:15Z` |
+| Release kernel | `build/m11-release/kernel.elf`, 11,709,536 bytes |
+| Release ISO | `build/m11-release/kernel.iso`, 16,187,392 bytes |
+| In-kernel tests | 136 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11) |
+| Runtime symbols | 1,645 in self-test/panic builds; 1,443 in release builds (3,295/2,891 total `nm` symbols) |
 
 The self-test ELF and ISO hashes for the recorded matrix are:
 
 ```text
-ELF  ef055e6c7fa3d7065b1c51763d379e03f830936962e8a85c53aa23b3ab7fc567
-ISO  302740059a00a49ebf2db85378553f757c37992a1e4fb98f9bda133570abcf84
+ELF  826d4f7cba5d0412fe33b42a58788710405f1d15646a59e443cf3d97d72f7789
+ISO  e957834edb88fc98f3a867acfd25ebc831b12e10304b11c369d20aca735807d9
 ```
 
 The separate userland artifacts are
-`6cef8360a462c3e4f15c9a6cf4f6a7b48d19d7ae0a3dd28894d33c91691ea027`
+`ee98f0d76dc5195e6c92c31e1690bb60be86b4f76ee13edc25ac85cfa53c19df`
 (`build/selftest/user/init.elf`, 20,016 bytes),
-`6de4a4dd0148349340aae6628fb6e14579025325d8bcfe6c3f05b107f372ad0b`
+`fc65095a89f1789c106a906c41668dec9eb471123b0af67d3c40e0428393a2cd`
 (`build/selftest/user/m6test.elf`, 40,216 bytes),
-`c7341ac3502162df2b7b66c538397cf4ab8d725ea7fff245c935a09d2203bd2d`
-(`build/selftest/user/m7test.elf`, 40,080 bytes), and
+`b5fb8266dfb0e0d99515bb61472e34859bc17cb1da6fabdee38385641bd71cdf`
+(`build/selftest/user/m7test.elf`, 40,080 bytes),
+`112a1342195f5d20a78bff63a3db56117dd6389f333b8ea164277f2c9ad9679d`
+(`build/selftest/user/m11test.elf`, 45,744 bytes), and
 `d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6`
 (`build/selftest/initramfs.cpio`, 1,024 bytes). The recorded deliberate
 panic build is
-`6406f8e203c5651e561de0cbdb06a91ee58e54adbf6b15419a6999d1bc910092`
-(ELF) and `e7c6e4ae630d4a1dc58a2b358d755a69517535e77242f0219278273ba7df52b2`
+`569bb0144155785095b87798cd61a3f981616b28da94fd2a50140d39cb3d2206`
+(ELF) and `9e034edef0838877166d38f85a725e677b445fba9b339bbff0054a61d7feeb70`
 (ISO). The release build is
-`94b8ef5c7a7ff5a151065058514dd161221ce130e901ccf81da22fd350f91dfd`
-(ELF) and `155f52ce4fb019329fd9eefd6c6602dfc49f26114b681c2e44fa036943c854a2`
-(ISO). See [`docs/evidence/stage1/m10-environment.txt`](docs/evidence/stage1/m10-environment.txt)
-for sizes, section layout, log hashes, the persistent virtio-blk image hash,
-toolchain details, and the full capture procedure.
+`581cefb80725fbcc38f0303b1ca587a962e57aea5b03d4e58ec5ff4e2fe72448`
+(ELF) and `c174f8015abbd1275f9e011f140e4c1fd8ea9f1b33aafc905cf0193496476f94`
+(ISO). See [`docs/evidence/stage1/m11-environment.txt`](docs/evidence/stage1/m11-environment.txt)
+for sizes, section layout, log and peer hashes, the persistent virtio-blk image
+hash, toolchain details, and the full capture procedure.
 
 `make` regenerates `build_info.o` and relinks on every invocation, so these
 hashes identify the recorded snapshot, not every future build. The four
@@ -111,34 +117,34 @@ requires exit 35 and the structured panic markers.
 
 | Firmware | Acceleration | Result | Evidence |
 | --- | --- | --- | --- |
-| BIOS | QEMU TCG | **PASS**, 122/122 | [`m10-bios-tcg.log`](docs/evidence/stage1/m10-bios-tcg.log) |
-| UEFI64 | QEMU TCG | **PASS**, 122/122 | [`m10-uefi-tcg.log`](docs/evidence/stage1/m10-uefi-tcg.log) |
-| BIOS | QEMU KVM | **PASS**, 122/122 | [`m10-bios-kvm.log`](docs/evidence/stage1/m10-bios-kvm.log) |
-| UEFI64 | QEMU KVM | **PASS**, 122/122 | [`m10-uefi-kvm.log`](docs/evidence/stage1/m10-uefi-kvm.log) |
-| BIOS | QEMU TCG | **PANIC PASS**, deliberate `#PF`, exit 35 | [`m10-panic-bios-tcg.log`](docs/evidence/stage1/m10-panic-bios-tcg.log) |
-| BIOS | QEMU TCG | **PERSIST**, release boot 1, virtio-blk `vda`, counter 1, fsck clean, timeout 124 expected | [`m10-release-boot1.log`](docs/evidence/stage1/m10-release-boot1.log) |
-| BIOS | QEMU TCG | **PERSIST**, release boot 2, same virtio-blk image, counter 2, fsck clean, timeout 124 expected | [`m10-release-boot2.log`](docs/evidence/stage1/m10-release-boot2.log) |
-| BIOS | QEMU TCG | **SCREENSHOT**, 1280×800 release framebuffer with IOMMU/hotplug/AER banner | [`m10-framebuffer.png`](docs/evidence/stage1/m10-framebuffer.png) |
+| BIOS | QEMU TCG | **PASS**, 136/136 | [`m11-bios-tcg.log`](docs/evidence/stage1/m11-bios-tcg.log) |
+| UEFI64 | QEMU TCG | **PASS**, 136/136 | [`m11-uefi-tcg.log`](docs/evidence/stage1/m11-uefi-tcg.log) |
+| BIOS | QEMU KVM | **PASS**, 136/136 | [`m11-bios-kvm.log`](docs/evidence/stage1/m11-bios-kvm.log) |
+| UEFI64 | QEMU KVM | **PASS**, 136/136 | [`m11-uefi-kvm.log`](docs/evidence/stage1/m11-uefi-kvm.log) |
+| BIOS | QEMU TCG | **PANIC PASS**, deliberate `#PF`, exit 35 | [`m11-panic-bios-tcg.log`](docs/evidence/stage1/m11-panic-bios-tcg.log) |
+| BIOS | QEMU TCG | **PERSIST**, release boot 1, virtio-blk `vda`, counter 1, fsck clean, timeout 124 expected | [`m11-release-boot1.log`](docs/evidence/stage1/m11-release-boot1.log) |
+| BIOS | QEMU TCG | **PERSIST**, release boot 2, same virtio-blk image, counter 2, fsck clean, timeout 124 expected | [`m11-release-boot2.log`](docs/evidence/stage1/m11-release-boot2.log) |
+| BIOS | QEMU TCG | **SCREENSHOT**, 1280×800 release framebuffer with network stack banner | [`m11-framebuffer.png`](docs/evidence/stage1/m11-framebuffer.png) |
 
-All four normal logs contain `M10 build m10-dev (2026-10-31T16:42:57Z)` and
-`[TEST] summary: 122 passed, 0 failed`. Every boot used QEMU `-smp 4`, and each
-log reports `smp: detected=4 online=4`, `module: copied=4`,
-`syscall: ABI=1..28 count=28`, `block: devices=4`,
+All four normal logs contain `M11 build m11-dev (2026-11-01T09:52:50Z)` and
+`[TEST] summary: 136 passed, 0 failed`. Every boot used QEMU `-smp 4`, and each
+log reports `smp: detected=4 online=4`, `module: copied=5`,
+`syscall: ABI=1..37 count=37`, `block: devices=4`,
 `m7: block devices=4 ata1_sectors=32768`, the M8 virtio/display results, the
-M9 bridge/resource/INTx results, and the M10 results:
-`m10: iommu dmar ... drhd=1 ... ir=1`, `m10: iommu dma ... head=1 faults=0`,
-`m10: iommu fault ... count=1`, `m10: iommu ir ... count=1`,
-`m10: hotplug ... secondary=2`, the remove/add handshake,
-`m10: aer device 00:07.0 ...`, `m10: aer device 00:08.0 ...`,
-`m10: aer status cor=0x0 uncor=0x10000 ...`, and
-`m10: aer recovered ... devices=15`. Each log also reports
-`driver: registered=4 bound=4`, `display: devices=1`, the separate init output
-with `user: pid=1 ... exited status=0`, the M6 ring-3 output, and the M7
+M9 bridge/resource/INTx results, the M10 IOMMU/hotplug/AER results, and the
+M11 results:
+`m11: pbuf pool=64 high_watermark=64`, `m11: checksums verified ...`,
+`net: stack ready interfaces=4 routes=2 default=eth0`,
+`m11: stack devices=4 routes=2 virtio=eth0 e1000=eth1`,
+the loopback/IPv6/fuzz/DHCP/routing/live/DNS/host-forwarded/stress lines, and
+`m11: ring-3 socket program pid=6 sockets=12 sends=5 recvs=5`. Each log also
+reports `driver: registered=4 bound=4`, `display: devices=1`, the separate init
+output with `user: pid=1 ... exited status=0`, the M6 ring-3 output, and the M7
 ring-3 output with `m7: ring-3 program pid=5 opens=6 mounts=1 getdents=1`.
 The UEFI logs prefix the banner with ANSI positioning escapes from
 Limine/OVMF, but the build marker and summary are present.
 
-The deliberate panic build runs all 122 tests, then executes the real
+The deliberate panic build runs all 136 tests, then executes the real
 `panic_fault_leaf` read at `0xffffffffc0000000`; the log contains the structured
 panic report, a trace resolving `panic_fault_leaf`, `m1_panic_injection`,
 `kernel_selftests_run`, `kmain`, and `_start.hang`, and QEMU exits 35.
@@ -146,7 +152,7 @@ panic report, a trace resolving `panic_fault_leaf`, `m1_panic_injection`,
 The release build runs init as pid 1, mounts KFS on `/mnt`, formats the
 virtio-blk image on the first boot, increments `/mnt/persist`, and prints
 `kfs: persistent counter=1`; a second boot of the same 16 MiB
-`build/m10-release/virtio-blk-bios-tcg.img` reads and increments the counter to
+`build/m11-release/virtio-blk-bios-tcg.img` reads and increments the counter to
 2. Both boots report `kfs: fsck errors=0 fixed=0` and are killed by the
 expected 120-second timeout (status 124). The release path prefers `vda` and
 falls back to `ata1` only when virtio-blk is absent. The image after the second
@@ -154,18 +160,38 @@ boot is 16,777,216 bytes with SHA-256
 `90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff`.
 The framebuffer screenshot was captured from the release build at 1280×800 with
 `-smp 4` through QEMU's HMP `screendump` command; its serial capture is
-[`m10-framebuffer-serial.log`](docs/evidence/stage1/m10-framebuffer-serial.log).
+[`m11-framebuffer-serial.log`](docs/evidence/stage1/m11-framebuffer-serial.log).
 The framebuffer gate itself is satisfied independently by the in-kernel
 `fb.pixels`, `fb.console`, and `display.vga` tests.
 
-The M9 evidence remains unchanged and still records 114/114 in all four
-configurations from build `m9-dev (2026-10-30T09:46:35Z)`, including its panic,
-release, and screenshot runs. The M8 matrix remains 108/108, M7 96/96, M6 82/82,
-M5 72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13. None of the
-historical matrices is rewritten by M10; see
+The M10 evidence remains unchanged and still records 122/122 in all four
+configurations from build `m10-dev (2026-10-31T16:42:57Z)`, including its panic,
+release, and screenshot runs. The M9 matrix remains 114/114, M8 108/108, M7
+96/96, M6 82/82, M5 72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0
+13/13. None of the historical matrices is rewritten by M11; see
 [`docs/evidence/stage1/README.md`](docs/evidence/stage1/README.md).
 
-### M10 gate
+### M11 gate
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Packet buffers and checksums | **PASS** | `net.pbuf` and `net.checksum`; the 64-buffer pool allocates to exhaustion and returns to zero, reference counting and push/pull are exercised, and IPv4/pseudo-header checksums validate and detect corruption |
+| Ethernet/ARP/IPv4/IPv6/ICMP/UDP/TCP | **PASS** | `net.stack`, `net.loopback`, and `net.ipv6`; four interfaces and two routes register, IPv4 ICMP/UDP/TCP and IPv6 ICMPv6/UDP/TCP loopback round-trips complete |
+| Defensive parsing and fuzzing | **PASS** | `net.fuzz`; eight hand-built malformed frames plus 256 deterministic random frames across four EtherTypes are rejected, counters advance, and no packet buffer or socket leaks |
+| DHCP client | **PASS** | `net.dhcp`; DISCOVER/OFFER/REQUEST/ACK installs `10.0.2.15/24`, gateway `10.0.2.2`, DNS `10.0.2.3`, at least two transmits/receives, and a successful gateway ping |
+| Routing and ARP resolution | **PASS** | `net.routing`; longest-prefix IPv4 lookup selects connected, default, and more-specific routes in turn; IPv6 loopback lookup selects `lo`; the ARP cache populates, flushes, and resolves the gateway to a unicast MAC |
+| Live e1000 UDP/TCP | **PASS** | `net.live_sockets`; a UDP datagram and a TCP stream round-trip through the e1000 to host ports 39002/39001 |
+| DNS client | **PASS** | `net.dns`; A and AAAA queries to host port 39003 return `192.0.2.45` and `2001:db8::45` with at least two transmits/receives |
+| Host-forwarded server paths | **PASS** | `net.hostfwd`; guest TCP listener 39004 and UDP socket 39005 accept host probes, echo, and close |
+| Socket stress | **PASS** | `net.stress`; all 24 sockets allocate and exhaust, 32 UDP datagrams round-trip, and a 4 KiB TCP stream plus 2 KiB reply round-trip in order |
+| Syscall ABI 29–37 | **PASS** | `syscall.m11_table`; 37 calls, frozen M7 boundary, the nine expected names, and `-ENOSYS` for 38 |
+| Ring-3 socket program | **PASS** | `user.m11_program`; `m11test.elf` runs as pid 6, exercises all nine socket calls, exits 0, advances every counter, and leaves no socket |
+| Full matrix | **PASS** | 136/136 on BIOS/UEFI64 with TCG/KVM from one frozen self-test build |
+| Deliberate panic after all tests | **PASS** | [`m11-panic-bios-tcg.log`](docs/evidence/stage1/m11-panic-bios-tcg.log); all 136 pass, real `#PF`, resolved trace, exit 35 |
+| Persistent release boot | **PASS** | [`m11-release-boot1.log`](docs/evidence/stage1/m11-release-boot1.log) and [`m11-release-boot2.log`](docs/evidence/stage1/m11-release-boot2.log); same virtio-blk image reports `persistent counter=1` then `=2`, fsck clean |
+| Framebuffer output | **PASS** | [`m11-framebuffer.png`](docs/evidence/stage1/m11-framebuffer.png); 1280×800 release capture shows the e1000/net stack and `Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active` |
+
+### M10 gate (retained)
 
 | Gate item | Result | Evidence |
 | --- | --- | --- |
@@ -237,7 +263,7 @@ historical matrices is rewritten by M10; see
 | KFS persistence across unmount | **PASS** | `kfs.persistence`; a file written under `/kfs`, unmounted, fsck-clean, remounted, and read back with the same 12 bytes |
 | KFS crash recovery | **PASS** | `kfs.recovery`; a crash hook loses home-block writes after commit, unmount is forced, remount replays the journal (the replay counter increases), the committed directory entry exists, and new data survives another unmount/remount |
 | KFS fsck corruption repair | **PASS** | `kfs.fsck`; an injected block-bitmap error is detected and repaired, the second fsck is clean, and the earlier file still reads back |
-| M7 syscall table | **PASS** | `syscall.m7_table`; `UAPI_SYSCALL_MAX == UAPI_SYS_UMOUNT`, 28 calls are valid, the frozen M6 prefix is shorter, all 14 new names match, and 0/max+1 return `-ENOSYS` |
+| M7 syscall table | **PASS** | `syscall.m7_table`; `UAPI_SYSCALL_M7_MAX == UAPI_SYS_UMOUNT`, the table now has 37 calls, the frozen M6 prefix is shorter, every open–recv name is valid, all 14 M7 names match, and 0/max+1 return `-ENOSYS` |
 | Ring-3 M7 program | **PASS** | `user.m7_program`; the separate `m7test.elf` enters ring 3 as pid 5, exercises open/mkdir/rmdir/unlink/rename/truncate/getdents/stat/fsync/chmod/mount and file-backed `mmap`, exits 0, and advances the user/syscall statistics |
 | Full matrix | **PASS** | 96/96 on BIOS/UEFI TCG/KVM from one frozen build |
 | Deliberate panic after all tests | **PASS** | [`m7-panic-bios-tcg.log`](docs/evidence/stage1/m7-panic-bios-tcg.log); all 96 tests pass, real `#PF`, resolved trace, exit 35 |
@@ -1441,7 +1467,7 @@ string.
 | 92 | `kfs.persistence` | A file survives unmount, fsck, and remount with identical contents |
 | 93 | `kfs.recovery` | A post-commit crash forces journal replay on remount, the committed entry exists, and new data survives another unmount/remount |
 | 94 | `kfs.fsck` | An injected block-bitmap error is detected and repaired, the second fsck is clean, and the earlier file still reads back |
-| 95 | `syscall.m7_table` | `UAPI_SYSCALL_MAX == UAPI_SYS_UMOUNT`, 28 calls are valid, the frozen M6 prefix is shorter, all new names match, and invalid numbers return `-ENOSYS` |
+| 95 | `syscall.m7_table` | `UAPI_SYSCALL_M7_MAX == UAPI_SYS_UMOUNT`, the table now has 37 calls, the frozen M6 prefix is shorter, every open–recv name is valid, all 14 M7 names match, and invalid numbers return `-ENOSYS` |
 | 96 | `user.m7_program` | The separate `m7test.elf` runs in ring 3 as pid 5, exercises the M7 file/directory/mount/mmap calls, exits 0, and advances the user/syscall statistics |
 
 ### M8: PCI, drivers, virtio, DMA, and display
@@ -1649,6 +1675,95 @@ M10 adds no user object or symbol. `limine.conf` keeps `cmdline: m4`.
 | 121 | `pci.aer` | AER is supported on the root port; a correctable receiver error sets correctable status and is cleared; an uncorrectable unexpected completion sets bit 16 and the severity vector; polling reports both event classes |
 | 122 | `pci.aer_recover` | Recovery clears correctable and uncorrectable status, resets the secondary bus, rescans it, and verifies the child and its BAR return with no pending uncorrectable event |
 
+### M11: Ethernet, IP, transport, sockets, and network clients
+
+M11 completes Stage 7 with a poll-driven network stack:
+
+- **Core and packet buffers:** `kernel/net/core.c` owns an 8-device registry,
+  a 24-entry route table, per-device and global statistics, the loopback
+  device, virtio-net registration, and the default-device choice. `net_init()`
+  creates `lo` with IPv4 `127.0.0.1/8` and IPv6 `::1/128`, registers the
+  virtio-net devices, registers the e1000 driver, binds PCI drivers, and
+  selects the first non-loopback device as default. `net_poll()` drains the
+  device receive paths. `kernel/net/pbuf.c` implements a fixed pool of 64
+  2 KiB buffers with 160 bytes of headroom, reference counting, push/pull, and
+  high-watermark accounting. `kernel/net/checksum.c` provides the
+  one's-complement checksum and IPv4/IPv6 pseudo-header helpers.
+- **Ethernet and ARP:** `kernel/net/ethernet.c` validates frame length,
+  destination MAC, and one optional 802.1Q tag, then dispatches ARP, IPv4,
+  and IPv6. The ARP cache holds 16 entries, answers requests for the local
+  address, learns from requests and replies, and resolves a next hop with a
+  timeout. A reentrancy guard prevents nested polling from recursively
+  entering resolve while a TCP reset/ACK is being sent.
+- **IPv4 and IPv6:** `kernel/net/ipv4.c` validates version, IHL, total length,
+  and header checksum, rejects every fragment, accepts unicast, broadcast, and
+  limited-broadcast destinations, and dispatches ICMP, UDP, and TCP.
+  `kernel/net/ipv6.c` validates the fixed header and payload length, walks
+  hop-by-hop, routing, destination, and AH extension headers up to eight
+  levels, rejects fragment headers, accepts loopback, local, and multicast
+  destinations, and dispatches ICMPv6, UDP, and TCP. `kernel/net/icmp.c`
+  implements IPv4 and IPv6 echo request/reply with identifier/sequence
+  matching.
+- **UDP and TCP:** `kernel/net/udp.c` validates the IPv4/IPv6 pseudo-header
+  checksum, delivers to the matching socket, and emits replies with the
+  correct source address. `kernel/net/tcp.c` implements a minimal in-order
+  state machine: SYN/SYN-ACK/ACK, data with a fixed 8,192-byte receive window
+  and 1,400-byte MSS, ACK advancement, FIN handling, CLOSE_WAIT, LAST_ACK,
+  and TIME_WAIT. Sequence advancement is synchronous for loopback delivery.
+  The socket poll retransmits the last segment up to five times at 500 ms
+  intervals, but there is no RTT estimation, out-of-order queue, SACK, or
+  congestion control.
+- **Sockets:** `kernel/net/socket.c` provides 24 static sockets, IPv4 and IPv6
+  SOCK_STREAM/SOCK_DGRAM, bind/connect/listen/accept, sendto/recvfrom,
+  send/recv, close, ephemeral ports 49152–65535, four queued datagrams per
+  UDP socket, an 8 KiB TCP receive ring, and bounded polling with timeouts.
+  `kernel/syscall.c` maps syscalls 29–37 onto this API and copies user buffers
+  through the existing checked user-pointer path.
+- **DHCP and DNS:** `kernel/net/dhcp.c` is a client that performs
+  DISCOVER/OFFER/REQUEST/ACK and installs the address, netmask, gateway, and
+  DNS server. `kernel/net/dns.c` encodes A and AAAA queries, parses
+  compression pointers, and returns one address per query.
+- **e1000:** `kernel/drivers/e1000.c` matches only `8086:100E` (82540EM),
+  supports up to four devices, maps BAR 0, resets the controller, reads the
+  MAC from RAL/RAH, and runs 16-entry RX and TX descriptor rings with 2 KiB
+  buffers. It is polled and installs no interrupt handler. Registration is
+  deferred to `net_init()` so the driver binds after the M10 hotplug tests
+  have settled the bus.
+- **Topology and tests:** the harness keeps the M10 IOMMU/root-port/e1000e
+  topology, gives the bridge e1000 host-forwarded TCP/UDP ports 39004/39005,
+  and starts `tools/m11-peer.py` on host TCP 39001, UDP 39002, and DNS 39003.
+  Fourteen tests cover buffers, checksums, stack setup, IPv4/IPv6 loopback,
+  fuzzing, DHCP, routing/ARP, live sockets, DNS, host-forwarded servers,
+  stress, the syscall table, and the ring-3 program.
+
+The M7 syscall table test now anchors on `UAPI_SYSCALL_M7_MAX` so the frozen
+M7 boundary remains testable after the ABI grows; the M11 table test anchors on
+`UAPI_SYSCALL_MAX` and the M7 boundary separately.
+
+The userland now also builds `m11test.elf`. `user/` produces `init.elf`,
+`m6test.elf`, `m7test.elf`, and `m11test.elf`, plus `initramfs.cpio`; all five
+remain Limine modules, and M11 adds no user object or symbol. `limine.conf`
+keeps `cmdline: m4`.
+
+### M11 test inventory
+
+| # | Test | What it establishes |
+| ---: | --- | --- |
+| 123 | `net.pbuf` | The 64-buffer pool allocates to exhaustion and returns `NULL`; the high-water mark reaches 64; push/pull and reference counting work; freeing every buffer returns the allocated count to zero |
+| 124 | `net.checksum` | A valid IPv4 header checksum is zero, the all-zero two-byte case is `0xFFFF`, a corrupted header is detected, and the pseudo-header helper matches |
+| 125 | `net.stack` | `net_init()` registers loopback, virtio-net, and e1000; at least two devices and two routes exist; the e1000 MAC is nonzero; the packet pool is empty after initialization |
+| 126 | `net.loopback` | IPv4 ICMP echo, UDP request/reply, and TCP connect/accept/send/recv complete over `lo`, with the expected source port and payloads |
+| 127 | `net.ipv6` | IPv6 ICMPv6 echo, UDP request/reply with a 16-byte source address, and TCP connect/accept/send/recv complete over `lo` |
+| 128 | `net.fuzz` | Eight hand-built malformed frames and 256 deterministic random frames across IPv4, IPv6, ARP, and VLAN are rejected; malformed/ARP/IP/UDP/TCP counters increase; no packet buffer or socket leaks |
+| 129 | `net.dhcp` | The e1000 client completes DISCOVER/OFFER/REQUEST/ACK, installs `10.0.2.15/24`, gateway `10.0.2.2`, DNS `10.0.2.3`, records at least two transmits/receives, and pings the gateway |
+| 130 | `net.routing` | Longest-prefix IPv4 lookup selects the connected route, the default route, and a more-specific static route in turn; IPv6 loopback lookup selects `lo`; the ARP cache populates, flushes, and resolves the gateway to a unicast MAC |
+| 131 | `net.live_sockets` | A UDP datagram and a TCP stream round-trip through the e1000 to the host peer on ports 39002 and 39001, with increased UDP/TCP receive counters |
+| 132 | `net.dns` | A and AAAA queries to the host peer on port 39003 return `192.0.2.45` and `2001:db8::45`, with at least two DNS transmits/receives |
+| 133 | `net.hostfwd` | A guest TCP listener on 39004 and a guest UDP socket on 39005 accept host-forwarded probes, echo the expected payloads, and close cleanly |
+| 134 | `net.stress` | All 24 socket slots allocate and exhaust; 32 UDP datagrams round-trip over loopback; a 4 KiB TCP stream and a 2 KiB reply round-trip in order |
+| 135 | `syscall.m11_table` | `UAPI_SYSCALL_MAX == UAPI_SYS_RECV`; the frozen M7 boundary is `UAPI_SYS_UMOUNT`; 37 calls have the nine expected names; call 38 is invalid and returns `-ENOSYS` |
+| 136 | `user.m11_program` | The separate `m11test.elf` runs in ring 3 as pid 6, exercises all nine socket calls, exits 0, advances every syscall counter, and leaves no socket allocated |
+
 ## Partial / limited
 
 These items are real code but are deliberately not claimed as complete
@@ -1776,14 +1891,32 @@ features:
   release. It can back restricted IOMMU domains, but it has no streaming DMA
   API, scatter-gather list, bounce buffer, or cache-coherency management
   beyond uncached MMIO mappings, and its table is not locked.
-- **Virtio and networking:** virtio-blk issues one synchronous request at a
-  time; virtio-net exposes raw frame send/receive only, with no IPv4/IPv6, ARP
-  cache, routing, sockets, checksum offload, or multi-queue. The recorded
-  network evidence is a single ARP request/reply against QEMU user-mode
-  networking. virtio-input is polled by the test rather than delivered through
-  an input subsystem, and QEMU's `virtio-keyboard-pci` is the only device
-  exercised. There is no virtio-gpu, virtio-scsi, virtio-console, or device
-  passthrough.
+- **Virtio:** virtio-blk issues one synchronous request at a time; virtio-net
+  supplies the M11 `eth0` frame path through the same split virtqueue;
+  virtio-input is polled by the test rather than delivered through an input
+  subsystem, and QEMU's `virtio-keyboard-pci` is the only device exercised.
+  There is no virtio-gpu, virtio-scsi, virtio-console, or device passthrough.
+- **Networking:** the M11 stack is poll-driven (`net_poll()` drains the
+  receive rings; the e1000 installs no interrupt handler). Packet buffers are
+  a fixed pool of 64 2 KiB buffers. IPv4 rejects every fragment and has no
+  fragmentation/reassembly. IPv6 walks extension headers but rejects fragment
+  headers, has no reassembly, and has no neighbor discovery; IPv6 is exercised
+  on loopback only and off-link IPv6 is not claimed. TCP is in-order with a
+  fixed 8,192-byte receive window and 1,400-byte MSS, and has no
+  retransmission timer, out-of-order queue, SACK, congestion control, urgent
+  data, or TIME_WAIT expiry timer. It does retransmit the last segment from a
+  poll (five retries at 500 ms), but without RTT estimation. The socket layer
+  has 24 static sockets,
+  four queued datagrams per UDP socket, an 8 KiB TCP receive ring, bounded
+  polling with timeouts, and no select/poll/epoll, socket options, raw
+  sockets, or credential passing. DHCP is a client only (no renew, release,
+  server, or lease persistence). DNS resolves A/AAAA over UDP with a single
+  outstanding query and no TCP fallback, cache, search list, or DNSSEC.
+  Routing has 24 static entries and longest-prefix lookup but no dynamic
+  protocol or policy routing. The e1000 driver matches only `8086:100E`, uses
+  16-entry rings, and has no checksum offload, TSO, RSS, or multi-queue.
+  There is no IPv4/IPv6 fragmentation, IPsec, multicast routing, firewall,
+  NAT, or bridging.
 - **Display:** the display driver binds PCI class `0x03` to the Limine
   framebuffer but does not program a GPU, modeset, EDID, or acceleration; only
   the single 1280×800×32 QEMU framebuffer has been exercised. The framebuffer
@@ -1918,8 +2051,11 @@ Stage 4 is complete as of M6; Stage 5 is complete as of M7. Stage 6 is complete
 as of M10: M8 delivers PCI, the driver core, MSI/MSI-X, DMA, virtio, and
 display; M9 delivers bridge enumeration, BAR/resource assignment, ACPI INTx
 routing, and allocator stress; M10 delivers PCIe native hotplug, VT-d
-DMA/interrupt remapping, and AER recovery. Stages 7–11 are plans, not
-implemented features.
+DMA/interrupt remapping, and AER recovery. Stage 7 is complete as of M11:
+Ethernet, ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, sockets, packet buffers,
+checksums, loopback, virtio-net and e1000, DHCP/DNS clients, routing,
+defensive parsing, and stress. Stages 8–11 are plans, not implemented
+features.
 
 | Stage | Scope | Status |
 | --- | --- | --- |
@@ -1939,7 +2075,8 @@ implemented features.
 | 6 M9 | Bridge enumeration, BAR/resource assignment, ACPI `_PRT` INTx, allocator stress | **COMPLETE** |
 | 6 M10 | PCIe native hotplug, VT-d DMA/interrupt remapping, PCIe AER recovery | **COMPLETE** |
 | 6 | Stage 6 overall (M8 + M9 + M10) | **COMPLETE** |
-| 7 | Networking | **PLANNED** |
+| 7 M11 | Ethernet, ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, sockets, DHCP/DNS, routing, e1000 | **COMPLETE** |
+| 7 | Stage 7 overall (M11) | **COMPLETE** |
 | 8 | Modules, namespaces, EEVDF, tracing | **PLANNED** |
 | 9 | Containers | **PLANNED** |
 | 10 | Virtualization | **PLANNED** |
@@ -2195,20 +2332,45 @@ Stage 6 is complete for the requested device scope. Non-gate enhancements
 remain documented as limitations rather than planned stage work: ACPI PCI
 hotplug, dynamic resource rebalancing, per-bridge `_PRT` tables, GSI sharing,
 interrupt affinity, streaming DMA/scatter-gather, additional drivers beyond
-QEMU virtio, a block request queue, virtio-gpu, and the Stage 7 network stack.
+QEMU virtio, a block request queue, and virtio-gpu.
 
-### Stage 7: networking
+### Stage 7: networking (M11; complete)
 
-Planned deliverables:
+Delivered in M11:
 
-- Ethernet, ARP, IPv4 and IPv6, ICMP, UDP, TCP, and a socket API; packet
-  buffer and checksum infrastructure.
-- Loopback, a virtio-net/e1000-class driver, DHCP/DNS client basics, and
-  routing.
-- Defensive parsing and fuzzing for malformed frames and socket state.
+- Ethernet framing with one optional 802.1Q tag, ARP request/reply and a
+  16-entry cache, IPv4 and IPv6 parsing, ICMP/ICMPv6 echo, UDP, and TCP.
+- A fixed packet-buffer pool, software checksums, IPv4/IPv6 pseudo-header
+  helpers, loopback, and routing with longest-prefix lookup.
+- A socket layer with IPv4/IPv6 stream and datagram sockets, bind, connect,
+  listen, accept, sendto, recvfrom, send, recv, close, ephemeral ports, and
+  bounded polling.
+- A polled e1000 82540EM driver, reuse of the M8 virtio-net transport, DHCP
+  client, A/AAAA DNS client, and host-forwarded server paths.
+- Syscalls 29–37, a ring-3 `m11test.elf`, deterministic frame fuzzing, and
+  socket/TCP stress.
 
-Exit evidence: loopback and guest/host traffic, TCP and UDP transfers,
-malformed-packet fuzzing, and no crashes under network stress.
+Gate evidence: the M11 tests `net.pbuf`, `net.checksum`, `net.stack`,
+`net.loopback`, `net.ipv6`, `net.fuzz`, `net.dhcp`, `net.routing`,
+`net.live_sockets`, `net.dns`, `net.hostfwd`, `net.stress`,
+`syscall.m11_table`, and `user.m11_program` pass with the retained M0–M10
+suite in all four normal configurations (`m11-bios-tcg.log`,
+`m11-uefi-tcg.log`, `m11-bios-kvm.log`, `m11-uefi-kvm.log`), 136/136. The
+deliberate panic run is `m11-panic-bios-tcg.log`; the release virtio-blk image
+boots twice, reporting `kfs: persistent counter=1` then `=2` with a clean fsck
+both times, in `m11-release-boot1.log` and `m11-release-boot2.log`, and
+`m11-framebuffer.png` records the M11 network idle banner on the framebuffer.
+The host peer logs (`m11-peer-*.log`) record the TCP/UDP echo, DNS answers,
+and host-forwarded probes. The exact artifacts, hashes, image hash, section
+layout, and procedures are in
+[`docs/evidence/stage1/m11-environment.txt`](docs/evidence/stage1/m11-environment.txt).
+
+Stage 7 is complete for the M11 scope. Non-gate enhancements remain documented
+as limitations: TCP RTT estimation, out-of-order reassembly, SACK, and
+congestion control; IPv4 and IPv6 fragmentation/reassembly; IPv6 neighbor
+discovery; dynamic routing; socket options and select/poll/epoll; raw sockets;
+DHCP renew/release/server; DNS caching/TCP fallback; additional NIC drivers;
+checksum offload; and firewall/NAT/bridging.
 
 ### Stage 8: modules, namespaces, EEVDF, tracing
 
@@ -2276,10 +2438,11 @@ hardening does not break the normal boot/test matrix.
    evidence.
 5. A new milestone must update this file, the test inventory, the evidence
    README, and the artifact/environment record in the same change.
-6. M0, M1, and M2 evidence is retained byte-for-byte. M3–M10 evidence use the
-   `m3-`, `m4-`, `m5-`, `m6-`, `m7-`, `m8-`, `m9-`, and `m10-` prefixes, and
-   future milestones must use their own prefix, so historical matrices remain
-   distinguishable. No earlier prefixed file may be overwritten.
+6. M0, M1, and M2 evidence is retained byte-for-byte. M3–M11 evidence use the
+   `m3-`, `m4-`, `m5-`, `m6-`, `m7-`, `m8-`, `m9-`, `m10-`, and `m11-`
+   prefixes, and future milestones must use their own prefix, so historical
+   matrices remain distinguishable. No earlier prefixed file may be
+   overwritten.
 7. A milestone may complete only part of a stage. M3 completed Stage 2's
    interrupt and timekeeping portion; M4 completed its SMP and scheduler
    portion, so Stage 2 is **COMPLETE**. M5 completes Stage 3, so Stage 3 is
@@ -2289,7 +2452,8 @@ hardening does not break the normal boot/test matrix.
    second (bridge enumeration, resource assignment, ACPI INTx, allocator
    stress), and M10 the third (PCIe native hotplug, VT-d DMA/interrupt
    remapping, and AER recovery). With all three requested Stage 6 features
-   implemented and tested, Stage 6 is **COMPLETE**.
+   implemented and tested, Stage 6 is **COMPLETE**. M11 completes Stage 7
+   networking, so Stage 7 is **COMPLETE**.
 
 ## Reproduce
 
@@ -2300,11 +2464,11 @@ make -j4 BUILD_DIR=build/selftest SELFTEST=1 all iso
 ```
 
 That command also builds the separate userland at
-`build/selftest/user/init.elf`, `build/selftest/user/m6test.elf`, and
-`build/selftest/user/m7test.elf`, plus
+`build/selftest/user/init.elf`, `build/selftest/user/m6test.elf`,
+`build/selftest/user/m7test.elf`, and `build/selftest/user/m11test.elf`, plus
 `build/selftest/initramfs.cpio`, and installs them in the ISO as
-`/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, and
-`/boot/initramfs.cpio`; no user object is linked into the kernel.
+`/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`,
+and `/boot/initramfs.cpio`; no user object is linked into the kernel.
 
 Run the four configurations directly so they share one link. The harness
 defaults to QEMU `-smp 4`; `SMP_CPUS` overrides it. Each run creates a fresh
@@ -2315,10 +2479,12 @@ fresh 16 MiB virtio-blk image, a `pci-bridge` at `00:04.0`, an `e1000` at
 also adds `-device intel-iommu,intremap=on`, a `pcie-root-port` at `00:07.0`,
 a hotplug `e1000` at `02:00.0`, an `e1000e` at `00:08.0`, and
 `-global ICH9-LPC.acpi-pci-hotplug-with-bridge-support=off`; KVM uses
-`-M q35,kernel-irqchip=split`. It also creates a 16 MiB ATA primary-slave KFS
-image if one does not exist and reuses that image on later runs. The monitor
-watcher injects `sendkey a`, removes and re-adds the hotplug device, and
-injects the AER errors at the kernel's request points:
+`-M q35,kernel-irqchip=split`. M11 gives the bridge e1000 host-forwarded TCP
+39004 and UDP 39005 and starts `tools/m11-peer.py` on host TCP 39001, UDP
+39002, and DNS 39003 for normal and panic runs. It also creates a 16 MiB ATA
+primary-slave KFS image if one does not exist and reuses that image on later
+runs. The monitor watcher injects `sendkey a`, removes and re-adds the hotplug
+device, and injects the AER errors at the kernel's request points:
 
 ```bash
 BUILD_DIR=build/selftest TIMEOUT=240 tools/test-qemu.sh bios tcg
@@ -2334,34 +2500,35 @@ build plus direct harness commands when the evidence must share a build ID.
 Deliberate panic:
 
 ```bash
-make -j4 BUILD_DIR=build/m10-panic PANIC_TEST=1 all iso
-BUILD_DIR=build/m10-panic TIMEOUT=240 tools/test-qemu.sh bios tcg panic
+make -j4 BUILD_DIR=build/m11-panic PANIC_TEST=1 all iso
+BUILD_DIR=build/m11-panic TIMEOUT=240 tools/test-qemu.sh bios tcg panic
 ```
 
 Release persistence (same virtio-blk image across two boots):
 
 ```bash
-make -j4 BUILD_DIR=build/m10-release SELFTEST=0 all iso
-rm -f build/m10-release/virtio-blk-bios-tcg.img \
-      build/m10-release/kfs-bios-tcg.img
-BUILD_DIR=build/m10-release TIMEOUT=120 \
+make -j4 BUILD_DIR=build/m11-release SELFTEST=0 all iso
+rm -f build/m11-release/virtio-blk-bios-tcg.img \
+      build/m11-release/kfs-bios-tcg.img
+BUILD_DIR=build/m11-release TIMEOUT=120 \
     tools/test-qemu.sh bios tcg release
-BUILD_DIR=build/m10-release TIMEOUT=120 \
+BUILD_DIR=build/m11-release TIMEOUT=120 \
     tools/test-qemu.sh bios tcg release
 ```
 
 The release run is intentionally killed after 120 seconds; status 124 is the
-expected result after the M10 idle banner. Boot 1 must print
+expected result after the M11 idle banner. Boot 1 must print
 `kfs: persistent storage device=vda` and `kfs: persistent counter=1`; boot 2
 must print `kfs: persistent counter=2` from the same
-`build/m10-release/virtio-blk-bios-tcg.img`. Both boots should report
-`kfs: fsck errors=0 fixed=0`, the four-module snapshot, the PCI bridge/resource
-report, the IOMMU/hotplug/AER lines, the VFS report, and
-`user: pid=1 ... exited status=0`. The release path falls back to `ata1` only
-when virtio-blk is absent. The M10 framebuffer screenshot procedure, including
-the HMP `screendump` call, is documented in
-[`docs/evidence/stage1/m10-environment.txt`](docs/evidence/stage1/m10-environment.txt).
-The M7, M6, M5, M4, M3, M2, and M1 capture procedures remain in
+`build/m11-release/virtio-blk-bios-tcg.img`. Both boots should report
+`kfs: fsck errors=0 fixed=0`, the five-module snapshot, the PCI
+bridge/resource report, the IOMMU/hotplug/AER lines, the e1000 and net stack
+lines, the VFS report, and `user: pid=1 ... exited status=0`. The release path
+falls back to `ata1` only when virtio-blk is absent. The M11 framebuffer
+screenshot procedure, including the HMP `screendump` call, is documented in
+[`docs/evidence/stage1/m11-environment.txt`](docs/evidence/stage1/m11-environment.txt).
+The M10, M7, M6, M5, M4, M3, M2, and M1 capture procedures remain in
+[`docs/evidence/stage1/m10-environment.txt`](docs/evidence/stage1/m10-environment.txt),
 [`docs/evidence/stage1/m7-environment.txt`](docs/evidence/stage1/m7-environment.txt),
 [`docs/evidence/stage1/m6-environment.txt`](docs/evidence/stage1/m6-environment.txt),
 [`docs/evidence/stage1/m5-environment.txt`](docs/evidence/stage1/m5-environment.txt),

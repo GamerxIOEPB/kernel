@@ -12,6 +12,8 @@
 #include <kernel/gdt.h>
 #include <kernel/log.h>
 #include <kernel/mm.h>
+#include <kernel/net.h>
+#include <kernel/net_socket.h>
 #include <kernel/panic.h>
 #include <kernel/percpu.h>
 #include <kernel/sched.h>
@@ -115,6 +117,179 @@ static long syscall_write_console(uint64_t buffer, uint64_t count)
     return (long)written;
 }
 
+static bool syscall_sockaddr_from_user(uint64_t address, uint64_t length,
+                                       struct net_addr *result)
+{
+    uint16_t family;
+
+    if (address == 0 || result == NULL || length < sizeof(family) ||
+        !user_range_valid(address, sizeof(family), false) ||
+        !copy_from_user(&family, (const void *)(uintptr_t)address,
+                        sizeof(family))) {
+        return false;
+    }
+    memset(result, 0, sizeof(*result));
+    if (family == UAPI_AF_INET) {
+        struct uapi_sockaddr_in input;
+
+        if (length < sizeof(input) ||
+            !user_range_valid(address, sizeof(input), false) ||
+            !copy_from_user(&input, (const void *)(uintptr_t)address,
+                            sizeof(input))) {
+            return false;
+        }
+        result->family = NET_AF_INET;
+        result->port = net_ntohs(input.port);
+        result->ipv4 = net_ntohl(input.address);
+        return true;
+    }
+    if (family == UAPI_AF_INET6) {
+        struct uapi_sockaddr_in6 input;
+
+        if (length < sizeof(input) ||
+            !user_range_valid(address, sizeof(input), false) ||
+            !copy_from_user(&input, (const void *)(uintptr_t)address,
+                            sizeof(input))) {
+            return false;
+        }
+        result->family = NET_AF_INET6;
+        result->port = net_ntohs(input.port);
+        memcpy(result->ipv6, input.address, 16u);
+        result->scope_id = input.scope_id;
+        return true;
+    }
+    return false;
+}
+
+static bool syscall_sockaddr_to_user(uint64_t address, uint64_t length_address,
+                                     const struct net_addr *source)
+{
+    uint32_t length;
+    uint32_t required;
+
+    if (address == 0) {
+        return true;
+    }
+    if (source == NULL || length_address == 0 ||
+        !user_range_valid(length_address, sizeof(length), true) ||
+        !copy_from_user(&length, (const void *)(uintptr_t)length_address,
+                        sizeof(length))) {
+        return false;
+    }
+    required = source->family == NET_AF_INET
+                   ? (uint32_t)sizeof(struct uapi_sockaddr_in)
+                   : (uint32_t)sizeof(struct uapi_sockaddr_in6);
+    if (length < required) {
+        return false;
+    }
+    if (source->family == NET_AF_INET) {
+        struct uapi_sockaddr_in output;
+
+        memset(&output, 0, sizeof(output));
+        output.family = UAPI_AF_INET;
+        output.port = net_htons(source->port);
+        output.address = net_htonl(source->ipv4);
+        if (!user_range_valid(address, sizeof(output), true) ||
+            !copy_to_user((void *)(uintptr_t)address, &output,
+                          sizeof(output))) {
+            return false;
+        }
+    } else {
+        struct uapi_sockaddr_in6 output;
+
+        memset(&output, 0, sizeof(output));
+        output.family = UAPI_AF_INET6;
+        output.port = net_htons(source->port);
+        memcpy(output.address, source->ipv6, 16u);
+        output.scope_id = source->scope_id;
+        if (!user_range_valid(address, sizeof(output), true) ||
+            !copy_to_user((void *)(uintptr_t)address, &output,
+                          sizeof(output))) {
+            return false;
+        }
+    }
+    length = required;
+    return copy_to_user((void *)(uintptr_t)length_address, &length,
+                        sizeof(length));
+}
+
+static long syscall_socket_write(struct net_socket *socket, uint64_t buffer,
+                                 uint64_t count)
+{
+    uint8_t kernel_buffer[SYSCALL_IO_BUFFER * 4u];
+    uint64_t written = 0;
+
+    if (socket == NULL || !socket->used) {
+        return -UAPI_EBADF;
+    }
+    if (count == 0) {
+        return 0;
+    }
+    if (socket->type == NET_SOCK_DGRAM &&
+        count > NET_MTU - NET_UDP_HEADER - NET_IPV4_MIN_HEADER) {
+        return -UAPI_EMSGSIZE;
+    }
+    if (!user_range_valid(buffer, (size_t)count, false)) {
+        return -UAPI_EFAULT;
+    }
+    while (written < count) {
+        size_t chunk = (size_t)(count - written);
+        long result;
+
+        if (chunk > sizeof(kernel_buffer)) {
+            chunk = sizeof(kernel_buffer);
+        }
+        if (!copy_from_user(kernel_buffer,
+                            (const void *)(uintptr_t)(buffer + written),
+                            chunk)) {
+            return written != 0 ? (long)written : -UAPI_EFAULT;
+        }
+        result = net_socket_send(socket, kernel_buffer, chunk, 0,
+                                 NET_SOCKET_TIMEOUT_MS);
+        if (result < 0) {
+            return written != 0 ? (long)written : result;
+        }
+        written += (uint64_t)result;
+        if ((size_t)result != chunk) {
+            break;
+        }
+    }
+    return (long)written;
+}
+
+static long syscall_socket_read(struct net_socket *socket, uint64_t buffer,
+                                uint64_t count)
+{
+    uint8_t kernel_buffer[NET_MTU];
+    size_t capacity;
+    long result;
+
+    if (socket == NULL || !socket->used) {
+        return -UAPI_EBADF;
+    }
+    if (count == 0) {
+        return 0;
+    }
+    capacity = (size_t)count;
+    if (capacity > sizeof(kernel_buffer)) {
+        capacity = sizeof(kernel_buffer);
+    }
+    if (!user_range_valid(buffer, capacity, true)) {
+        return -UAPI_EFAULT;
+    }
+    result = net_socket_recv(socket, kernel_buffer, capacity, 0,
+                             NET_SOCKET_TIMEOUT_MS);
+    if (result < 0) {
+        return result;
+    }
+    if (result != 0 &&
+        !copy_to_user((void *)(uintptr_t)buffer, kernel_buffer,
+                      (size_t)result)) {
+        return -UAPI_EFAULT;
+    }
+    return result;
+}
+
 static long syscall_write_file(struct user_process *process, int fd,
                                uint64_t buffer, uint64_t count)
 {
@@ -123,7 +298,13 @@ static long syscall_write_file(struct user_process *process, int fd,
     uint64_t written = 0;
     uint64_t offset;
 
-    if (entry == NULL || (entry->file == NULL && entry->vfs_file == NULL)) {
+    if (entry == NULL) {
+        return -UAPI_EBADF;
+    }
+    if (entry->socket != NULL) {
+        return syscall_socket_write(entry->socket, buffer, count);
+    }
+    if (entry->file == NULL && entry->vfs_file == NULL) {
         return -UAPI_EBADF;
     }
     if (count == 0) {
@@ -208,7 +389,13 @@ static long syscall_read(uint64_t fd, uint64_t buffer, uint64_t count,
         return -UAPI_EBADF;
     }
     entry = user_fd_get(process, (int)fd);
-    if (entry == NULL || (entry->file == NULL && entry->vfs_file == NULL)) {
+    if (entry == NULL) {
+        return -UAPI_EBADF;
+    }
+    if (entry->socket != NULL) {
+        return syscall_socket_read(entry->socket, buffer, count);
+    }
+    if (entry->file == NULL && entry->vfs_file == NULL) {
         return -UAPI_EBADF;
     }
     if (count == 0) {
@@ -954,6 +1141,322 @@ static long syscall_umount(uint64_t target, uint64_t flags, uint64_t arg3,
     return vfs_umount(kernel_target, flags != 0) ? 0 : -UAPI_EBUSY;
 }
 
+static long syscall_socket(uint64_t domain, uint64_t type, uint64_t protocol,
+                           uint64_t arg4, uint64_t arg5, uint64_t arg6)
+{
+    struct user_process *process = user_current_process();
+    struct net_socket *socket;
+    int fd;
+
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.sockets++;
+    if (process == NULL) {
+        return -UAPI_EPERM;
+    }
+    if (domain != UAPI_AF_INET && domain != UAPI_AF_INET6) {
+        return -UAPI_EAFNOSUPPORT;
+    }
+    if (type > 255u || protocol > 255u) {
+        return -UAPI_EPROTONOSUPPORT;
+    }
+    socket = net_socket_alloc((uint8_t)domain, (uint8_t)type,
+                              (uint8_t)protocol);
+    if (socket == NULL) {
+        return -UAPI_EPROTONOSUPPORT;
+    }
+    socket->owner_pid = process->pid;
+    fd = user_fd_alloc_socket(process, socket);
+    if (fd < 0) {
+        net_socket_unref(socket);
+        return fd;
+    }
+    return fd;
+}
+
+static long syscall_bind(uint64_t fd, uint64_t address, uint64_t length,
+                         uint64_t arg4, uint64_t arg5, uint64_t arg6)
+{
+    struct user_process *process = user_current_process();
+    struct user_fd *entry;
+    struct net_addr net_address;
+
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.binds++;
+    if (process == NULL) {
+        return -UAPI_EPERM;
+    }
+    entry = user_fd_get(process, (int)fd);
+    if (entry == NULL || entry->socket == NULL) {
+        return -UAPI_EBADF;
+    }
+    if (!syscall_sockaddr_from_user(address, length, &net_address)) {
+        return -UAPI_EINVAL;
+    }
+    return net_socket_bind(entry->socket, &net_address);
+}
+
+static long syscall_connect(uint64_t fd, uint64_t address, uint64_t length,
+                            uint64_t arg4, uint64_t arg5, uint64_t arg6)
+{
+    struct user_process *process = user_current_process();
+    struct user_fd *entry;
+    struct net_addr net_address;
+
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.connects++;
+    if (process == NULL) {
+        return -UAPI_EPERM;
+    }
+    entry = user_fd_get(process, (int)fd);
+    if (entry == NULL || entry->socket == NULL) {
+        return -UAPI_EBADF;
+    }
+    if (!syscall_sockaddr_from_user(address, length, &net_address)) {
+        return -UAPI_EINVAL;
+    }
+    return net_socket_connect(entry->socket, &net_address);
+}
+
+static long syscall_listen(uint64_t fd, uint64_t backlog, uint64_t arg3,
+                           uint64_t arg4, uint64_t arg5, uint64_t arg6)
+{
+    struct user_process *process = user_current_process();
+    struct user_fd *entry;
+
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.listens++;
+    if (process == NULL) {
+        return -UAPI_EPERM;
+    }
+    entry = user_fd_get(process, (int)fd);
+    if (entry == NULL || entry->socket == NULL) {
+        return -UAPI_EBADF;
+    }
+    return net_socket_listen(entry->socket, (uint32_t)backlog);
+}
+
+static long syscall_accept(uint64_t fd, uint64_t address,
+                           uint64_t length_address, uint64_t arg4,
+                           uint64_t arg5, uint64_t arg6)
+{
+    struct user_process *process = user_current_process();
+    struct user_fd *entry;
+    struct net_socket *child;
+    struct net_addr peer;
+    int new_fd;
+
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.accepts++;
+    if (process == NULL) {
+        return -UAPI_EPERM;
+    }
+    entry = user_fd_get(process, (int)fd);
+    if (entry == NULL || entry->socket == NULL) {
+        return -UAPI_EBADF;
+    }
+    child = net_socket_accept(entry->socket, NET_ACCEPT_TIMEOUT_MS);
+    if (child == NULL) {
+        return -UAPI_EAGAIN;
+    }
+    new_fd = user_fd_alloc_socket(process, child);
+    if (new_fd < 0) {
+        net_socket_unref(child);
+        return new_fd;
+    }
+    child->owner_pid = process->pid;
+    if (address != 0) {
+        memset(&peer, 0, sizeof(peer));
+        peer.family = child->domain;
+        peer.port = child->remote_port;
+        peer.ipv4 = child->remote_ipv4;
+        memcpy(peer.ipv6, child->remote_ipv6, 16u);
+        if (!syscall_sockaddr_to_user(address, length_address, &peer)) {
+            user_fd_close(process, new_fd);
+            return -UAPI_EFAULT;
+        }
+    }
+    return new_fd;
+}
+
+static long syscall_sendto(uint64_t fd, uint64_t buffer, uint64_t count,
+                           uint64_t flags, uint64_t address,
+                           uint64_t length)
+{
+    struct user_process *process = user_current_process();
+    struct user_fd *entry;
+    struct net_addr destination;
+    struct net_addr *destination_pointer = NULL;
+    uint8_t kernel_buffer[NET_MTU];
+    long result;
+
+    statistics.sendtos++;
+    if (process == NULL) {
+        return -UAPI_EPERM;
+    }
+    entry = user_fd_get(process, (int)fd);
+    if (entry == NULL || entry->socket == NULL) {
+        return -UAPI_EBADF;
+    }
+    if (count == 0) {
+        return 0;
+    }
+    if (count > sizeof(kernel_buffer)) {
+        return -UAPI_EMSGSIZE;
+    }
+    if (!user_range_valid(buffer, (size_t)count, false)) {
+        return -UAPI_EFAULT;
+    }
+    if (!copy_from_user(kernel_buffer, (const void *)(uintptr_t)buffer,
+                        (size_t)count)) {
+        return -UAPI_EFAULT;
+    }
+    if (address != 0) {
+        if (!syscall_sockaddr_from_user(address, length, &destination)) {
+            return -UAPI_EINVAL;
+        }
+        destination_pointer = &destination;
+    }
+    result = net_socket_sendto(entry->socket, kernel_buffer, (size_t)count,
+                               (uint32_t)flags, destination_pointer,
+                               NET_SOCKET_TIMEOUT_MS);
+    return result;
+}
+
+static long syscall_recvfrom(uint64_t fd, uint64_t buffer, uint64_t count,
+                             uint64_t flags, uint64_t address,
+                             uint64_t length_address)
+{
+    struct user_process *process = user_current_process();
+    struct user_fd *entry;
+    struct net_addr source;
+    uint8_t kernel_buffer[NET_MTU];
+    size_t capacity;
+    long result;
+
+    statistics.recvfroms++;
+    if (process == NULL) {
+        return -UAPI_EPERM;
+    }
+    entry = user_fd_get(process, (int)fd);
+    if (entry == NULL || entry->socket == NULL) {
+        return -UAPI_EBADF;
+    }
+    if (count == 0) {
+        return 0;
+    }
+    capacity = (size_t)count;
+    if (capacity > sizeof(kernel_buffer)) {
+        capacity = sizeof(kernel_buffer);
+    }
+    if (!user_range_valid(buffer, capacity, true)) {
+        return -UAPI_EFAULT;
+    }
+    memset(&source, 0, sizeof(source));
+    result = net_socket_recvfrom(entry->socket, kernel_buffer, capacity,
+                                 (uint32_t)flags, &source,
+                                 NET_SOCKET_TIMEOUT_MS);
+    if (result < 0) {
+        return result;
+    }
+    if (address != 0 &&
+        !syscall_sockaddr_to_user(address, length_address, &source)) {
+        return -UAPI_EFAULT;
+    }
+    if (result != 0 &&
+        !copy_to_user((void *)(uintptr_t)buffer, kernel_buffer,
+                      (size_t)result)) {
+        return -UAPI_EFAULT;
+    }
+    return result;
+}
+
+static long syscall_send(uint64_t fd, uint64_t buffer, uint64_t count,
+                         uint64_t flags, uint64_t arg5, uint64_t arg6)
+{
+    struct user_process *process = user_current_process();
+    struct user_fd *entry;
+    uint8_t kernel_buffer[NET_MTU];
+    long result;
+
+    (void)arg5;
+    (void)arg6;
+    statistics.sends++;
+    if (process == NULL) {
+        return -UAPI_EPERM;
+    }
+    entry = user_fd_get(process, (int)fd);
+    if (entry == NULL || entry->socket == NULL) {
+        return -UAPI_EBADF;
+    }
+    if (count == 0) {
+        return 0;
+    }
+    if (count > sizeof(kernel_buffer)) {
+        return -UAPI_EMSGSIZE;
+    }
+    if (!user_range_valid(buffer, (size_t)count, false) ||
+        !copy_from_user(kernel_buffer, (const void *)(uintptr_t)buffer,
+                        (size_t)count)) {
+        return -UAPI_EFAULT;
+    }
+    result = net_socket_send(entry->socket, kernel_buffer, (size_t)count,
+                             (uint32_t)flags, NET_SOCKET_TIMEOUT_MS);
+    return result;
+}
+
+static long syscall_recv(uint64_t fd, uint64_t buffer, uint64_t count,
+                         uint64_t flags, uint64_t arg5, uint64_t arg6)
+{
+    struct user_process *process = user_current_process();
+    struct user_fd *entry;
+    uint8_t kernel_buffer[NET_MTU];
+    size_t capacity;
+    long result;
+
+    (void)arg5;
+    (void)arg6;
+    statistics.recvs++;
+    if (process == NULL) {
+        return -UAPI_EPERM;
+    }
+    entry = user_fd_get(process, (int)fd);
+    if (entry == NULL || entry->socket == NULL) {
+        return -UAPI_EBADF;
+    }
+    if (count == 0) {
+        return 0;
+    }
+    capacity = (size_t)count;
+    if (capacity > sizeof(kernel_buffer)) {
+        capacity = sizeof(kernel_buffer);
+    }
+    if (!user_range_valid(buffer, capacity, true)) {
+        return -UAPI_EFAULT;
+    }
+    result = net_socket_recv(entry->socket, kernel_buffer, capacity,
+                             (uint32_t)flags, NET_SOCKET_TIMEOUT_MS);
+    if (result < 0) {
+        return result;
+    }
+    if (result != 0 &&
+        !copy_to_user((void *)(uintptr_t)buffer, kernel_buffer,
+                      (size_t)result)) {
+        return -UAPI_EFAULT;
+    }
+    return result;
+}
+
 static const struct syscall_entry syscall_table[UAPI_SYSCALL_MAX + 1u] = {
     [UAPI_SYS_WRITE] = {"write", syscall_write},
     [UAPI_SYS_EXIT] = {"exit", syscall_exit},
@@ -983,6 +1486,15 @@ static const struct syscall_entry syscall_table[UAPI_SYSCALL_MAX + 1u] = {
     [UAPI_SYS_CHMOD] = {"chmod", syscall_chmod},
     [UAPI_SYS_MOUNT] = {"mount", syscall_mount},
     [UAPI_SYS_UMOUNT] = {"umount", syscall_umount},
+    [UAPI_SYS_SOCKET] = {"socket", syscall_socket},
+    [UAPI_SYS_BIND] = {"bind", syscall_bind},
+    [UAPI_SYS_CONNECT] = {"connect", syscall_connect},
+    [UAPI_SYS_LISTEN] = {"listen", syscall_listen},
+    [UAPI_SYS_ACCEPT] = {"accept", syscall_accept},
+    [UAPI_SYS_SENDTO] = {"sendto", syscall_sendto},
+    [UAPI_SYS_RECVFROM] = {"recvfrom", syscall_recvfrom},
+    [UAPI_SYS_SEND] = {"send", syscall_send},
+    [UAPI_SYS_RECV] = {"recv", syscall_recv},
 };
 
 static syscall_handler_t syscall_handler(uint64_t number)

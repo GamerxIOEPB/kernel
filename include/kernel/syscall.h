@@ -66,6 +66,15 @@ struct syscall_stats {
     uint64_t chmods;
     uint64_t mounts;
     uint64_t umounts;
+    uint64_t sockets;
+    uint64_t binds;
+    uint64_t connects;
+    uint64_t listens;
+    uint64_t accepts;
+    uint64_t sendtos;
+    uint64_t recvfroms;
+    uint64_t sends;
+    uint64_t recvs;
 };
 
 bool syscall_init(void);

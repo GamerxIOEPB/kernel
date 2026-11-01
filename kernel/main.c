@@ -18,6 +18,7 @@
 #include <kernel/log.h>
 #include <kernel/main.h>
 #include <kernel/module.h>
+#include <kernel/net.h>
 #include <kernel/panic.h>
 #include <kernel/pci.h>
 #include <kernel/paging.h>
@@ -53,6 +54,11 @@ static void release_storage_boot(void)
         pci_report();
         driver_report();
         display_report();
+    }
+    if (!net_init()) {
+        pr_warn("net: initialization failed");
+    } else {
+        net_report();
     }
     if (!vfs_boot_init()) {
         pr_error("vfs: release boot initialization failed");
@@ -122,7 +128,7 @@ void kmain(void)
 {
     serial_init();
 
-    pr_info("kernel: M10 build %s (%s)", kernel_build_id(), kernel_build_date());
+    pr_info("kernel: M11 build %s (%s)", kernel_build_id(), kernel_build_date());
     pr_info("kernel: entered on the bootstrap processor");
 
     /*
@@ -312,7 +318,7 @@ void kmain(void)
             kpanic("ring-3 init exited with status %d", status);
         }
     }
-    pr_info("kernel: M10 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; SMP scheduler active on %u CPUs, idling",
+    pr_info("kernel: M11 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; SMP scheduler active on %u CPUs, idling",
             (unsigned int)percpu_online_count());
     sched_enter_idle();
 #endif
