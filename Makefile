@@ -40,6 +40,12 @@ USER_ELF  := $(USER_BUILD_DIR)/init.elf
 USER_M6_ELF := $(USER_BUILD_DIR)/m6test.elf
 USER_M7_ELF := $(USER_BUILD_DIR)/m7test.elf
 USER_M11_ELF := $(USER_BUILD_DIR)/m11test.elf
+MODULE_DIR := modules
+MODULE_BUILD_DIR := $(BUILD_DIR)/modules
+MODULE_SOURCES := $(sort $(wildcard $(MODULE_DIR)/*.c))
+MODULE_OBJECTS := $(patsubst $(MODULE_DIR)/%.c,$(MODULE_BUILD_DIR)/%.o,$(MODULE_SOURCES))
+MODULE_ELVES := $(patsubst $(MODULE_DIR)/%.c,$(MODULE_BUILD_DIR)/%.elf,$(MODULE_SOURCES))
+MODULE_DEPS := $(MODULE_OBJECTS:.o=.d)
 INITRAMFS_STAGE := $(USER_DIR)/initramfs
 INITRAMFS := $(BUILD_DIR)/initramfs.cpio
 USER_SOURCES := $(shell find $(USER_DIR) -type f \
@@ -90,7 +96,7 @@ DEPS          := $(BASE_OBJECTS:.o=.d)
         clean FORCE
 
 all: $(KERNEL) $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
-     $(INITRAMFS)
+     $(MODULE_ELVES) $(INITRAMFS)
 
 user: $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF)
 
@@ -103,6 +109,17 @@ user-build: $(USER_SOURCES)
 
 $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF): user-build
 	@test -f $@
+
+# Modules are separately linked ET_REL objects. They are never linked into
+# kernel.elf; the kernel consumes them as Limine modules.
+$(MODULE_BUILD_DIR)/%.o: $(MODULE_DIR)/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -g0 -MMD -MP -c $< -o $@
+
+$(MODULE_BUILD_DIR)/%.elf: $(MODULE_BUILD_DIR)/%.o
+	@mkdir -p $(dir $@)
+	$(LD) -m elf_x86_64 -r -o $@ $<
+	@echo "built $@"
 
 $(INITRAMFS): $(INITRAMFS_SOURCES)
 	tools/make-initramfs.sh $(INITRAMFS_STAGE) $@
@@ -145,11 +162,13 @@ $(KERNEL): $(OBJECTS) kernel/linker.lds
 iso: $(ISO)
 
 $(ISO): $(KERNEL) $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) \
-        $(USER_M11_ELF) $(INITRAMFS) limine.conf tools/make-iso.sh
+        $(USER_M11_ELF) $(MODULE_ELVES) $(INITRAMFS) limine.conf \
+        tools/make-iso.sh
 	BUILD_DIR=$(BUILD_DIR) USER_ELF=$(abspath $(USER_ELF)) \
 	    USER_M6_ELF=$(abspath $(USER_M6_ELF)) \
 	    USER_M7_ELF=$(abspath $(USER_M7_ELF)) \
 	    USER_M11_ELF=$(abspath $(USER_M11_ELF)) \
+	    MODULE_ELVES="$(abspath $(MODULE_ELVES))" \
 	    INITRAMFS=$(abspath $(INITRAMFS)) LIMINE=$(LIMINE) \
 	    LIMINE_DIR=$(LIMINE_DIR) tools/make-iso.sh $(KERNEL) $@
 
@@ -199,3 +218,4 @@ clean:
 FORCE:
 
 -include $(DEPS)
+-include $(MODULE_DEPS)

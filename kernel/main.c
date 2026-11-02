@@ -18,6 +18,7 @@
 #include <kernel/log.h>
 #include <kernel/main.h>
 #include <kernel/module.h>
+#include <kernel/module_loader.h>
 #include <kernel/net.h>
 #include <kernel/panic.h>
 #include <kernel/pci.h>
@@ -59,6 +60,16 @@ static void release_storage_boot(void)
         pr_warn("net: initialization failed");
     } else {
         net_report();
+    }
+    {
+        const char *error = NULL;
+
+        if (kmod_load_boot("/boot/m12sample.elf", &error) != 0) {
+            pr_warn("kmod: sample module load failed: %s",
+                    error != NULL ? error : "unknown error");
+        } else {
+            kmod_loader_report();
+        }
     }
     if (!vfs_boot_init()) {
         pr_error("vfs: release boot initialization failed");
@@ -128,7 +139,7 @@ void kmain(void)
 {
     serial_init();
 
-    pr_info("kernel: M11 build %s (%s)", kernel_build_id(), kernel_build_date());
+    pr_info("kernel: M12 build %s (%s)", kernel_build_id(), kernel_build_date());
     pr_info("kernel: entered on the bootstrap processor");
 
     /*
@@ -212,6 +223,7 @@ void kmain(void)
         kpanic("boot module snapshot failed");
     }
     module_report();
+    kmod_loader_init();
 
     if (fb_console_init()) {
         const struct fb_info *fb = fb_get_info();
@@ -318,7 +330,7 @@ void kmain(void)
             kpanic("ring-3 init exited with status %d", status);
         }
     }
-    pr_info("kernel: M11 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; SMP scheduler active on %u CPUs, idling",
+    pr_info("kernel: M12 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; SMP scheduler active on %u CPUs, idling",
             (unsigned int)percpu_online_count());
     sched_enter_idle();
 #endif

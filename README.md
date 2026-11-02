@@ -1,7 +1,7 @@
-# x86-64 Kernel — Stage 7 (M11)
+# x86-64 Kernel — Stage 8 (M12)
 
 A freestanding monolithic x86-64 kernel built from scratch. The current
-milestone, **M11**, boots through Limine 12.9.6 under BIOS and UEFI64, owns its
+milestone, **M12**, boots through Limine 12.9.6 under BIOS and UEFI64, owns its
 physical frame allocator, per-process 4-level page tables, heap, and slab
 caches, enforces W^X/NX policy and guard pages, discovers ACPI tables, brings up
 the local APIC, one I/O APIC, and the HPET, dispatches external IRQ vectors, and
@@ -25,26 +25,34 @@ invalidation and interrupt remapping, and PCIe AER parsing, reporting, and
 secondary-bus-reset recovery. M11 adds a poll-driven network stack: Ethernet,
 ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, a socket API, packet buffers and
 checksums, loopback, virtio-net and a polled e1000 driver, DHCP and DNS clients,
-and longest-prefix routing. It runs 136 in-kernel self-tests and drives both a
-serial console and a framebuffer console.
+and longest-prefix routing. M12 adds loadable kernel modules: separate x86-64
+ET_REL ELFs with `.kmod_info` metadata, ten relocation types, a five-function
+versioned kernel export table, load/unload/reference lifecycle, per-section
+W^X in eight guarded 4 MiB slots, and guarded fault recovery during module
+init and calls. It runs 145 in-kernel self-tests and drives both a serial
+console and a framebuffer console.
 
-**Status:** M0 through M11 are complete and tested under BIOS/UEFI64 with QEMU
-TCG and KVM, using four emulated CPUs. Stages 1–5 are complete. Stage 6 is
-complete: M8 delivers PCI, the driver core, MSI/MSI-X, DMA, virtio, and display;
-M9 delivers bridge enumeration, BAR/resource assignment, ACPI INTx routing, and
-allocator stress; M10 delivers native PCIe hotplug, VT-d DMA/interrupt
-remapping, and AER error recovery. Stage 7 is complete: M11 delivers Ethernet,
+**Status:** M0 through M12 are complete and tested under BIOS/UEFI64 with QEMU
+TCG and KVM, using four emulated CPUs. Stages 1–7 are complete. Stage 6
+delivers PCI, the driver core, MSI/MSI-X, DMA, virtio, display, bridge-aware
+resource assignment, ACPI INTx routing, PCIe native hotplug, VT-d
+DMA/interrupt remapping, and AER recovery; Stage 7 delivers Ethernet,
 ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, sockets, packet buffers and checksums,
 loopback, virtio-net/e1000, DHCP/DNS clients, routing, defensive parsing, and
-stress. Stages 8–11 are planned. See [`KERNEL_STATUS.md`](KERNEL_STATUS.md) for
+stress. Stage 8 is in progress: M12 delivers the loadable-module milestone with
+relocations, versioned exports, metadata, lifecycle, W^X, guard pages, and
+fault recovery; namespaces, EEVDF scheduling, and tracing remain planned.
+Stages 9–11 are planned. See [`KERNEL_STATUS.md`](KERNEL_STATUS.md) for
 the living status, limitations, roadmap, and evidence.
 
 The userland is genuinely separate: `user/` has its own Makefile and links four
 freestanding programs, `init.elf`, `m6test.elf`, `m7test.elf`, and
-`m11test.elf`, plus the `initramfs.cpio` archive. The kernel consumes all five
-as Limine modules, and no user object, archive byte, or user symbol is linked
-into `kernel.elf`. The only shared interface is the deliberately small,
-non-Linux ABI in `uapi/syscall.h`.
+`m11test.elf`, plus the `initramfs.cpio` archive. The five M12 test modules are
+separate ET_REL objects built from `modules/`. The kernel consumes all ten as
+Limine modules, and no user object, archive byte, user symbol, module object, or
+module symbol is linked into `kernel.elf`. The shared interfaces are the
+deliberately small, non-Linux ABI in `uapi/syscall.h` and the module ABI in
+`uapi/kmod.h`.
 
 ## Quick start
 
@@ -70,6 +78,11 @@ build/selftest/user/m6test.elf
 build/selftest/user/m7test.elf
 build/selftest/user/m11test.elf
 build/selftest/initramfs.cpio
+build/selftest/modules/m12sample.elf
+build/selftest/modules/m12fault.elf
+build/selftest/modules/m12undef.elf
+build/selftest/modules/m12badver.elf
+build/selftest/modules/m12fail.elf
 build/selftest/logs/{bios,uefi}-{tcg,kvm}.log
 ```
 
@@ -95,15 +108,17 @@ remapping works. M11 gives the bridge e1000 host-forwarded TCP 39004 and UDP
 39005 and starts `tools/m11-peer.py` on host TCP 39001, UDP 39002, and DNS
 39003 for normal and panic runs. The harness removes and re-adds the hotplug
 `e1000`, injects correctable/uncorrectable AER errors through the HMP monitor,
-and stops the peer after the run. The e1000 at `01:01.0` supplies the legacy
+and stops the peer after the run. M12 adds the five module ELFs to the ISO; its
+tests use the Limine modules already installed and need no new harness
+injection. The e1000 at `01:01.0` supplies the legacy
 INTx endpoint and the ivshmem device supplies the 64-bit prefetchable BAR. The
 release path prefers `vda` and falls back to `ata1` only when virtio-blk is
 absent. The virtio-blk image is reused across release boots, which is what
 makes the persistence check observable.
 
-## What M11 actually does
+## What M12 actually does
 
-- Retains the M0–M7 boot snapshot, physical frame allocator, kernel-owned
+- Retains the M0–M11 boot snapshot, physical frame allocator, kernel-owned
   4-level page tables, W^X/NX image policy, guard pages, 8 MiB heap, slab
   caches, ACPI discovery, APIC/HPET setup, IRQ dispatch, LAPIC timer, SMP
   bring-up, IPIs, preemptive scheduler, separate userland, ELF loader, ring 3,
@@ -166,12 +181,14 @@ makes the persistence check observable.
   `socket`, `bind`, `connect`, `listen`, `accept`, `sendto`, `recvfrom`, `send`,
   and `recv`, then exits 0. The kernel test asserts the process status and the
   socket/send/receive statistics.
-- Runs 136 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/
+- Runs 145 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/
   virtio/display tests, 6 M9 bridge/resource/INTx/IRQ-stress/DMA-stress tests,
-  8 M10 DMAR/DMA/fault/interrupt-remapping/hotplug/AER tests, and 14 M11
+  8 M10 DMAR/DMA/fault/interrupt-remapping/hotplug/AER tests, 14 M11
   packet-buffer/checksum/stack/loopback/IPv6/fuzz/DHCP/routing/live/DNS/
-  host-forwarded/stress/syscall/ring-3 tests. Pass writes `0x10` to QEMU port
-  `0x501` (exit 33); failure or panic writes `0x11` (exit 35).
+  host-forwarded/stress/syscall/ring-3 tests, and 9 M12
+  parse/load/relocation/W^X/unload/symbol/fault/limit/init-failure tests. Pass
+  writes `0x10` to QEMU port `0x501` (exit 33); failure or panic writes `0x11`
+  (exit 35).
 - M8 adds a 64-device static PCI registry scanned through ACPI MCFG ECAM with
   legacy CF8/CFC fallback, BAR sizing and mapping into a 128 MiB uncached/NX
   window, a 16-entry driver table with match/probe/remove and bind/unbind, an
@@ -246,6 +263,35 @@ makes the persistence check observable.
   loopback `lo`, a DHCP client, an A/AAAA DNS client, a 24-entry
   longest-prefix route table, deterministic frame fuzzing, and socket/TCP
   stress.
+- M12 adds a loadable-module ABI in `uapi/kmod.h`: a packed 124-byte
+  `.kmod_info` record with magic `0x444f4d4b`, ABI version 1, export version 1,
+  name, version, and description, plus the `kmod_init`/`kmod_exit` lifecycle.
+  `kernel/module_loader.c` validates ELF64 `ET_REL` objects for `EM_X86_64`
+  (64 sections, 512 symbols, and 16,384 relocations), lays out allocated
+  sections page-aligned, applies relocations, and resolves imports against five
+  version-1 kernel exports: `kmod_print`, `kmod_alloc`, `kmod_free`,
+  `kmod_ticks`, and `kmod_syscalls`. Up to 16 module functions are exported for
+  name lookup through `kmod_call`.
+- M12 implements `R_X86_64_64`, `PC32`, `PLT32`, `32`, `32S`, `16`, `PC16`,
+  `8`, `PC8`, and `PC64`, with addend handling and overflow checks. Modules
+  live in eight 4 MiB slots at `0xffffffffa0000000`; each slot starts with an
+  unmapped guard page, a module spans at most 1,022 mapped pages, executable
+  sections map RX, writable sections map RW/NX, and read-only sections
+  including `.kmod_info` map R/NX. `kmod_get_ref`/`kmod_put_ref` count
+  references, unload with a live reference returns `-EBUSY`, and a clean unload
+  calls `kmod_exit` and unmaps every page.
+- M12 guards module init, exit, and calls with a recovery frame in
+  `kernel/arch/x86_64/kmod.asm` and a hook in the CPU-exception path. A
+  non-fatal ring-0 fault on the arming CPU records the RIP and CR2, returns
+  `-EFAULT`, and force-unloads the module instead of panicking; NMI, double
+  fault, machine check, and external interrupts are excluded. This is recovery,
+  not full isolation: modules still run in ring 0.
+- M12 builds every `modules/*.c` with `-g0`, links it with `ld -r` into a
+  standalone ET_REL ELF, and installs the five test modules as Limine modules.
+  Boot module capacity is 12 (the earlier five userland/archive modules plus
+  the five M12 modules), while the loadable region is separate. The release
+  path loads `/boot/m12sample.elf` after networking and prints the loader
+  report.
 - Binds PCI class `0x03` to the Limine framebuffer through a display driver
   that records the physical address, geometry, pitch, and bits per pixel; the
   M1 framebuffer console remains the output path.
@@ -253,17 +299,17 @@ makes the persistence check observable.
   drivers, and then `net_init()` with loopback, virtio-net, and the e1000
   driver, report hotplug/AER and network capabilities, mount the initramfs
   root, prefer virtio-blk `vda` (falling back to `ata1`), format it if needed,
-  run fsck, mount KFS at `/mnt`, increment and fsync `/mnt/persist`, start the
-  scheduler on all four CPUs, enable interrupts, launch the separate init
-  module, wait for status 0, print
-  `M11 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers
+  run fsck, mount KFS at `/mnt`, increment and fsync `/mnt/persist`, load
+  `/boot/m12sample.elf`, start the scheduler on all four CPUs, enable
+  interrupts, launch the separate init module, wait for status 0, print
+  `M12 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers
   active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack
-  active; SMP scheduler active on 4 CPUs, idling`,
+  active; loadable modules active; SMP scheduler active on 4 CPUs, idling`,
   and halt in the idle threads with the LAPIC timers running. The release build
   does not start `m6test.elf`, `m7test.elf`, or `m11test.elf`; those are
   exercised by the self-test suite.
 
-## What M11 does not do
+## What M12 does not do
 
 Legacy INTx routing is limited to the root `_PRT`/`PRTA` table. Per-bridge
 `_PRT` tables are not parsed, GSI sharing is unsupported, and INTx has only
@@ -331,6 +377,21 @@ and has no checksum offload, TSO, RSS, or multi-queue. There is no
 IPv4/IPv6 fragmentation, IPsec, multicast routing, firewall, NAT, or bridging,
 and no NIC driver other than virtio-net and the Intel 82540EM e1000.
 
+Loadable modules are fully linked ET_REL objects only; the kernel does not
+compile, link, compress, or split modules or consume debug information. The ten
+relocation types above are the complete set, the export table is fixed at five
+kernel functions and cannot be extended by modules, and there is no dependency
+graph, symbol namespace, or automatic dependency loading. The region has eight
+4 MiB slots, one guard page per slot, and at most 1,022 mapped pages; loaded
+modules cannot be resized or relocated. Permissions are page-granular, so
+sections sharing a page get one strictest mapping. Fault recovery covers only
+non-fatal ring-0 exceptions on the CPU that armed a guarded init, exit, or call;
+modules still run with full kernel privileges and can corrupt state, disable
+interrupts, or hang a CPU. References are explicit, with no automatic reference
+from descriptors, devices, or callbacks, and there is no module signing,
+unload-while-busy queue, or load-address randomization. Stage 8 remains in
+progress: namespaces, EEVDF scheduling, and tracing are not implemented.
+
 No `exec`, signals, process groups, sessions, credentials beyond the simple
 VFS uid/gid model, or multi-threaded processes. `fork` is supported only for
 the calling single-threaded process; there is no `clone`, `vfork`,
@@ -388,18 +449,20 @@ are not acceptable. The current ABI is this kernel's own contract in
 
 ## Verification
 
-The recorded M11 matrix is 136/136 in all four configurations, each with
+The recorded M12 matrix is 145/145 in all four configurations, each with
 `-smp 4`:
 
 | Firmware | Acceleration | Result |
 | --- | --- | --- |
-| BIOS | QEMU TCG | PASS, 136/136 |
-| UEFI64 | QEMU TCG | PASS, 136/136 |
-| BIOS | QEMU KVM | PASS, 136/136 |
-| UEFI64 | QEMU KVM | PASS, 136/136 |
+| BIOS | QEMU TCG | PASS, 145/145 |
+| UEFI64 | QEMU TCG | PASS, 145/145 |
+| BIOS | QEMU KVM | PASS, 145/145 |
+| UEFI64 | QEMU KVM | PASS, 145/145 |
 
-Every positive log reports `M11 build m11-dev (2026-11-01T09:52:50Z)`,
-`module: copied=5`, `syscall: ABI=1..37 count=37`, `block: devices=4`,
+Every positive log reports `M12 build m12-dev (2026-11-01T16:44:23Z)`,
+`module: copied=10 capacity=12 arena=156144/2097152 bytes`,
+`kmod: loader ABI=1 export_version=1 exports=5 slots=8`,
+`syscall: ABI=1..37 count=37`, `block: devices=4`,
 `swap: device=ata slots=4095`, `smp: detected=4 online=4`,
 `sched: scheduler active on 4 CPUs`,
 `pci: devices=15 used=15 ecam=1 drivers=4 buses=3 bridges=2`,
@@ -416,51 +479,60 @@ virtio/display/bridge/resource/INTx/IRQ-stress/DMA-stress results, the
 DMAR/restricted-DMA/fault/remapped-IR/hotplug/AER results, the
 pbuf/checksum/stack/loopback/IPv6/fuzz/DHCP/routing/live/DNS/host-forwarded/
 stress/syscall/ring-3 results, and
-`[TEST] summary: 136 passed, 0 failed`. The deliberate page-fault build runs
-all 136 tests, then produces a structured `#PF` panic report and resolved
+`[TEST] summary: 145 passed, 0 failed`. Each normal log also loads
+`m12sample` eight times with `pages=6 relocations=23 exports=7`, loads eight
+`m12copy0`–`m12copy7` slot-limit copies, exercises the guarded `m12fault`
+recovery, and records nine module `PASS` lines. The deliberate page-fault build
+runs all 145 tests, then produces a structured `#PF` panic report and resolved
 trace, with QEMU exit 35. The release build enables the IOMMU, reports the
 hotplug port, both AER devices, and the four-interface/two-route network stack,
-formats/mounts KFS on virtio-blk `vda`, persists a counter, and reaches the M11
-idle message with the PCI/driver layer, IOMMU/hotplug/AER, network stack,
-VFS/KFS, and scheduler running on all four CPUs. Two boots of the same
-virtio-blk image report `kfs: persistent counter=1` and `=2`, with
+formats/mounts KFS on virtio-blk `vda`, persists a counter, loads
+`/boot/m12sample.elf`, and reaches the M12 idle message with the PCI/driver
+layer, IOMMU/hotplug/AER, network stack, VFS/KFS, loadable modules, and
+scheduler running on all four CPUs. Two boots of the same virtio-blk image
+report `kfs: persistent counter=1` and `=2`, with
 `kfs: fsck errors=0 fixed=0` both times and the expected timeout (exit 124).
 
 Logs, the 1280×800 framebuffer screenshot, the persistent virtio-blk image
 hash, and the environment record are in
 [`docs/evidence/stage1/`](docs/evidence/stage1/). The four normal logs share
-self-test build `m11-dev (2026-11-01T09:52:50Z)`; the panic build is
-`09:54:31Z` and the release build is `09:55:15Z`. The M11 matrix passed on its
+self-test build `m12-dev (2026-11-01T16:44:23Z)`; the panic build is
+`16:46:41Z` and the release build is `16:47:21Z`. The M12 matrix passed on its
 first attempts; earlier milestones recorded a pre-kernel OVMF/QEMU/Limine
 UEFI/KVM stall that is not a kernel test failure.
 
 Recorded self-test artifacts:
 
 ```text
-kernel.elf    12,338,784 bytes  sha256 826d4f7cba5d0412fe33b42a58788710405f1d15646a59e443cf3d97d72f7789
-kernel.iso    16,816,128 bytes  sha256 e957834edb88fc98f3a867acfd25ebc831b12e10304b11c369d20aca735807d9
+kernel.elf    12,464,824 bytes  sha256 4d1d2219e1f5e0b1d8dd65249bb4799b5b5ed7057a04de1e18811eb2631ab6a9
+kernel.iso    16,955,392 bytes  sha256 5eeb4718d23d1ce52097b056f19e1f87c48259cfa2217a45580913ea3d953348
 init.elf          20,016 bytes  sha256 ee98f0d76dc5195e6c92c31e1690bb60be86b4f76ee13edc25ac85cfa53c19df
 m6test.elf        40,216 bytes  sha256 fc65095a89f1789c106a906c41668dec9eb471123b0af67d3c40e0428393a2cd
 m7test.elf        40,080 bytes  sha256 b5fb8266dfb0e0d99515bb61472e34859bc17cb1da6fabdee38385641bd71cdf
 m11test.elf       45,744 bytes  sha256 112a1342195f5d20a78bff63a3db56117dd6389f333b8ea164277f2c9ad9679d
 initramfs.cpio     1,024 bytes  sha256 d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6
+m12sample.elf      3,336 bytes  sha256 788ad8bdc1b4581eb5dbc0d4199687109f98ffa3951c9b8578f770a4237ca8a6
+m12fault.elf       1,400 bytes  sha256 07b1ffa74d798198e646b7dfabad2399c12a62c4ba8e476051e7b961ac21a9c5
+m12undef.elf       1,528 bytes  sha256 24e9f7bbf63ad435202dd21da38048f138c5300858ae472cf75006550374650e
+m12badver.elf      1,376 bytes  sha256 cfad9674962ce55634c8608cdb48f854e3b417648fd046eb50f46084f476ab35
+m12fail.elf        1,384 bytes  sha256 61d32e1f524d5517722021c66f6a78cae69408eef0222eba29c56231c29c86c9
 ```
 
 The panic and release hashes, per-log and peer-log hashes, section layout,
 module/userland layout, PCI bridge/resource/INTx/IRQ/DMA/driver/display/virtio
 diagnostics, IOMMU DMAR/DRHD/IR diagnostics, hotplug and AER records, M11
-packet-buffer/checksum/stack/DHCP/fuzz/routing/socket diagnostics, syscall
-statistics, per-CPU timer values, PMM counts, and the screenshot and
-virtio-blk-image hashes are in
-[`docs/evidence/stage1/m11-environment.txt`](docs/evidence/stage1/m11-environment.txt).
-M0–M10 evidence remains byte-for-byte unchanged in the same directory; the M10
-matrix still records 122/122, M9 114/114, M8 108/108, M7 96/96, M6 82/82, M5
-72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13.
+packet-buffer/checksum/stack/DHCP/fuzz/routing/socket diagnostics, M12
+module/relocation/W^X/fault diagnostics, syscall statistics, per-CPU timer
+values, PMM counts, and the screenshot and virtio-blk-image hashes are in
+[`docs/evidence/stage1/m12-environment.txt`](docs/evidence/stage1/m12-environment.txt).
+M0–M11 evidence remains byte-for-byte unchanged in the same directory; the M11
+matrix still records 136/136, M10 122/122, M9 114/114, M8 108/108, M7 96/96,
+M6 82/82, M5 72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13.
 
 ## Documentation
 
 - [`KERNEL_STATUS.md`](KERNEL_STATUS.md) — implemented / partial / planned
-  status, M11 and retained M10–M1 gates, M0–M11 test matrix, Stage 1–11
+  status, M12 and retained M11–M1 gates, M0–M12 test matrix, Stage 1–11
   roadmap, and evidence rules.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — boot flow, linker layout,
   boot snapshot, PMM, per-process page tables, VMAs, page cache, COW, reclaim,
@@ -468,14 +540,16 @@ matrix still records 122/122, M9 114/114, M8 108/108, M7 96/96, M6 82/82, M5
   `_PRT`/driver/virtio/DMA/display design, PCIe hotplug/AER and VT-d
   DMA/interrupt-remapping design, the M11 device-registry/pbuf/checksum/
   Ethernet/ARP/IPv4/IPv6/ICMP/UDP/TCP/socket/DHCP/DNS/routing/e1000 design,
-  heap/slab, ACPI/APIC/IRQ/timer design, SMP/per-CPU/IPI/scheduler design,
-  module snapshot, ELF loader, ring-3 and syscall design, CPU/exception design,
-  and ownership boundaries.
-- [`docs/TESTING.md`](docs/TESTING.md) — build and QEMU instructions, all 136
+  the M12 `.kmod_info`/ET_REL/relocation/export/W^X/guard/fault-recovery
+  design, heap/slab, ACPI/APIC/IRQ/timer design, SMP/per-CPU/IPI/scheduler
+  design, module snapshot, ELF loader, ring-3 and syscall design,
+  CPU/exception design, and ownership boundaries.
+- [`docs/TESTING.md`](docs/TESTING.md) — build and QEMU instructions, all 145
   test assertions, `-smp 4` procedures, swap/KFS/virtio-blk-disk setup,
   bridge/e1000/ivshmem/IOMMU/root-port topology, input/hotplug/AER injection,
-  M11 host peer and host-forwarded ports, panic, release persistence,
-  framebuffer verification, and reproducibility notes.
+  M11 host peer and host-forwarded ports, M12 module build/load procedures,
+  panic, release persistence, framebuffer verification, and reproducibility
+  notes.
 - [`docs/evidence/stage1/`](docs/evidence/stage1/) — captured serial logs,
   environment records, hashes, framebuffer screenshots, and the persistent
   virtio-blk record.
@@ -486,13 +560,14 @@ matrix still records 122/122, M9 114/114, M8 108/108, M7 96/96, M6 82/82, M5
 
 ```text
 include/                  freestanding C headers and kernel interfaces
-uapi/                     shared syscall ABI used by kernel and userland
+uapi/                     shared syscall and loadable-module ABIs
 user/                     separate freestanding userland: entry, start, init,
                           m6test, m7test, m11test, userlib, initramfs staging,
                           linker script, and its own Makefile
+modules/                  five separate ET_REL test modules and shared headers
 kernel/arch/x86_64/       entry, serial, CPUID/MSR, GDT/TSS, IDT/stubs,
                           exceptions, syscall/ring-3 entry, PIC, APIC,
-                          timer, paging, QEMU exit
+                          timer, paging, QEMU exit, guarded module-call stub
 kernel/mm/                physical frame allocator, heap, slab, coherent DMA,
                           VM/VMA/page cache/reclaim, swap
 kernel/fs/                tmpfs and KFS implementations
@@ -511,7 +586,7 @@ kernel/drivers/           framebuffer console, ATA PIO disk, virtio PCI transpor
                           virtio-blk, virtio-net, virtio-input, and e1000
 kernel/debug/             logging, console lock, panic, symbols, unwinder
 kernel/lib/               string/memory and formatter
-kernel/tests/             in-kernel test framework, M0–M11 tests
+kernel/tests/             in-kernel test framework, M0–M12 tests
 kernel/boot.c             Limine requests, boot snapshot, MP snapshot, report
 kernel/acpi.c             RSDP/RSDT/XSDT/FADT/MADT/HPET/DMAR discovery
 kernel/acpi_pci.c         root _PRT/PRTA parsing and GSI-link resolution
@@ -521,6 +596,7 @@ kernel/smp.c              AP startup, IPIs, cross-CPU calls, TLB shootdown
 kernel/percpu.c           per-CPU state, GS base, stack layout
 kernel/sched.c            per-CPU run queues, context switch, CR3 switch
 kernel/module.c           Limine module snapshot into a static arena
+kernel/module_loader.c    ET_REL parsing, relocations, exports, W^X, lifecycle
 kernel/elf.c              ELF64 validation
 kernel/user.c             processes, VMAs, fork/waitpid, descriptors, copies
 kernel/syscall.c          syscall table, handlers, MSR setup, statistics
@@ -530,9 +606,10 @@ third_party/fonts/        pinned public-domain 8x8 font
 tools/gen-symbols.py      two-pass runtime symbol table generator
 tools/make-initramfs.sh   reproducible newc cpio initramfs builder
 tools/m11-peer.py         host TCP/UDP echo and DNS peer for M11 live tests
-tools/make-iso.sh         hybrid ISO assembly with five modules
+tools/make-iso.sh         hybrid ISO assembly with ten modules
 tools/test-qemu.sh        QEMU boot, swap/KFS/virtio-blk disks,
                           bridge/e1000/ivshmem/IOMMU/root-port topology,
-                          M11 peer/host-forwarded ports, input/hotplug/AER
-                          injection, exit-code/marker validation
+                          M11 peer/host-forwarded ports, M12 module paths,
+                          input/hotplug/AER injection, exit-code/marker
+                          validation
 ```

@@ -1,4 +1,4 @@
-# Architecture — Stage 7, M11
+# Architecture — Stage 8, M12
 
 ## Scope
 
@@ -96,7 +96,28 @@ builds `init.elf`, `m6test.elf`, `m7test.elf`, and `m11test.elf` plus
 `initramfs.cpio`; all five are Limine modules and none is linked into the
 kernel.
 
-M11 still **does not** implement ACPI PCI hotplug, dynamic resource
+M12 adds loadable-module ownership: a shared `.kmod_info` metadata ABI, an
+ELF64 `ET_REL` parser and section layout, ten x86-64 relocation types, a fixed
+versioned kernel export table, module export lookup, load/unload and reference
+lifecycle, eight guarded 4 MiB module slots with page-granular W^X, and
+ring-0 fault recovery for guarded module init, exit, and call frames. Five
+separate test modules are built from `modules/` and installed as Limine
+modules; none is linked into the kernel. This is the module milestone of
+Stage 8, not the whole stage.
+
+M12 still **does not** implement PID, mount, network, user, UTS, or IPC
+namespaces, EEVDF scheduling, or tracing. Loadable modules are fully linked
+ET_REL objects only: there is no in-kernel compiler/linker, debug-information
+consumption, dependency graph, symbol namespace, automatic dependency loading,
+module signing, or load-address randomization. The relocation set is fixed at
+the ten types below, the kernel export table is fixed at five version-1
+functions, and module exports are capped at 16. The module region is eight
+4 MiB slots with one guard page per slot and at most 1,022 mapped pages;
+loaded modules cannot be resized or relocated, and permissions are
+page-granular. Fault recovery catches only non-fatal ring-0 exceptions on the
+CPU that armed the guarded call; modules still run with full kernel privileges
+and can corrupt kernel state, disable interrupts, or hang a CPU. It also still
+**does not** implement ACPI PCI hotplug, dynamic resource
 rebalancing, per-bridge `_PRT` tables, GSI sharing, interrupt affinity,
 streaming DMA/scatter-gather, a general `ioremap`/`vmalloc`, a block request
 queue, virtio-gpu, IPv4/IPv6 fragmentation or reassembly, IPv6 neighbor
@@ -118,9 +139,9 @@ objects, tmpfs to a four-instance pool (the root plus up to three mounts) with
 polling PIO. Swap is polling PIO on the ATA primary master. The allocator
 covers only physical memory below 4 GiB, the PCI MMIO window is fixed at
 128 MiB, the DMA allocator has 32 static regions and a 1 MiB per-allocation
-limit, and the heap does not grow. Those boundaries are part of the M11 result:
-passing the M11 gate means the Stage 7 networking scope is complete, not that
-the kernel is a general-purpose or Linux-compatible system.
+limit, and the heap does not grow. Those boundaries are part of the M12 result:
+passing the M12 gate means the Stage 8 module scope is complete, not that
+Stage 8, the kernel, or the system is general-purpose or Linux-compatible.
 
 ## Boot path
 
@@ -139,7 +160,7 @@ BIOS or UEFI firmware
                           +-- entry.asm: cli, cld, switch to the kernel stack
                           +-- kmain:
                                 serial_init
-                                print the M11 build banner
+                                print the M12 build banner
                                 validate Limine base revision 6
                                 boot_snapshot (copy and detach Limine data)
                                 symbols_init (generated .ksymtab)
@@ -153,7 +174,8 @@ BIOS or UEFI firmware
                                 heap_init
                                 vm_init + vm_report
                                 swap_init + swap_report
-                                module_init + module_report (five modules)
+                                module_init + module_report (ten modules)
+                                kmod_loader_init
                                 fb_console_init
                                 boot_report
                                 user_init (syscall MSRs)
@@ -168,6 +190,8 @@ BIOS or UEFI firmware
                                   or release_storage_boot:
                                      driver_init (PCI/hotplug/AER, DMA, block, drivers)
                                      net_init + net_report (loopback/virtio/e1000)
+                                     kmod_load_boot(/boot/m12sample.elf)
+                                     kmod_loader_report
                                      vfs_boot_init (tmpfs root + initramfs)
                                      mkdir /mnt
                                      kfs_is_formatted/format + fsck
@@ -195,15 +219,19 @@ bootloader memory. The VM and swap layers are initialized before
 the module snapshot and before any user process can fault; `swap_init()` finds
 the harness ATA disk or selects the RAM fallback. The module snapshot also
 precedes reclamation: Limine owns the module bytes, so `init.elf`, `m6test.elf`,
-`m7test.elf`, `m11test.elf`, and `initramfs.cpio` are copied into the kernel
-arena while that memory is still valid. `user_init` programs the syscall MSRs
+`m7test.elf`, `initramfs.cpio`, `m11test.elf`, and the five M12 module ELFs are
+copied into the kernel arena while that memory is still valid.
+`kmod_loader_init()` initializes the loadable-module state immediately after
+the snapshot; the ET_REL loader consumes the kernel-owned copies on demand.
+`user_init` programs the syscall MSRs
 before any ring-3 thread can exist. The self-tests therefore run in the
 post-reclamation state, with the APs parked until the scheduler tests start
 them. In self-test builds the block layer and VFS boot initialization are
 deferred to the M7 tests, PCI/DMA/driver initialization to the M8 tests, and
 network initialization to the M11 tests, so the frozen M2 heap tests see the
 same heap state; in release builds `release_storage_boot()` runs immediately
-after reclamation and calls `net_init()` after `driver_init()`.
+after reclamation, calls `net_init()` after `driver_init()`, and then loads
+`/boot/m12sample.elf` through the module loader.
 
 The Limine configuration uses `timeout: 0`, so the sole entry is selected
 immediately. The menu is still available by holding a key during boot.
@@ -211,28 +239,28 @@ immediately. The menu is still available by holding a key during boot.
 ## Linker and runtime layout
 
 The kernel is a non-PIE ELF64 executable linked in the topmost 2 GiB, as
-required by the Limine protocol. The recorded M10 self-test build has this
+required by the Limine protocol. The recorded M12 self-test build has this
 layout:
 
 | Virtual address | Section | Size | Permissions | Purpose |
 | --- | --- | ---: | --- | --- |
 | `0xffffffff80000000` | `.limine_requests` | `0x370` | RW | Base revision, markers, twelve requests |
-| `0xffffffff80001000` | `.text` | `0x49114` | RX | Entry, CPU, memory, interrupt, SMP, scheduler, VM, VFS/filesystem, PCI bridge/resource/ACPI routing, PCIe hotplug/AER, VT-d, driver/virtio, user/syscall code, tests |
-| `0xffffffff8004b000` | `.rodata` | `0x1442c` | R | Strings, tables, constant data |
-| `0xffffffff80060000` | `.data` | `0x424` | RW | Initialized writable state |
-| `0xffffffff80061000` | `.bss` | `0x8ec000` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, VFS/tmpfs/KFS pools, PCI bridge/resource/ACPI-route/DMA/driver state, IOMMU tables/domains/IRT/QI, per-CPU state, stacks, GDT/IDT/TSS, 2 MiB module arena |
-| `0xffffffff8094d000` | `.ksymtab` | `0x20000` | RW | Fixed-size runtime symbol table |
-| `0xffffffff8096d000` | `__kernel_end` | — | — | End of the loaded image |
+| `0xffffffff80001000` | `.text` | `0x5ae04` | RX | Entry, CPU, memory, interrupt, SMP, scheduler, VM, VFS/filesystem, PCI bridge/resource/ACPI routing, PCIe hotplug/AER, VT-d, driver/virtio, networking, module loader, user/syscall code, tests |
+| `0xffffffff8005c000` | `.rodata` | `0x184cc` | R | Strings, tables, constant data |
+| `0xffffffff80075000` | `.data` | `0x424` | RW | Initialized writable state |
+| `0xffffffff80076000` | `.bss` | `0x96f010` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, VFS/tmpfs/KFS pools, PCI bridge/resource/ACPI-route/DMA/driver state, IOMMU tables/domains/IRT/QI, network state, module arena and loader state, per-CPU state, stacks, GDT/IDT/TSS |
+| `0xffffffff809e5010` | `.ksymtab` | `0x40000` | RW | Fixed-size runtime symbol table |
+| `0xffffffff80a25010` | `__kernel_end` | — | — | End of the loaded image |
 
 `__kernel_start` is exactly `0xffffffff80000000`; the recorded self-test entry
-point is `0xffffffff800494f0` (`_start`). The physical load address is chosen
+point is `0xffffffff8005b190` (`_start`). The physical load address is chosen
 by Limine. Release builds omit the test objects, so their section sizes and
 addresses differ; the fixed `.ksymtab` reservation and layout rules are the
 same.
 
 The linker script defines `__bss_start` at `__data_end`
-(`0xffffffff80060424`), while the `.bss` output section begins at the next
-4 KiB boundary, `0xffffffff80061000`. The 0x0bdc-byte gap is inside the RW
+(`0xffffffff80075424`), while the `.bss` output section begins at the next
+4 KiB boundary, `0xffffffff80076000`. The 0x0bdc-byte gap is inside the RW
 segment and is covered by the zero-filled BSS mapping. The four program headers
 separate the request block (writable because Limine stores response pointers
 there), executable text, read-only data, and writable data/BSS. `.bss` is
@@ -1149,6 +1177,186 @@ table and ARP, wrapped in the link header, and passed to the device send
 callback. The loopback device short-circuits the link layer by calling
 `net_input()` with the same frame.
 
+## Loadable kernel modules
+
+M12 adds a separate loadable-module path alongside the ELF64 user-process
+loader. The two are deliberately unrelated: `kernel/elf.c` validates
+`ET_EXEC` user images, while `kernel/module_loader.c` accepts `ET_REL` kernel
+objects and never maps them into a user address space. No module object is
+linked into `kernel.elf`; each module is its own Limine module and its bytes
+are copied into the static boot arena before reclamation.
+
+### ABI and metadata
+
+`uapi/kmod.h` is the only header shared by the kernel and module builds. An
+allocated `.kmod_info` section must contain exactly one packed 124-byte
+`struct kmod_info`:
+
+```text
+offset  size  field
+0x00     4    magic = 0x444f4d4b ("KMOD" little-endian)
+0x04     2    abi_version = 1
+0x06     2    export_version = 1
+0x08     4    flags = 0
+0x0c    32    name[32]
+0x2c    16    version[16]
+0x3c    64    description[64]
+```
+
+The loader rejects any other magic, ABI version, export version, nonzero flag,
+unterminated string, or name containing characters outside its safe set
+(letters, digits, `_`, `-`, and `.`; no spaces or `/`). Module names must be
+unique among loaded modules. The ABI is intentionally not a Linux module ABI.
+
+The kernel export table is a fixed array of five entries, each with the export
+version `1`:
+
+```text
+kmod_print     void kmod_print(const char *message)
+kmod_alloc     void *kmod_alloc(uint64_t size)
+kmod_free      void kmod_free(void *pointer)
+kmod_ticks     uint64_t kmod_ticks(void)
+kmod_syscalls  uint64_t kmod_syscalls(void)
+```
+
+An undefined module symbol is resolved only against this table. A name that is
+absent returns `-ENOENT`; an entry whose version does not match returns
+`-EINVAL`. Modules cannot extend the table, import each other, or ask the
+loader to load a dependency.
+
+### ELF validation and image layout
+
+The parser accepts only little-endian ELF64, version 1, `ET_REL`, `EM_X86_64`,
+with a 64-byte ELF header, 64-byte section headers, at most 64 sections, at
+most 512 symbols, and at most 16,384 relocations. It requires a section-name
+string table, one symbol table with a valid linked string table, and exactly
+one `.kmod_info` `SHT_PROGBITS` section of the expected size. Every table,
+string, and file range is checked against the image before use. `SHT_REL` is
+rejected because the loader implements `RELA` only; common symbols are
+rejected; and allocated sections must be `SHT_PROGBITS` or `SHT_NOBITS` with
+page-aligned-or-smaller power-of-two alignment and no W+X flags. Allocated
+`SHT_NOTE` sections and relocations against non-allocated debug/notes are
+ignored rather than mapped.
+
+Allocated sections are laid out in section-header order. Each section starts
+at the next page boundary (or its own larger alignment, though alignment above
+4 KiB is rejected), `SHT_PROGBITS` bytes are copied from the file, and
+`SHT_NOBITS` bytes are left zero. The resulting span is rounded to a page and
+must fit in 1,022 pages. Symbol values are section-relative; a defined symbol
+resolves to `section_address + st_value`, `SHN_ABS` uses `st_value` directly,
+and `SHN_UNDEF` goes through the kernel export table. `kmod_init` must be a
+global/weak function (or notype) in an executable allocated section; an
+optional `kmod_exit` has the same requirement; other function symbols become
+module exports, up to 16.
+
+### Relocations
+
+The loader walks every `SHT_RELA` section whose target is allocated and applies
+the following x86-64 types at `section_address + r_offset`:
+
+| Type | Width | Value written |
+| --- | ---: | --- |
+| `R_X86_64_64` | 8 | `S + A` |
+| `R_X86_64_PC64` | 8 | `S + A - P` |
+| `R_X86_64_PC32` / `PLT32` | 4 | `S + A - P`, signed 32-bit |
+| `R_X86_64_32` | 4 | `S + A`, unsigned 32-bit |
+| `R_X86_64_32S` | 4 | `S + A`, signed 32-bit |
+| `R_X86_64_16` | 2 | `S + A`, unsigned 16-bit |
+| `R_X86_64_PC16` | 2 | `S + A - P`, signed 16-bit |
+| `R_X86_64_8` | 1 | `S + A`, unsigned 8-bit |
+| `R_X86_64_PC8` | 1 | `S + A - P`, signed 8-bit |
+
+`R_X86_64_NONE` is skipped. Every other type, a relocation outside its target
+section, or a value that does not fit the destination width fails the load
+with `-EINVAL`. Relocation counts and resolved module export counts are added
+to the loader statistics only after a successful load.
+
+### Module region, W^X, and guard pages
+
+The module region starts at `0xffffffffa0000000`. Each of the eight slots is
+4 MiB:
+
+```text
+slot base + 0x000000        unmapped guard page
+slot base + 0x001000        first mapped module page
+...                         up to 1,022 mapped pages
+slot base + 0x400000        next slot
+```
+
+`kmod_map_image()` allocates one physical frame per page, maps it initially
+RW/NX, zeroes it, copies the `SHT_PROGBITS` sections, and applies relocations.
+`kmod_protect_image()` then maps each page according to the sections that
+occupy it: executable sections become RX (`PAGE_NX` clear, write clear),
+writable sections become RW/NX, and read-only sections become R/NX. Because
+x86-64 page tables have no per-section permissions, sections sharing a page
+receive one strictest mapping. `.kmod_info` is always in a read-only/NX page
+for the sample layout. The guard page at the slot base is never mapped, and
+the page immediately after the module span is likewise left unmapped because
+the loader maps exactly `page_count` pages.
+
+On load failure or unload, `kmod_unmap_slot()` walks only the mapped pages,
+frees their frames, and returns the slot to the pool. There is no separate
+module heap: the data sections and `.bss` live in the slot pages, while
+`kmod_alloc()` uses the kernel heap.
+
+### Lifecycle, references, and exports
+
+`kmod_load()` serializes on an IRQ-safe loader lock. It validates and lays out
+the image, checks for a duplicate name and a free slot, maps and relocates,
+resolves `kmod_init`, records exports, applies permissions, and calls
+`kmod_init` through the guarded frame. A parse, map, relocation, symbol, or
+export-resolution failure increments `failures` and leaves no slot allocated.
+A non-faulting negative `kmod_init` return increments `init_failures` and also
+leaves no module. Only a successful init increments `loads` and publishes the
+module name/version.
+
+`kmod_get_ref()` and `kmod_put_ref()` adjust a module refcount;
+`kmod_unload()` refuses a nonzero refcount with `-EBUSY`, otherwise calls
+`kmod_exit` if present, unmaps every page, clears the slot, and increments
+`unloads`. `kmod_call(name, symbol, arg0, arg1, argc, result)` accepts at most
+two arguments, finds only the module's exported function symbols, and invokes
+them through the same guard. `kmod_get_info(index)` exposes the name, version,
+base, page count, text/data ranges, metadata address, refcount, and fault
+count; `kmod_loader_report()` prints the loader counters and one line per
+loaded module. The release path uses these reports for the sample module.
+
+### Guarded fault recovery
+
+`include/kernel/module_loader.h` defines `struct kmod_recovery`. Its first
+eight words are consumed by `kernel/arch/x86_64/kmod.asm` and must not be
+reordered:
+
+```text
+rsp, rbp, rbx, r12, r13, r14, r15, rflags
+active, faulted, reserved, cpu_index
+fault_rip, fault_cr2, fault_vector, fault_error
+```
+
+`kmod_guard_invoke()` resets the fault fields, records the current CPU, sets
+`active`, and calls `kmod_recovery_enter()`. The assembly stub saves the
+caller's stack pointer, callee-saved registers, and RFLAGS. It saves the
+return address in a separate static slot because the module call made after
+the stub returns reuses the stack slot that originally held it. When
+`kmod_recovery_enter()` returns 0, the C code calls the module function and
+clears `active`; when it returns 1, the call faulted.
+
+The exception dispatch path calls `kmod_recovery_handle()` before its probe
+and panic paths. The handler accepts a fault only when the recovery frame is
+active on the current CPU, the vector is a non-fatal CPU exception (below 32,
+excluding NMI, double fault, and machine check), and a guarded call is in
+progress. It records the fault RIP, CR2, vector, and error code, then rewrites
+the exception frame to resume at `kmod_recovery_resume` with the saved
+callee-saved registers and RFLAGS. The resume stub switches back to the saved
+stack, re-pushes the original return address, and returns 1 from
+`kmod_recovery_enter()`. The loader then records the fault, increments the
+global and per-module fault counters, and force-unloads the module. External
+interrupts and fatal exceptions are never converted into module failures.
+
+This is recovery, not isolation. A module executes in ring 0 with full kernel
+privileges; it can write kernel memory, disable interrupts, corrupt the loader
+lock, or hang the CPU. The guard only converts a synchronous fault during a
+loader-issued init/exit/call into an error path.
+
 ## Subsystems
 
 ### Serial and logging
@@ -1234,7 +1442,7 @@ their distinctness, and that IST1 lies inside the kernel image.
 The CPU owns the accessed bit on loaded segment descriptors and the busy bit on
 the loaded TSS. The test masks those hardware-updated bits when checking the
 configured attributes, then checks the live selectors and task register
-separately. The user code/data descriptors are used by the M5–M10 ring-3
+separately. The user code/data descriptors are used by the M5–M12 ring-3
 transition; the TSS `rsp0` remains the kernel-stack target for CPL3 traps.
 
 ### IDT, exception stubs, and dispatch
@@ -1409,13 +1617,14 @@ counts, overflow, and out-of-range results fail initialization.
 The calibrated timer is then programmed in periodic mode but left masked, so
 boot-time tests and CPU fault probes cannot take an asynchronous interrupt.
 `timer_start()` clears and reloads the counter, unmasks the LVT timer with the
-periodic bit, and marks the timer started. M5–M10 inherit the per-CPU timer
+periodic bit, and marks the timer started. M5–M12 inherit the per-CPU timer
 startup through `timer_start_ap()`. The release build starts the BSP timer,
 adopts the BSP boot context, starts every AP timer as the AP enters the
 scheduler, executes `sti`, starts the separate ring-3 init process, waits for
-it to exit with status 0, prints `M10 boot complete; ring-3 init exited
-status=0; VFS/KFS active; PCI/drivers active; SMP scheduler active on 4 CPUs,
-idling`, and idles
+it to exit with status 0, prints `M12 boot complete; ring-3 init exited
+status=0; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active;
+Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; SMP
+scheduler active on 4 CPUs, idling`, and idles
 in the per-CPU idle threads. The self-test build starts the BSP timer for the M3
 timer tests and the full per-CPU timer set when `sched.init` starts the
 scheduler; interrupts are disabled again around tests that do not need them.
@@ -1554,30 +1763,38 @@ The userland is a separate build, not part of the kernel. `user/` contains
 `entry.asm` (process entry, aligned stack handoff), `start.c` (calls
 `user_main` and then `user_exit`), `init.c` (the M5 ring-3 checks),
 `m6test.c` (the M6 VM/fork/file checks), `m7test.c` (the M7 VFS/filesystem
-checks), `initramfs/` (the staged `/etc/motd`, `/bin/hello`, and `/mnt`),
-`include/userlib.h` (inline syscall wrappers), `user.lds`, and its own
-`Makefile`. The three programs link at `0x400000` with their own `_start`, and
-the only header they share with the kernel is `uapi/syscall.h`.
+checks), `m11test.c` (the M11 socket checks), `initramfs/` (the staged
+`/etc/motd`, `/bin/hello`, and `/mnt`), `include/userlib.h` (inline syscall
+wrappers), `user.lds`, and its own `Makefile`. The four programs link at
+`0x400000` with their own `_start`. The kernel and userland share only
+`uapi/syscall.h`; the kernel and modules share only `uapi/kmod.h`.
 
 The top-level build produces `build/<kind>/user/init.elf`,
-`build/<kind>/user/m6test.elf`, and `build/<kind>/user/m7test.elf` with that
-Makefile, plus `build/<kind>/initramfs.cpio` from
-`tools/make-initramfs.sh`. `tools/make-iso.sh` installs them as
-`/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, and
-`/boot/initramfs.cpio`, and `limine.conf` lists all four module paths. The
-kernel command line deliberately stays `m4` because the frozen M2
-`boot.snapshot` test asserts that exact string. The milestone is identified by
-the build banner and evidence, not by changing the tested command line.
+`build/<kind>/user/m6test.elf`, `build/<kind>/user/m7test.elf`,
+`build/<kind>/user/m11test.elf`, and `build/<kind>/initramfs.cpio` from
+`tools/make-initramfs.sh`. It also builds every `modules/*.c` into a
+`build/<kind>/modules/*.elf` ET_REL object. `tools/make-iso.sh` installs the
+user programs as `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, and
+`/boot/m11test.elf`, the archive as `/boot/initramfs.cpio`, and the five M12
+modules as `/boot/m12sample.elf`, `/boot/m12fault.elf`, `/boot/m12undef.elf`,
+`/boot/m12badver.elf`, and `/boot/m12fail.elf`. `limine.conf` lists all ten
+module paths. The kernel command line deliberately stays `m4` because the
+frozen M2 `boot.snapshot` test asserts that exact string. The milestone is
+identified by the build banner and evidence, not by changing the tested command
+line.
 
-`kernel/module.c` requests the Limine module response, limits the list to 8
+`kernel/module.c` requests the Limine module response, limits the list to 12
 modules and 128-byte paths, rejects images larger than 16 MiB, and copies each
 image into a static 2 MiB arena in `.bss` with 16-byte alignment. The copy
 happens before `pmm_reclaim_bootloader()`, because Limine owns the original
 pages. The arena is deliberately not heap-backed: module initialization runs
 before the frozen M2 heap/slab tests, whose exact accounting would otherwise
-change. `module_report()` prints the count and arena use; `module_get(0)` is
-the init image, `module_get(1)` the M6 test image, `module_get(2)` the M7 test
-image, and `module_get(3)` the initramfs archive. No userland bytes or user
+change. `module_report()` prints the count and arena use. The boot order is
+`module_get(0)` init, `module_get(1)` M6 test, `module_get(2)` M7 test,
+`module_get(3)` initramfs, `module_get(4)` M11 test, and `module_get(5..9)`
+the five M12 ET_REL modules in `limine.conf` order. `kmod_loader_init()`
+initializes the separate loadable-module state, and `kmod_load_boot()` finds
+the kernel-owned copy by path. No userland bytes, module bytes, or user/module
 symbols are compiled into the kernel image.
 
 ### ELF64 validation and loading
@@ -1671,7 +1888,7 @@ and returns `-UAPI_EFAULT`, `-UAPI_EBADF`, `-UAPI_EINVAL`, `-UAPI_ENOMEM`, or
 `syscall_init()` programs EFER.SCE, STAR with the kernel CS/SS selectors,
 LSTAR with `syscall_entry`, and FMASK to clear IF, TF, DF, AC, and NT. It reads
 EFER and LSTAR back and fails initialization if the values did not stick. The
-MSRs are programmed on the BSP, the only CPU that enters ring 3 in M5–M10.
+MSRs are programmed on the BSP, the only CPU that enters ring 3 in M5–M12.
 
 `usermode_enter()` loads user data selectors, builds an `iretq` frame with user
 CS `0x23`, SS `0x1B`, and RFLAGS `0x202`, clears the general registers, executes
@@ -1713,15 +1930,18 @@ cannot mistake the CPU for a nested exception.
 `user_process_wait()` spins with interrupts enabled until the thread is
 finished and the process completed, with a TSC deadline. The release path
 waits up to 30 seconds and panics unless init exits with status 0, prints
-`M10 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers
-active; SMP scheduler active on 4 CPUs, idling`, and enters the idle loop. The
+`M12 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers
+active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack
+active; loadable modules active; SMP scheduler active on 4 CPUs, idling`, and
+enters the idle loop. The
 self-test `user.init` uses the same wait, validates the syscall statistics,
 then destroys the process and unmaps its pages. The M6 `user.m6_program` test
 launches module 1 as pid 2 on the running scheduler; it forks twice, waits
 twice, and exits 0 before the test destroys it. The M7 `user.m7_program` test
 launches module 2 as pid 5, exercises the VFS/filesystem calls, and exits 0.
-The M8, M9, and M10 tests do not add a userland program; they run in the kernel after
-the M7 program.
+The M11 `user.m11_program` test launches module 4 as pid 6 and exercises the
+nine socket calls. The M8, M9, M10, and M12 tests do not add a userland
+program; M12 loads separate ET_REL modules through the kernel loader instead.
 
 ### Panic reports, unwinder, and symbols
 
@@ -1741,7 +1961,7 @@ address is resolved through the generated symbol table. The build uses
 
 `tools/gen-symbols.py` implements a two-pass link:
 
-1. The first link includes a fixed 128 KiB `.ksymtab` reservation before
+1. The first link includes a fixed 256 KiB `.ksymtab` reservation before
    `__kernel_end`.
 2. The script reads `nm -n --defined-only` output, keeps defined text/data/BSS
    symbols below `__ksymtab_start`, and emits sorted 16-byte records plus a
@@ -1749,12 +1969,12 @@ address is resolved through the generated symbol table. The build uses
 3. The second link fills the reservation. Because the reservation size is
    fixed, no code or data address moves.
 
-The recorded M10 self-test table is at `0xffffffff8094d000`, size `0x20000`;
-`__kernel_end` is `0xffffffff8096d000`. First-pass and final addresses match
+The recorded M12 self-test table is at `0xffffffff809e5010`, size `0x40000`;
+`__kernel_end` is `0xffffffff80a25010`. First-pass and final addresses match
 for `__kernel_start`, `__kernel_end`, `__ksymtab_start`, `__ksymtab_end`,
 `_start`, and `kmain`. `symbols_init()` validates ordering, names, and the
-terminator; lookup is a binary search. The table holds 1,446 runtime symbols in
-self-test/panic builds and 1,261 in release builds (2,897 and 2,527 total `nm`
+terminator; lookup is a binary search. The table holds 1,689 runtime symbols in
+self-test/panic builds and 1,477 in release builds (3,382 and 2,958 total `nm`
 symbols respectively). The exact M1 link values remain in the M1 evidence
 record.
 
@@ -1828,6 +2048,7 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/arch/x86_64/ap_entry.asm` | Limine AP trampoline entry and kernel stack/CR3 switch |
 | `kernel/arch/x86_64/context.asm` | Scheduler context switch and new-thread trampoline |
 | `kernel/arch/x86_64/usermode.asm` | Ring-3 entry, syscall gate, and `iretq` return |
+| `kernel/arch/x86_64/kmod.asm` | Guarded module-call save/resume stub |
 | `kernel/arch/x86_64/segments.asm` | GDT load, IDT stubs, conditional `swapgs`, test fault helpers |
 | `kernel/arch/x86_64/serial.c` | COM1 polling driver |
 | `kernel/arch/x86_64/cpu.c` | CPUID, MSR/CR controls, CPU report |
@@ -1866,6 +2087,7 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/smp.c` | MP startup, IPIs, cross-CPU calls, TLB shootdown |
 | `kernel/sched.c` | Per-CPU run queues, threads, context switch, preemption |
 | `kernel/module.c` | Limine module snapshot into a static 2 MiB arena |
+| `kernel/module_loader.c` | ET_REL parse/layout/relocations, export table, slots, W^X, lifecycle, fault recovery |
 | `kernel/elf.c` | ELF64 validation and segment description |
 | `kernel/user.c` | Processes, address spaces, ELF loading, fork/waitpid, descriptors, checked copies |
 | `kernel/syscall.c` | Syscall table, handlers, MSR setup, statistics |
@@ -1878,7 +2100,7 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/lib/string.c` | Freestanding memory/string routines |
 | `kernel/lib/printf.c` | Formatter |
 | `kernel/tests/ktest.c` | Test registration, reporting, exit |
-| `kernel/tests/selftests.c` | M0–M10 test order and panic injection hook |
+| `kernel/tests/selftests.c` | M0–M12 test order and panic injection hook |
 | `kernel/tests/m0_tests.c` | Thirteen M0 boot/library tests |
 | `kernel/tests/m1_tests.c` | Fifteen M1 CPU/exception/diagnostic tests |
 | `kernel/tests/m2_tests.c` | Nineteen PMM/paging/heap/slab tests |
@@ -1891,30 +2113,34 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/tests/m9_tests.c` | Six bridge/resource/INTx/IRQ-stress/DMA-stress tests |
 | `kernel/tests/m10_tests.c` | Eight DMAR/DMA/fault/IR/hotplug/AER tests |
 | `kernel/tests/m11_tests.c` | Fourteen packet-buffer/checksum/stack/loopback/IPv6/fuzz/DHCP/routing/live/DNS/host-forwarded/stress/syscall/ring-3 tests |
+| `kernel/tests/m12_tests.c` | Nine module parse/load/relocation/W^X/unload/symbol/fault/limit/init-failure tests |
 | `kernel/net/` | Packet buffers, checksums, Ethernet/ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, sockets, DHCP, DNS, and the device/route core |
 | `kernel/drivers/e1000.c` | Polled Intel 82540EM e1000 network driver |
-| `kernel/main.c` | Boot orchestration, IOMMU placement, and M11 ordering |
+| `kernel/main.c` | Boot orchestration, IOMMU placement, loadable-module initialization, and M12 ordering |
 | `kernel/linker.lds` | High-half layout, program headers, `.ksymtab` reservation |
 | `tools/gen-symbols.py` | Two-pass runtime symbol table generator |
 | `tools/make-initramfs.sh` | Reproducible newc cpio initramfs builder |
-| `tools/make-iso.sh` | Installs the kernel and five modules into the hybrid ISO |
+| `tools/make-iso.sh` | Installs the kernel and ten modules into the hybrid ISO |
 | `tools/m11-peer.py` | Host TCP/UDP echo and DNS peer for the M11 live tests |
-| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, input/hotplug/AER monitor injection, result-marker validation |
+| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12 module paths, input/hotplug/AER monitor injection, result-marker validation |
 | `include/` | Kernel headers and freestanding C headers |
 | `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland |
+| `uapi/kmod.h` | Shared loadable-module ABI and metadata |
+| `modules/` | Five separate ET_REL modules plus shared metadata/API headers |
 | `user/Makefile` | Separate freestanding userland build |
 | `user/entry.asm` | User `_start`, argc/argv handoff |
 | `user/start.c` | Calls `user_main` and exits through the ABI |
 | `user/init.c` | Ring-3 init checks, writable marker, syscall stress |
 | `user/m6test.c` | Ring-3 mmap/demand/file/COW/fork checks |
 | `user/m7test.c` | Ring-3 VFS/file/directory/mount/mmap checks |
+| `user/m11test.c` | Ring-3 socket/bind/connect/listen/accept/send/recv checks |
 | `user/initramfs/` | Staged `/etc/motd`, `/bin/hello`, and `/mnt` |
 | `user/include/userlib.h` | Inline user-side syscall wrappers |
 | `user/user.lds` | User image at `0x400000` with RX/RW segments |
 | `third_party/limine/limine.h` | Pinned 0BSD Limine protocol header |
 | `third_party/fonts/font8x8_basic.h` | Pinned public-domain 8×8 font |
 
-## Ownership boundary after M10
+## Ownership boundary after M12
 
 The kernel owns:
 
@@ -1936,12 +2162,16 @@ The kernel owns:
   statistics;
 - the static 2 MiB module arena and its kernel-owned copies of the Limine
   modules, including `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`,
-  and `/boot/initramfs.cpio`;
+  `/boot/initramfs.cpio`, `/boot/m11test.elf`, and the five `/boot/m12*.elf`
+  module images;
+- the loadable-module region at `0xffffffffa0000000`, its eight slots and
+  guard pages, the loader/export tables, per-module refcounts and statistics,
+  the guarded-call recovery state, and every mapped module page;
 - the 16-entry process table, per-process PML4s and user page-table
   hierarchies, VMA arrays, descriptor tables, COW/fork state, and
   `waitpid` lifecycle;
 - the ELF loader, eagerly loaded image pages, demand-paged stack, checked
-  user-copy helpers, syscall MSRs, and the 28-call table;
+  user-copy helpers, syscall MSRs, and the 37-call table;
 - the VFS pools, dentry cache, mount tree, path resolver, permission checks,
   and regular-file page caches;
 - the tmpfs root and mounts, initramfs parser, block-device registry, and the
@@ -1988,15 +2218,18 @@ VT-d IRTEs when IR is available, and, for explicitly routed legacy INTx lines,
 through I/O APIC redirection entries programmed by `irq_route_gsi()`; the M9
 e1000 test uses GSI 21. `exec`, signals, multi-threaded processes, KPTI, SMP
 user execution, ACPI PCI hotplug, dynamic resource rebalancing, per-bridge
-`_PRT`, GSI sharing, interrupt affinity, streaming DMA/scatter-gather, a full
-network stack, and container isolation are later work. The VFS, tmpfs,
+`_PRT`, GSI sharing, interrupt affinity, streaming DMA/scatter-gather,
+namespaces, EEVDF scheduling, tracing, and container isolation are later work.
+The VFS, tmpfs,
 initramfs, block layer, KFS, PCI core, bridge/resource allocator, ACPI `_PRT`
-router, PCIe hotplug/AER path, VT-d tables, driver core, and virtio/display
-drivers are owned by the kernel, but their limits are those listed above. The
+router, PCIe hotplug/AER path, VT-d tables, driver core, virtio/display
+drivers, module region, export table, and loader state are owned by the kernel,
+but their limits are those listed above. The
 heap, PMM, slab, and DMA allocators are not concurrency-safe, and no interrupt
-handler allocates; the VM and VFS layers have their own IRQ-safe locks. The
-scheduler has no load balancing, migration, priorities, or sleep queues, and a
-maximum of 32 pinned threads. The static CPU limit is eight (four tested).
-Stage 6 is complete as of M10; the three requested device features — PCIe
-native hotplug, VT-d DMA/interrupt remapping, and AER recovery — are
-implemented and tested.
+handler allocates; the VM, VFS, and module-loader paths have their own IRQ-safe
+locks. The scheduler has no load balancing, migration, priorities, or sleep
+queues, and a maximum of 32 pinned threads. The static CPU limit is eight (four
+tested). Stage 6 is complete as of M10; Stage 7 is complete as of M11; and M12
+completes the loadable-module milestone while Stage 8 remains in progress.
+Modules execute in ring 0 and the guarded fault path is recovery, not
+isolation.

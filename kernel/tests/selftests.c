@@ -13,6 +13,7 @@
 #include <kernel/m9_tests.h>
 #include <kernel/m10_tests.h>
 #include <kernel/m11_tests.h>
+#include <kernel/m12_tests.h>
 #include <kernel/tests.h>
 
 void kernel_selftests_run(void)
@@ -176,6 +177,17 @@ void kernel_selftests_run(void)
     ktest_run("net.stress", m11_test_stress);
     ktest_run("syscall.m11_table", m11_test_syscall_table);
     ktest_run("user.m11_program", m11_test_user_program);
+
+    pr_info("selftest: starting M12 loadable-module tests");
+    ktest_run("module.parse", m12_test_parse);
+    ktest_run("module.load", m12_test_load);
+    ktest_run("module.reloc", m12_test_reloc);
+    ktest_run("module.wx", m12_test_wx);
+    ktest_run("module.unload", m12_test_unload);
+    ktest_run("module.symbol", m12_test_symbol);
+    ktest_run("module.fault", m12_test_fault);
+    ktest_run("module.limit", m12_test_limit);
+    ktest_run("module.init_fail", m12_test_init_fail);
 
 #if CONFIG_PANIC_TEST
     if (ktest_failed_count() == 0) {

@@ -7,9 +7,10 @@
 **Stage 5: COMPLETE (M7) — VFS, tmpfs/initramfs, block devices, and persistent KFS with journaling and fsck**
 **Stage 6: COMPLETE (M10) — bridge-aware PCI enumeration, BAR/resource assignment, ACPI `_PRT` INTx routing, driver core, MSI/MSI-X, coherent DMA, virtio block/net/input, framebuffer display, PCIe native hotplug, Intel VT-d DMA/interrupt remapping, and PCIe AER recovery**
 **Stage 7: COMPLETE (M11) — Ethernet, ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, socket API, packet buffers and checksums, loopback, virtio-net and e1000, DHCP/DNS clients, routing, defensive parsing, and stress**
-**Next: Stages 8–11 are plans**
+**Stage 8: IN PROGRESS (M12) — loadable ET_REL modules with relocations, versioned exports, metadata, lifecycle, W^X, guard pages, and fault recovery; namespaces, EEVDF, and tracing remain planned**
+**Next: the rest of Stage 8, then Stages 9–11 are plans**
 
-Last verified: 2026-11-01 (Asia/Kolkata); the M11 evidence builds are stamped
+Last verified: 2026-11-01 (Asia/Kolkata); the M12 evidence builds are stamped
 2026-11-01 in UTC.
 
 This is a living status document. A feature is listed as **complete** only
@@ -19,15 +20,17 @@ implemented only in part, or tested only in a narrower configuration, are
 listed under [Partial / limited](#partial--limited). Stage 2 is complete as of
 M4, Stage 3 is complete as of M5, Stage 4 is complete as of M6, Stage 5 is
 complete as of M7, M8 is the first complete milestone of Stage 6, M9 is the
-second, M10 completes Stage 6, and M11 completes Stage 7; Stages 8–11 are
-plans, not implemented features.
+second, M10 completes Stage 6, and M11 completes Stage 7. M12 delivers the
+loadable-module portion of Stage 8; namespaces, EEVDF scheduling, and tracing
+are still planned, so Stage 8 is in progress rather than complete. Stages 9–11
+are plans, not implemented features.
 
 ## Current snapshot
 
 | Item | Value |
 | --- | --- |
 | Architecture | x86-64, 4-level paging; per-process PML4s with a shared kernel high half; 4 CPUs tested, 8-CPU static limit; xAPIC with one I/O APIC |
-| Bootloader | Limine 12.9.6, Limine boot protocol base revision 6, Limine MP request with x2APIC disabled, Limine module request for `init.elf`, `m6test.elf`, `m7test.elf`, `m11test.elf`, and `initramfs.cpio` |
+| Bootloader | Limine 12.9.6, Limine boot protocol base revision 6, Limine MP request with x2APIC disabled, Limine module request for `init.elf`, `m6test.elf`, `m7test.elf`, `m11test.elf`, `initramfs.cpio`, and the five M12 module ELFs |
 | Firmware | x86 BIOS and UEFI64 |
 | CPU mode | Long mode, ring 0 and ring 3; each process has its own PML4, and the scheduler switches CR3 per thread |
 | Userland | Separate `user/` build producing `init.elf`, `m6test.elf`, `m7test.elf`, and `m11test.elf` plus a reproducible newc `initramfs.cpio`; none is linked into the kernel; installed as `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`, and `/boot/initramfs.cpio` and snapshotted from the Limine module response |
@@ -58,29 +61,30 @@ plans, not implemented features.
 | Physical memory | 4 GiB allocator window, 4 KiB frames, 128 KiB used + 128 KiB allocated bitmaps |
 | Page tables | Per-process PML4 with user half zeroed and kernel half shared; HHDM `0..4 GiB` as 2 MiB RW/NX pages; W^X kernel image; fixed APIC/HPET and PCI BAR MMIO windows; U/S propagated through user page-table levels |
 | Heap and slab | 8 MiB first-fit heap at `0xffffc00000000000`; page-backed slab caches |
-| Module storage | Static 2 MiB kernel arena, up to 8 modules; five modules copied before bootloader reclamation; not heap-backed |
-| Self-test build | `m11-dev`, `2026-11-01T09:52:50Z` |
-| Self-test kernel | `build/selftest/kernel.elf`, 12,338,784 bytes |
-| Self-test ISO | `build/selftest/kernel.iso`, 16,816,128 bytes |
+| Module storage | Static 2 MiB kernel arena, up to 12 modules; ten modules copied before bootloader reclamation; not heap-backed |
+| Loadable modules | ET_REL loader with x86-64 relocations, `.kmod_info` metadata, five versioned kernel exports, load/unload/refcount lifecycle, eight 4 MiB slots at `0xffffffffa0000000`, per-section W^X, slot guard pages, and ring-0 fault recovery during guarded module calls |
+| Self-test build | `m12-dev`, `2026-11-01T16:44:23Z` |
+| Self-test kernel | `build/selftest/kernel.elf`, 12,464,824 bytes |
+| Self-test ISO | `build/selftest/kernel.iso`, 16,955,392 bytes |
 | User init ELF | `build/selftest/user/init.elf`, 20,016 bytes; `0x400000`, 2 PT_LOAD segments |
 | User m6test ELF | `build/selftest/user/m6test.elf`, 40,216 bytes; `0x400000`, 2 PT_LOAD segments |
 | User m7test ELF | `build/selftest/user/m7test.elf`, 40,080 bytes; `0x400000`, 2 PT_LOAD segments |
 | User m11test ELF | `build/selftest/user/m11test.elf`, 45,744 bytes; `0x400000`, 2 PT_LOAD segments |
 | Initramfs | `build/selftest/initramfs.cpio`, 1,024 bytes; reproducible newc archive |
-| Panic-test build | `m11-dev`, `2026-11-01T09:54:31Z` |
-| Panic-test kernel | `build/m11-panic/kernel.elf`, 12,338,928 bytes |
-| Panic-test ISO | `build/m11-panic/kernel.iso`, 16,816,128 bytes |
-| Release build | `m11-dev`, `2026-11-01T09:55:15Z` |
-| Release kernel | `build/m11-release/kernel.elf`, 11,709,536 bytes |
-| Release ISO | `build/m11-release/kernel.iso`, 16,187,392 bytes |
-| In-kernel tests | 136 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11) |
-| Runtime symbols | 1,645 in self-test/panic builds; 1,443 in release builds (3,295/2,891 total `nm` symbols) |
+| Panic-test build | `m12-dev`, `2026-11-01T16:46:41Z` |
+| Panic-test kernel | `build/m12-panic/kernel.elf`, 12,464,968 bytes |
+| Panic-test ISO | `build/m12-panic/kernel.iso`, 16,955,392 bytes |
+| Release build | `m12-dev`, `2026-11-01T16:47:21Z` |
+| Release kernel | `build/m12-release/kernel.elf`, 11,797,592 bytes |
+| Release ISO | `build/m12-release/kernel.iso`, 16,287,744 bytes |
+| In-kernel tests | 145 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12) |
+| Runtime symbols | 1,689 in self-test/panic builds; 1,477 in release builds (3,382/2,958 total `nm` symbols) |
 
 The self-test ELF and ISO hashes for the recorded matrix are:
 
 ```text
-ELF  826d4f7cba5d0412fe33b42a58788710405f1d15646a59e443cf3d97d72f7789
-ISO  e957834edb88fc98f3a867acfd25ebc831b12e10304b11c369d20aca735807d9
+ELF  4d1d2219e1f5e0b1d8dd65249bb4799b5b5ed7057a04de1e18811eb2631ab6a9
+ISO  5eeb4718d23d1ce52097b056f19e1f87c48259cfa2217a45580913ea3d953348
 ```
 
 The separate userland artifacts are
@@ -95,12 +99,23 @@ The separate userland artifacts are
 `d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6`
 (`build/selftest/initramfs.cpio`, 1,024 bytes). The recorded deliberate
 panic build is
-`569bb0144155785095b87798cd61a3f981616b28da94fd2a50140d39cb3d2206`
-(ELF) and `9e034edef0838877166d38f85a725e677b445fba9b339bbff0054a61d7feeb70`
+`310c3d25dbd55e6f501af731d6788bb698ba79662cbdab1720b73b2cd3c009cc`
+(ELF) and `b40507d7924c8e09d76f7f48cfeb6552460cff032f64b0eccd66e447c1a1192c`
 (ISO). The release build is
-`581cefb80725fbcc38f0303b1ca587a962e57aea5b03d4e58ec5ff4e2fe72448`
-(ELF) and `c174f8015abbd1275f9e011f140e4c1fd8ea9f1b33aafc905cf0193496476f94`
-(ISO). See [`docs/evidence/stage1/m11-environment.txt`](docs/evidence/stage1/m11-environment.txt)
+`432a7eec92726b15b5da2bec11050691a59801f2c4e3309e8a3292cf4e50b7bd`
+(ELF) and `00d1696c72b7a354a164ef44abe279350f100265149143a6ac346735e82960ca`
+(ISO). The five M12 module ELFs are
+`788ad8bdc1b4581eb5dbc0d4199687109f98ffa3951c9b8578f770a4237ca8a6`
+(`m12sample.elf`, 3,336 bytes),
+`07b1ffa74d798198e646b7dfabad2399c12a62c4ba8e476051e7b961ac21a9c5`
+(`m12fault.elf`, 1,400 bytes),
+`24e9f7bbf63ad435202dd21da38048f138c5300858ae472cf75006550374650e`
+(`m12undef.elf`, 1,528 bytes),
+`cfad9674962ce55634c8608cdb48f854e3b417648fd046eb50f46084f476ab35`
+(`m12badver.elf`, 1,376 bytes), and
+`61d32e1f524d5517722021c66f6a78cae69408eef0222eba29c56231c29c86c9`
+(`m12fail.elf`, 1,384 bytes). See
+[`docs/evidence/stage1/m12-environment.txt`](docs/evidence/stage1/m12-environment.txt)
 for sizes, section layout, log and peer hashes, the persistent virtio-blk image
 hash, toolchain details, and the full capture procedure.
 
@@ -117,18 +132,20 @@ requires exit 35 and the structured panic markers.
 
 | Firmware | Acceleration | Result | Evidence |
 | --- | --- | --- | --- |
-| BIOS | QEMU TCG | **PASS**, 136/136 | [`m11-bios-tcg.log`](docs/evidence/stage1/m11-bios-tcg.log) |
-| UEFI64 | QEMU TCG | **PASS**, 136/136 | [`m11-uefi-tcg.log`](docs/evidence/stage1/m11-uefi-tcg.log) |
-| BIOS | QEMU KVM | **PASS**, 136/136 | [`m11-bios-kvm.log`](docs/evidence/stage1/m11-bios-kvm.log) |
-| UEFI64 | QEMU KVM | **PASS**, 136/136 | [`m11-uefi-kvm.log`](docs/evidence/stage1/m11-uefi-kvm.log) |
-| BIOS | QEMU TCG | **PANIC PASS**, deliberate `#PF`, exit 35 | [`m11-panic-bios-tcg.log`](docs/evidence/stage1/m11-panic-bios-tcg.log) |
-| BIOS | QEMU TCG | **PERSIST**, release boot 1, virtio-blk `vda`, counter 1, fsck clean, timeout 124 expected | [`m11-release-boot1.log`](docs/evidence/stage1/m11-release-boot1.log) |
-| BIOS | QEMU TCG | **PERSIST**, release boot 2, same virtio-blk image, counter 2, fsck clean, timeout 124 expected | [`m11-release-boot2.log`](docs/evidence/stage1/m11-release-boot2.log) |
-| BIOS | QEMU TCG | **SCREENSHOT**, 1280×800 release framebuffer with network stack banner | [`m11-framebuffer.png`](docs/evidence/stage1/m11-framebuffer.png) |
+| BIOS | QEMU TCG | **PASS**, 145/145 | [`m12-bios-tcg.log`](docs/evidence/stage1/m12-bios-tcg.log) |
+| UEFI64 | QEMU TCG | **PASS**, 145/145 | [`m12-uefi-tcg.log`](docs/evidence/stage1/m12-uefi-tcg.log) |
+| BIOS | QEMU KVM | **PASS**, 145/145 | [`m12-bios-kvm.log`](docs/evidence/stage1/m12-bios-kvm.log) |
+| UEFI64 | QEMU KVM | **PASS**, 145/145 | [`m12-uefi-kvm.log`](docs/evidence/stage1/m12-uefi-kvm.log) |
+| BIOS | QEMU TCG | **PANIC PASS**, deliberate `#PF`, exit 35 | [`m12-panic-bios-tcg.log`](docs/evidence/stage1/m12-panic-bios-tcg.log) |
+| BIOS | QEMU TCG | **PERSIST**, release boot 1, virtio-blk `vda`, counter 1, fsck clean, timeout 124 expected | [`m12-release-boot1.log`](docs/evidence/stage1/m12-release-boot1.log) |
+| BIOS | QEMU TCG | **PERSIST**, release boot 2, same virtio-blk image, counter 2, fsck clean, timeout 124 expected | [`m12-release-boot2.log`](docs/evidence/stage1/m12-release-boot2.log) |
+| BIOS | QEMU TCG | **SCREENSHOT**, 1280×800 release framebuffer with loadable-module banner | [`m12-framebuffer.png`](docs/evidence/stage1/m12-framebuffer.png) |
 
-All four normal logs contain `M11 build m11-dev (2026-11-01T09:52:50Z)` and
-`[TEST] summary: 136 passed, 0 failed`. Every boot used QEMU `-smp 4`, and each
-log reports `smp: detected=4 online=4`, `module: copied=5`,
+All four normal logs contain `M12 build m12-dev (2026-11-01T16:44:23Z)` and
+`[TEST] summary: 145 passed, 0 failed`. Every boot used QEMU `-smp 4`, and each
+log reports `smp: detected=4 online=4`,
+`module: copied=10 capacity=12 arena=156144/2097152 bytes`,
+`kmod: loader ABI=1 export_version=1 exports=5 slots=8`,
 `syscall: ABI=1..37 count=37`, `block: devices=4`,
 `m7: block devices=4 ata1_sectors=32768`, the M8 virtio/display results, the
 M9 bridge/resource/INTx results, the M10 IOMMU/hotplug/AER results, and the
@@ -137,22 +154,29 @@ M11 results:
 `net: stack ready interfaces=4 routes=2 default=eth0`,
 `m11: stack devices=4 routes=2 virtio=eth0 e1000=eth1`,
 the loopback/IPv6/fuzz/DHCP/routing/live/DNS/host-forwarded/stress lines, and
-`m11: ring-3 socket program pid=6 sockets=12 sends=5 recvs=5`. Each log also
-reports `driver: registered=4 bound=4`, `display: devices=1`, the separate init
-output with `user: pid=1 ... exited status=0`, the M6 ring-3 output, and the M7
-ring-3 output with `m7: ring-3 program pid=5 opens=6 mounts=1 getdents=1`.
+`m11: ring-3 socket program pid=6 sockets=12 sends=5 recvs=5`. Each log loads
+`m12sample` eight times and reports `pages=6 relocations=23 exports=7`, loads
+the eight `m12copy0`–`m12copy7` slot-limit copies, and exercises the guarded
+`m12fault` recovery. Each log also reports `driver: registered=4 bound=4`,
+`display: devices=1`, the separate init output with
+`user: pid=1 ... exited status=0`, the M6 ring-3 output, and the M7 ring-3
+output with `m7: ring-3 program pid=5 opens=6 mounts=1 getdents=1`.
 The UEFI logs prefix the banner with ANSI positioning escapes from
 Limine/OVMF, but the build marker and summary are present.
 
-The deliberate panic build runs all 136 tests, then executes the real
-`panic_fault_leaf` read at `0xffffffffc0000000`; the log contains the structured
-panic report, a trace resolving `panic_fault_leaf`, `m1_panic_injection`,
-`kernel_selftests_run`, `kmain`, and `_start.hang`, and QEMU exits 35.
+The deliberate panic build runs all 145 tests, then executes the real
+`panic_fault_leaf` read at `0xffffffffc0000000`; the log contains nine M12
+module `PASS` lines, 145 total `PASS` lines, no `FAIL`, the structured panic
+report, a trace resolving `panic_fault_leaf`, `m1_panic_injection`,
+`kernel_selftests_run`, `kmain`, and `_start.hang`, and QEMU exits 35. The
+panic is injected before the summary line, so this log has no
+`[TEST] summary` record.
 
 The release build runs init as pid 1, mounts KFS on `/mnt`, formats the
-virtio-blk image on the first boot, increments `/mnt/persist`, and prints
+virtio-blk image on the first boot, increments `/mnt/persist`, loads
+`/boot/m12sample.elf` after networking, and prints
 `kfs: persistent counter=1`; a second boot of the same 16 MiB
-`build/m11-release/virtio-blk-bios-tcg.img` reads and increments the counter to
+`build/m12-release/virtio-blk-bios-tcg.img` reads and increments the counter to
 2. Both boots report `kfs: fsck errors=0 fixed=0` and are killed by the
 expected 120-second timeout (status 124). The release path prefers `vda` and
 falls back to `ata1` only when virtio-blk is absent. The image after the second
@@ -160,18 +184,36 @@ boot is 16,777,216 bytes with SHA-256
 `90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff`.
 The framebuffer screenshot was captured from the release build at 1280×800 with
 `-smp 4` through QEMU's HMP `screendump` command; its serial capture is
-[`m11-framebuffer-serial.log`](docs/evidence/stage1/m11-framebuffer-serial.log).
+[`m12-framebuffer-serial.log`](docs/evidence/stage1/m12-framebuffer-serial.log).
 The framebuffer gate itself is satisfied independently by the in-kernel
 `fb.pixels`, `fb.console`, and `display.vga` tests.
 
-The M10 evidence remains unchanged and still records 122/122 in all four
-configurations from build `m10-dev (2026-10-31T16:42:57Z)`, including its panic,
-release, and screenshot runs. The M9 matrix remains 114/114, M8 108/108, M7
-96/96, M6 82/82, M5 72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0
-13/13. None of the historical matrices is rewritten by M11; see
+The M11 evidence remains unchanged and still records 136/136 in all four
+configurations from build `m11-dev (2026-11-01T09:52:50Z)`, including its panic,
+release, and screenshot runs. The M10 matrix remains 122/122, M9 114/114, M8
+108/108, M7 96/96, M6 82/82, M5 72/72, M4 67/67, M3 57/57, M2 47/47, M1
+28/28, and M0 13/13. None of the historical matrices is rewritten by M12; see
 [`docs/evidence/stage1/README.md`](docs/evidence/stage1/README.md).
 
-### M11 gate
+### M12 gate
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| ET_REL parsing, header, metadata, and section validation | **PASS** | `module.parse`; the sample is ELF64 `ET_REL`/`EM_X86_64` with a 0x7c-byte `.kmod_info`; bad magic, truncation, ABI version 2, and export version 2 are rejected with `-EINVAL` and advance the failure counter |
+| Load, metadata reporting, exports, and unload | **PASS** | `module.load`; the sample loads with a stable name/version/page count, metadata address, and disjoint text/data ranges; exported calls return their expected values, an unexported symbol returns `-ENOENT`, and unload succeeds |
+| x86-64 relocations | **PASS** | `module.reloc`; 64-, 32-, 16-, and 8-bit absolute and PC-relative relocations resolve `kmod_add`, globals, a string pointer, and a heap round-trip; unsupported relocation types are rejected |
+| Undefined import, name validation, and duplicate names | **PASS** | `module.symbol`; a missing kernel import yields `-ENOENT`, a name containing a space yields `-EINVAL`, and a duplicate loaded name yields `-EEXIST` while the original remains loaded |
+| W^X and guard pages | **PASS** | `module.wx`; text is RX, data is RW/NX, `.kmod_info` is R/NX, and the slot guard page plus the page after the module span are unmapped |
+| Refcounted unload and teardown | **PASS** | `module.unload`; a live reference makes unload return `-EBUSY`, `kmod_put_ref` releases it, every module page is unmapped, a second unload returns `-ENOENT`, and a second put returns `-EINVAL` |
+| Guarded fault recovery | **PASS** | `module.fault`; the target `0xffffffffdead0000` is unmapped, `m12fault` returns `-EFAULT` with exactly one new fault, `last_fault_cr2` matches, a fault RIP is recorded, and no module remains loaded |
+| Slot limit | **PASS** | `module.limit`; eight renamed copies fill every slot, a ninth load returns `-ENOSPC`, all eight unload, and the active count returns to zero |
+| Non-faulting init failure | **PASS** | `module.init_fail`; `m12fail` returns `-EINVAL` from `kmod_init`, increments `init_failures` exactly once, and leaves no module loaded |
+| Full matrix | **PASS** | 145/145 on BIOS/UEFI64 with TCG/KVM from one frozen self-test build |
+| Deliberate panic after all tests | **PASS** | [`m12-panic-bios-tcg.log`](docs/evidence/stage1/m12-panic-bios-tcg.log); 145 PASS lines, no FAIL, real `#PF`, resolved trace, exit 35 |
+| Persistent release boot | **PASS** | [`m12-release-boot1.log`](docs/evidence/stage1/m12-release-boot1.log) and [`m12-release-boot2.log`](docs/evidence/stage1/m12-release-boot2.log); same virtio-blk image reports `persistent counter=1` then `=2`, fsck clean, sample module loaded |
+| Framebuffer output | **PASS** | [`m12-framebuffer.png`](docs/evidence/stage1/m12-framebuffer.png); 1280×800 release capture shows the module load/loader report and `loadable modules active` |
+
+### M11 gate (retained)
 
 | Gate item | Result | Evidence |
 | --- | --- | --- |
@@ -1764,6 +1806,94 @@ keeps `cmdline: m4`.
 | 135 | `syscall.m11_table` | `UAPI_SYSCALL_MAX == UAPI_SYS_RECV`; the frozen M7 boundary is `UAPI_SYS_UMOUNT`; 37 calls have the nine expected names; call 38 is invalid and returns `-ENOSYS` |
 | 136 | `user.m11_program` | The separate `m11test.elf` runs in ring 3 as pid 6, exercises all nine socket calls, exits 0, advances every syscall counter, and leaves no socket allocated |
 
+### M12: loadable kernel modules
+
+M12 delivers the module portion of Stage 8:
+
+- **Shared ABI and metadata:** `uapi/kmod.h` is the only contract shared by the
+  kernel and modules. A module carries a packed 124-byte `.kmod_info` record
+  with magic `0x444f4d4b` (`"KMOD"`), ABI version 1, export version 1, flags, a
+  32-byte name, a 16-byte version, and a 64-byte description. The ABI is
+  deliberately small and is not a Linux module ABI.
+- **Kernel exports:** the loader resolves undefined imports against a fixed
+  whitelist of five version-1 functions: `kmod_print`, `kmod_alloc`,
+  `kmod_free`, `kmod_ticks`, and `kmod_syscalls`. Module-defined functions are
+  the only module exports; they are looked up by name through `kmod_call`.
+- **ELF parsing and validation:** `kernel/module_loader.c` accepts little-endian
+  ELF64 `ET_REL` objects for `EM_X86_64` with at most 64 sections, 512 symbols,
+  and 16,384 relocations. It validates every header, table, string, section,
+  symbol, and file range; requires one valid `.kmod_info`; requires a global
+  `kmod_init` in an executable section; accepts an optional `kmod_exit`; rejects
+  common symbols and W+X sections; and caps module exports at 16. Relocations
+  against non-allocated debug/note sections and allocated `SHT_NOTE` sections
+  are ignored, so modules build with `-g0` and minimal toolchain notes.
+- **Layout and relocation:** allocated `SHT_PROGBITS` and `SHT_NOBITS` sections
+  are packed page-aligned into a slot, copied or zero-filled, and then
+  relocated in place. The loader implements `R_X86_64_64`, `PC32`, `PLT32`,
+  `32`, `32S`, `16`, `PC16`, `8`, `PC8`, and `PC64`, including addends and
+  overflow checks; any other relocation type is rejected with `-EINVAL`.
+- **Slots and W^X:** modules live in eight 4 MiB slots starting at
+  `0xffffffffa0000000`. Each slot begins with an unmapped guard page; the
+  module's first mapped page is slot base + 4 KiB, and a module may span at
+  most 1,022 mapped pages (3,997,952 bytes). Executable sections are RX,
+  writable sections are RW/NX, read-only sections including `.kmod_info` are
+  R/NX, and the loader never maps a section writable and executable. Mapping is
+  page-granular, so sections sharing a page receive the strictest permission
+  chosen for that page.
+- **Lifecycle and references:** `kmod_load()` / `kmod_load_boot()` parse, map,
+  relocate, resolve, protect, and call `kmod_init` under a guarded frame.
+  `kmod_get_ref`/`kmod_put_ref` count references; unload with a live reference
+  returns `-EBUSY`, a clean unload calls `kmod_exit`, unmaps every module page,
+  and returns the slot to the pool. `kmod_call` invokes a module function with
+  zero, one, or two arguments under the same guard. `kmod_get_stats`,
+  `kmod_get_info`, and `kmod_loader_report` expose counts, per-module ranges,
+  and fault information.
+- **Fault recovery:** `kernel/arch/x86_64/kmod.asm` saves the caller stack,
+  callee-saved registers, and RFLAGS in a `struct kmod_recovery`, and records
+  the return address separately because the module call reuses that stack slot.
+  The CPU-exception path calls `kmod_recovery_handle` before its probe or panic
+  paths. A non-fatal ring-0 exception on the arming CPU while a guarded call is
+  active rewrites the frame to resume through `kmod_recovery_resume` with the
+  saved state. A fault during `kmod_init` or `kmod_call` records the RIP and
+  CR2, returns `-EFAULT`, and force-unloads the module; a fault during
+  `kmod_exit` is counted and the module is still unmapped. NMI, double fault,
+  machine check, and external interrupts are never converted into module
+  failures.
+- **Integration:** the Makefile compiles every `modules/*.c` with the kernel
+  flags plus `-g0` and links it with `ld -r` into a standalone ET_REL ELF;
+  `tools/make-iso.sh` installs every module under `/boot/`, and `limine.conf`
+  lists the five test modules after the five earlier userland/archive modules.
+  Boot module capacity is 12 (the static 2 MiB arena still holds the copies),
+  while the loadable-module region is separate. The release path loads
+  `/boot/m12sample.elf` after networking and prints the loader report.
+- **Test modules:** `m12sample.elf` exercises relocations, exports, lifecycle,
+  W^X, and slot exhaustion; `m12fault.elf` writes `0xffffffffdead0000` during
+  `kmod_init`; `m12undef.elf` imports a nonexistent kernel symbol;
+  `m12badver.elf` advertises export version 2; and `m12fail.elf` returns `-5`
+  from `kmod_init`.
+- **Tests:** nine M12 tests (numbers 137–145) cover parsing, load and exports,
+  relocations, W^X and guards, refcounted unload, symbol/name rejection, guarded
+  faults, the eight-slot limit, and a non-faulting init failure.
+
+The loader and exception hook are the only new kernel-wide integration points.
+No module object or module symbol is linked into `kernel.elf`; the modules
+remain separate Limine modules. `limine.conf` keeps the frozen M2 command line
+`cmdline: m4`.
+
+### M12 test inventory
+
+| # | Test | What it establishes |
+| ---: | --- | --- |
+| 137 | `module.parse` | The sample parses as ELF64 `ET_REL`/`EM_X86_64` with a 0x7c-byte `.kmod_info` named `m12sample`; bad magic, truncation, ABI version 2, and export version 2 all return `-EINVAL` and advance the failure counter |
+| 138 | `module.load` | The sample loads, `kmod_get_info(0)` reports name `m12sample`, version `1.0`, nonzero pages, disjoint text/data, and a metadata address; four exported calls return expected values, an unexported symbol returns `-ENOENT`, and unload leaves no module |
+| 139 | `module.reloc` | `kmod_add(1, 2)` returns `0x112233445566778b`, proving 64-bit absolute and PC-relative/addend relocation; `kmod_globals()` matches the 64/32/16/8-bit globals; the string pointer resolves; a 128-byte heap round-trip returns `0x128`; unload is clean |
+| 140 | `module.wx` | The text page is present, executable, and not writable; the data page is present, writable, and not executable; `.kmod_info` is read-only/NX; the slot guard page and the first page after the module span are unmapped |
+| 141 | `module.unload` | A reference makes unload return `-EBUSY`; `kmod_put_ref` then allows unload; every base/text/last page is unmapped; a second unload returns `-ENOENT`; a second put returns `-EINVAL` |
+| 142 | `module.symbol` | `m12undef.elf` is rejected with `-ENOENT` for its missing kernel import; a module name containing a space is rejected with `-EINVAL`; a duplicate loaded name returns `-EEXIST` while the original remains loaded |
+| 143 | `module.fault` | `0xffffffffdead0000` is confirmed unmapped; `m12fault.elf` returns `-EFAULT` with exactly one new fault, `last_fault_cr2` equal to the target, a nonzero fault RIP, and no module left loaded |
+| 144 | `module.limit` | Eight renamed sample copies fill all eight slots; a ninth load returns `-ENOSPC`; all eight unload and the active count returns to zero |
+| 145 | `module.init_fail` | `m12fail.elf` returns `-EINVAL` from its clean `kmod_init` failure, increments `init_failures` exactly once, and leaves no module loaded |
+
 ## Partial / limited
 
 These items are real code but are deliberately not claimed as complete
@@ -1943,6 +2073,25 @@ features:
   original stack and unwind chain. User threads are normal scheduler threads
   until they enter CPL3; syscall and fault handling then run on their kernel
   stack.
+- **Loadable modules:** the loader accepts fully linked ET_REL objects only; it
+  does not compile, link, compress, or split modules and does not read debug
+  information. Relocation support is limited to the ten x86-64 types listed
+  above; a module needing another type is rejected. The export table is a fixed
+  whitelist of five kernel functions and is not extended by loaded modules, so
+  there is no dependency graph, symbol namespace, or automatic dependency
+  loading. The module region is eight 4 MiB slots with one guard page at each
+  slot base and at most 1,022 mapped pages; loaded modules cannot be resized or
+  relocated, and the kernel has no general `vmalloc`-style module allocator.
+  Section permissions are page-granular, so sections sharing a page receive a
+  single strictest mapping. Fault recovery catches only non-fatal ring-0
+  exceptions on the CPU that armed the guarded call and only during
+  `kmod_init`, `kmod_exit`, or `kmod_call`; it is not full isolation. Modules
+  run in ring 0 with full kernel privileges and can corrupt kernel state,
+  disable interrupts, or hang a CPU. References are counted, but no file
+  descriptor, device registration, callback, or other subsystem holds one
+  automatically because no such module-facing API exists. There is no
+  unload-while-busy queue, no module signing, and no load address
+  randomization.
 - **Boot snapshot:** fixed capacities of 512 memory-map entries and 256-byte
   strings; only the first framebuffer descriptor is copied; EDID and video
   modes are dropped. The RSDP response is copied and M3 parses ACPI tables
@@ -1966,9 +2115,10 @@ features:
   under QEMU BIOS/TCG; the pixel-readback tests run in all four matrix
   configurations. Serialized console output prevents character interleaving,
   but AP startup and report ordering can still vary between boots.
-- **Symbols:** static linked symbols only, fixed 128 KiB table, no modules, no
-  dynamic symbol resolution, and 2,897 versus 2,527 symbols depending on
-  whether test objects are linked.
+- **Symbols:** static linked kernel symbols only, fixed 128 KiB table, no
+  loaded-module symbol insertion, no dynamic symbol resolution, and 3,382
+  versus 2,958 total `nm` symbols depending on whether test objects are linked
+  (1,689 versus 1,477 runtime symbols).
 - **Formatter and strings:** the M0 limitations still apply: no floating
   point, `%n`, `*` width/precision, wide characters, or locale; several
   formatter conversion/narrowing paths are implemented but not directly
@@ -2054,8 +2204,9 @@ routing, and allocator stress; M10 delivers PCIe native hotplug, VT-d
 DMA/interrupt remapping, and AER recovery. Stage 7 is complete as of M11:
 Ethernet, ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, sockets, packet buffers,
 checksums, loopback, virtio-net and e1000, DHCP/DNS clients, routing,
-defensive parsing, and stress. Stages 8–11 are plans, not implemented
-features.
+defensive parsing, and stress. Stage 8 is in progress: M12 delivers loadable
+modules, while namespaces, EEVDF scheduling, and tracing remain planned.
+Stages 9–11 are plans, not implemented features.
 
 | Stage | Scope | Status |
 | --- | --- | --- |
@@ -2077,7 +2228,8 @@ features.
 | 6 | Stage 6 overall (M8 + M9 + M10) | **COMPLETE** |
 | 7 M11 | Ethernet, ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, sockets, DHCP/DNS, routing, e1000 | **COMPLETE** |
 | 7 | Stage 7 overall (M11) | **COMPLETE** |
-| 8 | Modules, namespaces, EEVDF, tracing | **PLANNED** |
+| 8 M12 | ET_REL loadable modules, relocations, versioned exports, metadata, lifecycle, W^X, guard pages, fault recovery | **COMPLETE** |
+| 8 | Modules, namespaces, EEVDF, tracing | **IN PROGRESS** |
 | 9 | Containers | **PLANNED** |
 | 10 | Virtualization | **PLANNED** |
 | 11 | Live patching and hardening | **PLANNED** |
@@ -2374,16 +2526,45 @@ checksum offload; and firewall/NAT/bridging.
 
 ### Stage 8: modules, namespaces, EEVDF, tracing
 
-Planned deliverables:
+Stage 8 is **IN PROGRESS**. M12 delivers the loadable-module milestone:
 
-- Loadable modules with relocations, symbol exports, version checks,
-  load/unload lifecycle, and fault isolation.
+Delivered in M12:
+
+- An ET_REL loader for x86-64 modules with ELF/header/section/symbol/relocation
+  validation and `.kmod_info` metadata (`magic 0x444f4d4b`, ABI 1, export
+  version 1).
+- Ten relocation types, an explicit five-function versioned kernel export
+  table, and up to 16 module-defined exported functions resolved by name.
+- Eight 4 MiB slots at `0xffffffffa0000000` with an unmapped guard page at each
+  slot base, a 1,022-page module cap, RX/RW-NX/R-NX per-section permissions,
+  and R/NX metadata.
+- `kmod_init`/`kmod_exit` lifecycle, reference counting with `-EBUSY`, clean
+  unload/unmap, statistics, and per-module reports.
+- Guarded module init, exit, and call frames with ring-0 exception recovery, so
+  a module fault becomes `-EFAULT` and a forced unload instead of a panic.
+- Five separate ET_REL test modules and nine new in-kernel tests.
+
+Still planned for Stage 8:
+
 - PID, mount, network, user, UTS, and IPC namespaces.
 - An EEVDF scheduler with latency/fairness accounting, plus tracing
   (tracepoints, ring buffers, counters, and a user-readable trace interface).
 
-Exit evidence: module load/unload and symbol resolution, namespace isolation,
-scheduler fairness/latency measurements, and tracing overhead/records.
+M12 gate evidence: `module.parse`, `module.load`, `module.reloc`, `module.wx`,
+`module.unload`, `module.symbol`, `module.fault`, `module.limit`, and
+`module.init_fail` pass with the retained M0–M11 suite in all four normal
+configurations (`m12-bios-tcg.log`, `m12-uefi-tcg.log`, `m12-bios-kvm.log`,
+`m12-uefi-kvm.log`), 145/145. The deliberate panic run is
+`m12-panic-bios-tcg.log`; the release virtio-blk image boots twice, reporting
+`kfs: persistent counter=1` then `=2` with a clean fsck both times and loading
+`m12sample`, in `m12-release-boot1.log` and `m12-release-boot2.log`; and
+`m12-framebuffer.png` records the module banner on the framebuffer. The exact
+artifacts, hashes, module layouts, image hash, and procedures are in
+[`docs/evidence/stage1/m12-environment.txt`](docs/evidence/stage1/m12-environment.txt).
+
+Stage 8 exit evidence still requires namespace isolation, scheduler
+fairness/latency measurements, and tracing overhead/records; none of those is
+claimed by M12.
 
 ### Stage 9: containers
 
@@ -2438,10 +2619,10 @@ hardening does not break the normal boot/test matrix.
    evidence.
 5. A new milestone must update this file, the test inventory, the evidence
    README, and the artifact/environment record in the same change.
-6. M0, M1, and M2 evidence is retained byte-for-byte. M3–M11 evidence use the
-   `m3-`, `m4-`, `m5-`, `m6-`, `m7-`, `m8-`, `m9-`, `m10-`, and `m11-`
-   prefixes, and future milestones must use their own prefix, so historical
-   matrices remain distinguishable. No earlier prefixed file may be
+6. M0, M1, and M2 evidence is retained byte-for-byte. M3–M12 evidence use the
+   `m3-`, `m4-`, `m5-`, `m6-`, `m7-`, `m8-`, `m9-`, `m10-`, `m11-`, and
+   `m12-` prefixes, and future milestones must use their own prefix, so
+   historical matrices remain distinguishable. No earlier prefixed file may be
    overwritten.
 7. A milestone may complete only part of a stage. M3 completed Stage 2's
    interrupt and timekeeping portion; M4 completed its SMP and scheduler
@@ -2453,7 +2634,9 @@ hardening does not break the normal boot/test matrix.
    stress), and M10 the third (PCIe native hotplug, VT-d DMA/interrupt
    remapping, and AER recovery). With all three requested Stage 6 features
    implemented and tested, Stage 6 is **COMPLETE**. M11 completes Stage 7
-   networking, so Stage 7 is **COMPLETE**.
+   networking, so Stage 7 is **COMPLETE**. M12 completes the Stage 8 module
+   milestone; namespaces, EEVDF scheduling, and tracing remain unimplemented,
+   so Stage 8 stays **IN PROGRESS**.
 
 ## Reproduce
 
@@ -2468,7 +2651,11 @@ That command also builds the separate userland at
 `build/selftest/user/m7test.elf`, and `build/selftest/user/m11test.elf`, plus
 `build/selftest/initramfs.cpio`, and installs them in the ISO as
 `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`,
-and `/boot/initramfs.cpio`; no user object is linked into the kernel.
+and `/boot/initramfs.cpio`; no user object is linked into the kernel. It also
+builds the five ET_REL modules under `build/selftest/modules/` from
+`modules/*.c` and installs them as `/boot/m12sample.elf`, `/boot/m12fault.elf`,
+`/boot/m12undef.elf`, `/boot/m12badver.elf`, and `/boot/m12fail.elf`; no module
+object is linked into the kernel.
 
 Run the four configurations directly so they share one link. The harness
 defaults to QEMU `-smp 4`; `SMP_CPUS` overrides it. Each run creates a fresh
@@ -2483,8 +2670,10 @@ a hotplug `e1000` at `02:00.0`, an `e1000e` at `00:08.0`, and
 39004 and UDP 39005 and starts `tools/m11-peer.py` on host TCP 39001, UDP
 39002, and DNS 39003 for normal and panic runs. It also creates a 16 MiB ATA
 primary-slave KFS image if one does not exist and reuses that image on later
-runs. The monitor watcher injects `sendkey a`, removes and re-adds the hotplug
-device, and injects the AER errors at the kernel's request points:
+runs. M12 adds the five module ELFs to the ISO; the module tests use the Limine
+modules already installed and need no new harness injection. The monitor
+watcher injects `sendkey a`, removes and re-adds the hotplug device, and injects
+the AER errors at the kernel's request points:
 
 ```bash
 BUILD_DIR=build/selftest TIMEOUT=240 tools/test-qemu.sh bios tcg
@@ -2500,34 +2689,36 @@ build plus direct harness commands when the evidence must share a build ID.
 Deliberate panic:
 
 ```bash
-make -j4 BUILD_DIR=build/m11-panic PANIC_TEST=1 all iso
-BUILD_DIR=build/m11-panic TIMEOUT=240 tools/test-qemu.sh bios tcg panic
+make -j4 BUILD_DIR=build/m12-panic PANIC_TEST=1 all iso
+BUILD_DIR=build/m12-panic TIMEOUT=240 tools/test-qemu.sh bios tcg panic
 ```
 
 Release persistence (same virtio-blk image across two boots):
 
 ```bash
-make -j4 BUILD_DIR=build/m11-release SELFTEST=0 all iso
-rm -f build/m11-release/virtio-blk-bios-tcg.img \
-      build/m11-release/kfs-bios-tcg.img
-BUILD_DIR=build/m11-release TIMEOUT=120 \
+make -j4 BUILD_DIR=build/m12-release SELFTEST=0 all iso
+rm -f build/m12-release/virtio-blk-bios-tcg.img \
+      build/m12-release/kfs-bios-tcg.img
+BUILD_DIR=build/m12-release TIMEOUT=120 \
     tools/test-qemu.sh bios tcg release
-BUILD_DIR=build/m11-release TIMEOUT=120 \
+BUILD_DIR=build/m12-release TIMEOUT=120 \
     tools/test-qemu.sh bios tcg release
 ```
 
 The release run is intentionally killed after 120 seconds; status 124 is the
-expected result after the M11 idle banner. Boot 1 must print
+expected result after the M12 idle banner. Boot 1 must print
 `kfs: persistent storage device=vda` and `kfs: persistent counter=1`; boot 2
 must print `kfs: persistent counter=2` from the same
-`build/m11-release/virtio-blk-bios-tcg.img`. Both boots should report
-`kfs: fsck errors=0 fixed=0`, the five-module snapshot, the PCI
-bridge/resource report, the IOMMU/hotplug/AER lines, the e1000 and net stack
-lines, the VFS report, and `user: pid=1 ... exited status=0`. The release path
-falls back to `ata1` only when virtio-blk is absent. The M11 framebuffer
-screenshot procedure, including the HMP `screendump` call, is documented in
-[`docs/evidence/stage1/m11-environment.txt`](docs/evidence/stage1/m11-environment.txt).
-The M10, M7, M6, M5, M4, M3, M2, and M1 capture procedures remain in
+`build/m12-release/virtio-blk-bios-tcg.img`. Both boots should report
+`kfs: fsck errors=0 fixed=0`, the ten-module snapshot, the loader report, the
+`kmod: loaded "m12sample"` line, the PCI bridge/resource report, the
+IOMMU/hotplug/AER lines, the e1000 and net stack lines, the VFS report, and
+`user: pid=1 ... exited status=0`. The release path falls back to `ata1` only
+when virtio-blk is absent. The M12 framebuffer screenshot procedure, including
+the HMP `screendump` call, is documented in
+[`docs/evidence/stage1/m12-environment.txt`](docs/evidence/stage1/m12-environment.txt).
+The M11, M10, M7, M6, M5, M4, M3, M2, and M1 capture procedures remain in
+[`docs/evidence/stage1/m11-environment.txt`](docs/evidence/stage1/m11-environment.txt),
 [`docs/evidence/stage1/m10-environment.txt`](docs/evidence/stage1/m10-environment.txt),
 [`docs/evidence/stage1/m7-environment.txt`](docs/evidence/stage1/m7-environment.txt),
 [`docs/evidence/stage1/m6-environment.txt`](docs/evidence/stage1/m6-environment.txt),

@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define KERNEL_MODULE_MAX 8u
+#define KERNEL_MODULE_MAX 12u
 #define KERNEL_MODULE_PATH_MAX 128u
 #define KERNEL_MODULE_MAX_SIZE (16u * 1024u * 1024u)
 #define KERNEL_MODULE_ARENA_SIZE (2u * 1024u * 1024u)

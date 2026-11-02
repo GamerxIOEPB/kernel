@@ -11,6 +11,7 @@
 #include <kernel/exceptions.h>
 #include <kernel/io.h>
 #include <kernel/irq.h>
+#include <kernel/module_loader.h>
 #include <kernel/panic.h>
 #include <kernel/percpu.h>
 #include <kernel/printf.h>
@@ -316,6 +317,16 @@ void exception_dispatch(struct exception_frame *frame)
             }
         }
         user_terminate_from_exception(&normalized);
+    }
+
+    /*
+     * A ring-0 fault raised while the module loader has armed a guarded call
+     * belongs to that module. The loader rewrites the frame to resume at a
+     * controlled return point, records the fault, and unloads the module
+     * instead of panicking the kernel.
+     */
+    if (kmod_recovery_handle(frame)) {
+        return;
     }
 
     cpu->exception_depth++;
