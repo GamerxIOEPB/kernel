@@ -31,10 +31,11 @@ static bool net_ipv6_multicast(const uint8_t address[16])
     return (address[0] == 0xFFu);
 }
 
-static struct net_device *net_local_device6(const uint8_t address[16])
+static struct net_device *net_local_device6(struct net_namespace *ns,
+                                            const uint8_t address[16])
 {
     for (uint32_t i = 0; i < NET_MAX_DEVICES; i++) {
-        struct net_device *device = net_device_at(i);
+        struct net_device *device = net_device_at_in_ns(ns, i);
 
         if (device != NULL && device->configured6 &&
             net_ipv6_equal(device->ipv6_address, address)) {
@@ -177,9 +178,9 @@ bool net_ipv6_send(struct net_device *device, const uint8_t source[16],
         return false;
     }
     memcpy(source_address, source, 16u);
-    local = net_local_device6(destination);
+    local = net_local_device6(device->ns, destination);
     if (net_ipv6_loopback(destination) || local != NULL) {
-        route_device = net_find_device("lo");
+        route_device = net_find_device_in_ns(device->ns, "lo");
         if (route_device == NULL) {
             return false;
         }
@@ -192,11 +193,12 @@ bool net_ipv6_send(struct net_device *device, const uint8_t source[16],
         destination_mac[4] = destination[14];
         destination_mac[5] = destination[15];
         if (route_device == NULL) {
-            route_device = net_default_device();
+            route_device = net_default_device_in_ns(device->ns);
         }
     } else {
         if (route_device == NULL ||
-            !net_route_lookup6(destination, &route_device, next_hop)) {
+            !net_route_lookup6_in_ns(device->ns, destination, &route_device,
+                                        next_hop)) {
             return false;
         }
         /*
@@ -213,7 +215,7 @@ bool net_ipv6_send(struct net_device *device, const uint8_t source[16],
         return false;
     }
     if (net_ipv6_unspecified(source_address)) {
-        if (route_device == net_find_device("lo")) {
+        if (route_device == net_find_device_in_ns(device->ns, "lo")) {
             static const uint8_t loopback[16] = {0, 0, 0, 0, 0, 0, 0, 0,
                                                  0, 0, 0, 0, 0, 0, 0, 1};
 

@@ -49,15 +49,16 @@ static bool net_tcp_match6(const struct net_socket *socket,
            memcmp(socket->remote_ipv6, source, 16u) == 0;
 }
 
-static struct net_socket *net_tcp_find4(uint32_t source, uint32_t destination,
+static struct net_socket *net_tcp_find4(struct net_namespace *ns,
+                                        uint32_t source, uint32_t destination,
                                         uint16_t source_port,
                                         uint16_t destination_port)
 {
     for (uint32_t i = 0; i < NET_MAX_SOCKETS; i++) {
         struct net_socket *socket = net_socket_at(i);
 
-        if (socket != NULL && socket->type == NET_SOCK_STREAM &&
-            !socket->listening &&
+        if (socket != NULL && socket->ns == ns &&
+            socket->type == NET_SOCK_STREAM && !socket->listening &&
             net_tcp_match4(socket, source, destination, source_port,
                            destination_port)) {
             return socket;
@@ -66,8 +67,8 @@ static struct net_socket *net_tcp_find4(uint32_t source, uint32_t destination,
     for (uint32_t i = 0; i < NET_MAX_SOCKETS; i++) {
         struct net_socket *socket = net_socket_at(i);
 
-        if (socket != NULL && socket->type == NET_SOCK_STREAM &&
-            socket->listening &&
+        if (socket != NULL && socket->ns == ns &&
+            socket->type == NET_SOCK_STREAM && socket->listening &&
             net_tcp_match4(socket, source, destination, source_port,
                            destination_port)) {
             return socket;
@@ -76,7 +77,8 @@ static struct net_socket *net_tcp_find4(uint32_t source, uint32_t destination,
     return NULL;
 }
 
-static struct net_socket *net_tcp_find6(const uint8_t source[16],
+static struct net_socket *net_tcp_find6(struct net_namespace *ns,
+                                        const uint8_t source[16],
                                         const uint8_t destination[16],
                                         uint16_t source_port,
                                         uint16_t destination_port)
@@ -84,8 +86,8 @@ static struct net_socket *net_tcp_find6(const uint8_t source[16],
     for (uint32_t i = 0; i < NET_MAX_SOCKETS; i++) {
         struct net_socket *socket = net_socket_at(i);
 
-        if (socket != NULL && socket->type == NET_SOCK_STREAM &&
-            !socket->listening &&
+        if (socket != NULL && socket->ns == ns &&
+            socket->type == NET_SOCK_STREAM && !socket->listening &&
             net_tcp_match6(socket, source, destination, source_port,
                            destination_port)) {
             return socket;
@@ -94,8 +96,8 @@ static struct net_socket *net_tcp_find6(const uint8_t source[16],
     for (uint32_t i = 0; i < NET_MAX_SOCKETS; i++) {
         struct net_socket *socket = net_socket_at(i);
 
-        if (socket != NULL && socket->type == NET_SOCK_STREAM &&
-            socket->listening &&
+        if (socket != NULL && socket->ns == ns &&
+            socket->type == NET_SOCK_STREAM && socket->listening &&
             net_tcp_match6(socket, source, destination, source_port,
                            destination_port)) {
             return socket;
@@ -113,15 +115,16 @@ static bool net_tcp_source4(struct net_socket *socket, uint32_t destination,
     if (socket->local_ipv4 != 0) {
         *source = socket->local_ipv4;
         *device = socket->device != NULL ? socket->device
-                                         : net_default_device();
+                                         : net_default_device_in_ns(socket->ns);
         return *device != NULL;
     }
     if ((destination & NET_IPV4_LOOPBACK_MASK) == NET_IPV4_LOOPBACK_NET) {
-        *device = net_find_device("lo");
+        *device = net_find_device_in_ns(socket->ns, "lo");
         *source = NET_IPV4_LOOPBACK;
         return *device != NULL;
     }
-    if (!net_route_lookup4(destination, &route, &next_hop) || route == NULL ||
+    if (!net_route_lookup4_in_ns(socket->ns, destination, &route, &next_hop) ||
+        route == NULL ||
         !route->configured4 || route->ipv4_address == 0) {
         return false;
     }
@@ -143,15 +146,16 @@ static bool net_tcp_source6(struct net_socket *socket,
     if (memcmp(socket->local_ipv6, zero, 16u) != 0) {
         memcpy(source, socket->local_ipv6, 16u);
         *device = socket->device != NULL ? socket->device
-                                         : net_default_device();
+                                         : net_default_device_in_ns(socket->ns);
         return *device != NULL;
     }
     if (memcmp(destination, loopback, 16u) == 0) {
-        *device = net_find_device("lo");
+        *device = net_find_device_in_ns(socket->ns, "lo");
         memcpy(source, loopback, 16u);
         return *device != NULL;
     }
-    if (!net_route_lookup6(destination, &route, next_hop) || route == NULL ||
+    if (!net_route_lookup6_in_ns(socket->ns, destination, &route, next_hop) ||
+        route == NULL ||
         !route->configured6) {
         return false;
     }
@@ -496,7 +500,7 @@ void net_tcp_input4(struct net_device *device, uint32_t source,
     flags = header->flags;
     stats->tcp_rx++;
 
-    socket = net_tcp_find4(source, destination, source_port,
+    socket = net_tcp_find4(device->ns, source, destination, source_port,
                            destination_port);
     if (socket == NULL) {
         if ((flags & NET_TCP_RST) == 0) {
@@ -576,7 +580,7 @@ void net_tcp_input6(struct net_device *device, const uint8_t source[16],
     flags = header->flags;
     stats->tcp_rx++;
 
-    socket = net_tcp_find6(source, destination, source_port,
+    socket = net_tcp_find6(device->ns, source, destination, source_port,
                            destination_port);
     if (socket == NULL) {
         stats->tcp_bad++;

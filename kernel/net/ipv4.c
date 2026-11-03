@@ -6,10 +6,11 @@
 #include <kernel/net_internal.h>
 #include <kernel/string.h>
 
-static struct net_device *net_local_device4(uint32_t address)
+static struct net_device *net_local_device4(struct net_namespace *ns,
+                                            uint32_t address)
 {
     for (uint32_t i = 0; i < NET_MAX_DEVICES; i++) {
-        struct net_device *device = net_device_at(i);
+        struct net_device *device = net_device_at_in_ns(ns, i);
 
         if (device != NULL && device->configured4 &&
             device->ipv4_address == address) {
@@ -148,12 +149,13 @@ bool net_ipv4_send(struct net_device *device, uint32_t source,
         return false;
     }
     ip_length = (uint16_t)(NET_IPV4_MIN_HEADER + length);
-    local = net_local_device4(destination);
+    local = net_local_device4(device->ns, destination);
     if (destination == NET_IPV4_BROADCAST) {
-        route_device = device != NULL ? device : net_default_device();
+        route_device = device != NULL ? device
+                                      : net_default_device_in_ns(device->ns);
         memset(destination_mac, 0xFF, sizeof(destination_mac));
     } else if (local != NULL) {
-        route_device = net_find_device("lo");
+        route_device = net_find_device_in_ns(device->ns, "lo");
         next_hop = destination;
         if (route_device == NULL) {
             return false;
@@ -161,7 +163,8 @@ bool net_ipv4_send(struct net_device *device, uint32_t source,
         memcpy(destination_mac, route_device->mac, 6u);
     } else {
         if (route_device == NULL ||
-            !net_route_lookup4(destination, &route_device, &next_hop)) {
+            !net_route_lookup4_in_ns(device->ns, destination, &route_device,
+                                       &next_hop)) {
             return false;
         }
         if (route_device == NULL ||
@@ -173,7 +176,7 @@ bool net_ipv4_send(struct net_device *device, uint32_t source,
         return false;
     }
     if (source == 0 && destination != NET_IPV4_BROADCAST) {
-        if (route_device == net_find_device("lo")) {
+        if (route_device == net_find_device_in_ns(device->ns, "lo")) {
             source = destination;
         } else if (route_device->configured4) {
             source = route_device->ipv4_address;

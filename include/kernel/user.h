@@ -7,6 +7,7 @@
 
 #include <kernel/compiler.h>
 #include <kernel/elf.h>
+#include <kernel/ns.h>
 #include <kernel/syscall.h>
 #include <kernel/vm.h>
 
@@ -37,6 +38,13 @@ struct user_process {
     int tid;
     int thread_id;
     int parent_pid;
+
+    uint32_t uid;
+    uint32_t gid;
+    struct nsproxy *nsproxy;
+    struct pid_namespace *pending_pid_ns;
+    struct pid_mapping pid_map[NS_MAX_PID_DEPTH];
+    uint32_t pid_map_count;
 
     bool used;
     bool loaded;
@@ -91,6 +99,9 @@ bool user_wait_init(uint32_t timeout_seconds, int *status);
 void user_destroy_init(void);
 
 struct user_process *user_current_process(void);
+uint32_t user_pid_in_ns(const struct user_process *process,
+                        struct pid_namespace *ns);
+long user_getppid_current(void);
 void user_exit_current(int status) KERNEL_NORETURN;
 void user_terminate_from_exception(const struct exception_frame *frame)
     KERNEL_NORETURN;

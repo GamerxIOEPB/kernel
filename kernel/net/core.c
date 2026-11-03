@@ -8,6 +8,7 @@
 #include <kernel/log.h>
 #include <kernel/net.h>
 #include <kernel/net_internal.h>
+#include <kernel/net_socket.h>
 #include <kernel/pci.h>
 #include <kernel/printf.h>
 #include <kernel/string.h>
@@ -22,7 +23,6 @@ struct virtio_net_context {
 static struct net_device devices[NET_MAX_DEVICES];
 static struct net_route routes[NET_MAX_ROUTES];
 static struct net_stats statistics;
-static struct net_device *default_device;
 static struct virtio_net_context virtio_context[2];
 static uint32_t random_state = 0x9E3779B9u;
 static bool initialized;
@@ -37,24 +37,26 @@ void net_stats_reset(void)
     memset(&statistics, 0, sizeof(statistics));
 }
 
-static bool net_name_used(const char *name)
+static bool net_name_used_in_ns(struct net_namespace *ns, const char *name)
 {
     for (uint32_t i = 0; i < NET_MAX_DEVICES; i++) {
-        if (devices[i].used && strcmp(devices[i].name, name) == 0) {
+        if (devices[i].used && devices[i].ns == ns &&
+            strcmp(devices[i].name, name) == 0) {
             return true;
         }
     }
     return false;
 }
 
-static void net_make_name(char *name, size_t size)
+static void net_make_name_in_ns(struct net_namespace *ns, char *name,
+                                size_t size)
 {
     for (uint32_t index = 0; index < NET_MAX_DEVICES; index++) {
         char candidate[NET_NAME_MAX];
 
         ksnprintf(candidate, sizeof(candidate), "eth%u",
                   (unsigned int)index);
-        if (!net_name_used(candidate)) {
+        if (!net_name_used_in_ns(ns, candidate)) {
             strlcpy(name, candidate, size);
             return;
         }
@@ -62,29 +64,36 @@ static void net_make_name(char *name, size_t size)
     strlcpy(name, "eth", size);
 }
 
-struct net_device *net_register_device(const char *name, const char *driver,
-                                       const uint8_t mac[6], uint32_t mtu,
-                                       uint32_t flags, void *context,
-                                       net_send_frame_t send,
-                                       net_poll_device_t poll)
+struct net_device *net_register_device_in_ns(struct net_namespace *ns,
+                                             const char *name,
+                                             const char *driver,
+                                             const uint8_t mac[6],
+                                             uint32_t mtu, uint32_t flags,
+                                             void *context,
+                                             net_send_frame_t send,
+                                             net_poll_device_t poll)
 {
     struct net_device *device = NULL;
 
+    if (ns == NULL) {
+        ns = ns_current_net();
+    }
     for (uint32_t i = 0; i < NET_MAX_DEVICES; i++) {
         if (!devices[i].used) {
             device = &devices[i];
             break;
         }
     }
-    if (device == NULL || mac == NULL || send == NULL) {
+    if (device == NULL || ns == NULL || mac == NULL || send == NULL) {
         return NULL;
     }
     memset(device, 0, sizeof(*device));
     device->used = true;
+    device->ns = ns;
     if (name != NULL && name[0] != '\0') {
         strlcpy(device->name, name, sizeof(device->name));
     } else {
-        net_make_name(device->name, sizeof(device->name));
+        net_make_name_in_ns(ns, device->name, sizeof(device->name));
     }
     strlcpy(device->driver, driver != NULL ? driver : "unknown",
             sizeof(device->driver));
@@ -94,14 +103,27 @@ struct net_device *net_register_device(const char *name, const char *driver,
     device->context = context;
     device->send = send;
     device->poll = poll;
-    if (default_device == NULL && (flags & NET_DEVICE_FLAG_LOOPBACK) == 0) {
-        default_device = device;
+    if (ns->default_device == NULL &&
+        (flags & NET_DEVICE_FLAG_LOOPBACK) == 0) {
+        ns->default_device = device;
     }
     return device;
 }
 
+struct net_device *net_register_device(const char *name, const char *driver,
+                                       const uint8_t mac[6], uint32_t mtu,
+                                       uint32_t flags, void *context,
+                                       net_send_frame_t send,
+                                       net_poll_device_t poll)
+{
+    return net_register_device_in_ns(ns_current_net(), name, driver, mac, mtu,
+                                     flags, context, send, poll);
+}
+
 void net_unregister_device(struct net_device *device)
 {
+    struct net_namespace *ns;
+
     if (device == NULL || device < &devices[0] ||
         device >= &devices[NET_MAX_DEVICES]) {
         return;
@@ -109,13 +131,14 @@ void net_unregister_device(struct net_device *device)
     if (!device->used) {
         return;
     }
+    ns = device->ns;
     net_route_flush(device);
-    if (default_device == device) {
-        default_device = NULL;
+    if (ns != NULL && ns->default_device == device) {
+        ns->default_device = NULL;
         for (uint32_t i = 0; i < NET_MAX_DEVICES; i++) {
-            if (devices[i].used &&
+            if (devices[i].used && devices[i].ns == ns &&
                 (devices[i].flags & NET_DEVICE_FLAG_LOOPBACK) == 0) {
-                default_device = &devices[i];
+                ns->default_device = &devices[i];
                 break;
             }
         }
@@ -123,34 +146,97 @@ void net_unregister_device(struct net_device *device)
     memset(device, 0, sizeof(*device));
 }
 
-uint32_t net_device_count(void)
+uint32_t net_device_count_in_ns(struct net_namespace *ns)
 {
     uint32_t count = 0;
 
+    if (ns == NULL) {
+        ns = ns_current_net();
+    }
     for (uint32_t i = 0; i < NET_MAX_DEVICES; i++) {
-        if (devices[i].used) {
+        if (devices[i].used && devices[i].ns == ns) {
             count++;
         }
     }
     return count;
 }
 
-struct net_device *net_device_at(uint32_t index)
+uint32_t net_device_count(void)
 {
-    if (index >= NET_MAX_DEVICES || !devices[index].used) {
-        return NULL;
-    }
-    return &devices[index];
+    return net_device_count_in_ns(ns_current_net());
 }
 
-struct net_device *net_find_device(const char *name)
+struct net_device *net_device_at_in_ns(struct net_namespace *ns,
+                                       uint32_t index)
 {
+    uint32_t seen = 0;
+
+    if (ns == NULL) {
+        ns = ns_current_net();
+    }
+    for (uint32_t i = 0; i < NET_MAX_DEVICES; i++) {
+        if (!devices[i].used || devices[i].ns != ns) {
+            continue;
+        }
+        if (seen == index) {
+            return &devices[i];
+        }
+        seen++;
+    }
+    return NULL;
+}
+
+struct net_device *net_device_at(uint32_t index)
+{
+    return net_device_at_in_ns(ns_current_net(), index);
+}
+
+struct net_device *net_find_device_in_ns(struct net_namespace *ns,
+                                         const char *name)
+{
+    if (ns == NULL) {
+        ns = ns_current_net();
+    }
     if (name == NULL) {
         return NULL;
     }
     for (uint32_t i = 0; i < NET_MAX_DEVICES; i++) {
-        if (devices[i].used && strcmp(devices[i].name, name) == 0) {
+        if (devices[i].used && devices[i].ns == ns &&
+            strcmp(devices[i].name, name) == 0) {
             return &devices[i];
+        }
+    }
+    return NULL;
+}
+
+struct net_device *net_find_device(const char *name)
+{
+    return net_find_device_in_ns(ns_current_net(), name);
+}
+
+struct net_device *net_default_device_in_ns(struct net_namespace *ns)
+{
+    if (ns == NULL) {
+        ns = ns_current_net();
+    }
+    if (ns == NULL) {
+        return NULL;
+    }
+    if (ns->default_device != NULL && ns->default_device->used &&
+        ns->default_device->ns == ns) {
+        return ns->default_device;
+    }
+    for (uint32_t i = 0; i < NET_MAX_DEVICES; i++) {
+        if (devices[i].used && devices[i].ns == ns &&
+            (devices[i].flags & NET_DEVICE_FLAG_LOOPBACK) == 0) {
+            ns->default_device = &devices[i];
+            return ns->default_device;
+        }
+    }
+    for (uint32_t i = 0; i < NET_MAX_DEVICES; i++) {
+        if (devices[i].used && devices[i].ns == ns) {
+            ns->default_device = &devices[i];
+            return ns->default_device;
         }
     }
     return NULL;
@@ -158,13 +244,13 @@ struct net_device *net_find_device(const char *name)
 
 struct net_device *net_default_device(void)
 {
-    return default_device;
+    return net_default_device_in_ns(ns_current_net());
 }
 
 void net_set_default_device(struct net_device *device)
 {
-    if (device != NULL && device->used) {
-        default_device = device;
+    if (device != NULL && device->used && device->ns != NULL) {
+        device->ns->default_device = device;
     }
 }
 
@@ -237,7 +323,8 @@ int net_iface_configure4(struct net_device *device, uint32_t address,
     if (gateway != 0 && !net_route_add4(0, 0, gateway, device)) {
         return -1;
     }
-    if (device == default_device && gateway != 0) {
+    if (device->ns != NULL && device->ns->default_device == device &&
+        gateway != 0) {
         net_set_default_device(device);
     }
     return 0;
@@ -305,7 +392,8 @@ bool net_route_add4(uint32_t destination, uint32_t netmask, uint32_t gateway,
         return false;
     }
     for (uint32_t i = 0; i < NET_MAX_ROUTES; i++) {
-        if (routes[i].used && routes[i].family == NET_AF_INET &&
+        if (routes[i].used && routes[i].ns == device->ns &&
+            routes[i].family == NET_AF_INET &&
             routes[i].destination == (destination & netmask) &&
             routes[i].netmask == netmask && routes[i].device == device) {
             routes[i].gateway = gateway;
@@ -316,6 +404,7 @@ bool net_route_add4(uint32_t destination, uint32_t netmask, uint32_t gateway,
         if (!routes[i].used) {
             memset(&routes[i], 0, sizeof(routes[i]));
             routes[i].used = true;
+            routes[i].ns = device->ns;
             routes[i].family = NET_AF_INET;
             routes[i].destination = destination & netmask;
             routes[i].netmask = netmask;
@@ -337,6 +426,7 @@ bool net_route_add6(const uint8_t destination[16], uint8_t prefix,
         if (!routes[i].used) {
             memset(&routes[i], 0, sizeof(routes[i]));
             routes[i].used = true;
+            routes[i].ns = device->ns;
             routes[i].family = NET_AF_INET6;
             routes[i].prefix = prefix;
             if (destination != NULL) {
@@ -355,8 +445,12 @@ bool net_route_add6(const uint8_t destination[16], uint8_t prefix,
 bool net_route_remove4(uint32_t destination, uint32_t netmask,
                        struct net_device *device)
 {
+    struct net_namespace *ns = device != NULL ? device->ns
+                                               : ns_current_net();
+
     for (uint32_t i = 0; i < NET_MAX_ROUTES; i++) {
-        if (routes[i].used && routes[i].family == NET_AF_INET &&
+        if (routes[i].used && routes[i].ns == ns &&
+            routes[i].family == NET_AF_INET &&
             routes[i].destination == (destination & netmask) &&
             routes[i].netmask == netmask &&
             (device == NULL || routes[i].device == device)) {
@@ -377,18 +471,22 @@ void net_route_flush(struct net_device *device)
     }
 }
 
-bool net_route_lookup4(uint32_t destination, struct net_device **device,
-                       uint32_t *next_hop)
+bool net_route_lookup4_in_ns(struct net_namespace *ns, uint32_t destination,
+                             struct net_device **device, uint32_t *next_hop)
 {
     struct net_route *best = NULL;
     uint32_t best_prefix = 0;
     bool found = false;
 
+    if (ns == NULL) {
+        ns = ns_current_net();
+    }
     for (uint32_t i = 0; i < NET_MAX_ROUTES; i++) {
         struct net_route *route = &routes[i];
         uint32_t prefix;
 
-        if (!route->used || route->family != NET_AF_INET) {
+        if (!route->used || route->ns != ns ||
+            route->family != NET_AF_INET) {
             continue;
         }
         if ((destination & route->netmask) != route->destination) {
@@ -413,6 +511,13 @@ bool net_route_lookup4(uint32_t destination, struct net_device **device,
     return true;
 }
 
+bool net_route_lookup4(uint32_t destination, struct net_device **device,
+                       uint32_t *next_hop)
+{
+    return net_route_lookup4_in_ns(ns_current_net(), destination, device,
+                                   next_hop);
+}
+
 static bool net_ipv6_prefix_equal(const uint8_t first[16],
                                   const uint8_t second[16], uint8_t prefix)
 {
@@ -432,20 +537,26 @@ static bool net_ipv6_prefix_equal(const uint8_t first[16],
     return true;
 }
 
-bool net_route_lookup6(const uint8_t destination[16],
-                       struct net_device **device, uint8_t next_hop[16])
+bool net_route_lookup6_in_ns(struct net_namespace *ns,
+                             const uint8_t destination[16],
+                             struct net_device **device,
+                             uint8_t next_hop[16])
 {
     struct net_route *best = NULL;
     uint8_t best_prefix = 0;
     bool found = false;
 
+    if (ns == NULL) {
+        ns = ns_current_net();
+    }
     if (destination == NULL) {
         return false;
     }
     for (uint32_t i = 0; i < NET_MAX_ROUTES; i++) {
         struct net_route *route = &routes[i];
 
-        if (!route->used || route->family != NET_AF_INET6) {
+        if (!route->used || route->ns != ns ||
+            route->family != NET_AF_INET6) {
             continue;
         }
         if (!net_ipv6_prefix_equal(destination, route->destination6,
@@ -473,12 +584,20 @@ bool net_route_lookup6(const uint8_t destination[16],
     return true;
 }
 
+bool net_route_lookup6(const uint8_t destination[16],
+                       struct net_device **device, uint8_t next_hop[16])
+{
+    return net_route_lookup6_in_ns(ns_current_net(), destination, device,
+                                   next_hop);
+}
+
 uint32_t net_route_count(void)
 {
+    struct net_namespace *ns = ns_current_net();
     uint32_t count = 0;
 
     for (uint32_t i = 0; i < NET_MAX_ROUTES; i++) {
-        if (routes[i].used) {
+        if (routes[i].used && routes[i].ns == ns) {
             count++;
         }
     }
@@ -487,10 +606,11 @@ uint32_t net_route_count(void)
 
 const struct net_route *net_route_at(uint32_t index)
 {
+    struct net_namespace *ns = ns_current_net();
     uint32_t seen = 0;
 
     for (uint32_t i = 0; i < NET_MAX_ROUTES; i++) {
-        if (!routes[i].used) {
+        if (!routes[i].used || routes[i].ns != ns) {
             continue;
         }
         if (seen == index) {
@@ -581,12 +701,57 @@ static bool net_register_virtio(void)
     return registered;
 }
 
-bool net_init(void)
+bool net_ns_init(struct net_namespace *ns)
 {
     static const uint8_t loopback_mac[6] = {0x02, 0x00, 0x00, 0x00, 0x00,
                                            0x01};
     static const uint8_t loopback_v6[16] = {0, 0, 0, 0, 0, 0, 0, 0,
                                             0, 0, 0, 0, 0, 0, 0, 1};
+    struct net_device *loopback;
+
+    if (ns == NULL) {
+        return false;
+    }
+    loopback = net_register_device_in_ns(
+        ns, "lo", "loopback", loopback_mac, NET_MTU,
+        NET_DEVICE_FLAG_LOOPBACK | NET_DEVICE_FLAG_BROADCAST, NULL,
+        net_loopback_send, NULL);
+    if (loopback == NULL) {
+        return false;
+    }
+    loopback->context = loopback;
+    if (net_iface_configure4(loopback, NET_IPV4_LOOPBACK,
+                             NET_IPV4_LOOPBACK_MASK, 0) != 0 ||
+        net_iface_configure6(loopback, loopback_v6, 128u, NULL) != 0) {
+        net_unregister_device(loopback);
+        return false;
+    }
+    ns->default_device = loopback;
+    return true;
+}
+
+void net_ns_release(struct net_namespace *ns)
+{
+    if (ns == NULL) {
+        return;
+    }
+    net_socket_release_ns(ns);
+    for (uint32_t i = 0; i < NET_MAX_DEVICES; i++) {
+        if (devices[i].used && devices[i].ns == ns) {
+            net_unregister_device(&devices[i]);
+        }
+    }
+    for (uint32_t i = 0; i < NET_MAX_ROUTES; i++) {
+        if (routes[i].used && routes[i].ns == ns) {
+            memset(&routes[i], 0, sizeof(routes[i]));
+        }
+    }
+    ns->default_device = NULL;
+}
+
+bool net_init(void)
+{
+    struct net_namespace *ns = ns_current_net();
     struct net_device *loopback;
     uint32_t bound;
 
@@ -598,21 +763,13 @@ bool net_init(void)
     memset(&statistics, 0, sizeof(statistics));
     net_pbuf_init();
     net_seed_random((uint32_t)cpu_read_tsc());
-    default_device = NULL;
-
-    loopback = net_register_device(
-        "lo", "loopback", loopback_mac, NET_MTU,
-        NET_DEVICE_FLAG_LOOPBACK | NET_DEVICE_FLAG_BROADCAST, NULL,
-        net_loopback_send, NULL);
-    if (loopback == NULL) {
+    if (ns != NULL) {
+        ns->default_device = NULL;
+    }
+    if (!net_ns_init(ns)) {
         return false;
     }
-    loopback->context = loopback;
-    if (net_iface_configure4(loopback, NET_IPV4_LOOPBACK,
-                             NET_IPV4_LOOPBACK_MASK, 0) != 0 ||
-        net_iface_configure6(loopback, loopback_v6, 128u, NULL) != 0) {
-        return false;
-    }
+    loopback = net_find_device_in_ns(ns, "lo");
 
     (void)net_register_virtio();
 
@@ -622,20 +779,28 @@ bool net_init(void)
     bound = pci_bind_all();
     (void)bound;
 
-    for (uint32_t i = 0; i < NET_MAX_DEVICES; i++) {
-        if (devices[i].used &&
-            (devices[i].flags & NET_DEVICE_FLAG_LOOPBACK) == 0) {
-            default_device = &devices[i];
-            break;
+    if (ns != NULL) {
+        ns->default_device = NULL;
+        for (uint32_t i = 0; i < NET_MAX_DEVICES; i++) {
+            if (devices[i].used && devices[i].ns == ns &&
+                (devices[i].flags & NET_DEVICE_FLAG_LOOPBACK) == 0) {
+                ns->default_device = &devices[i];
+                break;
+            }
         }
-    }
-    if (default_device == NULL) {
-        default_device = loopback;
+        if (ns->default_device == NULL) {
+            ns->default_device = loopback;
+        }
+    } else {
+        loopback = NULL;
     }
     initialized = true;
     pr_info("net: stack ready interfaces=%u routes=%u default=%s",
             (unsigned int)net_device_count(),
-            (unsigned int)net_route_count(), default_device->name);
+            (unsigned int)net_route_count(),
+            ns != NULL && ns->default_device != NULL
+                ? ns->default_device->name
+                : "none");
     return true;
 }
 

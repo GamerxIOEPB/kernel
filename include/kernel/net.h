@@ -7,11 +7,12 @@
 
 #include <kernel/net_pbuf.h>
 #include <kernel/net_proto.h>
+#include <kernel/ns.h>
 
-#define NET_MAX_DEVICES 8u
+#define NET_MAX_DEVICES 16u
 #define NET_NAME_MAX 8u
 #define NET_DRIVER_NAME_MAX 16u
-#define NET_MAX_ROUTES 24u
+#define NET_MAX_ROUTES 48u
 #define NET_MTU 1500u
 #define NET_FRAME_MAX (NET_MTU + 18u)
 #define NET_ARP_CACHE_SIZE 16u
@@ -37,6 +38,7 @@ typedef void (*net_poll_device_t)(void *context);
 
 struct net_device {
     bool used;
+    struct net_namespace *ns;
     char name[NET_NAME_MAX];
     char driver[NET_DRIVER_NAME_MAX];
     uint8_t mac[6];
@@ -70,6 +72,7 @@ struct net_device {
 
 struct net_route {
     bool used;
+    struct net_namespace *ns;
     uint8_t family;
     uint8_t prefix;
     uint32_t destination;
@@ -129,16 +132,34 @@ void net_report(void);
 const struct net_stats *net_get_stats(void);
 void net_stats_reset(void);
 
+/* Network-namespace lifecycle. The initial namespace is created by ns_init(). */
+bool net_ns_init(struct net_namespace *ns);
+void net_ns_release(struct net_namespace *ns);
+
 struct net_device *net_register_device(const char *name, const char *driver,
                                        const uint8_t mac[6], uint32_t mtu,
                                        uint32_t flags, void *context,
                                        net_send_frame_t send,
                                        net_poll_device_t poll);
+struct net_device *net_register_device_in_ns(struct net_namespace *ns,
+                                             const char *name,
+                                             const char *driver,
+                                             const uint8_t mac[6],
+                                             uint32_t mtu, uint32_t flags,
+                                             void *context,
+                                             net_send_frame_t send,
+                                             net_poll_device_t poll);
 void net_unregister_device(struct net_device *device);
 uint32_t net_device_count(void);
+uint32_t net_device_count_in_ns(struct net_namespace *ns);
 struct net_device *net_device_at(uint32_t index);
+struct net_device *net_device_at_in_ns(struct net_namespace *ns,
+                                       uint32_t index);
 struct net_device *net_find_device(const char *name);
+struct net_device *net_find_device_in_ns(struct net_namespace *ns,
+                                         const char *name);
 struct net_device *net_default_device(void);
+struct net_device *net_default_device_in_ns(struct net_namespace *ns);
 void net_set_default_device(struct net_device *device);
 bool net_device_is_up(const struct net_device *device);
 bool net_device_send(struct net_device *device, const void *frame,
@@ -159,6 +180,12 @@ bool net_route_add6(const uint8_t destination[16], uint8_t prefix,
                     const uint8_t gateway[16], struct net_device *device);
 bool net_route_remove4(uint32_t destination, uint32_t netmask,
                        struct net_device *device);
+bool net_route_lookup4_in_ns(struct net_namespace *ns, uint32_t destination,
+                             struct net_device **device, uint32_t *next_hop);
+bool net_route_lookup6_in_ns(struct net_namespace *ns,
+                             const uint8_t destination[16],
+                             struct net_device **device,
+                             uint8_t next_hop[16]);
 void net_route_flush(struct net_device *device);
 bool net_route_lookup4(uint32_t destination, struct net_device **device,
                        uint32_t *next_hop);

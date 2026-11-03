@@ -11,7 +11,7 @@
 #define VFS_MAX_DENTRIES   512u
 #define VFS_MAX_FILES      64u
 #define VFS_MAX_SUPERBLOCKS 8u
-#define VFS_MAX_MOUNTS     16u
+#define VFS_MAX_MOUNTS     32u
 #define VFS_MAX_PATH       256u
 #define VFS_NAME_MAX       UAPI_NAME_MAX
 #define VFS_MAX_SYMLINKS   8u
@@ -25,6 +25,7 @@ struct vfs_inode;
 struct vfs_dentry;
 struct vfs_superblock;
 struct vfs_file;
+struct mnt_namespace;
 
 struct vfs_inode_ops {
     int (*lookup)(struct vfs_inode *directory, const char *name,
@@ -80,7 +81,6 @@ struct vfs_dentry {
     struct vfs_dentry *children;
     struct vfs_dentry *next_sibling;
     struct vfs_inode *inode;
-    struct vfs_superblock *mounted;
     uint32_t refcount;
 };
 
@@ -92,7 +92,6 @@ struct vfs_superblock {
     const struct vfs_superblock_ops *ops;
     void *private_data;
     struct block_device *device;
-    struct vfs_dentry *mountpoint;
     uint32_t refcount;
     uint32_t flags;
 };
@@ -142,6 +141,16 @@ bool vfs_mount_tmpfs(const char *path);
 bool vfs_mount_kfs(const char *path, struct block_device *device);
 bool vfs_umount(const char *path, bool force);
 bool vfs_unpack_initramfs(const void *data, size_t size);
+
+/* Mount-namespace management and testable namespace-specific operations. */
+bool vfs_mount_ns_clone(struct mnt_namespace *destination,
+                        struct mnt_namespace *source);
+void vfs_mount_ns_release(struct mnt_namespace *ns);
+bool vfs_mount_tmpfs_in_ns(const char *path, struct mnt_namespace *ns);
+bool vfs_umount_in_ns(const char *path, bool force, struct mnt_namespace *ns);
+int vfs_stat_in_ns(const char *path, struct uapi_stat *result,
+                   struct vfs_cred cred, struct mnt_namespace *ns);
+uint32_t vfs_mount_count(void);
 
 int vfs_open(const char *path, uint32_t flags, uint32_t mode,
              struct vfs_cred cred, struct vfs_file **result);

@@ -7,7 +7,7 @@
 
 #include <kernel/net.h>
 
-#define NET_MAX_SOCKETS 24u
+#define NET_MAX_SOCKETS 32u
 #define NET_SOCKET_RX_DATAGRAMS 4u
 #define NET_SOCKET_TCP_RX 8192u
 #define NET_TCP_MSS 1400u
@@ -64,6 +64,7 @@ struct net_tcp_state {
 
 struct net_socket {
     bool used;
+    struct net_namespace *ns;
     uint8_t domain;
     uint8_t type;
     uint8_t protocol;
@@ -129,6 +130,10 @@ long net_socket_recv(struct net_socket *socket, void *buffer, size_t capacity,
 int net_socket_close(struct net_socket *socket);
 uint32_t net_socket_count(void);
 struct net_socket *net_socket_at(uint32_t index);
+uint32_t net_socket_count_in_ns(struct net_namespace *ns);
+struct net_socket *net_socket_at_in_ns(struct net_namespace *ns,
+                                       uint32_t index);
+void net_socket_release_ns(struct net_namespace *ns);
 const char *net_socket_state_name(uint8_t state);
 
 #endif /* KERNEL_NET_SOCKET_H */

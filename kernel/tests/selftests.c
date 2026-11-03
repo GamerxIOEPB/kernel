@@ -14,6 +14,7 @@
 #include <kernel/m10_tests.h>
 #include <kernel/m11_tests.h>
 #include <kernel/m12_tests.h>
+#include <kernel/m13_tests.h>
 #include <kernel/tests.h>
 
 void kernel_selftests_run(void)
@@ -188,6 +189,17 @@ void kernel_selftests_run(void)
     ktest_run("module.fault", m12_test_fault);
     ktest_run("module.limit", m12_test_limit);
     ktest_run("module.init_fail", m12_test_init_fail);
+
+    pr_info("selftest: starting M13 namespace/IPC tests");
+    ktest_run("ns.init", m13_test_init);
+    ktest_run("ns.uts", m13_test_uts);
+    ktest_run("ns.user", m13_test_user);
+    ktest_run("ns.pid", m13_test_pid);
+    ktest_run("ns.mount", m13_test_mount);
+    ktest_run("ns.net", m13_test_net);
+    ktest_run("ipc.queues", m13_test_ipc);
+    ktest_run("syscall.m13_table", m13_test_syscall_table);
+    ktest_run("user.m13_program", m13_test_user_program);
 
 #if CONFIG_PANIC_TEST
     if (ktest_failed_count() == 0) {

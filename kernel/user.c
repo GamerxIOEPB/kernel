@@ -85,6 +85,104 @@ static int user_alloc_pid(void)
     return next_pid++;
 }
 
+/*
+ * Record the process's PID in its active PID namespace and in every ancestor
+ * PID namespace. The global PID stays stable across namespaces and is used as
+ * the ancestor-visible PID, which keeps waitpid()/getppid() coherent without a
+ * full per-namespace PID table.
+ */
+static void user_pid_map_assign(struct user_process *process,
+                                struct pid_namespace *active,
+                                uint32_t global_pid)
+{
+    struct ns_common *ancestor;
+    uint32_t active_pid;
+
+    if (process == NULL) {
+        return;
+    }
+    process->pid_map_count = 0;
+    if (active == NULL) {
+        active = pid_ns_initial();
+    }
+    if (active == pid_ns_initial()) {
+        active_pid = global_pid;
+    } else {
+        active_pid = pid_ns_alloc(active);
+        if (active_pid == 0) {
+            active_pid = global_pid;
+        }
+    }
+    process->pid_map[0].ns = active;
+    process->pid_map[0].pid = active_pid;
+    process->pid_map_count = 1;
+
+    ancestor = active->common.parent;
+    while (ancestor != NULL && ancestor->type == NS_TYPE_PID &&
+           process->pid_map_count < NS_MAX_PID_DEPTH) {
+        process->pid_map[process->pid_map_count].ns =
+            (struct pid_namespace *)ancestor;
+        process->pid_map[process->pid_map_count].pid = global_pid;
+        process->pid_map_count++;
+        ancestor = ancestor->parent;
+    }
+}
+
+uint32_t user_pid_in_ns(const struct user_process *process,
+                        struct pid_namespace *ns)
+{
+    if (process == NULL || ns == NULL) {
+        return 0;
+    }
+    for (uint32_t i = 0; i < process->pid_map_count; i++) {
+        if (process->pid_map[i].ns == ns) {
+            return process->pid_map[i].pid;
+        }
+    }
+    if (ns == pid_ns_initial() && process->pid > 0) {
+        return (uint32_t)process->pid;
+    }
+    return 0;
+}
+
+long user_getppid_current(void)
+{
+    struct user_process *process = user_current_process();
+
+    if (process == NULL) {
+        return -UAPI_EPERM;
+    }
+    if (process->parent_pid <= 0) {
+        return 0;
+    }
+    for (uint32_t i = 0; i < VM_MAX_PROCESSES; i++) {
+        struct user_process *parent = &process_pool[i];
+
+        if (parent->used && parent->pid == process->parent_pid) {
+            return (long)user_pid_in_ns(parent, ns_current_pid());
+        }
+    }
+    return 0;
+}
+
+static void user_process_release_namespaces(struct user_process *process)
+{
+    if (process == NULL) {
+        return;
+    }
+    if (process->nsproxy != NULL) {
+        nsproxy_put(process->nsproxy);
+        process->nsproxy = NULL;
+    }
+    if (process->pending_pid_ns != NULL) {
+        ns_put(&process->pending_pid_ns->common);
+        process->pending_pid_ns = NULL;
+    }
+    process->pid_map_count = 0;
+    process->uid = 0;
+    process->gid = 0;
+}
+
 static struct user_process *user_process_alloc(void)
 {
     for (uint32_t i = 0; i < VM_MAX_PROCESSES; i++) {
@@ -364,8 +462,17 @@ bool user_process_load(struct user_process *process, const void *elf,
     memset(process, 0, sizeof(*process));
     process->thread_id = -1;
     process->used = true;
+    process->nsproxy = nsproxy_get(ns_current_proxy());
+    if (process->nsproxy == NULL) {
+        process->used = false;
+        if (error != NULL) {
+            *error = "namespace initialization is not available";
+        }
+        return false;
+    }
     process->root = paging_create_address_space();
     if (process->root == 0) {
+        user_process_release_namespaces(process);
         if (error != NULL) {
             *error = "failed to create a process address space";
         }
@@ -377,6 +484,7 @@ bool user_process_load(struct user_process *process, const void *elf,
         }
         paging_destroy_address_space(process->root);
         process->root = 0;
+        user_process_release_namespaces(process);
         return false;
     }
 
@@ -534,6 +642,10 @@ bool user_process_start(struct user_process *process)
     if (process->pid == 0) {
         process->pid = user_alloc_pid();
     }
+    if (process->pid_map_count == 0) {
+        user_pid_map_assign(process, nsproxy_pid(process->nsproxy),
+                            (uint32_t)process->pid);
+    }
     bsp = percpu_bsp()->index;
     process->started = true;
     thread_id = sched_create_user("user-proc", user_thread_entry, process, bsp,
@@ -598,6 +710,7 @@ void user_process_destroy(struct user_process *process)
         process->root = 0;
     }
     user_close_all_fds(process);
+    user_process_release_namespaces(process);
 
     process->vma_count = 0;
     process->page_count = 0;
@@ -630,14 +743,23 @@ long user_fork_current(struct syscall_frame *frame)
         return -UAPI_EAGAIN;
     }
     child->parent_pid = parent->pid;
+    child->uid = parent->uid;
+    child->gid = parent->gid;
+    child->nsproxy = nsproxy_clone(parent->nsproxy, parent->pending_pid_ns);
+    if (child->nsproxy == NULL) {
+        user_process_free(child);
+        return -UAPI_ENOMEM;
+    }
     child->root = paging_create_address_space();
     if (child->root == 0) {
+        user_process_release_namespaces(child);
         user_process_free(child);
         return -UAPI_ENOMEM;
     }
     if (!vm_register_process(child)) {
         paging_destroy_address_space(child->root);
         child->root = 0;
+        user_process_release_namespaces(child);
         user_process_free(child);
         return -UAPI_EAGAIN;
     }
@@ -668,6 +790,8 @@ long user_fork_current(struct syscall_frame *frame)
     child->fork_frame = *frame;
     child->fork_frame.rax = 0;
     child->pid = user_alloc_pid();
+    user_pid_map_assign(child, nsproxy_pid(child->nsproxy),
+                        (uint32_t)child->pid);
     child->started = true;
 
     thread_id = sched_create_user("user-fork", user_fork_thread_entry, child,
@@ -685,7 +809,12 @@ long user_fork_current(struct syscall_frame *frame)
     statistics.forks++;
     pr_info("user: fork parent=%d child=%d tid=%d", parent->pid, child->pid,
             child->tid);
-    return child->pid;
+    {
+        uint32_t visible = user_pid_in_ns(child,
+                                           nsproxy_pid(parent->nsproxy));
+
+        return visible != 0 ? (long)visible : (long)child->pid;
+    }
 }
 
 long user_waitpid_current(int pid, int *status, int options)
@@ -714,7 +843,9 @@ long user_waitpid_current(int pid, int *status, int options)
                 candidate->parent_pid != parent->pid) {
                 continue;
             }
-            if (pid != -1 && candidate->pid != pid) {
+            if (pid != -1 &&
+                user_pid_in_ns(candidate, ns_current_pid()) !=
+                    (uint32_t)pid) {
                 continue;
             }
             child = candidate;
@@ -726,7 +857,8 @@ long user_waitpid_current(int pid, int *status, int options)
 
         if (atomic_load_acquire(&child->completed) &&
             sched_thread_finished(child->thread_id)) {
-            int child_pid = child->pid;
+            uint32_t visible = user_pid_in_ns(child, ns_current_pid());
+            int child_pid = visible != 0 ? (int)visible : child->pid;
             int exit_status = child->exit_status;
 
             if (status != NULL &&

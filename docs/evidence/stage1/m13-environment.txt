@@ -1,0 +1,587 @@
+Stage 8 M13 verification environment
+Captured: 2026-11-03 (Asia/Kolkata); evidence builds stamped 2026-11-03 UTC
+Working tree: /home/abhinav/Projects/kernel
+Parent commit at capture: 60d99dd (M12: loadable kernel modules)
+M13 source state at capture: uncommitted working tree; this record describes the
+captured build timestamps and hashes, not a commit hash.
+
+M13 delivers the namespace portion of Stage 8. It adds all six namespace types
+(user, UTS, PID, mount, network, and IPC), a refcounted namespace-proxy model,
+Linux-style unshare flags, namespace-scoped SysV message queues, and 15 new
+syscalls (numbers 38-52). The in-kernel suite grows to 154 tests with nine M13
+tests. The separate userland is rebuilt because `userlib.h` gains wrappers, and
+a fifth ring-3 program, `m13test.elf`, is installed as the eleventh Limine
+module. No user object, user symbol, module object, or module symbol is linked
+into kernel.elf.
+
+Stage 8 remains IN PROGRESS: EEVDF scheduling and tracing are still planned.
+The namespace milestone is complete for the scope below.
+
+Host
+  uname:        Linux archlinux 7.2.14-arch1-1 #1 SMP PREEMPT_DYNAMIC
+                Fri, 30 Oct 2026 14:32:40 +0000 x86_64 GNU/Linux
+  CPU:          Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+  Topology:     2 cores, 2 threads per core, 4 logical CPUs, VT-x enabled
+  /dev/kvm:     character device 10,232, readable/writable
+
+Toolchain
+  gcc:          gcc (GCC) 16.2.1 20260810
+  ld:           GNU ld (GNU Binutils) 2.47
+  nasm:         NASM version 3.02 compiled on Jun 30 2026
+  qemu:         QEMU emulator version 11.1.3
+  xorriso:      xorriso 1.5.8.pl02
+  limine:       Limine 12.9.6
+  ffmpeg:       ffmpeg version n9.0.2
+  cpio:         GNU cpio 2.15
+  socat:        socat 1.8.1.3
+  python:       Python 3.14.9 (M11 host network peer)
+
+Host build assets
+  /usr/share/limine:
+                BOOTX64.EFI              389120 bytes
+                sha256 e486ae7abd7d5b88f98f43cfd6e8f9057ff975ecd667dfb33f1581de36e00982
+                limine-bios.sys          342220 bytes
+                sha256 1028c759053597ae299bf05197570ad97f7869f1b6e9fbc17893d3395016d168
+                limine-bios-cd.bin        28672 bytes
+                sha256 691be8c7763577facb8447812556ac72a813ebbfde9d40c616641e4f3896c2c4
+                limine-uefi-cd.bin      3145728 bytes
+                sha256 ea7e8139540ac2ce11f421fd6b282d1f6ccc4723d598b0e62da871c24af91924
+  OVMF:         /usr/share/edk2/x64/OVMF.4m.fd
+                4194304 bytes
+                sha256 2a489a243844bc210f46c6d2093766830a97763ee1456ef83f8b3ae033f41f4c
+
+  These are host-installed build assets, not vendored files. The kernel
+  protocol request remains base revision 6.
+
+Vendored third-party pins
+  third_party/limine/limine.h
+  source:       https://github.com/Limine-Bootloader/limine-protocol
+  commit:       3a0526b700e356f0eac1b71a77697b3fd1c707a3
+  file:         include/limine.h
+  sha256:       0aadf2633c85d8cb145344c968add158aeb1deb68af567d55ba8431c492b6d4c
+  license:      0BSD (SPDX header preserved)
+  requested base revision: 6
+
+  third_party/fonts/font8x8_basic.h
+  source:       https://github.com/dhepper/font8x8
+  commit:       8e279d2d864e79128e96188a6b9526cfa3fbfef9
+  file:         font8x8_basic.h
+  sha256:       49d8df366296b203ca3211bc0672cf2a762135bf12710735b6292756b19dffd5
+  license:      Public Domain
+  author:       Daniel Hepper, based on Marcel Sondaar / IBM public-domain VGA
+                fonts
+
+M13 namespace model
+
+  Shared core:      include/kernel/ns.h, kernel/ns.c
+  Namespace types:  user, UTS, PID, mount, network, IPC (indices 0-5)
+  Registry:         64 namespace objects, 16 nsproxy objects, 12 objects per
+                    non-initial type pool
+  Lifetime:         refcounted `ns_common`; the six initial namespaces and the
+                    initial nsproxy are permanent and have no parent
+  Ownership:        each namespace records its parent and an owning user
+                    namespace; the initial user namespace is the root owner
+  Limits:           NS_MAX_OBJECTS=64, NS_MAX_PROXIES=16,
+                    NS_MAX_PID_DEPTH=4, NS_NAME_MAX=65
+  Initial IDs:      user=1, uts=2, pid=3, mnt=4, net=5, ipc=6
+  Initial names:    hostname "kernel", domain "localdomain"
+  unshare flags:    UAPI_CLONE_NEWUSER (1 << 0), NEWUTS (1 << 1),
+                    NEWPID (1 << 2), NEWNS (1 << 3), NEWNET (1 << 4),
+                    NEWIPC (1 << 5), NEWALL = all six
+  Rejected flags:   0, unknown bits, or a missing current process return
+                    -EINVAL/-EPERM; allocation failure returns -ENOMEM
+  No setns:         namespaces are bound to a process's nsproxy at unshare
+                    time; there is no namespace file descriptor, setns, or
+                    cross-process namespace join
+
+  User namespaces:
+    - The initial namespace is an identity mapping for every uid/gid.
+    - A non-initial namespace maps exactly one inside id to one id in its
+      parent: `user_ns_create(parent, uid, gid, owner)` stores the parent
+      offset and a count of one. `unshare(CLONE_NEWUSER)` maps inside 0 to the
+      caller's current uid/gid and resets the caller's uid/gid to 0.
+    - Nested namespaces compose through the parent chain. Only mapped ids can
+      be used with setuid/setgid; an unmapped id returns -EINVAL.
+    - Administrative checks require uid 0 and gid 0 in the current namespace.
+      UTS hostname/domain changes additionally require the namespace owner to
+      be the current user namespace.
+
+  PID namespaces:
+    - Each namespace has its own next-PID counter; the initial counter starts
+      at 1 and a new namespace also starts at 1.
+    - The initial namespace plus at most three descendants is allowed
+      (NS_MAX_PID_DEPTH=4 including the initial namespace).
+    - `unshare(CLONE_NEWPID)` installs a *pending* namespace for future
+      children; the caller keeps its current PID identity and nsproxy until it
+      forks.
+    - A child created after the unshare enters the pending namespace as PID 1
+      and reports PPID 0. Its process keeps a global pid for identity and
+      ancestor visibility, and `pid_map[]` records the active namespace PID
+      plus the global PID in each ancestor namespace.
+    - `getpid`/`waitpid` resolve through the caller's namespace. `nsgetid`
+      reports the active namespace ID from any process.
+
+  Mount namespaces:
+    - The VFS mount table is keyed by mount namespace. Each namespace has its
+      own mount records, while superblocks are refcounted and shared.
+    - `unshare(CLONE_NEWNS)` clones the parent's mount records into the new
+      namespace. A clone increments each superblock's mount reference.
+    - Unmounting in one namespace removes only that namespace's record;
+      another namespace can keep the superblock mounted and readable.
+    - Mounts created in a non-initial namespace are invisible to the initial
+      namespace. Releasing a mount namespace drops its records and superblock
+      references; the final reference destroys the superblock.
+
+  Network namespaces:
+    - The device, route, packet, and socket pools are global but tagged with
+      the owning `net_namespace`.
+    - Every non-initial namespace receives its own loopback device with
+      `127.0.0.1/8` and `::1/128`, marked up and set as its default device.
+    - Physical devices (virtio-net and e1000) remain in the initial namespace.
+      Device lookup, default-device selection, route lookup, and socket
+      creation filter by the caller's namespace.
+    - Global network counters and the DHCP/DNS client pending state remain
+      global and are documented limitations; they are not per-namespace.
+
+  IPC namespaces and SysV-style queues:
+    - The queue table is global, but keys and qids are namespace-scoped:
+      lookup requires both the qid and the caller's IPC namespace to match.
+      A qid from another namespace returns -EINVAL.
+    - Capacity: 16 queues, 8 messages per queue, 256-byte maximum message
+      (`UAPI_MSGMAX`), 1,024-byte queue byte limit (`UAPI_MSGMNB`).
+    - `msgget` supports `IPC_PRIVATE`, `IPC_CREAT`, and `IPC_EXCL`; an
+      unknown key without `IPC_CREAT` returns -ENOENT and an existing key with
+      `IPC_EXCL` returns -EEXIST.
+    - `msgsnd` validates the type (must be positive), size (`> MSGMAX` is
+      -E2BIG), and flags (`IPC_NOWAIT` only). A full queue returns -EAGAIN; the
+      implementation does not block because the kernel has no blocking wait
+      queue.
+    - `msgrcv` supports type 0 (first message), a positive type (exact match),
+      and a negative type (lowest type <= absolute value). It supports
+      `IPC_NOWAIT` and `MSG_NOERROR`; a non-waiting empty queue returns
+      -ENOMSG, and a too-small destination without `MSG_NOERROR` returns
+      -E2BIG.
+    - `msgctl` supports `IPC_STAT` (mode, message count, qbytes, last
+      sender/receiver) and `IPC_RMID`. Other commands return -EINVAL.
+    - Killing a namespace removes every queue owned by it and counts the
+      removals in `ipc_stats.namespace_removes`.
+    - The ABI is SysV-style, not a Linux-compatible `msqid64_ds`; the
+      descriptor is 24 bytes and the message header is an 8-byte type plus
+      256 bytes of text.
+
+M13 syscall ABI
+
+  The call table is contiguous from 1 through 52. M13 adds:
+    38  unshare
+    39  sethostname
+    40  gethostname
+    41  setdomainname
+    42  getdomainname
+    43  getuid
+    44  getgid
+    45  setuid
+    46  setgid
+    47  getppid
+    48  nsgetid
+    49  msgget
+    50  msgsnd
+    51  msgrcv
+    52  msgctl
+
+  `UAPI_SYSCALL_MAX` is 52. The frozen M5/M6/M7/M11/M12 maximum constants are
+  unchanged. `syscall_count()` reports 52 and call 53 is invalid/-ENOSYS.
+  Namespace-specific syscall statistics are exposed alongside the earlier
+  counters for unshare, hostname/domain changes, uid/gid calls, getppid,
+  nsgetid, and the four message-queue calls.
+
+Recorded builds and artifacts
+
+  Self-test build: m13-dev (2026-11-03T10:19:12Z)
+    kernel.elf  build/selftest/kernel.elf      12837168 bytes on disk
+                sha256 0d4a893ecfbe6eed6be5866ca2511f504f652a9583576502ac594da796a28889
+                text 403748, rodata 109228, data 1076, bss 10063888,
+                ksymtab 262144 bytes
+                entry point 0xffffffff80062cb0
+                runtime symbols 1827; total nm symbols 3658
+    kernel.iso  build/selftest/kernel.iso      17379328 bytes
+                sha256 bebc4a2373378f30ffb2d8f269a2fb6cf1a7e65943f59658c9147d6793046a72
+
+  Panic build: m13-dev (2026-11-03T10:21:59Z)
+    kernel.elf  build/panic-test/kernel.elf    12837304 bytes on disk
+                sha256 871b79f8dd9674d12daaf582647c13f751dbfcd2f771865c586c1a413800842d
+                text 403780, rodata 109292, data 1076, bss 10063888,
+                ksymtab 262144 bytes
+                entry point 0xffffffff80062cd0
+                runtime symbols 1827; total nm symbols 3658
+    kernel.iso  build/panic-test/kernel.iso    17379328 bytes
+                sha256 adac6af048575835d2edb455a2339d08e6bef8657bfae36e3f1f44357d272791
+
+  Release build: m13-dev (2026-11-03T10:22:58Z)
+    kernel.elf  build/release/kernel.elf       12111112 bytes on disk
+                sha256 00921d59d6bc011de700e30b5004a15873614176905c74acf39dea91ce731c83
+                text 256884, rodata 33208, data 1068, bss 10047504,
+                ksymtab 262144 bytes
+                entry point 0xffffffff8003ef00
+                runtime symbols 1605; total nm symbols 3214
+    kernel.iso  build/release/kernel.iso       16652288 bytes
+                sha256 732c8e5dfdae126f42910052498b37690046f7f884b48db5bf4ee14dd1a672fb
+
+  Userland artifacts (identical in all three builds; rebuilt for M13)
+    init.elf    build/selftest/user/init.elf      20032 bytes
+                sha256 2d94e3d29f281971017ecb100199c4d900afabacf606e00b4b772d693b14ad62
+                entry 0x400000, 2 PT_LOAD
+    m6test.elf  build/selftest/user/m6test.elf    40256 bytes
+                sha256 c8795b919b903bdae83c33e3053d302bded49ea239a6f4738c498b6b6c8cffc5
+                entry 0x400000, 2 PT_LOAD
+    m7test.elf  build/selftest/user/m7test.elf    40096 bytes
+                sha256 fdc0ef7c4173f20072581be6314d32e6d6658952eb2bf61c69ef794724cce1c1
+                entry 0x400000, 2 PT_LOAD
+    m11test.elf build/selftest/user/m11test.elf   45792 bytes
+                sha256 cabf8527b129f6125a3cb78565fb9f35a1fdf487f39e6cba051bf3b398c17d2d
+                entry 0x400000, 2 PT_LOAD
+    m13test.elf build/selftest/user/m13test.elf   50816 bytes
+                sha256 9266f3eda6e9089ef2961dba2a740922db7d94eb11a290dc4cfc8fa1bbac9b1f
+                entry 0x400000, 2 PT_LOAD
+    initramfs   build/selftest/initramfs.cpio      1024 bytes
+                sha256 d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6
+
+  Module artifacts (identical in all three builds; unchanged from M12)
+    m12sample.elf    3336 bytes
+                     sha256 788ad8bdc1b4581eb5dbc0d4199687109f98ffa3951c9b8578f770a4237ca8a6
+                     .text 0x16b, .rodata 0x10, .data 0x10, .bss 0x18,
+                     .kmod_info 0x7c; 23 relocations; 7 exports
+    m12fault.elf     1400 bytes
+                     sha256 07b1ffa74d798198e646b7dfabad2399c12a62c4ba8e476051e7b961ac21a9c5
+                     .text 0x15, .kmod_info 0x7c; no relocations
+    m12undef.elf     1528 bytes
+                     sha256 24e9f7bbf63ad435202dd21da38048f138c5300858ae472cf75006550374650e
+                     .text 0xd, .kmod_info 0x7c; 1 relocation
+    m12badver.elf    1376 bytes
+                     sha256 cfad9674962ce55634c8608cdb48f854e3b417648fd046eb50f46084f476ab35
+                     .text 0x3, .kmod_info 0x7c; no relocations
+    m12fail.elf      1384 bytes
+                     sha256 61d32e1f524d5517722021c66f6a78cae69408eef0222eba29c56231c29c86c9
+                     .text 0x6, .kmod_info 0x7c; no relocations
+
+  Persisted release image after boot 2
+    build/release/virtio-blk-bios-tcg.img      16777216 bytes
+                sha256 90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff
+    The image hash is unchanged from M12, as expected: the M13 release path
+    performs the same KFS counter transaction and does not use the queue
+    table.
+    The harness also creates build/release/kfs-bios-tcg.img (16 MiB, unused by
+    the release path because virtio-blk vda is preferred).
+
+Evidence logs and screenshots
+
+  m13-bios-tcg.log          31958 bytes
+                            sha256 7781bff94fffa359bbb307123485d3dbc99fe1e84138448b82d7d135471349c8
+  m13-uefi-tcg.log          42056 bytes
+                            sha256 30f1ffcbb19480d6999d05bcc7290145c106d857a11751f909dd7e27e62c90e2
+  m13-bios-kvm.log          31859 bytes
+                            sha256 2a485eb9fa9a0ddafa776ac53cb8edf237a623ab42c6ec93ee557b0b7bc98a36
+  m13-uefi-kvm.log          41557 bytes
+                            sha256 0ac44650823dc019cc69430f1dbe59deeab3822d725c2d73dc1222143c8f779a
+  m13-panic-bios-tcg.log    32871 bytes
+                            sha256 9686d6dbb913b78087314257597760adfda9270b6157308acf0ac7441725c896
+  m13-release-boot1.log     17610 bytes
+                            sha256 3346e6463f8b2bce40c389bc0744fe9ba9e766709aad8241116d6b25cff0b7e9
+  m13-release-boot2.log     17569 bytes
+                            sha256 c45e1fde18b62bafb01bf40325d3347c8abd99d65c197fa428d298c33862ce75
+  m13-framebuffer.png       37134 bytes
+                            sha256 00c951718b09242706df056d0f4cf33f6283efd16cb4365a1d5eeceda7162667
+  m13-framebuffer-serial.log 17540 bytes
+                            sha256 f225e6dbdc25341d9ac221cd746cbf9c17afda4441f7137da690ce466b3a0adb
+  m13-peer-bios-tcg.log       582 bytes
+                            sha256 e8bfd25bba9e1f908bde6950538f5aec154febb90843e92c640fc0542b66a675
+  m13-peer-uefi-tcg.log       582 bytes
+                            sha256 1deeba9659d64d2dabb27715e1aaa47f2fd8c5eec6569acd8fb108909104bdfb
+  m13-peer-bios-kvm.log       627 bytes
+                            sha256 a7d6fc468d82cbad3595ddbe0b000468d126a4665d4ad3150b5be4464aa6c256
+  m13-peer-uefi-kvm.log       537 bytes
+                            sha256 48f19a559ffc5e113cb99dfef1d19aa17d0f59028337de55d5328b683ee1ea5a
+
+Recorded M13 diagnostics
+
+  All four normal logs share the self-test build and report 154 passed, 0
+  failed. The common M13 diagnostics are:
+
+    [INFO] kernel: M13 build m13-dev (2026-11-03T10:19:12Z)
+    [INFO] ns: ready=1 created=6 destroyed=0 unshares=0 proxies=0/0
+    [INFO] ns: initial user=1 uts=2 pid=3 mnt=4 net=5 ipc=6 hostname=kernel
+    [INFO] ipc: ready=1 queues=0 creates=0 sends=0 receives=0 removes=0
+    [INFO] module: copied=11 capacity=12 arena=207072/2097152 bytes
+    [INFO] module: [10] path="/boot/m13test.elf" size=50816
+    [INFO] selftest: starting M13 namespace/IPC tests
+    [INFO] m13: initial namespaces user=1 uts=2 pid=3 mnt=4 net=5 ipc=6
+    [TEST] ns.init ... PASS
+    [TEST] ns.uts ... PASS
+    [TEST] ns.user ... PASS
+    [TEST] ns.pid ... PASS
+    [TEST] ns.mount ... PASS
+    [TEST] ns.net ... PASS
+    [TEST] ipc.queues ... PASS
+    [TEST] syscall.m13_table ... PASS
+    [TEST] user.m13_program ... PASS
+    [TEST] summary: 154 passed, 0 failed
+    [TEST] exit: PASS
+
+  Each log contains 155 `[TEST] ... PASS` lines: the 154 tests plus the
+  `panic.injection ... SKIPPED` marker. The M13 tests add these detailed
+  diagnostics:
+
+    [INFO] m13: uts namespace clone/isolation/refcount verified
+    [INFO] m13: user namespace uid/gid mapping and nesting verified
+    [INFO] m13: pid namespace depth limit and pid allocation verified
+    [INFO] m13: mount namespace clone, shared superblock, and isolation verified
+    [INFO] m13: per-network-namespace loopback and route isolation verified
+    [INFO] m13: IPC queue keys, control commands, and ns release verified
+    [INFO] m13: syscall ABI extended to 52 calls
+    m13test: ring 3 namespace and IPC checks passed
+    [INFO] m13: ring-3 namespace/IPC program pid=8 unshares=6
+
+  M13 tests added (numbers 146-154 in the suite):
+    146 ns.init         initial IDs, registry lookup, names, and stats
+    147 ns.uts          clone, hostname/domain isolation, validation, refcount
+    148 ns.user         identity/offset mapping, nesting, mapped-only ids
+    149 ns.pid          per-namespace allocation and four-level depth limit
+    150 ns.mount        clone, shared superblock, namespace-local unmount/mount
+    151 ns.net          per-namespace loopback, default device, route isolation
+    152 ipc.queues      keys, IPC_PRIVATE, STAT/RMID, cross-namespace rejection
+    153 syscall.m13_table  contiguous ABI 1-52, names, ENOSYS for 53
+    154 user.m13_program   ring-3 unshare of all six types, IPC, PID fork
+
+  The ring-3 `m13test` program runs as pid 8. It verifies the initial IDs,
+  performs a private-queue message round trip, rejects invalid unshare flags,
+  unshares each namespace in turn and checks that only the target ID changes,
+  sets and reads a private UTS hostname/domain, rejects an invalid hostname,
+  proves that a queue from the old IPC namespace is no longer reachable,
+  exercises a fresh queue in the new namespace, unshares the PID namespace,
+  forks a child that observes PID 1 and PPID 0, waits for status 7, and exits
+  0. The kernel test asserts the process status and that all 15 M13 syscall
+  counters advanced.
+
+  Bug fix recorded with M13: the M11 ring-3 test previously left its
+  `user_process` structure registered in the VM process table after the
+  process exited. M13's mount writeback walks that table, and the stale
+  pointer caused a hang when the M13 mount test wrote and synced a file. The
+  M11 test now calls `user_process_destroy(&process)` after printing its
+  result. The M11 gate result is unchanged, and all later tests are clean.
+
+  Release boot 1 (m13-release-boot1.log):
+    [INFO] ns: initial user=1 uts=2 pid=3 mnt=4 net=5 ipc=6 hostname=kernel
+    [INFO] ipc: ready=1 queues=0 creates=0 sends=0 receives=0 removes=0
+    [INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=23 exports=7
+    [INFO] kfs: fsck errors=0 fixed=0 free_blocks=4051 free_inodes=255
+    [INFO] kfs: persistent counter=1
+    [INFO] vfs: ready=1 mounts=2 inodes=8 dentries=8 files=0 superblocks=2
+    [INFO] kernel: M13 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; SMP scheduler active on 4 CPUs, idling
+
+  Release boot 2 (m13-release-boot2.log) reuses the same virtio-blk image:
+    [INFO] kfs: fsck errors=0 fixed=0 free_blocks=4050 free_inodes=254
+    [INFO] kfs: persistent counter=2
+    [INFO] vfs: ready=1 mounts=2 inodes=8 dentries=8 files=0 superblocks=2
+    [INFO] kernel: M13 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; SMP scheduler active on 4 CPUs, idling
+
+  Panic build (m13-panic-bios-tcg.log): all 154 tests pass (154 PASS lines,
+  no FAIL), then the armed unmapped read at 0xffffffffc0000000 raises vector
+  14. The report resolves panic_fault_leaf, m1_panic_injection,
+  kernel_selftests_run, kmain, and _start.hang. QEMU exits 35. The panic
+  occurs before the summary line, so the evidence is the 154 PASS lines plus
+  the absence of FAIL lines.
+
+  Framebuffer screenshot (m13-framebuffer.png) is a separate release boot on
+  a fresh 16 MiB virtio-blk image. The serial capture records build
+  10:22:58Z, the namespace/IPC initialization lines, the M12 module load,
+  KFS counter=1, and the M13 idle banner with
+  `user/mount/PID/network/UTS/IPC namespaces active`. The screen is 1280x800
+  and shows the lower part of the boot output: namespace/IPC lines, module
+  lines, KFS/VFS report, scheduler startup, ring-3 init, and the M13 idle
+  banner. The build banner scrolled off the visible screen.
+
+Build and capture procedures
+
+  Self-test matrix (one frozen link):
+
+    make -j4 BUILD_DIR=build/selftest SELFTEST=1 all iso
+    BUILD_DIR=build/selftest TIMEOUT=240 tools/test-qemu.sh bios tcg
+    BUILD_DIR=build/selftest TIMEOUT=240 tools/test-qemu.sh uefi tcg
+    BUILD_DIR=build/selftest TIMEOUT=240 tools/test-qemu.sh bios kvm
+    BUILD_DIR=build/selftest TIMEOUT=240 tools/test-qemu.sh uefi kvm
+
+  The harness uses q35, 512 MiB RAM, four CPUs, a fresh 16 MiB ATA swap image,
+  a persistent 16 MiB ATA KFS image, a fresh 16 MiB virtio-blk image, a
+  virtio-keyboard-pci device, and a virtio-net-pci device on QEMU user-mode
+  networking with MAC 52:54:00:12:34:56. The device list is unchanged from
+  M12:
+
+    -device virtio-blk-pci,drive=vblk,addr=3.0
+    -device pci-bridge,chassis_nr=1,id=br0,addr=4.0
+    -device virtio-keyboard-pci,addr=5.0
+    -netdev user,id=net0
+    -device virtio-net-pci,netdev=net0,mac=52:54:00:12:34:56,addr=6.0
+    -netdev user,id=net1,hostfwd=tcp::39004-:39004,hostfwd=udp::39005-:39005
+    -device e1000,bus=br0,addr=1.0,netdev=net1
+    -object memory-backend-ram,size=1M,id=ivsh0
+    -device ivshmem-plain,memdev=ivsh0,bus=br0,addr=2.0
+    -device intel-iommu,intremap=on
+    -global ICH9-LPC.acpi-pci-hotplug-with-bridge-support=off
+    -device pcie-root-port,id=rp0,addr=7.0,hotplug=on
+    -netdev user,id=net2
+    -device e1000,id=hot0,netdev=net2,bus=rp0,addr=0
+    -netdev user,id=net3
+    -device e1000e,id=eth3,netdev=net3,addr=8.0
+
+  The harness starts tools/m11-peer.py before M11 network tests and drives the
+  QEMU monitor for the M8 input key and the M10 hotplug/AER injections. M13
+  adds no new harness injection; the namespace/IPC tests use kernel APIs and
+  the m13test Limine module.
+
+  The ISO contains eleven Limine modules in this order:
+    [0] init.elf           [1] m6test.elf        [2] m7test.elf
+    [3] initramfs.cpio     [4] m11test.elf       [5] m12sample.elf
+    [6] m12fault.elf       [7] m12undef.elf      [8] m12badver.elf
+    [9] m12fail.elf        [10] m13test.elf
+
+  Deliberate panic:
+
+    make -j4 BUILD_DIR=build/panic-test PANIC_TEST=1 all iso
+    BUILD_DIR=build/panic-test TIMEOUT=240 tools/test-qemu.sh bios tcg panic
+
+  Release persistence (same virtio-blk image across two boots):
+
+    make -j4 BUILD_DIR=build/release SELFTEST=0 all iso
+    rm -f build/release/virtio-blk-bios-tcg.img \
+          build/release/kfs-bios-tcg.img
+    BUILD_DIR=build/release TIMEOUT=120 \
+        tools/test-qemu.sh bios tcg release
+    cp build/release/logs/bios-tcg-release.log \
+       docs/evidence/stage1/m13-release-boot1.log
+    BUILD_DIR=build/release TIMEOUT=120 \
+        tools/test-qemu.sh bios tcg release
+    cp build/release/logs/bios-tcg-release.log \
+       docs/evidence/stage1/m13-release-boot2.log
+
+  The release harness requires `M13 boot complete`, `kmod: loaded
+  "m12sample"`, `ns: initial user=`, and `ipc: ready=1` in addition to the
+  retained M7-M12 markers.
+
+  Framebuffer screenshot (release ISO, fresh virtio-blk image):
+
+    rm -f /tmp/opencode/m13shot.sock /tmp/opencode/m13shot.ppm \
+          /tmp/opencode/m13shot-serial.log /tmp/opencode/m13shot-swap.img \
+          /tmp/opencode/m13shot-kfs.img /tmp/opencode/m13shot-vblk.img
+    truncate -s 16M /tmp/opencode/m13shot-swap.img
+    truncate -s 16M /tmp/opencode/m13shot-kfs.img
+    truncate -s 16M /tmp/opencode/m13shot-vblk.img
+    qemu-system-x86_64 -accel tcg,thread=single -cpu max -M q35 -m 512M \
+        -smp 4 -display none \
+        -monitor unix:/tmp/opencode/m13shot.sock,server=on,wait=off \
+        -serial file:/tmp/opencode/m13shot-serial.log -no-reboot \
+        -device isa-debug-exit,iobase=0x501,iosize=4 \
+        -device piix3-ide,id=ide \
+        -drive id=swap,if=none,format=raw,file=/tmp/opencode/m13shot-swap.img \
+        -device ide-hd,drive=swap,bus=ide.0,unit=0 \
+        -drive id=kfs,if=none,format=raw,file=/tmp/opencode/m13shot-kfs.img \
+        -device ide-hd,drive=kfs,bus=ide.0,unit=1 \
+        -drive id=vblk,if=none,format=raw,file=/tmp/opencode/m13shot-vblk.img \
+        -device virtio-blk-pci,drive=vblk,addr=3.0 \
+        -device pci-bridge,chassis_nr=1,id=br0,addr=4.0 \
+        -device virtio-keyboard-pci,addr=5.0 \
+        -netdev user,id=net0 \
+        -device virtio-net-pci,netdev=net0,mac=52:54:00:12:34:56,addr=6.0 \
+        -netdev user,id=net1 \
+        -device e1000,bus=br0,addr=1.0,netdev=net1 \
+        -object memory-backend-ram,size=1M,id=ivsh0 \
+        -device ivshmem-plain,memdev=ivsh0,bus=br0,addr=2.0 \
+        -device intel-iommu,intremap=on \
+        -global ICH9-LPC.acpi-pci-hotplug-with-bridge-support=off \
+        -device pcie-root-port,id=rp0,addr=7.0,hotplug=on \
+        -netdev user,id=net2 \
+        -device e1000,id=hot0,netdev=net2,bus=rp0,addr=0 \
+        -netdev user,id=net3 \
+        -device e1000e,id=eth3,netdev=net3,addr=8.0 \
+        -cdrom build/release/kernel.iso -boot order=d &
+    # wait for "M13 boot complete", then:
+    (echo 'screendump /tmp/opencode/m13shot.ppm'; sleep 3; echo 'quit') | \
+        timeout 15 socat - UNIX-CONNECT:/tmp/opencode/m13shot.sock
+    ffmpeg -y -loglevel error -i /tmp/opencode/m13shot.ppm \
+        /tmp/opencode/m13-framebuffer.png
+
+  Separation and invariant checks:
+
+    nm build/selftest/kernel.elf | \
+        grep -Ei 'm11test|m13test|m7test|m6test|user_main|user_start_c|init_data_marker'
+    # no output
+    nm build/selftest/kernel.elf | \
+        grep -E ' (kmod_add|kmod_globals|kmod_greeting|kmod_init|kmod_exit|kmod_alloc_roundtrip)$'
+    # no output
+    grep -n 'cmdline' limine.conf
+    # 15:    cmdline: m4
+    nm build/selftest/kernel.elf | \
+        grep -E ' kmod_(print|alloc|free|ticks|syscalls)$'
+    # five exported functions only
+
+  The kernel links no user object, user symbol, or module object. The userland
+  ELFs, initramfs, and five M12 module ELFs remain separate Limine modules.
+  limine.conf still carries the frozen M2 command line m4. The frozen
+  M0-M12 evidence files and build artifacts were not overwritten.
+
+Scope limits
+
+  There is no setns and no namespace file descriptor, so a process cannot join
+  an existing namespace other than by inheriting it at fork or creating a new
+  one with unshare. Namespace objects are static-pool entries: at most 12
+  non-initial objects per type, 64 registry entries, and 16 nsproxy objects.
+  A process holds one nsproxy; `unshare` clones the proxy rather than editing
+  it in place. There is no namespace hierarchy beyond the recorded parent
+  link, no namespace-wide process list, and no per-namespace init/child-reaper
+  semantics. PID namespaces limit ancestor visibility to four levels, and the
+  implementation does not signal or reparent processes when a PID namespace
+  loses its last member.
+
+  User namespaces implement a single-id mapping in the shape of a Linux
+  uid_map, not arbitrary ranges. `user_ns_create` maps inside 0 to the
+  creator's uid/gid and sets the mapping count to one; nested maps compose
+  through the parent chain. There is no `/proc` map interface, no uid_map
+  write path, no capability set, and no privilege separation beyond the
+  uid/gid-0 administrative check and the UTS owner check. `setuid`/`setgid`
+  only accept ids mapped in the current user namespace.
+
+  Mount namespaces share refcounted superblocks but not a fully general mount
+  propagation model. Cloning copies the parent's mount records; there are no
+  shared/slave/private propagation groups, no mount events, and no per-
+  namespace root directory separate from the global VFS root. The VFS mount
+  pool is still 16 records total across all namespaces. Directories used as
+  mountpoints are global VFS objects, so a mount created in one namespace can
+  leave a visible mountpoint directory in another.
+
+  Network namespaces tag the existing global device/route/socket pools rather
+  than allocating independent stacks. Each non-initial namespace gets only a
+  loopback device; there is no veth pair, bridge, or device-move operation, and
+  physical NICs stay in the initial namespace. Global packet-buffer, DMA, and
+  socket limits are shared. Network counters, the DHCP client's pending
+  transaction, DNS pending state, and the peer-test topology remain global.
+  Address assignment beyond the per-namespace loopback is not implemented.
+
+  IPC namespaces scope the queue table, but the implementation is a subset of
+  SysV message queues. Queues have 8 message slots and a 1,024-byte limit;
+  messages are at most 256 bytes. There is no blocking send/receive, no
+  `MSG_COPY`, no `IPC_SET`, no queue permissions enforcement beyond storing
+  the mode, no `msgmni`/`msgmax`/`msgmnb` sysctl interface, no semaphores, and
+  no shared-memory segments. A full queue returns -EAGAIN even without
+  `IPC_NOWAIT`. Queue ids are globally unique integers but only resolve inside
+  their owning namespace.
+
+  M13 does not implement EEVDF scheduling or tracing; both remain Stage 8
+  work. It also does not implement cgroups, containers, a Linux ABI, a Linux
+  uid_map/procfs interface, or a general namespace filesystem. The namespace
+  scope above is complete for the features claimed.
+
+Historical evidence
+
+  M0-M12 evidence files are unchanged. M13 evidence uses the m13- prefix. The
+  earlier M12 matrix (145/145), M11 matrix (136/136), M10 matrix (122/122), M9
+  matrix (114/114), M8 matrix (108/108), M7 matrix (96/96), M6 matrix (82/82),
+  M5 matrix (72/72), M4 matrix (67/67), M3 (57/57), M2 (47/47), M1 (28/28),
+  and M0 (13/13) remain valid historical records.

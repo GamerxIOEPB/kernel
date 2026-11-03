@@ -282,7 +282,7 @@ if [[ "$expect" == "release" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M12 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M13 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -294,6 +294,16 @@ if [[ "$expect" == "release" ]]; then
     fi
     if ! grep -q '^\[INFO\] net: stack ready interfaces=' "$log"; then
         echo "FAIL: network stack marker missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] ns: initial user=' "$log"; then
+        echo "FAIL: namespace initialization marker missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] ipc: ready=1' "$log"; then
+        echo "FAIL: IPC initialization marker missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi

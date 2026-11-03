@@ -59,18 +59,83 @@
 #define UAPI_SYS_SEND         36u
 #define UAPI_SYS_RECV         37u
 
-#define UAPI_SYSCALL_MAX UAPI_SYS_RECV
+/* M13 namespace and IPC calls. */
+#define UAPI_SYS_UNSHARE      38u
+#define UAPI_SYS_SETHOSTNAME  39u
+#define UAPI_SYS_GETHOSTNAME  40u
+#define UAPI_SYS_SETDOMAINNAME 41u
+#define UAPI_SYS_GETDOMAINNAME 42u
+#define UAPI_SYS_GETUID       43u
+#define UAPI_SYS_GETGID       44u
+#define UAPI_SYS_SETUID       45u
+#define UAPI_SYS_SETGID       46u
+#define UAPI_SYS_GETPPID      47u
+#define UAPI_SYS_NSGETID      48u
+#define UAPI_SYS_MSGGET       49u
+#define UAPI_SYS_MSGSND       50u
+#define UAPI_SYS_MSGRCV       51u
+#define UAPI_SYS_MSGCTL       52u
+
+#define UAPI_SYSCALL_MAX UAPI_SYS_MSGCTL
 
 /* Frozen ABI prefixes. Historical milestone tests check these exact bounds. */
 #define UAPI_SYSCALL_M5_MAX UAPI_SYS_GETTID
 #define UAPI_SYSCALL_M6_MAX UAPI_SYS_CLOSE
 #define UAPI_SYSCALL_M7_MAX UAPI_SYS_UMOUNT
+#define UAPI_SYSCALL_M11_MAX UAPI_SYS_RECV
+#define UAPI_SYSCALL_M12_MAX UAPI_SYS_RECV
+
+/* unshare(2) namespace flags (Linux-compatible values). */
+#define UAPI_CLONE_NEWNS   0x00020000ull
+#define UAPI_CLONE_NEWUTS  0x04000000ull
+#define UAPI_CLONE_NEWIPC  0x08000000ull
+#define UAPI_CLONE_NEWUSER 0x10000000ull
+#define UAPI_CLONE_NEWPID  0x20000000ull
+#define UAPI_CLONE_NEWNET  0x40000000ull
+#define UAPI_CLONE_NEWALL  (UAPI_CLONE_NEWNS | UAPI_CLONE_NEWUTS | \
+                            UAPI_CLONE_NEWIPC | UAPI_CLONE_NEWUSER | \
+                            UAPI_CLONE_NEWPID | UAPI_CLONE_NEWNET)
+
+/* Namespace type identifiers for nsgetid(2), matching enum ns_type. */
+#define UAPI_NS_USER 0u
+#define UAPI_NS_UTS  1u
+#define UAPI_NS_PID  2u
+#define UAPI_NS_MNT  3u
+#define UAPI_NS_NET  4u
+#define UAPI_NS_IPC  5u
+#define UAPI_NS_TYPE_MAX UAPI_NS_IPC
+
+/* SysV-style message queue ABI. */
+#define UAPI_IPC_PRIVATE 0
+#define UAPI_IPC_CREAT  01000
+#define UAPI_IPC_EXCL   02000
+#define UAPI_IPC_NOWAIT 04000
+#define UAPI_IPC_RMID   0
+#define UAPI_IPC_STAT   2
+#define UAPI_MSG_NOERROR 010000
+#define UAPI_MSGMAX 256u
+#define UAPI_MSGMNB 1024u
+
+struct uapi_msgbuf {
+    int64_t mtype;
+    char mtext[UAPI_MSGMAX];
+};
+
+struct uapi_msqid_ds {
+    uint32_t msg_perm_mode;
+    uint32_t msg_qnum;
+    uint32_t msg_qbytes;
+    uint32_t msg_lspid;
+    uint32_t msg_lrpid;
+    uint32_t reserved;
+};
 
 #define UAPI_EPERM        1
 #define UAPI_ENOENT       2
 #define UAPI_ESRCH        3
 #define UAPI_EIO          5
 #define UAPI_ENXIO        6
+#define UAPI_E2BIG        7
 #define UAPI_EBADF        9
 #define UAPI_ECHILD       10
 #define UAPI_EAGAIN       11
@@ -92,6 +157,8 @@
 #define UAPI_ENOSYS       38
 #define UAPI_ENOTEMPTY    39
 #define UAPI_ELOOP        40
+#define UAPI_ENOMSG       42
+#define UAPI_EIDRM        43
 #define UAPI_EMSGSIZE     90
 #define UAPI_EPROTONOSUPPORT 93
 #define UAPI_ENOTSUP      95

@@ -10,6 +10,7 @@
 #include <kernel/console.h>
 #include <kernel/cpu.h>
 #include <kernel/gdt.h>
+#include <kernel/ipc.h>
 #include <kernel/log.h>
 #include <kernel/mm.h>
 #include <kernel/net.h>
@@ -75,8 +76,17 @@ static bool syscall_copy_path(char *destination, uint64_t source)
 static struct vfs_cred syscall_cred(struct user_process *process)
 {
     struct vfs_cred cred = {0u, 0u};
+    uint32_t uid;
+    uint32_t gid;
 
-    (void)process;
+    if (process == NULL) {
+        return cred;
+    }
+    if (user_ns_to_initial_uid(ns_current_user(), process->uid, &uid) &&
+        user_ns_to_initial_gid(ns_current_user(), process->gid, &gid)) {
+        cred.uid = uid;
+        cred.gid = gid;
+    }
     return cred;
 }
 
@@ -539,6 +549,7 @@ static long syscall_getpid(uint64_t arg1, uint64_t arg2, uint64_t arg3,
                            uint64_t arg4, uint64_t arg5, uint64_t arg6)
 {
     struct user_process *process = user_current_process();
+    uint32_t pid;
 
     (void)arg1;
     (void)arg2;
@@ -551,7 +562,329 @@ static long syscall_getpid(uint64_t arg1, uint64_t arg2, uint64_t arg3,
     if (process == NULL) {
         return -UAPI_EPERM;
     }
-    return process->pid;
+    pid = user_pid_in_ns(process, ns_current_pid());
+    return pid != 0 ? (long)pid : (long)process->pid;
+}
+
+static long syscall_getppid(uint64_t arg1, uint64_t arg2, uint64_t arg3,
+                            uint64_t arg4, uint64_t arg5, uint64_t arg6)
+{
+    (void)arg1;
+    (void)arg2;
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.getppid++;
+    return user_getppid_current();
+}
+
+static long syscall_unshare(uint64_t flags, uint64_t arg2, uint64_t arg3,
+                            uint64_t arg4, uint64_t arg5, uint64_t arg6)
+{
+    (void)arg2;
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.unshares++;
+    return ns_unshare(flags);
+}
+
+static long syscall_getuid(uint64_t arg1, uint64_t arg2, uint64_t arg3,
+                           uint64_t arg4, uint64_t arg5, uint64_t arg6)
+{
+    struct user_process *process = user_current_process();
+
+    (void)arg1;
+    (void)arg2;
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.getuid++;
+    if (process == NULL) {
+        return -UAPI_EPERM;
+    }
+    return (long)process->uid;
+}
+
+static long syscall_getgid(uint64_t arg1, uint64_t arg2, uint64_t arg3,
+                           uint64_t arg4, uint64_t arg5, uint64_t arg6)
+{
+    struct user_process *process = user_current_process();
+
+    (void)arg1;
+    (void)arg2;
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.getgid++;
+    if (process == NULL) {
+        return -UAPI_EPERM;
+    }
+    return (long)process->gid;
+}
+
+static long syscall_setuid(uint64_t value, uint64_t arg2, uint64_t arg3,
+                           uint64_t arg4, uint64_t arg5, uint64_t arg6)
+{
+    struct user_process *process = user_current_process();
+    uint32_t mapped;
+
+    (void)arg2;
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.setuid++;
+    if (process == NULL || value > UINT32_MAX) {
+        return -UAPI_EINVAL;
+    }
+    if (!ns_current_is_admin() && process->uid != (uint32_t)value) {
+        return -UAPI_EPERM;
+    }
+    if (!user_ns_map_uid(ns_current_user(), (uint32_t)value, &mapped)) {
+        return -UAPI_EINVAL;
+    }
+    process->uid = (uint32_t)value;
+    return 0;
+}
+
+static long syscall_setgid(uint64_t value, uint64_t arg2, uint64_t arg3,
+                           uint64_t arg4, uint64_t arg5, uint64_t arg6)
+{
+    struct user_process *process = user_current_process();
+    uint32_t mapped;
+
+    (void)arg2;
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.setgid++;
+    if (process == NULL || value > UINT32_MAX) {
+        return -UAPI_EINVAL;
+    }
+    if (!ns_current_is_admin() && process->gid != (uint32_t)value) {
+        return -UAPI_EPERM;
+    }
+    if (!user_ns_map_gid(ns_current_user(), (uint32_t)value, &mapped)) {
+        return -UAPI_EINVAL;
+    }
+    process->gid = (uint32_t)value;
+    return 0;
+}
+
+static long syscall_sethostname(uint64_t name, uint64_t length,
+                                uint64_t arg3, uint64_t arg4, uint64_t arg5,
+                                uint64_t arg6)
+{
+    struct user_process *process = user_current_process();
+    char buffer[NS_NAME_MAX];
+
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.sethostname++;
+    if (process == NULL) {
+        return -UAPI_EPERM;
+    }
+    if (!ns_current_is_admin() ||
+        !ns_owner_is_current_user(&ns_current_uts()->common)) {
+        return -UAPI_EPERM;
+    }
+    if (length >= NS_NAME_MAX) {
+        return -UAPI_EINVAL;
+    }
+    if (length != 0 &&
+        !copy_from_user(buffer, (const void *)(uintptr_t)name,
+                        (size_t)length)) {
+        return -UAPI_EFAULT;
+    }
+    buffer[length] = '\0';
+    if (!uts_ns_set_hostname(ns_current_uts(), buffer, (size_t)length)) {
+        return -UAPI_EINVAL;
+    }
+    return 0;
+}
+
+static long syscall_getutsname(uint64_t address, uint64_t length,
+                               bool domain)
+{
+    const struct uts_namespace *ns = ns_current_uts();
+    const char *name = domain ? ns->domainname : ns->hostname;
+    size_t actual = strlen(name);
+    size_t copy;
+
+    if (length == 0) {
+        return -UAPI_EINVAL;
+    }
+    if (!user_range_valid(address, (size_t)length, true)) {
+        return -UAPI_EFAULT;
+    }
+    if (actual < (size_t)length) {
+        copy = actual + 1u;
+    } else {
+        copy = (size_t)length;
+    }
+    if (!copy_to_user((void *)(uintptr_t)address, name, copy)) {
+        return -UAPI_EFAULT;
+    }
+    return 0;
+}
+
+static long syscall_gethostname(uint64_t name, uint64_t length,
+                                uint64_t arg3, uint64_t arg4, uint64_t arg5,
+                                uint64_t arg6)
+{
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.gethostname++;
+    return syscall_getutsname(name, length, false);
+}
+
+static long syscall_setdomainname(uint64_t name, uint64_t length,
+                                  uint64_t arg3, uint64_t arg4, uint64_t arg5,
+                                  uint64_t arg6)
+{
+    struct user_process *process = user_current_process();
+    char buffer[NS_NAME_MAX];
+
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.setdomainname++;
+    if (process == NULL) {
+        return -UAPI_EPERM;
+    }
+    if (!ns_current_is_admin() ||
+        !ns_owner_is_current_user(&ns_current_uts()->common)) {
+        return -UAPI_EPERM;
+    }
+    if (length >= NS_NAME_MAX) {
+        return -UAPI_EINVAL;
+    }
+    if (length != 0 &&
+        !copy_from_user(buffer, (const void *)(uintptr_t)name,
+                        (size_t)length)) {
+        return -UAPI_EFAULT;
+    }
+    buffer[length] = '\0';
+    if (!uts_ns_set_domainname(ns_current_uts(), buffer,
+                               (size_t)length)) {
+        return -UAPI_EINVAL;
+    }
+    return 0;
+}
+
+static long syscall_getdomainname(uint64_t name, uint64_t length,
+                                  uint64_t arg3, uint64_t arg4, uint64_t arg5,
+                                  uint64_t arg6)
+{
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.getdomainname++;
+    return syscall_getutsname(name, length, true);
+}
+
+static long syscall_nsgetid(uint64_t type, uint64_t arg2, uint64_t arg3,
+                            uint64_t arg4, uint64_t arg5, uint64_t arg6)
+{
+    const struct ns_common *ns;
+
+    (void)arg2;
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.nsgetid++;
+    switch (type) {
+    case UAPI_NS_USER:
+        ns = &ns_current_user()->common;
+        break;
+    case UAPI_NS_UTS:
+        ns = &ns_current_uts()->common;
+        break;
+    case UAPI_NS_PID:
+        ns = &ns_current_pid()->common;
+        break;
+    case UAPI_NS_MNT:
+        ns = &ns_current_mnt()->common;
+        break;
+    case UAPI_NS_NET:
+        ns = &ns_current_net()->common;
+        break;
+    case UAPI_NS_IPC:
+        ns = &ns_current_ipc()->common;
+        break;
+    default:
+        return -UAPI_EINVAL;
+    }
+    return (long)ns->id;
+}
+
+static long syscall_msgget(uint64_t key, uint64_t flags, uint64_t arg3,
+                           uint64_t arg4, uint64_t arg5, uint64_t arg6)
+{
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.msgget++;
+    if ((flags & ~(uint64_t)(UAPI_IPC_CREAT | UAPI_IPC_EXCL | 0777u)) != 0) {
+        return -UAPI_EINVAL;
+    }
+    return ipc_msgget((int32_t)key, (uint32_t)flags);
+}
+
+static long syscall_msgsnd(uint64_t qid, uint64_t message, uint64_t size,
+                           uint64_t flags, uint64_t arg5, uint64_t arg6)
+{
+    (void)arg5;
+    (void)arg6;
+    statistics.msgsnd++;
+    if (size > UAPI_MSGMAX) {
+        return -UAPI_E2BIG;
+    }
+    if ((flags & ~(uint64_t)UAPI_IPC_NOWAIT) != 0) {
+        return -UAPI_EINVAL;
+    }
+    return ipc_msgsnd((int)qid, (const void *)(uintptr_t)message,
+                      (size_t)size, (uint32_t)flags);
+}
+
+static long syscall_msgrcv(uint64_t qid, uint64_t message, uint64_t size,
+                           uint64_t type, uint64_t flags, uint64_t arg6)
+{
+    (void)arg6;
+    statistics.msgrcv++;
+    if (size > UAPI_MSGMAX) {
+        return -UAPI_E2BIG;
+    }
+    if ((flags & ~(uint64_t)(UAPI_IPC_NOWAIT | UAPI_MSG_NOERROR)) != 0) {
+        return -UAPI_EINVAL;
+    }
+    return ipc_msgrcv((int)qid, (void *)(uintptr_t)message, (size_t)size,
+                      (int64_t)type, (uint32_t)flags);
+}
+
+static long syscall_msgctl(uint64_t qid, uint64_t command, uint64_t buffer,
+                           uint64_t arg4, uint64_t arg5, uint64_t arg6)
+{
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.msgctl++;
+    return ipc_msgctl((int)qid, (uint32_t)command,
+                      (void *)(uintptr_t)buffer);
 }
 
 static long syscall_yield(uint64_t arg1, uint64_t arg2, uint64_t arg3,
@@ -1495,6 +1828,21 @@ static const struct syscall_entry syscall_table[UAPI_SYSCALL_MAX + 1u] = {
     [UAPI_SYS_RECVFROM] = {"recvfrom", syscall_recvfrom},
     [UAPI_SYS_SEND] = {"send", syscall_send},
     [UAPI_SYS_RECV] = {"recv", syscall_recv},
+    [UAPI_SYS_UNSHARE] = {"unshare", syscall_unshare},
+    [UAPI_SYS_SETHOSTNAME] = {"sethostname", syscall_sethostname},
+    [UAPI_SYS_GETHOSTNAME] = {"gethostname", syscall_gethostname},
+    [UAPI_SYS_SETDOMAINNAME] = {"setdomainname", syscall_setdomainname},
+    [UAPI_SYS_GETDOMAINNAME] = {"getdomainname", syscall_getdomainname},
+    [UAPI_SYS_GETUID] = {"getuid", syscall_getuid},
+    [UAPI_SYS_GETGID] = {"getgid", syscall_getgid},
+    [UAPI_SYS_SETUID] = {"setuid", syscall_setuid},
+    [UAPI_SYS_SETGID] = {"setgid", syscall_setgid},
+    [UAPI_SYS_GETPPID] = {"getppid", syscall_getppid},
+    [UAPI_SYS_NSGETID] = {"nsgetid", syscall_nsgetid},
+    [UAPI_SYS_MSGGET] = {"msgget", syscall_msgget},
+    [UAPI_SYS_MSGSND] = {"msgsnd", syscall_msgsnd},
+    [UAPI_SYS_MSGRCV] = {"msgrcv", syscall_msgrcv},
+    [UAPI_SYS_MSGCTL] = {"msgctl", syscall_msgctl},
 };
 
 static syscall_handler_t syscall_handler(uint64_t number)

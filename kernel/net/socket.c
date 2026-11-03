@@ -100,6 +100,10 @@ struct net_socket *net_socket_alloc(uint8_t domain, uint8_t type,
     }
     memset(socket, 0, sizeof(*socket));
     socket->used = true;
+    socket->ns = ns_current_net();
+    if (socket->ns != NULL) {
+        ns_get(&socket->ns->common);
+    }
     socket->domain = domain;
     socket->type = type;
     socket->protocol = protocol;
@@ -120,9 +124,12 @@ void net_socket_ref(struct net_socket *socket)
 
 static void net_socket_destroy(struct net_socket *socket)
 {
+    struct net_namespace *ns;
+
     if (socket == NULL || !socket->used) {
         return;
     }
+    ns = socket->ns;
     while (socket->accept_next != NULL) {
         struct net_socket *child = socket->accept_next;
 
@@ -134,6 +141,9 @@ static void net_socket_destroy(struct net_socket *socket)
     net_tcp_cleanup_socket(socket);
     memset(socket, 0, sizeof(*socket));
     net_stats_internal()->socket_frees++;
+    if (ns != NULL) {
+        ns_put(&ns->common);
+    }
 }
 
 void net_socket_unref(struct net_socket *socket)
@@ -177,11 +187,12 @@ int net_socket_bind(struct net_socket *socket, const struct net_addr *address)
     }
     if (socket->domain == NET_AF_INET && address->ipv4 != 0 &&
         address->ipv4 != NET_IPV4_BROADCAST &&
-        !net_iface_is_local4(net_default_device(), address->ipv4)) {
+        !net_iface_is_local4(net_default_device_in_ns(socket->ns),
+                             address->ipv4)) {
         struct net_device *local = NULL;
 
         for (uint32_t i = 0; i < NET_MAX_DEVICES; i++) {
-            struct net_device *device = net_device_at(i);
+            struct net_device *device = net_device_at_in_ns(socket->ns, i);
 
             if (device != NULL && device->configured4 &&
                 device->ipv4_address == address->ipv4) {
@@ -360,11 +371,13 @@ long net_socket_sendto(struct net_socket *socket, const void *data,
         return -UAPI_EADDRINUSE;
     }
     if (socket->domain == NET_AF_INET) {
-        sent = net_udp_send4(net_default_device(), socket->local_ipv4,
+        sent = net_udp_send4(net_default_device_in_ns(socket->ns),
+                             socket->local_ipv4,
                              socket->local_port, destination_ipv4,
                              destination_port, data, length);
     } else {
-        sent = net_udp_send6(net_default_device(), socket->local_ipv6,
+        sent = net_udp_send6(net_default_device_in_ns(socket->ns),
+                             socket->local_ipv6,
                              socket->local_port, destination_ipv6,
                              destination_port, data, length);
     }
@@ -522,7 +535,8 @@ void net_socket_deliver4(struct net_device *device, uint32_t source,
         struct net_socket *socket = &sockets[i];
         struct net_datagram *datagram;
 
-        if (!socket->used || socket->type != NET_SOCK_DGRAM ||
+        if (!socket->used || socket->ns != device->ns ||
+            socket->type != NET_SOCK_DGRAM ||
             socket->domain != NET_AF_INET ||
             !net_socket_matches4(socket, destination, destination_port)) {
             continue;
@@ -558,7 +572,8 @@ void net_socket_deliver6(struct net_device *device, const uint8_t source[16],
         struct net_socket *socket = &sockets[i];
         struct net_datagram *datagram;
 
-        if (!socket->used || socket->type != NET_SOCK_DGRAM ||
+        if (!socket->used || socket->ns != device->ns ||
+            socket->type != NET_SOCK_DGRAM ||
             socket->domain != NET_AF_INET6 ||
             !net_socket_matches6(socket, destination, destination_port)) {
             continue;
@@ -585,24 +600,75 @@ void net_socket_deliver6(struct net_device *device, const uint8_t source[16],
     }
 }
 
-uint32_t net_socket_count(void)
+uint32_t net_socket_count_in_ns(struct net_namespace *ns)
 {
     uint32_t count = 0;
 
+    if (ns == NULL) {
+        ns = ns_current_net();
+    }
     for (uint32_t i = 0; i < NET_MAX_SOCKETS; i++) {
-        if (sockets[i].used) {
+        if (sockets[i].used && sockets[i].ns == ns) {
             count++;
         }
     }
     return count;
 }
 
+uint32_t net_socket_count(void)
+{
+    return net_socket_count_in_ns(ns_current_net());
+}
+
 struct net_socket *net_socket_at(uint32_t index)
 {
-    if (index >= NET_MAX_SOCKETS || !sockets[index].used) {
+    uint32_t seen = 0;
+
+    if (index >= NET_MAX_SOCKETS) {
         return NULL;
     }
-    return &sockets[index];
+    for (uint32_t i = 0; i < NET_MAX_SOCKETS; i++) {
+        if (!sockets[i].used) {
+            continue;
+        }
+        if (seen == index) {
+            return &sockets[i];
+        }
+        seen++;
+    }
+    return NULL;
+}
+
+struct net_socket *net_socket_at_in_ns(struct net_namespace *ns,
+                                       uint32_t index)
+{
+    uint32_t seen = 0;
+
+    if (ns == NULL) {
+        ns = ns_current_net();
+    }
+    for (uint32_t i = 0; i < NET_MAX_SOCKETS; i++) {
+        if (!sockets[i].used || sockets[i].ns != ns) {
+            continue;
+        }
+        if (seen == index) {
+            return &sockets[i];
+        }
+        seen++;
+    }
+    return NULL;
+}
+
+void net_socket_release_ns(struct net_namespace *ns)
+{
+    if (ns == NULL) {
+        return;
+    }
+    for (uint32_t i = 0; i < NET_MAX_SOCKETS; i++) {
+        if (sockets[i].used && sockets[i].ns == ns) {
+            net_socket_destroy(&sockets[i]);
+        }
+    }
 }
 
 const char *net_socket_state_name(uint8_t state)

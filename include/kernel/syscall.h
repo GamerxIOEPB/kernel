@@ -75,6 +75,21 @@ struct syscall_stats {
     uint64_t recvfroms;
     uint64_t sends;
     uint64_t recvs;
+    uint64_t unshares;
+    uint64_t sethostname;
+    uint64_t gethostname;
+    uint64_t setdomainname;
+    uint64_t getdomainname;
+    uint64_t getuid;
+    uint64_t getgid;
+    uint64_t setuid;
+    uint64_t setgid;
+    uint64_t getppid;
+    uint64_t nsgetid;
+    uint64_t msgget;
+    uint64_t msgsnd;
+    uint64_t msgrcv;
+    uint64_t msgctl;
 };
 
 bool syscall_init(void);

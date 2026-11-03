@@ -129,7 +129,9 @@ static uint32_t net_udp_source4(struct net_device *device,
     if ((destination & NET_IPV4_LOOPBACK_MASK) == NET_IPV4_LOOPBACK_NET) {
         return NET_IPV4_LOOPBACK;
     }
-    if (net_route_lookup4(destination, &route, &next_hop) && route != NULL &&
+    if (device != NULL &&
+        net_route_lookup4_in_ns(device->ns, destination, &route, &next_hop) &&
+        route != NULL &&
         route->configured4) {
         return route->ipv4_address;
     }
@@ -153,7 +155,9 @@ static bool net_udp_source6(struct net_device *device,
         memcpy(source, loopback, 16u);
         return true;
     }
-    if (net_route_lookup6(destination, &route, next_hop) && route != NULL &&
+    if (device != NULL &&
+        net_route_lookup6_in_ns(device->ns, destination, &route, next_hop) &&
+        route != NULL &&
         route->configured6) {
         memcpy(source, route->ipv6_address, 16u);
         return true;

@@ -249,6 +249,90 @@ static inline long user_recv(int fd, void *buffer, size_t length, int flags)
                          (long)length, flags, 0, 0);
 }
 
+static inline long user_unshare(unsigned long flags)
+{
+    return user_syscall6(UAPI_SYS_UNSHARE, (long)flags, 0, 0, 0, 0, 0);
+}
+
+static inline long user_sethostname(const char *name, size_t length)
+{
+    return user_syscall6(UAPI_SYS_SETHOSTNAME, (long)(uintptr_t)name,
+                         (long)length, 0, 0, 0, 0);
+}
+
+static inline long user_gethostname(char *name, size_t length)
+{
+    return user_syscall6(UAPI_SYS_GETHOSTNAME, (long)(uintptr_t)name,
+                         (long)length, 0, 0, 0, 0);
+}
+
+static inline long user_setdomainname(const char *name, size_t length)
+{
+    return user_syscall6(UAPI_SYS_SETDOMAINNAME, (long)(uintptr_t)name,
+                         (long)length, 0, 0, 0, 0);
+}
+
+static inline long user_getdomainname(char *name, size_t length)
+{
+    return user_syscall6(UAPI_SYS_GETDOMAINNAME, (long)(uintptr_t)name,
+                         (long)length, 0, 0, 0, 0);
+}
+
+static inline long user_getuid(void)
+{
+    return user_syscall6(UAPI_SYS_GETUID, 0, 0, 0, 0, 0, 0);
+}
+
+static inline long user_getgid(void)
+{
+    return user_syscall6(UAPI_SYS_GETGID, 0, 0, 0, 0, 0, 0);
+}
+
+static inline long user_setuid(unsigned int uid)
+{
+    return user_syscall6(UAPI_SYS_SETUID, (long)uid, 0, 0, 0, 0, 0);
+}
+
+static inline long user_setgid(unsigned int gid)
+{
+    return user_syscall6(UAPI_SYS_SETGID, (long)gid, 0, 0, 0, 0, 0);
+}
+
+static inline long user_getppid(void)
+{
+    return user_syscall6(UAPI_SYS_GETPPID, 0, 0, 0, 0, 0, 0);
+}
+
+static inline long user_nsgetid(long type)
+{
+    return user_syscall6(UAPI_SYS_NSGETID, type, 0, 0, 0, 0, 0);
+}
+
+static inline int user_msgget(int key, int flags)
+{
+    return (int)user_syscall6(UAPI_SYS_MSGGET, key, flags, 0, 0, 0, 0);
+}
+
+static inline long user_msgsnd(int qid, const void *message, size_t size,
+                               int flags)
+{
+    return user_syscall6(UAPI_SYS_MSGSND, qid, (long)(uintptr_t)message,
+                         (long)size, flags, 0, 0);
+}
+
+static inline long user_msgrcv(int qid, void *message, size_t size, long type,
+                               int flags)
+{
+    return user_syscall6(UAPI_SYS_MSGRCV, qid, (long)(uintptr_t)message,
+                         (long)size, type, flags, 0);
+}
+
+static inline long user_msgctl(int qid, int command, void *buffer)
+{
+    return user_syscall6(UAPI_SYS_MSGCTL, qid, command,
+                         (long)(uintptr_t)buffer, 0, 0, 0);
+}
+
 __attribute__((noreturn)) static inline void user_exit(int status)
 {
     (void)user_syscall6(UAPI_SYS_EXIT, status, 0, 0, 0, 0, 0);

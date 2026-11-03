@@ -23,7 +23,7 @@ LDFLAGS := \
 
 ASMFLAGS := -f elf64 -g -F dwarf
 
-PROGRAMS    := init m6test m7test m11test
+PROGRAMS    := init m6test m7test m11test m13test
 COMMON_C    := start.c
 ASM_SOURCES := entry.asm
 COMMON_OBJECTS := $(BUILD_DIR)/start.o $(BUILD_DIR)/entry.o

@@ -641,7 +641,8 @@ void m11_test_stress(void)
 
 void m11_test_syscall_table(void)
 {
-    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYS_RECV);
+    KTEST_ASSERT(UAPI_SYSCALL_M11_MAX == UAPI_SYS_RECV);
+    KTEST_ASSERT(UAPI_SYSCALL_MAX >= UAPI_SYSCALL_M11_MAX);
     KTEST_ASSERT(UAPI_SYSCALL_M7_MAX == UAPI_SYS_UMOUNT);
     KTEST_ASSERT(syscall_count() == UAPI_SYSCALL_MAX);
     KTEST_ASSERT(strcmp(syscall_name(UAPI_SYS_SOCKET), "socket") == 0);
@@ -692,4 +693,5 @@ void m11_test_user_program(void)
             process.pid, (unsigned long long)stats->sockets,
             (unsigned long long)stats->sends,
             (unsigned long long)stats->recvs);
+    user_process_destroy(&process);
 }

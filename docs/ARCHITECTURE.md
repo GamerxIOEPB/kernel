@@ -1,4 +1,4 @@
-# Architecture — Stage 8, M12
+# Architecture — Stage 8, M13
 
 ## Scope
 
@@ -105,18 +105,43 @@ separate test modules are built from `modules/` and installed as Limine
 modules; none is linked into the kernel. This is the module milestone of
 Stage 8, not the whole stage.
 
-M12 still **does not** implement PID, mount, network, user, UTS, or IPC
-namespaces, EEVDF scheduling, or tracing. Loadable modules are fully linked
-ET_REL objects only: there is no in-kernel compiler/linker, debug-information
-consumption, dependency graph, symbol namespace, automatic dependency loading,
-module signing, or load-address randomization. The relocation set is fixed at
-the ten types below, the kernel export table is fixed at five version-1
-functions, and module exports are capped at 16. The module region is eight
-4 MiB slots with one guard page per slot and at most 1,022 mapped pages;
-loaded modules cannot be resized or relocated, and permissions are
-page-granular. Fault recovery catches only non-fatal ring-0 exceptions on the
-CPU that armed the guarded call; modules still run with full kernel privileges
-and can corrupt kernel state, disable interrupts, or hang a CPU. It also still
+M13 adds namespace and SysV-IPC ownership: a refcounted `ns_common` registry
+with permanent initial user, UTS, PID, mount, network, and IPC namespaces; a
+per-process `nsproxy`; `unshare` for each type and all six together; single-id
+user-namespace UID/GID mapping with mapped-ID `setuid`/`setgid`; namespace-local
+UTS hostname and domain; four-level PID namespaces with pending namespaces and
+ancestor PID maps; per-namespace mount tables over refcounted shared
+superblocks; network namespace tags, filtering, and a private loopback per
+non-initial namespace; and namespace-scoped SysV-style message queues. Fifteen
+new syscalls (38–52) and a fifth ring-3 program, `m13test.elf`, exercise the
+scope. The separate userland now builds `init.elf`, `m6test.elf`, `m7test.elf`,
+`m11test.elf`, and `m13test.elf` plus `initramfs.cpio`; all six are Limine
+modules and none is linked into the kernel.
+
+M13 still **does not** implement EEVDF scheduling or tracing. Namespace objects
+come from static pools (64 registry entries, 16 proxies, 12 non-initial objects
+per type) and there is no `setns`, namespace file descriptor, process list per
+namespace, or init/reaper behavior. User namespaces map one inside ID to one
+parent ID rather than arbitrary ranges and have no map-write interface or
+capability model. Mount namespaces have no propagation groups, mount events, or
+per-namespace root, and the global mount pool stays at 16 records. Network
+namespaces tag global pools rather than allocate independent stacks; only a
+loopback exists per non-initial namespace, physical NICs stay in the initial
+namespace, and global counters plus DHCP/DNS pending state are shared. IPC
+namespaces implement only a SysV message-queue subset: 16 queues, 8 messages
+each, 256-byte messages, a 1,024-byte queue limit, no blocking operations, no
+`MSG_COPY`/`IPC_SET`, no permission enforcement beyond the mode, and no
+semaphores or shared memory. Loadable modules are fully linked ET_REL objects
+only: there is no in-kernel compiler/linker, debug-information consumption,
+dependency graph, symbol namespace, automatic dependency loading, module
+signing, or load-address randomization. The relocation set is fixed at the ten
+types below, the kernel export table is fixed at five version-1 functions, and
+module exports are capped at 16. The module region is eight 4 MiB slots with one
+guard page per slot and at most 1,022 mapped pages; loaded modules cannot be
+resized or relocated, and permissions are page-granular. Fault recovery catches
+only non-fatal ring-0 exceptions on the CPU that armed the guarded call; modules
+still run with full kernel privileges and can corrupt kernel state, disable
+interrupts, or hang a CPU. It also still
 **does not** implement ACPI PCI hotplug, dynamic resource
 rebalancing, per-bridge `_PRT` tables, GSI sharing, interrupt affinity,
 streaming DMA/scatter-gather, a general `ioremap`/`vmalloc`, a block request
@@ -139,9 +164,10 @@ objects, tmpfs to a four-instance pool (the root plus up to three mounts) with
 polling PIO. Swap is polling PIO on the ATA primary master. The allocator
 covers only physical memory below 4 GiB, the PCI MMIO window is fixed at
 128 MiB, the DMA allocator has 32 static regions and a 1 MiB per-allocation
-limit, and the heap does not grow. Those boundaries are part of the M12 result:
-passing the M12 gate means the Stage 8 module scope is complete, not that
-Stage 8, the kernel, or the system is general-purpose or Linux-compatible.
+limit, and the heap does not grow. Those boundaries are part of the M13 result:
+passing the M13 gate means the Stage 8 namespace/SysV-queue scope is complete,
+not that Stage 8, the kernel, or the system is general-purpose or
+Linux-compatible.
 
 ## Boot path
 
@@ -160,7 +186,7 @@ BIOS or UEFI firmware
                           +-- entry.asm: cli, cld, switch to the kernel stack
                           +-- kmain:
                                 serial_init
-                                print the M12 build banner
+                                print the M13 build banner
                                 validate Limine base revision 6
                                 boot_snapshot (copy and detach Limine data)
                                 symbols_init (generated .ksymtab)
@@ -174,8 +200,10 @@ BIOS or UEFI firmware
                                 heap_init
                                 vm_init + vm_report
                                 swap_init + swap_report
-                                module_init + module_report (ten modules)
+                                module_init + module_report (eleven modules)
                                 kmod_loader_init
+                                ns_init + ns_report
+                                ipc_report
                                 fb_console_init
                                 boot_report
                                 user_init (syscall MSRs)
@@ -219,10 +247,12 @@ bootloader memory. The VM and swap layers are initialized before
 the module snapshot and before any user process can fault; `swap_init()` finds
 the harness ATA disk or selects the RAM fallback. The module snapshot also
 precedes reclamation: Limine owns the module bytes, so `init.elf`, `m6test.elf`,
-`m7test.elf`, `initramfs.cpio`, `m11test.elf`, and the five M12 module ELFs are
-copied into the kernel arena while that memory is still valid.
+`m7test.elf`, `initramfs.cpio`, `m11test.elf`, `m13test.elf`, and the five M12
+module ELFs are copied into the kernel arena while that memory is still valid.
 `kmod_loader_init()` initializes the loadable-module state immediately after
 the snapshot; the ET_REL loader consumes the kernel-owned copies on demand.
+`ns_init()` then creates the initial namespaces and proxy before the VFS,
+network, or syscall layers can ask for them.
 `user_init` programs the syscall MSRs
 before any ring-3 thread can exist. The self-tests therefore run in the
 post-reclamation state, with the APs parked until the scheduler tests start
@@ -239,16 +269,16 @@ immediately. The menu is still available by holding a key during boot.
 ## Linker and runtime layout
 
 The kernel is a non-PIE ELF64 executable linked in the topmost 2 GiB, as
-required by the Limine protocol. The recorded M12 self-test build has this
+required by the Limine protocol. The recorded M13 self-test build has this
 layout:
 
 | Virtual address | Section | Size | Permissions | Purpose |
 | --- | --- | ---: | --- | --- |
 | `0xffffffff80000000` | `.limine_requests` | `0x370` | RW | Base revision, markers, twelve requests |
-| `0xffffffff80001000` | `.text` | `0x5ae04` | RX | Entry, CPU, memory, interrupt, SMP, scheduler, VM, VFS/filesystem, PCI bridge/resource/ACPI routing, PCIe hotplug/AER, VT-d, driver/virtio, networking, module loader, user/syscall code, tests |
-| `0xffffffff8005c000` | `.rodata` | `0x184cc` | R | Strings, tables, constant data |
-| `0xffffffff80075000` | `.data` | `0x424` | RW | Initialized writable state |
-| `0xffffffff80076000` | `.bss` | `0x96f010` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, VFS/tmpfs/KFS pools, PCI bridge/resource/ACPI-route/DMA/driver state, IOMMU tables/domains/IRT/QI, network state, module arena and loader state, per-CPU state, stacks, GDT/IDT/TSS |
+| `0xffffffff80001000` | `.text` | `0x62924` | RX | Entry, CPU, memory, interrupt, SMP, scheduler, VM, VFS/filesystem, namespaces/IPC, PCI bridge/resource/ACPI routing, PCIe hotplug/AER, VT-d, driver/virtio, networking, module loader, user/syscall code, tests |
+| `0xffffffff80064000` | `.rodata` | `0x1aaac` | R | Strings, tables, constant data |
+| `0xffffffff8007f000` | `.data` | `0x434` | RW | Initialized writable state |
+| `0xffffffff80080000` | `.bss` | `0x999010` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, VFS/tmpfs/KFS pools, namespace/IPC pools, PCI bridge/resource/ACPI-route/DMA/driver state, IOMMU tables/domains/IRT/QI, network state, module arena and loader state, per-CPU state, stacks, GDT/IDT/TSS |
 | `0xffffffff809e5010` | `.ksymtab` | `0x40000` | RW | Fixed-size runtime symbol table |
 | `0xffffffff80a25010` | `__kernel_end` | — | — | End of the loaded image |
 
@@ -1357,6 +1387,177 @@ privileges; it can write kernel memory, disable interrupts, corrupt the loader
 lock, or hang the CPU. The guard only converts a synchronous fault during a
 loader-issued init/exit/call into an error path.
 
+## Namespaces and SysV IPC
+
+M13 adds a namespace layer that is shared by the VFS, network stack, process
+code, and syscall table. The model is deliberately smaller than Linux's but
+keeps the same composition idea: a process owns one `nsproxy`, and `unshare`
+creates a new proxy with selected members replaced.
+
+### Namespace registry and proxies
+
+`include/kernel/ns.h` defines `struct ns_common` at the head of every namespace:
+
+```text
+u32 type; u32 id; u32 refcount; bool used;
+struct ns_common *parent;
+struct ns_common *owner;      /* user namespace */
+```
+
+`kernel/ns.c` owns a 64-entry registry, 16 `nsproxy` objects, and 12
+non-initial objects per type. `ns_init()` creates the permanent initial user,
+UTS, PID, mount, network, and IPC namespaces in that order (IDs 1–6). They have
+no parent, are never freed, and their IDs are reported by `nsgetid`. Each
+namespace also records an owning user namespace: a child created by `unshare`
+is owned by the new user namespace when `CLONE_NEWUSER` is present, otherwise
+by the caller's current one.
+
+`struct nsproxy` holds one reference to each of the six namespace types. A
+process starts with `nsproxy_initial()` and receives a cloned proxy on
+`unshare`. `nsproxy_clone()` takes references to all six members, then
+`nsproxy_replace()` swaps only the requested entries. The old proxy is released
+after the new one is published, so a failed allocation leaves the process on
+its previous view. Namespace objects are released through `ns_put()`; the
+registry entry is marked free when the refcount reaches zero, except for the
+permanent initial objects.
+
+`ns_unshare(flags)` validates that `flags` is nonzero and contains only
+`UAPI_CLONE_NEWALL`. It rejects a missing current process with `-EPERM` and
+returns `-ENOMEM` when a creation fails, rolling back every object created by
+that call. The flags use the kernel's own values (`1 << 0` through `1 << 5`);
+they are not the Linux clone values. There is no `setns` path and no namespace
+file descriptor, so a process can only create or inherit namespaces.
+
+### User and UTS namespaces
+
+The initial user namespace contains a zero offset and a "count" that means
+"identity-map everything." `user_ns_map_uid()` and `user_ns_map_gid()` map an
+inside ID to the parent through a single offset when the namespace has a
+non-initial mapping; `user_ns_to_initial_uid()`/`_gid()` walk the parent chain
+to the initial namespace. A child namespace created by `unshare` maps inside 0
+to the caller's current uid/gid and sets both counts to one. Nested namespaces
+compose because each step applies its own offset and bound.
+
+`setuid`/`setgid` first translate the requested ID through the current user
+namespace and reject an unmapped ID with `-EINVAL`. `getuid`/`getgid` return
+the process's current namespace-local IDs. Administrative checks require
+uid 0 and gid 0 in the current namespace. UTS changes additionally call
+`ns_owner_is_current_user()` so a process cannot rename a UTS namespace owned
+by a different user namespace.
+
+A UTS namespace stores 65-byte hostname and domain buffers copied from its
+parent. `uts_ns_set_hostname()` and `uts_ns_set_domainname()` reject an empty
+name, `/`, an embedded NUL, and a length at or above the buffer size, then copy
+the bytes. The initial values are `kernel` and `localdomain`. The syscalls
+`sethostname`, `gethostname`, `setdomainname`, and `getdomainname` operate on
+the caller's current UTS namespace.
+
+### PID namespaces
+
+Each PID namespace has its own `next_pid` counter starting at 1. A new
+namespace may be created only while the parent chain is shorter than
+`NS_MAX_PID_DEPTH` (four including the initial namespace); a fifth level is
+rejected. `pid_ns_alloc()` allocates monotonically from the namespace counter
+and returns 0 for a NULL namespace.
+
+`unshare(CLONE_NEWPID)` does not move the caller. It takes a reference to the
+new namespace and stores it in `process->pending_pid_ns`; the caller keeps its
+current PID identity and proxy. When the process forks, the child's `nsproxy`
+replaces the PID member with the pending namespace, the child allocates PID 1
+there, and its PPID in that namespace is 0. The pending slot is cleared on the
+parent. A process keeps a global `pid` used for scheduler/process-table
+identity and a `pid_map[]` recording the active namespace PID plus the global
+PID visible in each ancestor namespace. `getpid`, `getppid`, and `waitpid`
+resolve through the caller's namespace; `nsgetid` returns the active namespace
+ID regardless of type.
+
+The implementation does not maintain a per-namespace process list, does not
+signal or reparent members when a namespace loses its last process, and does
+not create a namespace-specific init/reaper beyond PID 1.
+
+### Mount namespaces
+
+The VFS mount table is keyed by `struct mnt_namespace`. `vfs_mount_ns_clone()`
+copies each parent mount record into the child namespace and increments the
+superblock's mount reference; the superblock itself is shared. Path resolution,
+`stat`, `read`, `write`, and the mount/umount helpers take a namespace argument
+when the caller is namespace-aware. A mount record created in a non-initial
+namespace is not present in the initial namespace, and a namespace-local
+unmount removes only that record. If another namespace still mounts the
+superblock, the superblock and its file data survive; the final reference
+destroys it. Releasing a mount namespace drops all of its records and
+superblock references.
+
+This is a mount-table view, not a full propagation model: there are no
+shared/slave/private peer groups, no mount events, and no separate VFS root per
+namespace. The mount pool remains a global 16-record pool across namespaces.
+
+### Network namespaces
+
+`struct net_namespace` is a tag on the existing global device, route, packet,
+and socket pools. `net_ns_create()` creates one private loopback device for
+each non-initial namespace, assigns `127.0.0.1/8` and `::1/128`, marks it up,
+and makes it the namespace default. `net_device_count_in_ns()`,
+`net_find_device_in_ns()`, `net_default_device_in_ns()`, and
+`net_route_lookup4_in_ns()` filter by the owning namespace, and socket creation
+records the caller's namespace. Physical devices (virtio-net and e1000) remain
+in the initial namespace.
+
+The stack is not duplicated per namespace: packet buffers, DMA state, sockets,
+routes, and global counters are shared objects with namespace filters. DHCP and
+DNS client pending state, the peer-test topology, and address assignment beyond
+the per-namespace loopback are also global or initial-namespace-only.
+
+### IPC namespaces and message queues
+
+`kernel/ipc.c` implements a namespace-scoped SysV-style message-queue subset.
+A queue record holds its IPC namespace, key, qid, mode, message count, byte
+count, and last sender/receiver PIDs. The global table has 16 queues; each queue
+holds 8 messages of up to 256 bytes (`UAPI_MSGMAX`), with a 1,024-byte queue
+limit (`UAPI_MSGMNB`). Message headers are an 8-byte positive type followed by
+the text bytes.
+
+`msgget(key, flags)` handles `IPC_PRIVATE`, `IPC_CREAT`, and `IPC_EXCL`;
+lookup requires both the key and the caller's IPC namespace, so a qid from
+another namespace is rejected with `-EINVAL`. `msgsnd` validates a positive
+type, the size, and `IPC_NOWAIT`, appends a message, and returns `-EAGAIN` when
+the queue is full (there is no blocking wait). `msgrcv` selects type 0 (first),
+a positive exact type, or a negative type (lowest type at or below the absolute
+value), supports `IPC_NOWAIT` and `MSG_NOERROR`, and returns `-ENOMSG` for an
+empty non-waiting queue or `-E2BIG` when the destination is too small without
+`MSG_NOERROR`. `msgctl` implements `IPC_STAT` and `IPC_RMID`; other commands
+return `-EINVAL`. Destroying an IPC namespace removes its queues and increments
+`ipc_stats.namespace_removes`.
+
+The ABI is SysV-shaped, not Linux-compatible: the descriptor is 24 bytes, the
+message is an 8-byte type plus 256 text bytes, and there is no `msqid64_ds`,
+`IPC_SET`, `MSG_COPY`, semaphore set, or shared-memory segment.
+
+### Syscall and process integration
+
+M13 extends the table to 52 entries. The new calls are:
+
+```text
+38 unshare       39 sethostname   40 gethostname   41 setdomainname
+42 getdomainname 43 getuid        44 getgid        45 setuid
+46 setgid        47 getppid       48 nsgetid       49 msgget
+50 msgsnd        51 msgrcv        52 msgctl
+```
+
+`syscall_count()` returns `UAPI_SYSCALL_MAX` (52); call 53 is invalid and
+returns `-ENOSYS`. The syscall layer stores the current process's namespace
+proxy with the process, resolves credentials through the user namespace, and
+counts each new operation in `struct ns_stats` and `struct ipc_stats`.
+`ns_init()` runs before VFS and network initialization, and `ipc_report()`
+prints the queue counters in the boot report. The release banner includes
+`user/mount/PID/network/UTS/IPC namespaces active`.
+
+The ring-3 `m13test.elf` program is installed as the eleventh Limine module. It
+checks the initial IDs, does a private-queue round trip, rejects invalid unshare
+flags, unshares each type in turn, maps uid/gid, sets a private UTS name,
+proves cross-IPC-namespace queue rejection, unshares the PID namespace, forks a
+child that observes PID 1 and PPID 0, waits for status 7, and exits 0.
+
 ## Subsystems
 
 ### Serial and logging
@@ -1617,14 +1818,15 @@ counts, overflow, and out-of-range results fail initialization.
 The calibrated timer is then programmed in periodic mode but left masked, so
 boot-time tests and CPU fault probes cannot take an asynchronous interrupt.
 `timer_start()` clears and reloads the counter, unmasks the LVT timer with the
-periodic bit, and marks the timer started. M5–M12 inherit the per-CPU timer
+periodic bit, and marks the timer started. M5–M13 inherit the per-CPU timer
 startup through `timer_start_ap()`. The release build starts the BSP timer,
 adopts the BSP boot context, starts every AP timer as the AP enters the
 scheduler, executes `sti`, starts the separate ring-3 init process, waits for
-it to exit with status 0, prints `M12 boot complete; ring-3 init exited
-status=0; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active;
-Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; SMP
-scheduler active on 4 CPUs, idling`, and idles
+it to exit with status 0, prints `M13 boot complete; ring-3 init exited
+status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active;
+PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket
+stack active; loadable modules active; SMP scheduler active on 4 CPUs, idling`,
+and idles
 in the per-CPU idle threads. The self-test build starts the BSP timer for the M3
 timer tests and the full per-CPU timer set when `sched.init` starts the
 scheduler; interrupts are disabled again around tests that do not need them.
@@ -1763,21 +1965,23 @@ The userland is a separate build, not part of the kernel. `user/` contains
 `entry.asm` (process entry, aligned stack handoff), `start.c` (calls
 `user_main` and then `user_exit`), `init.c` (the M5 ring-3 checks),
 `m6test.c` (the M6 VM/fork/file checks), `m7test.c` (the M7 VFS/filesystem
-checks), `m11test.c` (the M11 socket checks), `initramfs/` (the staged
-`/etc/motd`, `/bin/hello`, and `/mnt`), `include/userlib.h` (inline syscall
-wrappers), `user.lds`, and its own `Makefile`. The four programs link at
-`0x400000` with their own `_start`. The kernel and userland share only
-`uapi/syscall.h`; the kernel and modules share only `uapi/kmod.h`.
+checks), `m11test.c` (the M11 socket checks), `m13test.c` (the M13
+namespace/IPC checks), `initramfs/` (the staged `/etc/motd`, `/bin/hello`, and
+`/mnt`), `include/userlib.h` (inline syscall wrappers), `user.lds`, and its own
+`Makefile`. The five programs link at `0x400000` with their own `_start`. The
+kernel and userland share only `uapi/syscall.h`; the kernel and modules share
+only `uapi/kmod.h`.
 
 The top-level build produces `build/<kind>/user/init.elf`,
 `build/<kind>/user/m6test.elf`, `build/<kind>/user/m7test.elf`,
-`build/<kind>/user/m11test.elf`, and `build/<kind>/initramfs.cpio` from
-`tools/make-initramfs.sh`. It also builds every `modules/*.c` into a
-`build/<kind>/modules/*.elf` ET_REL object. `tools/make-iso.sh` installs the
-user programs as `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, and
-`/boot/m11test.elf`, the archive as `/boot/initramfs.cpio`, and the five M12
+`build/<kind>/user/m11test.elf`, `build/<kind>/user/m13test.elf`, and
+`build/<kind>/initramfs.cpio` from `tools/make-initramfs.sh`. It also builds
+every `modules/*.c` into a `build/<kind>/modules/*.elf` ET_REL object.
+`tools/make-iso.sh` installs the user programs as `/boot/init.elf`,
+`/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`, and
+`/boot/m13test.elf`, the archive as `/boot/initramfs.cpio`, and the five M12
 modules as `/boot/m12sample.elf`, `/boot/m12fault.elf`, `/boot/m12undef.elf`,
-`/boot/m12badver.elf`, and `/boot/m12fail.elf`. `limine.conf` lists all ten
+`/boot/m12badver.elf`, and `/boot/m12fail.elf`. `limine.conf` lists all eleven
 module paths. The kernel command line deliberately stays `m4` because the
 frozen M2 `boot.snapshot` test asserts that exact string. The milestone is
 identified by the build banner and evidence, not by changing the tested command
@@ -1791,11 +1995,12 @@ pages. The arena is deliberately not heap-backed: module initialization runs
 before the frozen M2 heap/slab tests, whose exact accounting would otherwise
 change. `module_report()` prints the count and arena use. The boot order is
 `module_get(0)` init, `module_get(1)` M6 test, `module_get(2)` M7 test,
-`module_get(3)` initramfs, `module_get(4)` M11 test, and `module_get(5..9)`
-the five M12 ET_REL modules in `limine.conf` order. `kmod_loader_init()`
-initializes the separate loadable-module state, and `kmod_load_boot()` finds
-the kernel-owned copy by path. No userland bytes, module bytes, or user/module
-symbols are compiled into the kernel image.
+`module_get(3)` initramfs, `module_get(4)` M11 test, `module_get(5..9)` the five
+M12 ET_REL modules in `limine.conf` order, and `module_get(10)` the M13
+namespace/IPC test. `kmod_loader_init()` initializes the separate
+loadable-module state, and `kmod_load_boot()` finds the kernel-owned copy by
+path. No userland bytes, module bytes, or user/module symbols are compiled into
+the kernel image.
 
 ### ELF64 validation and loading
 
@@ -1930,18 +2135,20 @@ cannot mistake the CPU for a nested exception.
 `user_process_wait()` spins with interrupts enabled until the thread is
 finished and the process completed, with a TSC deadline. The release path
 waits up to 30 seconds and panics unless init exits with status 0, prints
-`M12 boot complete; ring-3 init exited status=0; VFS/KFS active; PCI/drivers
-active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack
-active; loadable modules active; SMP scheduler active on 4 CPUs, idling`, and
-enters the idle loop. The
+`M13 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC
+namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active;
+Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; SMP
+scheduler active on 4 CPUs, idling`, and enters the idle loop. The
 self-test `user.init` uses the same wait, validates the syscall statistics,
 then destroys the process and unmaps its pages. The M6 `user.m6_program` test
 launches module 1 as pid 2 on the running scheduler; it forks twice, waits
 twice, and exits 0 before the test destroys it. The M7 `user.m7_program` test
 launches module 2 as pid 5, exercises the VFS/filesystem calls, and exits 0.
 The M11 `user.m11_program` test launches module 4 as pid 6 and exercises the
-nine socket calls. The M8, M9, M10, and M12 tests do not add a userland
-program; M12 loads separate ET_REL modules through the kernel loader instead.
+nine socket calls. The M13 `user.m13_program` test launches module 10 as pid 8
+and exercises the namespace and IPC calls. The M8, M9, M10, and M12 tests do
+not add a userland program; M12 loads separate ET_REL modules through the
+kernel loader instead.
 
 ### Panic reports, unwinder, and symbols
 
@@ -1969,12 +2176,12 @@ address is resolved through the generated symbol table. The build uses
 3. The second link fills the reservation. Because the reservation size is
    fixed, no code or data address moves.
 
-The recorded M12 self-test table is at `0xffffffff809e5010`, size `0x40000`;
-`__kernel_end` is `0xffffffff80a25010`. First-pass and final addresses match
+The recorded M13 self-test table is at `0xffffffff80a19010`, size `0x40000`;
+`__kernel_end` is `0xffffffff80a59010`. First-pass and final addresses match
 for `__kernel_start`, `__kernel_end`, `__ksymtab_start`, `__ksymtab_end`,
 `_start`, and `kmain`. `symbols_init()` validates ordering, names, and the
-terminator; lookup is a binary search. The table holds 1,689 runtime symbols in
-self-test/panic builds and 1,477 in release builds (3,382 and 2,958 total `nm`
+terminator; lookup is a binary search. The table holds 1,827 runtime symbols in
+self-test/panic builds and 1,605 in release builds (3,658 and 3,214 total `nm`
 symbols respectively). The exact M1 link values remain in the M1 evidence
 record.
 
@@ -2088,6 +2295,8 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/sched.c` | Per-CPU run queues, threads, context switch, preemption |
 | `kernel/module.c` | Limine module snapshot into a static 2 MiB arena |
 | `kernel/module_loader.c` | ET_REL parse/layout/relocations, export table, slots, W^X, lifecycle, fault recovery |
+| `kernel/ns.c` | Namespace registry/proxies, initial namespaces, unshare, user UID/GID mapping, stats |
+| `kernel/ipc.c` | Namespace-scoped SysV-style message queues, control commands, stats |
 | `kernel/elf.c` | ELF64 validation and segment description |
 | `kernel/user.c` | Processes, address spaces, ELF loading, fork/waitpid, descriptors, checked copies |
 | `kernel/syscall.c` | Syscall table, handlers, MSR setup, statistics |
@@ -2100,7 +2309,7 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/lib/string.c` | Freestanding memory/string routines |
 | `kernel/lib/printf.c` | Formatter |
 | `kernel/tests/ktest.c` | Test registration, reporting, exit |
-| `kernel/tests/selftests.c` | M0–M12 test order and panic injection hook |
+| `kernel/tests/selftests.c` | M0–M13 test order and panic injection hook |
 | `kernel/tests/m0_tests.c` | Thirteen M0 boot/library tests |
 | `kernel/tests/m1_tests.c` | Fifteen M1 CPU/exception/diagnostic tests |
 | `kernel/tests/m2_tests.c` | Nineteen PMM/paging/heap/slab tests |
@@ -2114,15 +2323,16 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/tests/m10_tests.c` | Eight DMAR/DMA/fault/IR/hotplug/AER tests |
 | `kernel/tests/m11_tests.c` | Fourteen packet-buffer/checksum/stack/loopback/IPv6/fuzz/DHCP/routing/live/DNS/host-forwarded/stress/syscall/ring-3 tests |
 | `kernel/tests/m12_tests.c` | Nine module parse/load/relocation/W^X/unload/symbol/fault/limit/init-failure tests |
+| `kernel/tests/m13_tests.c` | Nine namespace registry/UTS/user/PID/mount/network/IPC/syscall/ring-3 tests |
 | `kernel/net/` | Packet buffers, checksums, Ethernet/ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, sockets, DHCP, DNS, and the device/route core |
 | `kernel/drivers/e1000.c` | Polled Intel 82540EM e1000 network driver |
-| `kernel/main.c` | Boot orchestration, IOMMU placement, loadable-module initialization, and M12 ordering |
+| `kernel/main.c` | Boot orchestration, IOMMU placement, namespace/IPC initialization, loadable-module initialization, and M13 ordering |
 | `kernel/linker.lds` | High-half layout, program headers, `.ksymtab` reservation |
 | `tools/gen-symbols.py` | Two-pass runtime symbol table generator |
 | `tools/make-initramfs.sh` | Reproducible newc cpio initramfs builder |
-| `tools/make-iso.sh` | Installs the kernel and ten modules into the hybrid ISO |
+| `tools/make-iso.sh` | Installs the kernel and eleven modules into the hybrid ISO |
 | `tools/m11-peer.py` | Host TCP/UDP echo and DNS peer for the M11 live tests |
-| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12 module paths, input/hotplug/AER monitor injection, result-marker validation |
+| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12/M13 module paths, input/hotplug/AER monitor injection, result-marker validation |
 | `include/` | Kernel headers and freestanding C headers |
 | `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland |
 | `uapi/kmod.h` | Shared loadable-module ABI and metadata |
@@ -2134,13 +2344,14 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `user/m6test.c` | Ring-3 mmap/demand/file/COW/fork checks |
 | `user/m7test.c` | Ring-3 VFS/file/directory/mount/mmap checks |
 | `user/m11test.c` | Ring-3 socket/bind/connect/listen/accept/send/recv checks |
+| `user/m13test.c` | Ring-3 namespace unshare/UID-GID/UTS/IPC/PID-fork checks |
 | `user/initramfs/` | Staged `/etc/motd`, `/bin/hello`, and `/mnt` |
 | `user/include/userlib.h` | Inline user-side syscall wrappers |
 | `user/user.lds` | User image at `0x400000` with RX/RW segments |
 | `third_party/limine/limine.h` | Pinned 0BSD Limine protocol header |
 | `third_party/fonts/font8x8_basic.h` | Pinned public-domain 8×8 font |
 
-## Ownership boundary after M12
+## Ownership boundary after M13
 
 The kernel owns:
 
@@ -2162,8 +2373,8 @@ The kernel owns:
   statistics;
 - the static 2 MiB module arena and its kernel-owned copies of the Limine
   modules, including `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`,
-  `/boot/initramfs.cpio`, `/boot/m11test.elf`, and the five `/boot/m12*.elf`
-  module images;
+  `/boot/initramfs.cpio`, `/boot/m11test.elf`, `/boot/m13test.elf`, and the
+  five `/boot/m12*.elf` module images;
 - the loadable-module region at `0xffffffffa0000000`, its eight slots and
   guard pages, the loader/export tables, per-module refcounts and statistics,
   the guarded-call recovery state, and every mapped module page;
@@ -2171,7 +2382,11 @@ The kernel owns:
   hierarchies, VMA arrays, descriptor tables, COW/fork state, and
   `waitpid` lifecycle;
 - the ELF loader, eagerly loaded image pages, demand-paged stack, checked
-  user-copy helpers, syscall MSRs, and the 37-call table;
+  user-copy helpers, syscall MSRs, and the 52-call table;
+- the namespace registry, 16 `nsproxy` objects, six permanent initial
+  namespaces, per-process namespace membership, user UID/GID mappings, UTS
+  names, PID counters/maps and pending namespaces, mount namespace records,
+  network namespace tags/loopbacks, and IPC namespace queue ownership;
 - the VFS pools, dentry cache, mount tree, path resolver, permission checks,
   and regular-file page caches;
 - the tmpfs root and mounts, initramfs parser, block-device registry, and the
@@ -2218,18 +2433,18 @@ VT-d IRTEs when IR is available, and, for explicitly routed legacy INTx lines,
 through I/O APIC redirection entries programmed by `irq_route_gsi()`; the M9
 e1000 test uses GSI 21. `exec`, signals, multi-threaded processes, KPTI, SMP
 user execution, ACPI PCI hotplug, dynamic resource rebalancing, per-bridge
-`_PRT`, GSI sharing, interrupt affinity, streaming DMA/scatter-gather,
-namespaces, EEVDF scheduling, tracing, and container isolation are later work.
-The VFS, tmpfs,
+`_PRT`, GSI sharing, interrupt affinity, streaming DMA/scatter-gather, EEVDF
+scheduling, tracing, and container isolation are later work. The VFS, tmpfs,
 initramfs, block layer, KFS, PCI core, bridge/resource allocator, ACPI `_PRT`
 router, PCIe hotplug/AER path, VT-d tables, driver core, virtio/display
-drivers, module region, export table, and loader state are owned by the kernel,
-but their limits are those listed above. The
-heap, PMM, slab, and DMA allocators are not concurrency-safe, and no interrupt
-handler allocates; the VM, VFS, and module-loader paths have their own IRQ-safe
-locks. The scheduler has no load balancing, migration, priorities, or sleep
-queues, and a maximum of 32 pinned threads. The static CPU limit is eight (four
-tested). Stage 6 is complete as of M10; Stage 7 is complete as of M11; and M12
-completes the loadable-module milestone while Stage 8 remains in progress.
-Modules execute in ring 0 and the guarded fault path is recovery, not
-isolation.
+drivers, namespace registry, IPC queue table, module region, export table, and
+loader state are owned by the kernel, but their limits are those listed above.
+The heap, PMM, slab, and DMA allocators are not concurrency-safe, and no
+interrupt handler allocates; the VM, VFS, namespace, IPC, and module-loader
+paths have their own IRQ-safe locks. The scheduler has no load balancing,
+migration, priorities, or sleep queues, and a maximum of 32 pinned threads. The
+static CPU limit is eight (four tested). Stage 6 is complete as of M10; Stage 7
+is complete as of M11; M12 completes the loadable-module milestone and M13 the
+namespace/SysV-queue milestone, while Stage 8 remains in progress pending
+EEVDF and tracing. Modules execute in ring 0 and the guarded fault path is
+recovery, not isolation.
