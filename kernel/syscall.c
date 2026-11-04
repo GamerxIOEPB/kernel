@@ -887,6 +887,80 @@ static long syscall_msgctl(uint64_t qid, uint64_t command, uint64_t buffer,
                       (void *)(uintptr_t)buffer);
 }
 
+static long syscall_schedset(uint64_t nice, uint64_t slice_ns, uint64_t arg3,
+                             uint64_t arg4, uint64_t arg5, uint64_t arg6)
+{
+    struct user_process *process = user_current_process();
+    int64_t requested_nice = (int64_t)nice;
+
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+
+    statistics.schedsets++;
+    if (process == NULL || process->thread_id < 0) {
+        return -UAPI_EPERM;
+    }
+    if (requested_nice < UAPI_SCHED_NICE_MIN ||
+        requested_nice > UAPI_SCHED_NICE_MAX ||
+        slice_ns < UAPI_SCHED_SLICE_MIN_NS ||
+        slice_ns > UAPI_SCHED_SLICE_MAX_NS) {
+        return -UAPI_EINVAL;
+    }
+    if (!sched_set_thread_parameters(process->thread_id,
+                                     (int)requested_nice, slice_ns)) {
+        return -UAPI_EINVAL;
+    }
+    return 0;
+}
+
+static long syscall_schedget(uint64_t buffer, uint64_t arg2, uint64_t arg3,
+                             uint64_t arg4, uint64_t arg5, uint64_t arg6)
+{
+    struct user_process *process = user_current_process();
+    struct sched_thread_info info;
+    struct uapi_sched_info output;
+    uint32_t visible;
+
+    (void)arg2;
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+
+    statistics.schedgets++;
+    if (process == NULL || process->thread_id < 0) {
+        return -UAPI_EPERM;
+    }
+    if (buffer == 0 ||
+        !sched_get_thread_info(process->thread_id, &info)) {
+        return buffer == 0 ? -UAPI_EFAULT : -UAPI_ESRCH;
+    }
+
+    visible = user_pid_in_ns(process, ns_current_pid());
+    output.pid = visible != 0 ? (int32_t)visible : (int32_t)process->pid;
+    output.tid = process->tid;
+    output.nice = info.nice;
+    output.weight = info.weight;
+    output.cpu = info.cpu;
+    output.state = info.state;
+    output.queued = info.queued ? 1u : 0u;
+    output.running = info.running ? 1u : 0u;
+    output.reserved = 0;
+    output.slice_ns = info.slice_ns;
+    output.vruntime_ns = info.vruntime_ns;
+    output.deadline_ns = info.deadline_ns;
+    output.ticks = info.ticks;
+    output.switches = info.switches;
+
+    if (!copy_to_user((void *)(uintptr_t)buffer, &output,
+                      sizeof(output))) {
+        return -UAPI_EFAULT;
+    }
+    return 0;
+}
+
 static long syscall_yield(uint64_t arg1, uint64_t arg2, uint64_t arg3,
                           uint64_t arg4, uint64_t arg5, uint64_t arg6)
 {
@@ -1843,6 +1917,8 @@ static const struct syscall_entry syscall_table[UAPI_SYSCALL_MAX + 1u] = {
     [UAPI_SYS_MSGSND] = {"msgsnd", syscall_msgsnd},
     [UAPI_SYS_MSGRCV] = {"msgrcv", syscall_msgrcv},
     [UAPI_SYS_MSGCTL] = {"msgctl", syscall_msgctl},
+    [UAPI_SYS_SCHEDSET] = {"schedset", syscall_schedset},
+    [UAPI_SYS_SCHEDGET] = {"schedget", syscall_schedget},
 };
 
 static syscall_handler_t syscall_handler(uint64_t number)

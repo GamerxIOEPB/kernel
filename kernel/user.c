@@ -805,6 +805,20 @@ long user_fork_current(struct syscall_frame *frame)
 
     child->thread_id = thread_id;
     child->tid = thread_id + 1;
+
+    /*
+     * Scheduling parameters are inherited across fork. The child is queued on
+     * the same CPU, so the syscall path applies this before the child can run.
+     */
+    {
+        struct sched_thread_info parent_info;
+
+        if (sched_get_thread_info(sched_current_thread_id(), &parent_info)) {
+            (void)sched_set_thread_parameters(thread_id, parent_info.nice,
+                                              parent_info.slice_ns);
+        }
+    }
+
     statistics.started++;
     statistics.forks++;
     pr_info("user: fork parent=%d child=%d tid=%d", parent->pid, child->pid,

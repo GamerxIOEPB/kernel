@@ -90,6 +90,8 @@ struct syscall_stats {
     uint64_t msgsnd;
     uint64_t msgrcv;
     uint64_t msgctl;
+    uint64_t schedsets;
+    uint64_t schedgets;
 };
 
 bool syscall_init(void);

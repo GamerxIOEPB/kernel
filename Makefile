@@ -41,6 +41,7 @@ USER_M6_ELF := $(USER_BUILD_DIR)/m6test.elf
 USER_M7_ELF := $(USER_BUILD_DIR)/m7test.elf
 USER_M11_ELF := $(USER_BUILD_DIR)/m11test.elf
 USER_M13_ELF := $(USER_BUILD_DIR)/m13test.elf
+USER_M14_ELF := $(USER_BUILD_DIR)/m14test.elf
 MODULE_DIR := modules
 MODULE_BUILD_DIR := $(BUILD_DIR)/modules
 MODULE_SOURCES := $(sort $(wildcard $(MODULE_DIR)/*.c))
@@ -97,10 +98,10 @@ DEPS          := $(BASE_OBJECTS:.o=.d)
         clean FORCE
 
 all: $(KERNEL) $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
-     $(USER_M13_ELF) $(MODULE_ELVES) $(INITRAMFS)
+     $(USER_M13_ELF) $(USER_M14_ELF) $(MODULE_ELVES) $(INITRAMFS)
 
 user: $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
-      $(USER_M13_ELF)
+      $(USER_M13_ELF) $(USER_M14_ELF)
 
 # The userland is a completely separate build. It shares only the uapi header
 # with the kernel; no user object is ever linked into kernel.elf. A single
@@ -110,7 +111,7 @@ user-build: $(USER_SOURCES)
 	$(MAKE) -C $(USER_DIR) BUILD_DIR=$(abspath $(USER_BUILD_DIR))
 
 $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
-$(USER_M13_ELF): user-build
+$(USER_M13_ELF) $(USER_M14_ELF): user-build
 	@test -f $@
 
 # Modules are separately linked ET_REL objects. They are never linked into
@@ -165,13 +166,14 @@ $(KERNEL): $(OBJECTS) kernel/linker.lds
 iso: $(ISO)
 
 $(ISO): $(KERNEL) $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) \
-        $(USER_M11_ELF) $(USER_M13_ELF) $(MODULE_ELVES) $(INITRAMFS) limine.conf \
-        tools/make-iso.sh
+        $(USER_M11_ELF) $(USER_M13_ELF) $(USER_M14_ELF) $(MODULE_ELVES) \
+        $(INITRAMFS) limine.conf tools/make-iso.sh
 	BUILD_DIR=$(BUILD_DIR) USER_ELF=$(abspath $(USER_ELF)) \
 	    USER_M6_ELF=$(abspath $(USER_M6_ELF)) \
 	    USER_M7_ELF=$(abspath $(USER_M7_ELF)) \
 	    USER_M11_ELF=$(abspath $(USER_M11_ELF)) \
 	    USER_M13_ELF=$(abspath $(USER_M13_ELF)) \
+	    USER_M14_ELF=$(abspath $(USER_M14_ELF)) \
 	    MODULE_ELVES="$(abspath $(MODULE_ELVES))" \
 	    INITRAMFS=$(abspath $(INITRAMFS)) LIMINE=$(LIMINE) \
 	    LIMINE_DIR=$(LIMINE_DIR) tools/make-iso.sh $(KERNEL) $@

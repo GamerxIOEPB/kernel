@@ -15,6 +15,7 @@
 #include <kernel/m11_tests.h>
 #include <kernel/m12_tests.h>
 #include <kernel/m13_tests.h>
+#include <kernel/m14_tests.h>
 #include <kernel/tests.h>
 
 void kernel_selftests_run(void)
@@ -200,6 +201,16 @@ void kernel_selftests_run(void)
     ktest_run("ipc.queues", m13_test_ipc);
     ktest_run("syscall.m13_table", m13_test_syscall_table);
     ktest_run("user.m13_program", m13_test_user_program);
+
+    pr_info("selftest: starting M14 EEVDF scheduler tests");
+    ktest_run("sched.eevdf_policy", m14_test_policy);
+    ktest_run("sched.eevdf_order", m14_test_order);
+    ktest_run("sched.eevdf_attrs", m14_test_attrs);
+    ktest_run("sched.eevdf_fair", m14_test_fair);
+    ktest_run("sched.eevdf_weighted", m14_test_weighted);
+    ktest_run("sched.eevdf_latency", m14_test_latency);
+    ktest_run("syscall.m14_table", m14_test_syscall_table);
+    ktest_run("user.m14_program", m14_test_user_program);
 
 #if CONFIG_PANIC_TEST
     if (ktest_failed_count() == 0) {

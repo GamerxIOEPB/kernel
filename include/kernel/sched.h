@@ -7,7 +7,6 @@
 
 #define SCHED_MAX_THREADS 32u
 #define SCHED_STACK_SIZE (16u * 1024u)
-#define SCHED_QUANTUM_TICKS 2u
 #define SCHED_NAME_SIZE 20u
 
 enum thread_state {
@@ -25,6 +24,28 @@ struct sched_stats {
     uint64_t preemptions;
     uint64_t yields;
     uint64_t idle_entries;
+    uint64_t slice_expirations;
+    uint64_t deadline_preemptions;
+};
+
+struct sched_thread_info {
+    int id;
+    uint32_t state;
+    bool is_idle;
+    bool queued;
+    bool running;
+    uint32_t cpu;
+    int nice;
+    uint32_t weight;
+    uint32_t slice_ticks;
+    uint32_t slice_left;
+    uint64_t slice_ns;
+    uint64_t vruntime_ns;
+    uint64_t deadline_ns;
+    uint64_t ticks;
+    uint64_t switches;
+    uint64_t slice_expirations;
+    char name[SCHED_NAME_SIZE];
 };
 
 struct sched_cpu_info {
@@ -63,5 +84,16 @@ int sched_current_thread_id(void);
 void *sched_current_process(void);
 uint64_t sched_current_stack_top(void);
 void sched_report(void);
+
+/*
+ * EEVDF inspection and control. These are used by the in-kernel scheduler
+ * tests and by the ring-3 schedget/schedset syscalls. Setting parameters only
+ * changes deadlines and weights; it never migrates a thread.
+ */
+bool sched_get_thread_info(int id, struct sched_thread_info *info);
+bool sched_set_thread_parameters(int id, int nice, uint64_t slice_ns);
+const char *sched_thread_state_name(uint32_t state);
+uint64_t sched_cpu_min_vruntime(uint32_t cpu_index);
+uint32_t sched_cpu_runqueue_count(uint32_t cpu_index);
 
 #endif /* KERNEL_SCHED_H */

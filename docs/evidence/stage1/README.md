@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M13)
+# Stage 1 evidence (M0–M14)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -7,7 +7,8 @@ prefix, M3 files use the `m3-` prefix, M4 files use the `m4-` prefix, M5 files
 use the `m5-` prefix, M6 files use the `m6-` prefix, M7 files use the `m7-`
 prefix, M8 files use the `m8-` prefix, M9 files use the `m9-` prefix, M10 files
 use the `m10-` prefix, M11 files use the `m11-` prefix, M12 files use the
-`m12-` prefix, and M13 files use the `m13-` prefix.
+`m12-` prefix, M13 files use the `m13-` prefix, and M14 files use the `m14-`
+prefix.
 
 ## M0 (unchanged)
 
@@ -2159,6 +2160,253 @@ All four M13 normal runs passed; the ring-3 namespace/IPC program ran in every
 configuration. M13 completes the namespace and SysV-message-queue portion of
 Stage 8. EEVDF scheduling and tracing remain future milestones.
 
+## M14
+
+The four positive M14 logs share one frozen self-test build,
+`m14-dev (2026-11-04T09:00:05Z)`. No `make` invocation was run between the four
+boots and the hash capture. Every boot used QEMU `-smp 4`, the ATA swap and KFS
+images, a fresh 16 MiB virtio-blk image, the M9/M10/M11 device topology, and the
+twelve Limine modules: the six earlier userland/archive modules, the five M12
+ET_REL modules, and `m14test.elf`. The kernel snapshot reports
+`module: copied=12 capacity=12 arena=236704/2097152 bytes`.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m14-bios-tcg.log` | BIOS | QEMU TCG | 162 passed, 0 failed, exit PASS | `c1d34d9cb873f428f1cf4ab6a2c54e606540a3fd11a8f35d3cd48a67e46f3bbd` |
+| `m14-uefi-tcg.log` | UEFI64 | QEMU TCG | 162 passed, 0 failed, exit PASS | `426e336ccbdbc781acd6a253fdb80560cb7c4dfc9fd263a0ede7619ce431e993` |
+| `m14-bios-kvm.log` | BIOS | QEMU KVM | 162 passed, 0 failed, exit PASS | `b85765b9f1a52e38a08b65e870a1523ce35833d5c0c06820c7e3e03cddec216b` |
+| `m14-uefi-kvm.log` | UEFI64 | QEMU KVM | 162 passed, 0 failed, exit PASS | `fe0fa987eca2a022a29159855e47533e7e1623f4a0bf3c26e8e95396334fd4e3` |
+
+The M14 gate is covered by tests 155–162:
+
+- `sched.eevdf_policy`: nice values −20..19 are accepted and ±20/±100 clamp at
+  the table ends; the 40-entry Linux weights are exact (88,761 at −20, 3,121 at
+  −5, 1,277 at −1, 1,024 at 0, 820 at +1, 335 at +5, 15 at +19); weighted
+  virtual deltas and deadlines are exact; the default, minimum, and maximum
+  slices are 20/1/100 ms; invalid parameters leave the entity unchanged; and
+  account/rearm handle 32-bit wrap.
+- `sched.eevdf_order`: an empty queue has no pick; enqueue, dequeue, duplicate
+  rejection, and mid-queue removal work; a wakeup clamps `vruntime` up to
+  `min_vruntime`; eligibility and earliest-deadline selection are correct;
+  `min_vruntime` is monotonic across running entities; weighted deadlines order
+  correctly; and `eevdf_preempts()` flips only when the queued entity's deadline
+  becomes earlier.
+- `sched.eevdf_attrs`: thread info reports running state, CPU, nice 0, weight
+  1,024, default 20 ms slice (2 ticks), ticks, name, and deadline ≥ vruntime;
+  state names cover unused/ready/blocked/running/finished/unknown; a self set to
+  nice 5 and a 10 ms slice yields weight 335 and 1 tick; invalid nice, slice, or
+  thread IDs are rejected without changing state; `min_vruntime` is monotonic;
+  the run-queue count stays bounded; and slice expirations and switches advance.
+- `sched.eevdf_fair`: two nice-0 CPU-bound workers pinned to one AP start, run
+  for 700 ms, and finish; both make progress, the count ratio stays at or below
+  4×, vruntimes differ by at most 200 ms, and switches/expirations advance. The
+  recorded worst ratio is 1.12.
+- `sched.eevdf_weighted`: a nice −5 worker (weight 3,121) and a nice +5 worker
+  (weight 335) run for 700 ms; both make progress; the high-weight worker's
+  count and ticks each exceed twice the low-weight values; vruntimes stay within
+  200 ms. The recorded minimum ratio is 7.96.
+- `sched.eevdf_latency`: equal-weight workers with 10 ms and 50 ms slices run
+  for 700 ms; slice ticks are 1 and 5; both make progress; the short-slice
+  worker accumulates more than twice the slice expirations because equal-weight
+  CPU shares need not differ; deadlines match the requested weighted slices.
+  The recorded counts are 35–36 versus 7.
+- `syscall.m14_table`: the frozen M13 maximum is `msgctl` (52), the live ABI
+  maximum is `schedget` (54), all 54 calls are contiguous, both new names
+  resolve, call 55 is invalid/nameless/`-ENOSYS`, and the public default,
+  minimum, and maximum slice constants match the policy core.
+- `user.m14_program`: the kernel loads `m14test.elf` as module index 11, starts
+  it at `/m14test`, waits for it, and requires exit status 0. The `schedset` and
+  `schedget` syscall counters advance.
+
+Recorded M14 diagnostics:
+
+```text
+[INFO] kernel: M14 build m14-dev (2026-11-04T09:00:05Z)
+[INFO] module: copied=12 capacity=12 arena=236704/2097152 bytes
+[INFO] module: [11] path="/boot/m14test.elf" size=29528
+[INFO] syscall: ABI=1..54 count=54 entry=0xffffffff80068230
+[INFO] sched: EEVDF initialized idle threads=4 threads=32 slice=20000000 ns nice0_weight=1024
+[INFO] selftest: starting M14 EEVDF scheduler tests
+[TEST] sched.eevdf_policy ... PASS
+[TEST] sched.eevdf_order ... PASS
+[TEST] sched.eevdf_attrs ... PASS
+[TEST] sched.eevdf_fair ... PASS
+[TEST] sched.eevdf_weighted ... PASS
+[TEST] sched.eevdf_latency ... PASS
+[TEST] syscall.m14_table ... PASS
+[TEST] user.m14_program ... PASS
+[INFO] m14: EEVDF weights, slice scaling, deadlines, and accounting verified
+[INFO] m14: eligibility, wakeup clamp, weighted order, and preemption verified
+[INFO] m14: scheduler attributes nice=0 weight=1024 slice=20000000 ns ticks=216 min_vruntime=2220000000
+[INFO] m14: fair pair counts=520480/523387 ticks=36/35 vruntime=370000000/360000000
+[INFO] m14: weighted nice=-5/3121 totals=924234/116366 ticks=63/8 vruntime=566702937/604537312
+[INFO] m14: latency slices expirations short=35 long=7 switches=8/8 ticks=35/35
+[INFO] m14: syscall ABI extended to 54 calls
+m14test: ring 3 EEVDF scheduler checks passed
+[INFO] m14: ring-3 scheduler program pid=10 schedsets=10 schedgets=10
+[TEST] summary: 162 passed, 0 failed
+```
+
+Each normal log contains 163 `[TEST] ... PASS` lines: the 162 executed tests
+plus the `panic.injection ... SKIPPED` marker. The measured live windows are:
+
+| Firmware | Acceleration | Fair counts | Fair ticks | Weighted totals (−5/+5) | Weighted ticks | Latency expirations |
+| --- | --- | --- | --- | --- | --- | --- |
+| BIOS | TCG | 520,480 / 523,387 | 36 / 35 | 924,234 / 116,366 | 63 / 8 | 35 / 7 |
+| UEFI64 | TCG | 513,950 / 525,245 | 36 / 36 | 908,918 / 114,223 | 64 / 8 | 36 / 7 |
+| BIOS | KVM | 15,096,700 / 15,312,580 | 36 / 35 | 26,878,920 / 3,408,200 | 63 / 8 | 35 / 7 |
+| UEFI64 | KVM | 15,089,378 / 15,481,853 | 36 / 36 | 26,745,929 / 3,336,271 | 64 / 8 | 36 / 7 |
+
+The worst equal-weight count ratio is about 1.12, the minimum nice −5/+5 count
+ratio is about 7.96, and the 10 ms versus 50 ms slice-expiration ratio is
+5.0–5.14. These values are far inside the test gates (4×, 2×, and 2×). Absolute
+counts differ by roughly 30× between TCG and KVM, which is expected because the
+tests assert ratios and accounting rather than throughput.
+
+The ring-3 `m14test` program runs as pid 10 and exits 0. It verifies the initial
+nice 0/weight 1,024/20 ms slice, rejects out-of-range nice and slice values plus
+null and unmapped `schedget` buffers, exercises nice +5 (weight 335), nice −5
+(weight 3,121), and restores the default, checks tick monotonicity across three
+yields, then forks. The child confirms inherited nice 7/30 ms parameters and its
+own pid/tid, exits with status 7, and the parent reaps that status and confirms
+its own parameters are unchanged. The kernel test confirms the exit status and
+that the `schedset`/`schedget` counters advanced.
+
+Bug fix recorded with M14: the original ring-3 initial check required
+`ticks > 0`, which is not guaranteed under KVM when a short-lived process exits
+before its first 10 ms tick. The check was removed; tick accounting remains
+covered by `sched.eevdf_attrs` and the live windows. The M14 matrix is clean
+after that change.
+
+The four M14 runs also start the M11 host peer. The peer logs are retained
+separately: [`m14-peer-bios-tcg.log`](m14-peer-bios-tcg.log), SHA-256
+`a3fdc4e7ee74e8400b97fd22512863881f6938201526500ed33671d5b977cce6`;
+[`m14-peer-uefi-tcg.log`](m14-peer-uefi-tcg.log), SHA-256
+`47d2fdbcf2569c06018c8cd2f12ddf70a5745719dc97a09eb89b97e4943ba506`;
+[`m14-peer-bios-kvm.log`](m14-peer-bios-kvm.log), SHA-256
+`3fd59dda695169deb153f45d484313b6213e3a4cb04f4611a2d9975e304a798e`; and
+[`m14-peer-uefi-kvm.log`](m14-peer-uefi-kvm.log), SHA-256
+`10a7c29f062a3458fd9798e69cde4d0c23491ca5ec4e9a640081f18bae4e476c`.
+
+The M14 syscall table is contiguous from 1 through 54. M14 adds `schedset`
+(53) and `schedget` (54). `UAPI_SYSCALL_MAX` is 54; the frozen
+M5/M6/M7/M11/M12/M13 maximums are unchanged at `gettid`, `close`, `umount`,
+`recv`, `recv`, and `msgctl`.
+
+### M14 deliberate panic
+
+`m14-panic-bios-tcg.log` comes from a separate `PANIC_TEST=1` build,
+`m14-dev (2026-11-04T09:02:01Z)`. All 162 tests pass first (the log contains
+162 `PASS` lines and no `FAIL`), then the armed unmapped read at
+`0xffffffffc0000000` raises vector 14. The report resolves `panic_fault_leaf`,
+`m1_panic_injection`, `kernel_selftests_run`, `kmain`, and `_start.hang`; QEMU
+exits 35. The panic is injected before the summary line, so the panic log has no
+`[TEST] summary` record. SHA-256:
+`957defd5b079d3ef9aed88208cbfab2cb1d5f3514431b52ab91d165cb64f8a1a`.
+
+### M14 release persistence
+
+The release build `m14-dev (2026-11-04T09:02:45Z)` was booted twice with the
+same 16 MiB virtio-blk image (`build/release/virtio-blk-bios-tcg.img`). Boot 1
+formats the image, reports `kfs: persistent counter=1`, and leaves a clean fsck
+(`free_blocks=4051 free_inodes=255`). Boot 2 reports
+`kfs: persistent counter=2` with a clean fsck (`free_blocks=4050
+free_inodes=254`). Both reach `M14 boot complete` and are killed by the expected
+120-second timeout. The release path initializes EEVDF, namespaces, and IPC,
+loads `/boot/m12sample.elf`, and reports:
+
+```text
+[INFO] sched: EEVDF initialized idle threads=4 threads=32 slice=20000000 ns nice0_weight=1024
+[INFO] ns: initial user=1 uts=2 pid=3 mnt=4 net=5 ipc=6 hostname=kernel
+[INFO] ipc: ready=1 queues=0 creates=0 sends=0 receives=0 removes=0
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=23 exports=7
+[INFO] kfs: persistent counter=1
+[INFO] kernel: M14 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on 4 CPUs, idling
+```
+
+Evidence: [`m14-release-boot1.log`](m14-release-boot1.log), SHA-256
+`dc98d5285d6b95f49c33fc6cd83f522927af197881fefd80aa0bafde8f538907`, and
+[`m14-release-boot2.log`](m14-release-boot2.log), SHA-256
+`fea70985e2d8033b030452fef8645e987878d296e6e074248e7bf4e7704817f7`. Boot 2's
+counter line is `kfs: persistent counter=2`. The persisted image is 16,777,216
+bytes with SHA-256
+`90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff`, unchanged
+from M13 as expected because the release path performs the same KFS counter
+transaction and does not persist scheduler state.
+
+### M14 framebuffer screenshot
+
+`m14-framebuffer.png` is a 1280×800 screenshot captured from the release build
+with QEMU's HMP `screendump` command on a fresh virtio-blk image. The boot output
+is longer than the screen, so the build banner scrolled off; the visible screen
+shows the EEVDF startup and per-CPU scheduler report, the M12 module load, the
+KFS/VFS report, the ring-3 `init:` output, and the M14 idle banner ending in
+`EEVDF scheduler active on 4 CPUs, idling`. SHA-256:
+`f76085400b018900714bfc0c637d33eab794f8cefccd784c179723fb22c22652`. The
+matching serial capture is `m14-framebuffer-serial.log`, SHA-256
+`e4ada4795b663ef46d06330cf80fc5ca914b1e0dd356dda2470a89e1208eeffd`; it
+contains build `09:02:45Z`, the EEVDF lines, the module load, KFS
+`persistent counter=1`, and the complete idle banner.
+
+The framebuffer gate is satisfied independently by the in-kernel `fb.pixels`
+and `fb.console` readback tests in all four self-test configurations. The
+screenshot is supplementary visual evidence.
+
+### M14 environment and artifacts
+
+[`m14-environment.txt`](m14-environment.txt) records:
+
+- the EEVDF policy model, the 40-entry nice weight table, virtual-time scaling,
+  eligibility, wakeup clamping, deadline ordering, and the 1–100 ms slice
+  range, including the monotonic-`min_vruntime` and fixed-array design choices;
+- the per-CPU run-queue layout, tick accounting, deadline preemption, slice
+  rearm, thread inspection, global statistics, and fork inheritance;
+- the two new syscalls, the contiguous 1–54 ABI, and the unchanged frozen
+  maximums;
+- the eight new tests and the live fairness/weighted/latency measurements from
+  all four configurations;
+- final artifact sizes and hashes for the self-test, panic, and release builds,
+  the six userland ELFs, the initramfs, the five M12 module ELFs, and the
+  persisted virtio-blk image;
+- the 1,866/1,866/1,629 runtime symbol counts and 3,736/3,736/3,262 total `nm`
+  symbol counts;
+- kernel entry points, section sizes, the 262,144-byte `.ksymtab`, and the
+  module section/layout details;
+- the log, peer, screenshot, and panic hashes;
+- toolchain versions, host asset hashes, and the exact build, boot, panic,
+  persistence, screenshot, and separation procedures;
+- the scope limits, including no load balancing, migration, affinity mask,
+  real-time/deadline class, bandwidth control, cgroup accounting, sleep/wakeup
+  queue, blocking wait with timeout, or tracing yet.
+
+Recorded M14 artifacts:
+
+```text
+self-test  ELF 12,940,816 bytes  62cc0c6d786a911ed79229a0d38483ec731ab8efe0c7ddef568ff9bd36f02831
+           ISO 17,512,448 bytes  5dbf7436a4b542b3838dee6148a0adf0f15e82626c2557079da9d1cb4c858d96
+panic      ELF 12,940,960 bytes  604fb86328cfbbc0fc6d8be4c4bec9d5292b865e3e9cc6a56d318662666a2a62
+           ISO 17,512,448 bytes  1892025556742bf9d9838e9dd86ba5f60424cc5999101fd01e9e008758fdfbcc
+release    ELF 12,137,544 bytes  a2a2b500129ace517366fd1a49876d51f1f0693ed30749dea6e57ba7b763728b
+           ISO 16,709,632 bytes  dcb42ce5b07cb0dff1d324f8d6ae7ccf6d7cc5a76a8455a8be19a4d52d20985e
+init       ELF     20,032 bytes  77a0c53b9f8628e7a62f46377f4bed63f143ebd7bb154166d3bd4a59934c8c25
+m6test     ELF     40,264 bytes  b1e613056e38a356082dc19fe8ff907ae6c8dce53befdacef68430f8017ec6a7
+m7test     ELF     40,112 bytes  e767ebdd347a481a9c0980170b4fbefca2258dc364ebfb72fbb0a30b207c500a
+m11test    ELF     45,832 bytes  39a08590d698d7df363b9b50cc45c0ed5ba3f4b4fe217372977c003e33a7141b
+m13test    ELF     50,824 bytes  21feb1eb2905ee00fca3cd1292bdd6eba9b8194c253f94bac6549098da2a565e
+m14test    ELF     29,528 bytes  a2567fde616bb744cc49e4da0474cd26569e9f312686000250c63f743aea98cd
+initramfs  CPIO     1,024 bytes  d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6
+m12sample  ELF      3,336 bytes  788ad8bdc1b4581eb5dbc0d4199687109f98ffa3951c9b8578f770a4237ca8a6
+m12fault   ELF      1,400 bytes  07b1ffa74d798198e646b7dfabad2399c12a62c4ba8e476051e7b961ac21a9c5
+m12undef   ELF      1,528 bytes  24e9f7bbf63ad435202dd21da38048f138c5300858ae472cf75006550374650e
+m12badver  ELF      1,376 bytes  cfad9674962ce55634c8608cdb48f854e3b417648fd046eb50f46084f476ab35
+m12fail    ELF      1,384 bytes  61d32e1f524d5517722021c66f6a78cae69408eef0222eba29c56231c29c86c9
+virtio-blk image   16,777,216 bytes  90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff
+```
+
+All four M14 normal runs passed; the ring-3 scheduler program ran in every
+configuration. M14 completes the EEVDF-scheduler portion of Stage 8. Tracing
+remains the final Stage 8 milestone.
+
 ## Log format notes
 
 - Serial output uses CRLF, so lines end with `\r`.
@@ -2167,14 +2415,14 @@ Stage 8. EEVDF scheduling and tracing remain future milestones.
 - Kernel build timestamps in each log identify the link that produced it.
   Because `build_info.o` is rebuilt on every `make`, later rebuilds will have a
   different timestamp and hash even with identical sources.
-- M0 logs and `environment.txt` are retained byte-for-byte; M1–M13 records are
+- M0 logs and `environment.txt` are retained byte-for-byte; M1–M14 records are
   additive and use the `m1-`, `m2-`, `m3-`, `m4-`, `m5-`, `m6-`, `m7-`,
-  `m8-`, `m9-`, `m10-`, `m11-`, `m12-`, and `m13-` prefixes. Earlier logs were
-  not rewritten.
+  `m8-`, `m9-`, `m10-`, `m11-`, `m12-`, `m13-`, and `m14-` prefixes. Earlier
+  logs were not rewritten.
 - Console output is serialized by a global spinlock from M4 onward, so
   diagnostics from different CPUs are not character-interleaved. AP startup
   and report ordering can still vary between boots.
 
-The full matrix, M13 gate, and limitations are summarized in
+The full matrix, M14 gate, and limitations are summarized in
 [`../../../KERNEL_STATUS.md`](../../../KERNEL_STATUS.md). Test procedures are in
 [`../../TESTING.md`](../../TESTING.md).

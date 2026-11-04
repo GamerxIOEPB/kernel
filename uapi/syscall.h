@@ -76,7 +76,11 @@
 #define UAPI_SYS_MSGRCV       51u
 #define UAPI_SYS_MSGCTL       52u
 
-#define UAPI_SYSCALL_MAX UAPI_SYS_MSGCTL
+/* M14 EEVDF scheduler calls. */
+#define UAPI_SYS_SCHEDSET     53u
+#define UAPI_SYS_SCHEDGET     54u
+
+#define UAPI_SYSCALL_MAX UAPI_SYS_SCHEDGET
 
 /* Frozen ABI prefixes. Historical milestone tests check these exact bounds. */
 #define UAPI_SYSCALL_M5_MAX UAPI_SYS_GETTID
@@ -84,6 +88,31 @@
 #define UAPI_SYSCALL_M7_MAX UAPI_SYS_UMOUNT
 #define UAPI_SYSCALL_M11_MAX UAPI_SYS_RECV
 #define UAPI_SYSCALL_M12_MAX UAPI_SYS_RECV
+#define UAPI_SYSCALL_M13_MAX UAPI_SYS_MSGCTL
+
+/* EEVDF scheduling parameters. Slices are weighted virtual-time requests. */
+#define UAPI_SCHED_NICE_MIN (-20)
+#define UAPI_SCHED_NICE_MAX 19
+#define UAPI_SCHED_SLICE_MIN_NS 1000000ull
+#define UAPI_SCHED_SLICE_MAX_NS 100000000ull
+#define UAPI_SCHED_SLICE_DEFAULT_NS 20000000ull
+
+struct uapi_sched_info {
+    int32_t pid;
+    int32_t tid;
+    int32_t nice;
+    uint32_t weight;
+    uint32_t cpu;
+    uint32_t state;
+    uint32_t queued;
+    uint32_t running;
+    uint32_t reserved;
+    uint64_t slice_ns;
+    uint64_t vruntime_ns;
+    uint64_t deadline_ns;
+    uint64_t ticks;
+    uint64_t switches;
+};
 
 /* unshare(2) namespace flags (Linux-compatible values). */
 #define UAPI_CLONE_NEWNS   0x00020000ull

@@ -7,6 +7,7 @@
 #include <kernel/boot.h>
 #include <kernel/compiler.h>
 #include <kernel/cpu.h>
+#include <kernel/eevdf.h>
 #include <kernel/io.h>
 #include <kernel/log.h>
 #include <kernel/mm.h>
@@ -39,20 +40,21 @@ struct thread {
     uint64_t stack_guard;
     uint64_t stack_bottom;
     uint64_t stack_top;
-    uint32_t quantum;
+    struct eevdf_entity ee;
+    uint32_t slice_ticks;
+    uint32_t slice_left;
     uint64_t ticks;
     uint64_t switches;
+    uint64_t slice_expirations;
 };
 
 struct sched_cpu_state {
     struct sched_cpu_info info;
     int current;
     int idle;
-    int queue[SCHED_MAX_THREADS];
-    uint32_t head;
-    uint32_t tail;
-    uint32_t count;
+    struct eevdf_rq rq;
     volatile bool need_resched;
+    bool slice_expired;
 };
 
 struct sched_stack {
@@ -125,32 +127,37 @@ static uint32_t sched_thread_state(const struct thread *thread)
     return atomic_load_acquire(&thread->state);
 }
 
-static bool sched_queue_push(struct sched_cpu_state *cpu_state, int id)
+static bool sched_rq_enqueue(struct sched_cpu_state *cpu_state,
+                             struct thread *thread)
 {
-    if (id < 0 || cpu_state->count >= SCHED_MAX_THREADS) {
+    if (!eevdf_enqueue(&cpu_state->rq, &thread->ee)) {
         return false;
     }
-
-    cpu_state->queue[cpu_state->tail] = id;
-    cpu_state->tail = (cpu_state->tail + 1u) % SCHED_MAX_THREADS;
-    cpu_state->count++;
-    cpu_state->info.ready_count = cpu_state->count;
+    cpu_state->info.ready_count = cpu_state->rq.count;
     return true;
 }
 
-static int sched_queue_pop(struct sched_cpu_state *cpu_state)
+static bool sched_rq_dequeue(struct sched_cpu_state *cpu_state,
+                             struct thread *thread)
 {
-    int id;
-
-    if (cpu_state->count == 0) {
-        return -1;
+    if (!eevdf_dequeue(&cpu_state->rq, &thread->ee)) {
+        return false;
     }
+    cpu_state->info.ready_count = cpu_state->rq.count;
+    return true;
+}
 
-    id = cpu_state->queue[cpu_state->head];
-    cpu_state->head = (cpu_state->head + 1u) % SCHED_MAX_THREADS;
-    cpu_state->count--;
-    cpu_state->info.ready_count = cpu_state->count;
-    return id;
+static uint32_t sched_slice_ticks(uint64_t slice_ns)
+{
+    uint64_t ticks = slice_ns / TIMER_PERIOD_NS;
+
+    if (ticks == 0) {
+        ticks = 1;
+    }
+    if (ticks > UINT32_MAX) {
+        ticks = UINT32_MAX;
+    }
+    return (uint32_t)ticks;
 }
 
 static void sched_setup_thread(struct thread *thread, uint32_t id,
@@ -172,9 +179,12 @@ static void sched_setup_thread(struct thread *thread, uint32_t id,
     thread->stack_bottom = stack_bottom;
     thread->stack_top = stack_top;
     thread->stack_guard = stack_guard;
-    thread->quantum = 0;
+    eevdf_entity_init(&thread->ee, 0, EEVDF_DEFAULT_SLICE_NS);
+    thread->slice_ticks = sched_slice_ticks(EEVDF_DEFAULT_SLICE_NS);
+    thread->slice_left = thread->slice_ticks;
     thread->ticks = 0;
     thread->switches = 0;
+    thread->slice_expirations = 0;
 
     /*
      * A boot thread is adopted in place: it already has a live call stack and
@@ -210,6 +220,9 @@ bool sched_init(void)
         cpu_states[cpu].current = -1;
         cpu_states[cpu].idle = -1;
         cpu_states[cpu].info.current_id = -1;
+        cpu_states[cpu].need_resched = false;
+        cpu_states[cpu].slice_expired = false;
+        eevdf_rq_init(&cpu_states[cpu].rq);
     }
 
     for (uint32_t cpu = 0; cpu < sched_cpus; cpu++) {
@@ -254,9 +267,10 @@ bool sched_init(void)
     }
 
     sched_initialized = true;
-    pr_info("sched: initialized idle threads=%u threads=%u quantum=%u ticks",
+    pr_info("sched: EEVDF initialized idle threads=%u threads=%u slice=%llu ns nice0_weight=%u",
             (unsigned int)sched_cpus, SCHED_MAX_THREADS,
-            SCHED_QUANTUM_TICKS);
+            (unsigned long long)EEVDF_DEFAULT_SLICE_NS,
+            (unsigned int)EEVDF_WEIGHT_NICE0);
     return true;
 }
 
@@ -299,6 +313,8 @@ void sched_start(void)
     thread->rsp = 0;
     thread->state = THREAD_RUNNING;
     thread->started = true;
+    eevdf_rearm(&thread->ee);
+    thread->slice_left = thread->slice_ticks;
 
     cpu_state->current = id;
     cpu_state->info.current_id = id;
@@ -432,6 +448,8 @@ void sched_ap_enter(uint32_t cpu_index)
     thread->rsp = 0;
     thread->state = THREAD_RUNNING;
     thread->started = true;
+    eevdf_rearm(&thread->ee);
+    thread->slice_left = thread->slice_ticks;
 
     cpu_state->current = id;
     cpu_state->info.current_id = id;
@@ -472,9 +490,11 @@ static void sched_schedule(bool preempted)
     struct sched_cpu_state *cpu_state;
     struct thread *old = NULL;
     struct thread *next;
+    struct eevdf_entity *next_entity;
     uint64_t flags;
     int old_id;
-    int next_id;
+    int next_id = -1;
+    bool slice_expired;
 
     if (!sched_initialized || cpu >= sched_cpus) {
         return;
@@ -489,26 +509,46 @@ static void sched_schedule(bool preempted)
      * sched_ipi_reschedule() and are only serviced from sched_irq_exit(), so
      * the exception nesting depth is back to zero before any stack switch.
      */
+    slice_expired = cpu_state->slice_expired;
     cpu_state->need_resched = false;
+    cpu_state->slice_expired = false;
 
     old_id = cpu_state->current;
     if (old_id >= 0) {
         old = &threads[old_id];
     }
 
-    if (cpu_state->count > 0) {
-        next_id = sched_queue_pop(cpu_state);
-    } else {
-        /*
-         * The currently running thread keeps the CPU when nothing else is
-         * runnable. Idle is only entered when the current thread can no longer
-         * run (blocked, exited, or an AP boot context being parked).
-         */
-        if (old != NULL && sched_thread_state(old) == THREAD_RUNNING) {
-            old->quantum = SCHED_QUANTUM_TICKS;
+    /*
+     * A wakeup or reschedule IPI does not force a context switch. The running
+     * entity keeps the CPU while it is still eligible and its deadline is
+     * earlier than the best runnable entity's deadline. An expired slice
+     * always opens a new decision.
+     */
+    if (old != NULL && sched_thread_state(old) == THREAD_RUNNING &&
+        !old->is_idle && preempted && !slice_expired &&
+        !eevdf_preempts(&cpu_state->rq, &old->ee)) {
+        spinlock_unlock_irqrestore(&sched_lock, flags);
+        return;
+    }
+
+    /*
+     * Put a still-runnable current entity back on the run queue. enqueue()
+     * recomputes its deadline from the virtual runtime it consumed.
+     */
+    if (old != NULL && sched_thread_state(old) == THREAD_RUNNING &&
+        !old->is_idle) {
+        atomic_store_release(&old->state, THREAD_READY);
+        if (!sched_rq_enqueue(cpu_state, old)) {
             spinlock_unlock_irqrestore(&sched_lock, flags);
-            return;
+            kpanic("sched: run queue overflow on cpu[%u]", cpu);
         }
+    }
+
+    next_entity = eevdf_pick(&cpu_state->rq);
+    if (next_entity != NULL) {
+        next = container_of(next_entity, struct thread, ee);
+        next_id = next->id;
+    } else {
         next_id = cpu_state->idle;
     }
 
@@ -527,26 +567,29 @@ static void sched_schedule(bool preempted)
         spinlock_unlock_irqrestore(&sched_lock, flags);
         kpanic("sched: cpu[%u] has no current thread", cpu);
     }
+
     if (next_id == old_id) {
-        next->quantum = SCHED_QUANTUM_TICKS;
+        /*
+         * The current thread won the pick again, or idle had nothing to do.
+         * Remove the temporary queue entry and keep running.
+         */
+        if (next->ee.queued) {
+            (void)sched_rq_dequeue(cpu_state, next);
+        }
+        atomic_store_release(&next->state, THREAD_RUNNING);
+        next->slice_left = next->slice_ticks;
         spinlock_unlock_irqrestore(&sched_lock, flags);
         return;
     }
 
-    if (sched_thread_state(old) == THREAD_RUNNING) {
-        if (old->is_idle) {
-            atomic_store_release(&old->state, THREAD_BLOCKED);
-        } else {
-            atomic_store_release(&old->state, THREAD_READY);
-            if (!sched_queue_push(cpu_state, old_id)) {
-                spinlock_unlock_irqrestore(&sched_lock, flags);
-                kpanic("sched: run queue overflow on cpu[%u]", cpu);
-            }
-        }
+    if (old->is_idle) {
+        atomic_store_release(&old->state, THREAD_BLOCKED);
     }
-
+    if (next->ee.queued) {
+        (void)sched_rq_dequeue(cpu_state, next);
+    }
     atomic_store_release(&next->state, THREAD_RUNNING);
-    next->quantum = SCHED_QUANTUM_TICKS;
+    next->slice_left = next->slice_ticks;
     next->switches++;
 
     cpu_state->current = next_id;
@@ -558,6 +601,9 @@ static void sched_schedule(bool preempted)
     if (preempted) {
         statistics.preemptions++;
         cpu_state->info.preemptions++;
+        if (!slice_expired) {
+            statistics.deadline_preemptions++;
+        }
     }
     if (next->is_idle) {
         statistics.idle_entries++;
@@ -634,7 +680,7 @@ static int sched_create_internal(const char *name, void (*entry)(void *),
     thread->state = THREAD_READY;
 
     cpu_state = &cpu_states[cpu_index];
-    if (!sched_queue_push(cpu_state, id)) {
+    if (!sched_rq_enqueue(cpu_state, thread)) {
         thread->state = THREAD_UNUSED;
         spinlock_unlock_irqrestore(&sched_lock, flags);
         return -1;
@@ -810,13 +856,29 @@ void sched_tick(void)
     thread = &threads[cpu_state->current];
     thread->ticks++;
 
-    if (thread->quantum > 0) {
-        thread->quantum--;
+    /*
+     * Idle is not part of the EEVDF run queue: its virtual runtime would
+     * otherwise consume budget that no real entity earned.
+     */
+    if (thread->is_idle) {
+        spinlock_unlock_irqrestore(&sched_lock, flags);
+        return;
     }
-    if (thread->quantum == 0) {
-        thread->quantum = SCHED_QUANTUM_TICKS;
-        if (cpu_state->count > 0) {
+
+    eevdf_account(&thread->ee, TIMER_PERIOD_NS);
+    eevdf_update_min_vruntime(&cpu_state->rq, &thread->ee);
+
+    if (thread->slice_left > 0) {
+        thread->slice_left--;
+    }
+    if (thread->slice_left == 0) {
+        thread->slice_left = thread->slice_ticks;
+        thread->slice_expirations++;
+        eevdf_rearm(&thread->ee);
+        statistics.slice_expirations++;
+        if (cpu_state->rq.count > 0) {
             cpu_state->need_resched = true;
+            cpu_state->slice_expired = true;
         }
     }
 
@@ -941,17 +1003,127 @@ uint64_t sched_current_stack_top(void)
     return top;
 }
 
+bool sched_get_thread_info(int id, struct sched_thread_info *info)
+{
+    struct thread *thread;
+    uint64_t flags;
+
+    if (!sched_initialized || info == NULL || id < 0 ||
+        id >= (int)SCHED_MAX_THREADS) {
+        return false;
+    }
+
+    flags = spinlock_lock_irqsave(&sched_lock);
+    thread = &threads[id];
+    if (sched_thread_state(thread) == THREAD_UNUSED) {
+        spinlock_unlock_irqrestore(&sched_lock, flags);
+        return false;
+    }
+
+    info->id = thread->id;
+    info->state = sched_thread_state(thread);
+    info->is_idle = thread->is_idle;
+    info->queued = thread->ee.queued;
+    info->running = cpu_states[thread->cpu].current == id;
+    info->cpu = thread->cpu;
+    info->nice = thread->ee.nice;
+    info->weight = thread->ee.weight;
+    info->slice_ticks = thread->slice_ticks;
+    info->slice_left = thread->slice_left;
+    info->slice_ns = thread->ee.slice_ns;
+    info->vruntime_ns = thread->ee.vruntime;
+    info->deadline_ns = thread->ee.deadline;
+    info->ticks = thread->ticks;
+    info->switches = thread->switches;
+    info->slice_expirations = thread->slice_expirations;
+    strlcpy(info->name, thread->name, sizeof(info->name));
+
+    spinlock_unlock_irqrestore(&sched_lock, flags);
+    return true;
+}
+
+bool sched_set_thread_parameters(int id, int nice, uint64_t slice_ns)
+{
+    struct thread *thread;
+    uint64_t flags;
+
+    if (!sched_initialized || id < 0 || id >= (int)SCHED_MAX_THREADS) {
+        return false;
+    }
+
+    flags = spinlock_lock_irqsave(&sched_lock);
+    thread = &threads[id];
+    if (sched_thread_state(thread) == THREAD_UNUSED || thread->is_idle ||
+        !eevdf_set_parameters(&thread->ee, nice, slice_ns)) {
+        spinlock_unlock_irqrestore(&sched_lock, flags);
+        return false;
+    }
+
+    thread->slice_ticks = sched_slice_ticks(slice_ns);
+    thread->slice_left = thread->slice_ticks;
+    spinlock_unlock_irqrestore(&sched_lock, flags);
+    return true;
+}
+
+const char *sched_thread_state_name(uint32_t state)
+{
+    switch (state) {
+    case THREAD_UNUSED:
+        return "unused";
+    case THREAD_READY:
+        return "ready";
+    case THREAD_RUNNING:
+        return "running";
+    case THREAD_BLOCKED:
+        return "blocked";
+    case THREAD_FINISHED:
+        return "finished";
+    default:
+        return "unknown";
+    }
+}
+
+uint64_t sched_cpu_min_vruntime(uint32_t cpu_index)
+{
+    uint64_t flags;
+    uint64_t value;
+
+    if (!sched_initialized || cpu_index >= sched_cpus) {
+        return 0;
+    }
+    flags = spinlock_lock_irqsave(&sched_lock);
+    value = cpu_states[cpu_index].rq.min_vruntime;
+    spinlock_unlock_irqrestore(&sched_lock, flags);
+    return value;
+}
+
+uint32_t sched_cpu_runqueue_count(uint32_t cpu_index)
+{
+    uint64_t flags;
+    uint32_t value;
+
+    if (!sched_initialized || cpu_index >= sched_cpus) {
+        return 0;
+    }
+    flags = spinlock_lock_irqsave(&sched_lock);
+    value = cpu_states[cpu_index].rq.count;
+    spinlock_unlock_irqrestore(&sched_lock, flags);
+    return value;
+}
+
 void sched_report(void)
 {
     const struct sched_stats *stats = &statistics;
 
-    pr_info("sched: created=%llu finished=%llu switches=%llu preemptions=%llu yields=%llu idle=%llu",
+    pr_info("sched: created=%llu finished=%llu switches=%llu preemptions=%llu yields=%llu idle=%llu slices=%llu deadline_preemptions=%llu",
             (unsigned long long)stats->created,
             (unsigned long long)stats->finished,
             (unsigned long long)stats->switches,
             (unsigned long long)stats->preemptions,
             (unsigned long long)stats->yields,
-            (unsigned long long)stats->idle_entries);
+            (unsigned long long)stats->idle_entries,
+            (unsigned long long)stats->slice_expirations,
+            (unsigned long long)stats->deadline_preemptions);
 
     for (uint32_t cpu = 0; cpu < sched_cpus; cpu++) {
         const struct sched_cpu_info *info = &cpu_states[cpu].info;
@@ -962,5 +1134,9 @@ void sched_report(void)
                 (unsigned long long)info->switches,
                 (unsigned long long)info->preemptions,
                 (unsigned long long)info->ticks);
+        pr_info("sched: cpu[%u] eevdf min_vruntime=%llu runnable=%u",
+                cpu,
+                (unsigned long long)cpu_states[cpu].rq.min_vruntime,
+                (unsigned int)cpu_states[cpu].rq.count);
     }
 }

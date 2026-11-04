@@ -43,6 +43,17 @@ static inline long user_yield(void)
     return user_syscall6(UAPI_SYS_YIELD, 0, 0, 0, 0, 0, 0);
 }
 
+static inline long user_schedset(int nice, uint64_t slice_ns)
+{
+    return user_syscall6(UAPI_SYS_SCHEDSET, nice, (long)slice_ns, 0, 0, 0, 0);
+}
+
+static inline long user_schedget(struct uapi_sched_info *info)
+{
+    return user_syscall6(UAPI_SYS_SCHEDGET, (long)(uintptr_t)info, 0, 0, 0, 0,
+                         0);
+}
+
 static inline void *user_mmap(void *address, size_t length, int prot,
                               int flags, int fd, long offset)
 {
