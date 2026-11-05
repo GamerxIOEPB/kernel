@@ -1,0 +1,13 @@
+m11-peer: tcp echo listening on 39001
+m11-peer: udp echo listening on 39002
+m11-peer: ready
+m11-peer: dns listening on 39003
+m11-peer: udp echo datagram from 127.0.0.1:39662 (12 bytes)
+m11-peer: tcp echo connection from 127.0.0.1:46392
+m11-peer: dns query from 127.0.0.1:44089 answered
+m11-peer: dns query from 127.0.0.1:44586 answered
+m11-peer: host tcp probe echoed successfully
+m11-peer: host udp probe echoed successfully
+m11-peer: udp echo datagram from 127.0.0.1:60376 (12 bytes)
+m11-peer: tcp echo connection from 127.0.0.1:46398
+m11-peer: host udp probe echoed successfully

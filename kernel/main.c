@@ -35,6 +35,7 @@
 #include <kernel/symbols.h>
 #include <kernel/tests.h>
 #include <kernel/timer.h>
+#include <kernel/trace.h>
 #include <kernel/vfs.h>
 #include <kernel/user.h>
 #include <kernel/vm.h>
@@ -141,7 +142,7 @@ void kmain(void)
 {
     serial_init();
 
-    pr_info("kernel: M14 build %s (%s)", kernel_build_id(), kernel_build_date());
+    pr_info("kernel: M15 build %s (%s)", kernel_build_id(), kernel_build_date());
     pr_info("kernel: entered on the bootstrap processor");
 
     /*
@@ -182,6 +183,10 @@ void kmain(void)
     pr_info("arch: per-CPU GS base=0x%llx bsp_index=%u",
             (unsigned long long)(uintptr_t)percpu_bsp(),
             (unsigned int)percpu_bsp()->index);
+
+    if (!trace_init()) {
+        kpanic("tracing initialization failed");
+    }
 
     idt_init();
     pr_info("arch: IDT loaded entries=%u IST: double-fault=%u NMI=%u machine-check=%u",
@@ -343,7 +348,8 @@ void kmain(void)
             kpanic("ring-3 init exited with status %d", status);
         }
     }
-    pr_info("kernel: M14 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on %u CPUs, idling",
+    trace_report();
+    pr_info("kernel: M15 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on %u CPUs; tracing ready, idling",
             (unsigned int)percpu_online_count());
     sched_enter_idle();
 #endif

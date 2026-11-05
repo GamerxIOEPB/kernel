@@ -7,10 +7,10 @@
 **Stage 5: COMPLETE (M7) — VFS, tmpfs/initramfs, block devices, and persistent KFS with journaling and fsck**
 **Stage 6: COMPLETE (M10) — bridge-aware PCI enumeration, BAR/resource assignment, ACPI `_PRT` INTx routing, driver core, MSI/MSI-X, coherent DMA, virtio block/net/input, framebuffer display, PCIe native hotplug, Intel VT-d DMA/interrupt remapping, and PCIe AER recovery**
 **Stage 7: COMPLETE (M11) — Ethernet, ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, socket API, packet buffers and checksums, loopback, virtio-net and e1000, DHCP/DNS clients, routing, defensive parsing, and stress**
-**Stage 8: IN PROGRESS (M14) — loadable ET_REL modules, six namespace types and SysV-style message queues, and a per-CPU EEVDF scheduler; tracing remains planned**
-**Next: tracing to finish Stage 8, then Stages 9–11 are plans**
+**Stage 8: COMPLETE (M15) — loadable ET_REL modules, six namespace types and SysV-style message queues, a per-CPU EEVDF scheduler, and per-CPU overwrite-ring tracing**
+**Next: Stages 9–11 are plans**
 
-Last verified: 2026-11-04 (Asia/Kolkata); the M14 evidence builds are stamped
+Last verified: 2026-11-04 (Asia/Kolkata); the M15 evidence builds are stamped
 2026-11-04 in UTC.
 
 This is a living status document. A feature is listed as **complete** only
@@ -21,20 +21,20 @@ listed under [Partial / limited](#partial--limited). Stage 2 is complete as of
 M4, Stage 3 is complete as of M5, Stage 4 is complete as of M6, Stage 5 is
 complete as of M7, M8 is the first complete milestone of Stage 6, M9 is the
 second, M10 completes Stage 6, and M11 completes Stage 7. M12 delivers the
-loadable-module portion, M13 the namespace/SysV-queue portion, and M14 the
-EEVDF scheduler portion of Stage 8; tracing is still planned, so Stage 8 is in
-progress rather than complete. Stages 9–11 are plans, not implemented features.
+loadable-module portion, M13 the namespace/SysV-queue portion, M14 the EEVDF
+scheduler portion, and M15 the tracing portion of Stage 8. Stage 8 is complete
+for the recorded scope. Stages 9–11 are plans, not implemented features.
 
 ## Current snapshot
 
 | Item | Value |
 | --- | --- |
 | Architecture | x86-64, 4-level paging; per-process PML4s with a shared kernel high half; 4 CPUs tested, 8-CPU static limit; xAPIC with one I/O APIC |
-| Bootloader | Limine 12.9.6, Limine boot protocol base revision 6, Limine MP request with x2APIC disabled, Limine module request for `init.elf`, `m6test.elf`, `m7test.elf`, `m11test.elf`, `m13test.elf`, `m14test.elf`, `initramfs.cpio`, and the five M12 module ELFs |
+| Bootloader | Limine 12.9.6, Limine boot protocol base revision 6, Limine MP request with x2APIC disabled, Limine module request for `init.elf`, `m6test.elf`, `m7test.elf`, `m11test.elf`, `m13test.elf`, `m14test.elf`, `m15test.elf`, `initramfs.cpio`, and the five M12 module ELFs |
 | Firmware | x86 BIOS and UEFI64 |
 | CPU mode | Long mode, ring 0 and ring 3; each process has its own PML4, and the scheduler switches CR3 per thread |
-| Userland | Separate `user/` build producing `init.elf`, `m6test.elf`, `m7test.elf`, `m11test.elf`, `m13test.elf`, and `m14test.elf` plus a reproducible newc `initramfs.cpio`; none is linked into the kernel; installed as `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`, `/boot/m13test.elf`, `/boot/m14test.elf`, and `/boot/initramfs.cpio` and snapshotted from the Limine module response |
-| Syscalls | Custom ABI (`rax` number, `rdi/rsi/rdx/r10/r8/r9`, negative `UAPI_E*`); 54 calls: M5 `write`–`gettid`, M6 `mmap`–`close`, M7 `open`–`umount`, M11 `socket`–`recv`, M13 `unshare`–`msgctl`, and M14 `schedset`–`schedget` |
+| Userland | Separate `user/` build producing `init.elf`, `m6test.elf`, `m7test.elf`, `m11test.elf`, `m13test.elf`, `m14test.elf`, and `m15test.elf` plus a reproducible newc `initramfs.cpio`; none is linked into the kernel; installed as `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`, `/boot/m13test.elf`, `/boot/m14test.elf`, `/boot/m15test.elf`, and `/boot/initramfs.cpio` and snapshotted from the Limine module response |
+| Syscalls | Custom ABI (`rax` number, `rdi/rsi/rdx/r10/r8/r9`, negative `UAPI_E*`); 56 calls: M5 `write`–`gettid`, M6 `mmap`–`close`, M7 `open`–`umount`, M11 `socket`–`recv`, M13 `unshare`–`msgctl`, M14 `schedset`–`schedget`, and M15 `tracectl`–`traceread` |
 | ELF loader | ELF64 `ET_EXEC`, x86-64, at most 8 PT_LOAD segments, W^X validation; image pages loaded eagerly into anonymous VMAs; 16 KiB demand-paged stack |
 | ACPI | RSDP/RSDT/XSDT/FADT/MADT/HPET validated through the HHDM; tables below 4 GiB |
 | MMIO | Fixed three-page window at `0xffffe00000000000` for LAPIC, I/O APIC, and HPET, mapped PCD/PWT/NX/global; 128 MiB PCI BAR window at `0xffffd00000000000`, mapped PCD/PWT/NX/global; 4 KiB VT-d register window at `0xffffc80000000000` |
@@ -61,55 +61,58 @@ progress rather than complete. Stages 9–11 are plans, not implemented features
 | Physical memory | 4 GiB allocator window, 4 KiB frames, 128 KiB used + 128 KiB allocated bitmaps |
 | Page tables | Per-process PML4 with user half zeroed and kernel half shared; HHDM `0..4 GiB` as 2 MiB RW/NX pages; W^X kernel image; fixed APIC/HPET and PCI BAR MMIO windows; U/S propagated through user page-table levels |
 | Heap and slab | 8 MiB first-fit heap at `0xffffc00000000000`; page-backed slab caches |
-| Module storage | Static 2 MiB kernel arena, up to 12 modules; twelve modules copied before bootloader reclamation; not heap-backed |
+| Module storage | Static 2 MiB kernel arena, up to 16 modules; thirteen modules copied before bootloader reclamation; not heap-backed |
 | Loadable modules | ET_REL loader with x86-64 relocations, `.kmod_info` metadata, five versioned kernel exports, load/unload/refcount lifecycle, eight 4 MiB slots at `0xffffffffa0000000`, per-section W^X, slot guard pages, and ring-0 fault recovery during guarded module calls |
-| Self-test build | `m14-dev`, `2026-11-04T09:00:05Z` |
-| Self-test kernel | `build/m14-dev/kernel.elf`, 12,940,816 bytes |
-| Self-test ISO | `build/m14-dev/kernel.iso`, 17,512,448 bytes |
-| User init ELF | `build/m14-dev/user/init.elf`, 20,032 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m6test ELF | `build/m14-dev/user/m6test.elf`, 40,264 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m7test ELF | `build/m14-dev/user/m7test.elf`, 40,112 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m11test ELF | `build/m14-dev/user/m11test.elf`, 45,832 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m13test ELF | `build/m14-dev/user/m13test.elf`, 50,824 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m14test ELF | `build/m14-dev/user/m14test.elf`, 29,528 bytes; `0x400000`, 2 PT_LOAD segments |
-| Initramfs | `build/m14-dev/initramfs.cpio`, 1,024 bytes; reproducible newc archive |
-| Panic-test build | `m14-dev`, `2026-11-04T09:02:01Z` |
-| Panic-test kernel | `build/panic-test/kernel.elf`, 12,940,960 bytes |
-| Panic-test ISO | `build/panic-test/kernel.iso`, 17,512,448 bytes |
-| Release build | `m14-dev`, `2026-11-04T09:02:45Z` |
-| Release kernel | `build/release/kernel.elf`, 12,137,544 bytes |
-| Release ISO | `build/release/kernel.iso`, 16,709,632 bytes |
-| In-kernel tests | 162 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14) |
-| Runtime symbols | 1,866 in self-test/panic builds; 1,629 in release builds (3,736/3,262 total `nm` symbols) |
+| Self-test build | `m15-dev`, `2026-11-04T16:58:44Z` |
+| Self-test kernel | `build/m15-dev/kernel.elf`, 13,177,624 bytes |
+| Self-test ISO | `build/m15-dev/kernel.iso`, 17,780,736 bytes |
+| User init ELF | `build/m15-dev/user/init.elf`, 20,312 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m6test ELF | `build/m15-dev/user/m6test.elf`, 40,544 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m7test ELF | `build/m15-dev/user/m7test.elf`, 40,376 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m11test ELF | `build/m15-dev/user/m11test.elf`, 46,104 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m13test ELF | `build/m15-dev/user/m13test.elf`, 51,096 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m14test ELF | `build/m15-dev/user/m14test.elf`, 29,792 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m15test ELF | `build/m15-dev/user/m15test.elf`, 28,416 bytes; `0x400000`, 2 PT_LOAD segments |
+| Initramfs | `build/m15-dev/initramfs.cpio`, 1,024 bytes; reproducible newc archive |
+| Panic-test build | `m15-dev`, `2026-11-04T17:00:58Z` |
+| Panic-test kernel | `build/panic-test/kernel.elf`, 13,177,744 bytes |
+| Panic-test ISO | `build/panic-test/kernel.iso`, 17,780,736 bytes |
+| Release build | `m15-dev`, `2026-11-04T17:01:46Z` |
+| Release kernel | `build/release/kernel.elf`, 12,290,192 bytes |
+| Release ISO | `build/release/kernel.iso`, 16,893,952 bytes |
+| In-kernel tests | 172 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15) |
+| Runtime symbols | 1,918 in self-test/panic builds; 1,661 in release builds (3,840/3,840/3,326 total `nm` symbols) |
 
 The self-test ELF and ISO hashes for the recorded matrix are:
 
 ```text
-ELF  62cc0c6d786a911ed79229a0d38483ec731ab8efe0c7ddef568ff9bd36f02831
-ISO  5dbf7436a4b542b3838dee6148a0adf0f15e82626c2557079da9d1cb4c858d96
+ELF  7c9f1037231b9a12032c8d8b4ce3af7b6d12e4700662f5eae776ca2561e6cf0f
+ISO  98d2960869f798f8d2ba56ec9ea4385f39c16d99d7a2ed184a423f9b7a23d6ca
 ```
 
 The separate userland artifacts are
-`77a0c53b9f8628e7a62f46377f4bed63f143ebd7bb154166d3bd4a59934c8c25`
-(`build/m14-dev/user/init.elf`, 20,032 bytes),
-`b1e613056e38a356082dc19fe8ff907ae6c8dce53befdacef68430f8017ec6a7`
-(`build/m14-dev/user/m6test.elf`, 40,264 bytes),
-`e767ebdd347a481a9c0980170b4fbefca2258dc364ebfb72fbb0a30b207c500a`
-(`build/m14-dev/user/m7test.elf`, 40,112 bytes),
-`39a08590d698d7df363b9b50cc45c0ed5ba3f4b4fe217372977c003e33a7141b`
-(`build/m14-dev/user/m11test.elf`, 45,832 bytes),
-`21feb1eb2905ee00fca3cd1292bdd6eba9b8194c253f94bac6549098da2a565e`
-(`build/m14-dev/user/m13test.elf`, 50,824 bytes),
-`a2567fde616bb744cc49e4da0474cd26569e9f312686000250c63f743aea98cd`
-(`build/m14-dev/user/m14test.elf`, 29,528 bytes), and
+`6030036b70eb01bde6e522980083239e25db358346e7372a5d65d88c518a3c7c`
+(`build/m15-dev/user/init.elf`, 20,312 bytes),
+`d3d9009a4647e902248d32e4d9a2e9831ab121a2faf22fe39043bb7dca49ae4e`
+(`build/m15-dev/user/m6test.elf`, 40,544 bytes),
+`5199fb7338ed7460e4b39374a260629342d0d600e26f6ea2a11a98b85055e576`
+(`build/m15-dev/user/m7test.elf`, 40,376 bytes),
+`a4e1c2b6d22ffeaa4d1296e0c65f5664ddd7e7906da3155c2aec6d70106adf9f`
+(`build/m15-dev/user/m11test.elf`, 46,104 bytes),
+`0bffcbfcffeddbf9b742e905a9c6aba770fa06b01d4bb8ba8284c71a3799e0ca`
+(`build/m15-dev/user/m13test.elf`, 51,096 bytes),
+`c7f44bd7d877c9856bf687645f5bf805e3aac364c131c4b4a3ee7b499ee99b94`
+(`build/m15-dev/user/m14test.elf`, 29,792 bytes),
+`cbc4543545def9df72b03d1d01de3f8f8e20b19e3d56f8f2f22246ab7982b0c6`
+(`build/m15-dev/user/m15test.elf`, 28,416 bytes), and
 `d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6`
-(`build/m14-dev/initramfs.cpio`, 1,024 bytes). The recorded deliberate
+(`build/m15-dev/initramfs.cpio`, 1,024 bytes). The recorded deliberate
 panic build is
-`604fb86328cfbbc0fc6d8be4c4bec9d5292b865e3e9cc6a56d318662666a2a62`
-(ELF) and `1892025556742bf9d9838e9dd86ba5f60424cc5999101fd01e9e008758fdfbcc`
+`31f6171d6d5c5c74bf4566be2bbe5cf6abca1c599692ab1015b43d3de18940c9`
+(ELF) and `06225936f09c09432dacb00e9cd5ffddc360f4fd09b765647c073b87476a3c61`
 (ISO). The release build is
-`a2a2b500129ace517366fd1a49876d51f1f0693ed30749dea6e57ba7b763728b`
-(ELF) and `dcb42ce5b07cb0dff1d324f8d6ae7ccf6d7cc5a76a8455a8be19a4d52d20985e`
+`cc2a54cdf166b88d8c8370d637efc261b586c4292154ac6867f7ceaf4a7b0930`
+(ELF) and `c1d135f6c7b2bc310a3d83d00658318aeaa4f1eed4deb775ef9ba7aff8041505`
 (ISO). The five M12 module ELFs are unchanged:
 `788ad8bdc1b4581eb5dbc0d4199687109f98ffa3951c9b8578f770a4237ca8a6`
 (`m12sample.elf`, 3,336 bytes),
@@ -121,9 +124,9 @@ panic build is
 (`m12badver.elf`, 1,376 bytes), and
 `61d32e1f524d5517722021c66f6a78cae69408eef0222eba29c56231c29c86c9`
 (`m12fail.elf`, 1,384 bytes). See
-[`docs/evidence/stage1/m14-environment.txt`](docs/evidence/stage1/m14-environment.txt)
+[`docs/evidence/stage1/m15-environment.txt`](docs/evidence/stage1/m15-environment.txt)
 for sizes, section layout, log and peer hashes, the persistent virtio-blk image
-hash, the EEVDF policy and ABI, toolchain details, and the full capture
+hash, the tracing design and ABI, toolchain details, and the full capture
 procedure.
 
 `make` regenerates `build_info.o` and relinks on every invocation, so these
@@ -139,25 +142,25 @@ requires exit 35 and the structured panic markers.
 
 | Firmware | Acceleration | Result | Evidence |
 | --- | --- | --- | --- |
-| BIOS | QEMU TCG | **PASS**, 162/162 | [`m14-bios-tcg.log`](docs/evidence/stage1/m14-bios-tcg.log) |
-| UEFI64 | QEMU TCG | **PASS**, 162/162 | [`m14-uefi-tcg.log`](docs/evidence/stage1/m14-uefi-tcg.log) |
-| BIOS | QEMU KVM | **PASS**, 162/162 | [`m14-bios-kvm.log`](docs/evidence/stage1/m14-bios-kvm.log) |
-| UEFI64 | QEMU KVM | **PASS**, 162/162 | [`m14-uefi-kvm.log`](docs/evidence/stage1/m14-uefi-kvm.log) |
-| BIOS | QEMU TCG | **PANIC PASS**, deliberate `#PF`, exit 35 | [`m14-panic-bios-tcg.log`](docs/evidence/stage1/m14-panic-bios-tcg.log) |
-| BIOS | QEMU TCG | **PERSIST**, release boot 1, virtio-blk `vda`, counter 1, fsck clean, timeout 124 expected | [`m14-release-boot1.log`](docs/evidence/stage1/m14-release-boot1.log) |
-| BIOS | QEMU TCG | **PERSIST**, release boot 2, same virtio-blk image, counter 2, fsck clean, timeout 124 expected | [`m14-release-boot2.log`](docs/evidence/stage1/m14-release-boot2.log) |
-| BIOS | QEMU TCG | **SCREENSHOT**, 1280×800 release framebuffer with EEVDF banner | [`m14-framebuffer.png`](docs/evidence/stage1/m14-framebuffer.png) |
+| BIOS | QEMU TCG | **PASS**, 172/172 | [`m15-bios-tcg.log`](docs/evidence/stage1/m15-bios-tcg.log) |
+| UEFI64 | QEMU TCG | **PASS**, 172/172 | [`m15-uefi-tcg.log`](docs/evidence/stage1/m15-uefi-tcg.log) |
+| BIOS | QEMU KVM | **PASS**, 172/172 | [`m15-bios-kvm.log`](docs/evidence/stage1/m15-bios-kvm.log) |
+| UEFI64 | QEMU KVM | **PASS**, 172/172 | [`m15-uefi-kvm.log`](docs/evidence/stage1/m15-uefi-kvm.log) |
+| BIOS | QEMU TCG | **PANIC PASS**, deliberate `#PF`, exit 35 | [`m15-panic-bios-tcg.log`](docs/evidence/stage1/m15-panic-bios-tcg.log) |
+| BIOS | QEMU TCG | **PERSIST**, release boot 1, virtio-blk `vda`, counter 1, fsck clean, timeout 124 expected | [`m15-release-boot1.log`](docs/evidence/stage1/m15-release-boot1.log) |
+| BIOS | QEMU TCG | **PERSIST**, release boot 2, same virtio-blk image, counter 2, fsck clean, timeout 124 expected | [`m15-release-boot2.log`](docs/evidence/stage1/m15-release-boot2.log) |
+| BIOS | QEMU TCG | **SCREENSHOT**, 1280×800 release framebuffer with M15 tracing report and banner | [`m15-framebuffer.png`](docs/evidence/stage1/m15-framebuffer.png) |
 
-All four normal logs contain `M14 build m14-dev (2026-11-04T09:00:05Z)` and
-`[TEST] summary: 162 passed, 0 failed`. Every boot used QEMU `-smp 4`, and each
+All four normal logs contain `M15 build m15-dev (2026-11-04T16:58:44Z)` and
+`[TEST] summary: 172 passed, 0 failed`. Every boot used QEMU `-smp 4`, and each
 log reports `smp: detected=4 online=4`,
-`module: copied=12 capacity=12 arena=236704/2097152 bytes`,
+`module: copied=13 capacity=16 arena=266752/2097152 bytes`,
 `kmod: loader ABI=1 export_version=1 exports=5 slots=8`,
 `sched: EEVDF initialized idle threads=4 threads=32 slice=20000000 ns
 nice0_weight=1024`, `ns: ready=1 created=6 destroyed=0 unshares=0 proxies=0/0`,
 `ns: initial user=1 uts=2 pid=3 mnt=4 net=5 ipc=6 hostname=kernel`,
 `ipc: ready=1 queues=0 creates=0 sends=0 receives=0 removes=0`,
-`syscall: ABI=1..54 count=54`, `block: devices=4`,
+`syscall: ABI=1..56 count=56`, `block: devices=4`,
 `m7: block devices=4 ata1_sectors=32768`, the M8 virtio/display results, the
 M9 bridge/resource/INTx results, the M10 IOMMU/hotplug/AER results, and the
 M11 results:
@@ -178,17 +181,26 @@ The M14 section adds the EEVDF policy/order/attribute tests plus three live
 `m14: fair pair ...` with worst count ratio 1.12,
 `m14: weighted nice=-5/3121 ...` with a minimum 7.96x count ratio, and
 `m14: latency slices expirations short=35..36 long=7 ...` for 10 ms versus
-50 ms slices. The ring-3 `m14test.elf` runs as pid 10 and exits 0. The UEFI
-logs prefix the banner with ANSI positioning escapes from Limine/OVMF, but the
-build marker and summary are present.
+50 ms slices. The ring-3 `m14test.elf` runs as pid 10 and exits 0. The
+M15 section adds the ten tracing tests: the 64-record overwrite ring,
+enable/disable/clear/stats controls, scheduler/IRQ/syscall/module tracepoints,
+a bounded overhead measurement, the 56-call ABI, and the ring-3
+`m15test.elf` program that runs as pid 12 and exits 0. The logs report
+`m15: tracing initialized capacity=64 cpus=4 boot_ready=1`, scheduler
+switch/slice/preempt/yield counts, external IRQ vector `0xef`, sampled timer
+records, syscall call/unknown records, KMOD load/unload records, trace
+overhead in ns/event, and the final `trace: events=...` and
+`trace: categories ...` report. The UEFI logs prefix the banner with ANSI
+positioning escapes from Limine/OVMF, but the build marker and summary are
+present.
 
-The deliberate panic build runs all 162 tests, then executes the real
+The deliberate panic build runs all 172 tests, then executes the real
 `panic_fault_leaf` read at `0xffffffffc0000000`; the log contains nine M13
-namespace/IPC and eight M14 scheduler `PASS` lines, 162 total `PASS` lines, no
-`FAIL`, the structured panic report, a trace resolving `panic_fault_leaf`,
-`m1_panic_injection`, `kernel_selftests_run`, `kmain`, and `_start.hang`, and
-QEMU exits 35. The panic is injected before the summary line, so this log has
-no `[TEST] summary` record.
+namespace/IPC, eight M14 scheduler, and ten M15 tracing `PASS` lines, 172 total
+`PASS` lines, no `FAIL`, the structured panic report, a trace resolving
+`panic_fault_leaf`, `m1_panic_injection`, `kernel_selftests_run`, `kmain`, and
+`_start.hang`, and QEMU exits 35. The panic is injected before the summary
+line, so this log has no `[TEST] summary` record.
 
 The release build runs init as pid 1, mounts KFS on `/mnt`, formats the
 virtio-blk image on the first boot, increments `/mnt/persist`, loads
@@ -197,24 +209,46 @@ virtio-blk image on the first boot, increments `/mnt/persist`, loads
 `build/release/virtio-blk-bios-tcg.img` reads and increments the counter to 2.
 Both boots report `kfs: fsck errors=0 fixed=0` and are killed by the expected
 120-second timeout (status 124). The release path prefers `vda` and falls back
-to `ata1` only when virtio-blk is absent. The image after the second boot is
+to `ata1` only when virtio-blk is absent. Tracing remains disabled by default
+in the release build, which reports only the forced boot marker
+(`trace: events=1`, `categories boot=1`) and then the
+`tracing ready, idling` banner. The image after the second boot is
 16,777,216 bytes with SHA-256
 `90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff`.
 The framebuffer screenshot was captured from the release build at 1280×800 with
 `-smp 4` through QEMU's HMP `screendump` command; its serial capture is
-[`m14-framebuffer-serial.log`](docs/evidence/stage1/m14-framebuffer-serial.log).
+[`m15-framebuffer-serial.log`](docs/evidence/stage1/m15-framebuffer-serial.log).
 The framebuffer gate itself is satisfied independently by the in-kernel
 `fb.pixels`, `fb.console`, and `display.vga` tests.
 
-The M13 evidence remains unchanged and still records 154/154 in all four
-configurations from build `m13-dev (2026-11-03T10:19:12Z)`, including its panic,
-release, and screenshot runs. The M12 matrix remains 145/145, M11 136/136, M10
-122/122, M9 114/114, M8 108/108, M7 96/96, M6 82/82, M5 72/72, M4 67/67, M3
-57/57, M2 47/47, M1 28/28, and M0 13/13. None of the historical matrices is
-rewritten by M14; see
+The M14 evidence remains unchanged and still records 162/162 in all four
+configurations from build `m14-dev (2026-11-04T09:00:05Z)`, including its panic,
+release, and screenshot runs. The M13 matrix remains 154/154, M12 145/145,
+M11 136/136, M10 122/122, M9 114/114, M8 108/108, M7 96/96, M6 82/82, M5
+72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13. None of the
+historical matrices is rewritten by M15; see
 [`docs/evidence/stage1/README.md`](docs/evidence/stage1/README.md).
 
-### M14 gate
+### M15 gate
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Trace core, names, and boot marker | **PASS** | `trace.core`; initialized/disabled state, stats getters with NULL rejection, capacity 64, CPU count, TSC frequency, all category/event names, unknown-name handling, NULL snapshot, and a retained BOOT_READY marker |
+| Overwrite ring and global sequence | **PASS** | `trace.ring`; 80 injected records retain exactly 64, at least 16 are overwritten, retained `arg0` spans 16–79, sequence numbers increase strictly, and the CPU ring count equals capacity |
+| Enable/disable/clear/stats and bounded reads | **PASS** | `trace.control`; disabled recording is a no-op, state and stats agree, clear resets events/overwrites/reads/counters while advancing clears, and snapshots copy only the requested prefix |
+| Scheduler tracepoints | **PASS** | `trace.sched`; two nice-0 workers on an AP produce switch, slice, preempt, and yield records |
+| IRQ tracepoints | **PASS** | `trace.irq`; vector `0xEF` via self-IPI and sampled LAPIC-timer records both appear |
+| Syscall tracepoints | **PASS** | `trace.syscall`; `CALL(3)` and `UNKNOWN(57)` records appear and the global call/unknown counters advance by exactly 2/1 |
+| Module tracepoints | **PASS** | `trace.kmod`; loading and unloading `/boot/m12sample.elf` produces KMOD LOAD and UNLOAD records |
+| Bounded overhead | **PASS** | `trace.overhead`; 20,000 disabled and 20,000 enabled records retain the expected window and cost well below 100,000 ns/event (317–320 ns TCG, 39–40 ns KVM) |
+| Syscall ABI 55–56 | **PASS** | `syscall.m15_table`; frozen M13 max 52, frozen M14 max 54, live max 56, contiguous table, both names, call 57 `-ENOSYS`, and exact trace counter increments |
+| Ring-3 tracing program | **PASS** | `user.m15_program`; `m15test.elf` runs as pid 12, exercises stats/enable/disable/clear/read, invalid commands/pointers, overwrite, and fork/exit tracing, exits 0, and advances the tracectl/traceread counters |
+| Full matrix | **PASS** | 172/172 on BIOS/UEFI64 with TCG/KVM from one frozen self-test build |
+| Deliberate panic after all tests | **PASS** | [`m15-panic-bios-tcg.log`](docs/evidence/stage1/m15-panic-bios-tcg.log); 172 PASS lines, no FAIL, real `#PF`, resolved trace, exit 35 |
+| Persistent release boot | **PASS** | [`m15-release-boot1.log`](docs/evidence/stage1/m15-release-boot1.log) and [`m15-release-boot2.log`](docs/evidence/stage1/m15-release-boot2.log); same virtio-blk image reports `persistent counter=1` then `=2`, fsck clean, sample module loaded, tracing default-off |
+| Framebuffer output | **PASS** | [`m15-framebuffer.png`](docs/evidence/stage1/m15-framebuffer.png); 1280×800 release capture shows the trace report and `tracing ready, idling` banner |
+
+### M14 gate (retained)
 
 | Gate item | Result | Evidence |
 | --- | --- | --- |
@@ -2099,7 +2133,7 @@ M14 delivers the scheduler portion of Stage 8:
   `schedget(struct uapi_sched_info *)` (54) returns the caller's pid, tid,
   nice, weight, CPU, state, queued/running flags, slice, virtual runtime,
   deadline, ticks, and switches; null or unmapped buffers return `-EFAULT`.
-  `UAPI_SYSCALL_MAX` is 54, and the M13 maximum remains frozen at 52.
+  `UAPI_SYSCALL_MAX` to 54, and the M13 maximum remains frozen at 52.
 - **Fork inheritance:** a child inherits the parent's nice and slice. The
   kernel reads the parent's scheduler snapshot after `sched_create_user()` and
   applies it to the child's thread slot before returning to ring 3.
@@ -2131,6 +2165,65 @@ keeps the frozen M2 command line `cmdline: m4`.
 | 160 | `sched.eevdf_latency` | 10 ms and 50 ms slice workers keep comparable CPU shares while the short-slice entity accumulates more than twice the slice expirations |
 | 161 | `syscall.m14_table` | Frozen M13 prefix (`msgctl` = 52), ABI maximum 54 (`schedget`), names and validity, `-ENOSYS` for 55, and public slice constants |
 | 162 | `user.m14_program` | Module 11 `/boot/m14test.elf` loads at `/m14test`, runs as pid 10, exits 0, and advances the `schedset`/`schedget` counters |
+
+### M15: per-CPU tracing
+
+M15 delivers the tracing milestone and completes Stage 8:
+
+- **ABI and API:** `uapi/trace.h` defines the record, six categories, event
+  identifiers, statistics block, control commands, and the 64-record capacity /
+  eight-CPU / 256-record read limits. `include/kernel/trace.h` exposes the
+  kernel API, and `kernel/trace.c` implements it.
+- **Rings and ordering:** each CPU owns a 64-record overwrite ring. Sequence
+  numbers are global and monotonic across CPUs. A snapshot copies each CPU's
+  retained records in CPU order, oldest first.
+- **Timestamps and locking:** every record carries a TSC timestamp. One global
+  spinlock serializes all public operations and is taken with interrupts saved
+  and disabled; the disabled fast path is an acquire load before touching the
+  lock.
+- **Default policy:** tracing starts disabled. `trace_init()` force-records one
+  BOOT_READY marker with the TSC frequency and ring capacity so the facility is
+  self-describing even when disabled.
+- **Statistics and clear:** the stats block reports events, overwrites, reads,
+  clears, TSC frequency, six category counts, per-CPU event/ring counts, enable
+  state, initialization, CPU count, and ring capacity. Clear resets the rings
+  and counters, then increments `clears`; it does not change the enable state.
+- **Tracepoints:** scheduler switch/slice/preempt/yield, external and sampled
+  timer IRQs, syscall call/unknown, module load/unload, and user
+  start/exit/fault. Timer interrupts are sampled every 16th vector-0x40 entry;
+  external IRQs are recorded individually.
+- **Syscalls:** `tracectl(command, argument)` (55) implements
+  ENABLE/DISABLE/CLEAR/STATS, with `-EINVAL` for unknown commands and `-EFAULT`
+  for bad stats pointers. `traceread(records, capacity)` (56) copies the
+  retained rings and returns the record count; capacity 0 returns 0 and bad
+  buffers return `-EFAULT`. `UAPI_SYSCALL_MAX` is 56, while the M13 and M14
+  maximums remain frozen at 52 and 54.
+- **Userspace and boot integration:** `user/m15test.c` is the seventh separate
+  ring-3 program and the thirteenth Limine module. Module capacity rises from
+  12 to 16 to hold it. The release banner reports
+  `tracing ready, idling`, and the release path prints the final trace report
+  with `enabled=0` and only the boot marker.
+- **Tests:** ten M15 tests (numbers 163–172) cover the core, overwrite ring,
+  controls, scheduler/IRQ/syscall/module tracepoints, overhead, the ABI, and
+  the ring-3 program.
+
+The tracing code adds no user or module object to `kernel.elf`. `limine.conf`
+keeps the frozen M2 command line `cmdline: m4`.
+
+### M15 test inventory
+
+| # | Test | What it establishes |
+| ---: | --- | --- |
+| 163 | `trace.core` | Initialized/disabled state, stats getters with NULL rejection, ring capacity 64, CPU count, TSC frequency, every category/event name, unknown names, NULL snapshot, and the retained boot-ready marker |
+| 164 | `trace.ring` | 80 injected records retain 64 with at least 16 overwritten, retained `arg0` spans 16–79, sequence numbers increase strictly, and the per-CPU count equals capacity |
+| 165 | `trace.control` | Disabled recording is a no-op, enable/disable state agrees with stats, clear resets events/overwrites/reads/counters and advances clears, and bounded snapshots copy only the prefix |
+| 166 | `trace.sched` | Two nice-0 AP workers for 300 ms produce switch, slice, preempt, and yield records |
+| 167 | `trace.irq` | A vector `0xEF` self-IPI and 450 ms of timer activity produce external and sampled-timer records |
+| 168 | `trace.syscall` | GETPID and an invalid call above the ABI maximum produce CALL(3) and UNKNOWN(57) records and advance the counters by 2/1 |
+| 169 | `trace.kmod` | Loading and unloading `/boot/m12sample.elf` with tracing enabled produces KMOD LOAD and UNLOAD records |
+| 170 | `trace.overhead` | 20,000 disabled and 20,000 enabled records retain the expected window and stay below 100,000 ns/event |
+| 171 | `syscall.m15_table` | Frozen M13/M14 maximums 52/54, live maximum 56, contiguous table, both names, call 57 invalid and `-ENOSYS`, and exact counter increments |
+| 172 | `user.m15_program` | Module 12 `/boot/m15test.elf` loads at `/m15test`, runs as pid 12, exercises controls/reads/overwrite/fork tracing, exits 0, and advances the tracectl/traceread counters |
 
 ## Partial / limited
 
@@ -2471,10 +2564,11 @@ routing, and allocator stress; M10 delivers PCIe native hotplug, VT-d
 DMA/interrupt remapping, and AER recovery. Stage 7 is complete as of M11:
 Ethernet, ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, sockets, packet buffers,
 checksums, loopback, virtio-net and e1000, DHCP/DNS clients, routing,
-defensive parsing, and stress. Stage 8 is in progress: M12 delivers loadable
+defensive parsing, and stress. Stage 8 is complete: M12 delivers loadable
 modules, M13 delivers user, UTS, PID, mount, network, and IPC namespaces plus
-SysV-style message queues, and M14 delivers the per-CPU EEVDF scheduler.
-Tracing remains planned. Stages 9–11 are plans, not implemented features.
+SysV-style message queues, M14 delivers the per-CPU EEVDF scheduler, and M15
+delivers per-CPU overwrite-ring tracing. Stages 9–11 are plans, not implemented
+features.
 
 | Stage | Scope | Status |
 | --- | --- | --- |
@@ -2499,7 +2593,8 @@ Tracing remains planned. Stages 9–11 are plans, not implemented features.
 | 8 M12 | ET_REL loadable modules, relocations, versioned exports, metadata, lifecycle, W^X, guard pages, fault recovery | **COMPLETE** |
 | 8 M13 | User, UTS, PID, mount, network, and IPC namespaces; `unshare`; uid/gid mapping; SysV-style message queues | **COMPLETE** |
 | 8 M14 | Per-CPU EEVDF, weighted nice values, slices, virtual deadlines, eligibility/wakeup clamping, inspection, `schedset`/`schedget` | **COMPLETE** |
-| 8 | Modules, namespaces, EEVDF, tracing | **IN PROGRESS** |
+| 8 M15 | Per-CPU 64-record overwrite rings, monotonic sequence, TSC timestamps, scheduler/IRQ/syscall/module/user tracepoints, stats, `tracectl`/`traceread` | **COMPLETE** |
+| 8 | Modules, namespaces, EEVDF, tracing | **COMPLETE** |
 | 9 | Containers | **PLANNED** |
 | 10 | Virtualization | **PLANNED** |
 | 11 | Live patching and hardening | **PLANNED** |
@@ -2797,8 +2892,9 @@ checksum offload; and firewall/NAT/bridging.
 
 ### Stage 8: modules, namespaces, EEVDF, tracing
 
-Stage 8 is **IN PROGRESS**. M12 delivers the loadable-module milestone, M13
-the namespace/SysV-queue milestone, and M14 the EEVDF scheduler milestone.
+Stage 8 is **COMPLETE**. M12 delivers the loadable-module milestone, M13
+the namespace/SysV-queue milestone, M14 the EEVDF scheduler milestone, and M15
+the tracing milestone.
 
 Delivered in M12:
 
@@ -2846,10 +2942,17 @@ Delivered in M14:
 - Live equal-weight, weighted, and slice-latency windows, eight new in-kernel
   tests, and a sixth ring-3 program, `m14test.elf`.
 
-Still planned for Stage 8:
+Delivered in M15:
 
-- Tracing (tracepoints, ring buffers, counters, and a user-readable trace
-  interface).
+- Per-CPU 64-record overwrite rings with global monotonic sequence numbers,
+  TSC timestamps, one global IRQ-safe spinlock, and a default-disabled policy
+  with a forced boot-ready marker.
+- Six categories and scheduler, IRQ, syscall, module, and user tracepoints,
+  aggregate/per-CPU statistics, clear/read accounting, and a final diagnostic
+  report.
+- The ring-3 `tracectl`/`traceread` syscalls (55–56), ten new in-kernel tests,
+  and a seventh ring-3 program, `m15test.elf`, installed as the thirteenth
+  Limine module.
 
 M13 gate evidence: `ns.init`, `ns.uts`, `ns.user`, `ns.pid`, `ns.mount`,
 `ns.net`, `ipc.queues`, `syscall.m13_table`, and `user.m13_program` pass with
@@ -2876,9 +2979,25 @@ the retained M0–M13 suite in all four normal configurations
 artifacts, hashes, scheduler measurements, image hash, and procedures are in
 [`docs/evidence/stage1/m14-environment.txt`](docs/evidence/stage1/m14-environment.txt).
 
-Stage 8 exit evidence still requires tracing overhead/records. EEVDF fairness,
-weighted CPU share, and slice latency are now measured and claimed. Namespace
-isolation is claimed for the six documented scopes.
+M15 gate evidence: `trace.core`, `trace.ring`, `trace.control`,
+`trace.sched`, `trace.irq`, `trace.syscall`, `trace.kmod`, `trace.overhead`,
+`syscall.m15_table`, and `user.m15_program` pass with the retained M0–M14
+suite in all four normal configurations (`m15-bios-tcg.log`,
+`m15-uefi-tcg.log`, `m15-bios-kvm.log`, `m15-uefi-kvm.log`), 172/172. The
+deliberate panic run is `m15-panic-bios-tcg.log`; the release virtio-blk image
+boots twice, reporting `kfs: persistent counter=1` then `=2` with a clean fsck
+both times, loading `m12sample`, and reporting only the boot trace marker with
+tracing disabled, in `m15-release-boot1.log` and `m15-release-boot2.log`; and
+`m15-framebuffer.png` records the trace report and `tracing ready, idling`
+banner. The exact artifacts, hashes, tracing design/ABI, measurements, image
+hash, and procedures are in
+[`docs/evidence/stage1/m15-environment.txt`](docs/evidence/stage1/m15-environment.txt).
+
+Stage 8 exit evidence is complete: the M15 matrix, deliberate panic, two-boot
+release persistence, framebuffer capture, ABI freeze, separation checks, and
+tracing overhead/record evidence all pass. EEVDF fairness, weighted CPU share,
+and slice latency are measured and claimed. Namespace isolation is claimed for
+the six documented scopes.
 
 ### Stage 9: containers
 
@@ -2933,11 +3052,11 @@ hardening does not break the normal boot/test matrix.
    evidence.
 5. A new milestone must update this file, the test inventory, the evidence
    README, and the artifact/environment record in the same change.
-6. M0, M1, and M2 evidence is retained byte-for-byte. M3–M14 evidence use the
+6. M0, M1, and M2 evidence is retained byte-for-byte. M3–M15 evidence use the
    `m3-`, `m4-`, `m5-`, `m6-`, `m7-`, `m8-`, `m9-`, `m10-`, `m11-`, `m12-`,
-   `m13-`, and `m14-` prefixes, and future milestones must use their own
-   prefix, so historical matrices remain distinguishable. No earlier prefixed
-   file may be overwritten.
+   `m13-`, `m14-`, and `m15-` prefixes, and future milestones must use their
+   own prefix, so historical matrices remain distinguishable. No earlier
+   prefixed file may be overwritten.
 7. A milestone may complete only part of a stage. M3 completed Stage 2's
    interrupt and timekeeping portion; M4 completed its SMP and scheduler
    portion, so Stage 2 is **COMPLETE**. M5 completes Stage 3, so Stage 3 is
@@ -2949,27 +3068,29 @@ hardening does not break the normal boot/test matrix.
    remapping, and AER recovery). With all three requested Stage 6 features
    implemented and tested, Stage 6 is **COMPLETE**. M11 completes Stage 7
    networking, so Stage 7 is **COMPLETE**. M12 completes the Stage 8 module
-   milestone, M13 the Stage 8 namespace/SysV-queue milestone, and M14 the
-   Stage 8 EEVDF scheduler milestone; tracing remains unimplemented, so Stage
-   8 stays **IN PROGRESS**.
+   milestone, M13 the Stage 8 namespace/SysV-queue milestone, M14 the Stage 8
+   EEVDF scheduler milestone, and M15 the Stage 8 tracing milestone, so Stage
+   8 is **COMPLETE**.
 
 ## Reproduce
 
 Build the self-test kernel and ISO once:
 
 ```bash
-make -j4 BUILD_DIR=build/m14-dev SELFTEST=1 all iso
+make -j4 BUILD_DIR=build/m15-dev SELFTEST=1 all iso
 ```
 
 That command also builds the separate userland at
-`build/m14-dev/user/init.elf`, `build/m14-dev/user/m6test.elf`,
-`build/m14-dev/user/m7test.elf`, `build/m14-dev/user/m11test.elf`,
-`build/m14-dev/user/m13test.elf`, and `build/m14-dev/user/m14test.elf`, plus
-`build/m14-dev/initramfs.cpio`, and installs them in the ISO as
+`build/m15-dev/user/init.elf`, `build/m15-dev/user/m6test.elf`,
+`build/m15-dev/user/m7test.elf`, `build/m15-dev/user/m11test.elf`,
+`build/m15-dev/user/m13test.elf`, `build/m15-dev/user/m14test.elf`, and
+`build/m15-dev/user/m15test.elf`, plus
+`build/m15-dev/initramfs.cpio`, and installs them in the ISO as
 `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`,
-`/boot/m13test.elf`, `/boot/m14test.elf`, and `/boot/initramfs.cpio`; no user
-object is linked into the kernel. It also builds the five ET_REL modules under
-`build/m14-dev/modules/` from `modules/*.c` and installs them as
+`/boot/m13test.elf`, `/boot/m14test.elf`, `/boot/m15test.elf`, and
+`/boot/initramfs.cpio`; no user object is linked into the kernel. It also
+builds the five ET_REL modules under
+`build/m15-dev/modules/` from `modules/*.c` and installs them as
 `/boot/m12sample.elf`, `/boot/m12fault.elf`, `/boot/m12undef.elf`,
 `/boot/m12badver.elf`, and `/boot/m12fail.elf`; no module object is linked into
 the kernel.
@@ -2987,17 +3108,18 @@ a hotplug `e1000` at `02:00.0`, an `e1000e` at `00:08.0`, and
 39004 and UDP 39005 and starts `tools/m11-peer.py` on host TCP 39001, UDP
 39002, and DNS 39003 for normal and panic runs. It also creates a 16 MiB ATA
 primary-slave KFS image if one does not exist and reuses that image on later
-runs. M12 adds the five module ELFs to the ISO; M13 adds `m13test.elf` and M14 adds
-`m14test.elf`, for twelve modules. The module and namespace/scheduler tests use
-the Limine modules already installed and need no new harness injection. The
-monitor watcher injects `sendkey a`, removes and re-adds the hotplug device, and
-injects the AER errors at the kernel's request points:
+runs. M12 adds the five module ELFs to the ISO; M13 adds `m13test.elf`, M14 adds
+`m14test.elf`, and M15 adds `m15test.elf`, for thirteen modules. The module,
+namespace, scheduler, and tracing tests use the Limine modules already
+installed and need no new harness injection. The monitor watcher injects
+`sendkey a`, removes and re-adds the hotplug device, and injects the AER
+errors at the kernel's request points:
 
 ```bash
-BUILD_DIR=build/m14-dev TIMEOUT=240 tools/test-qemu.sh bios tcg
-BUILD_DIR=build/m14-dev TIMEOUT=240 tools/test-qemu.sh uefi tcg
-BUILD_DIR=build/m14-dev TIMEOUT=240 tools/test-qemu.sh bios kvm
-BUILD_DIR=build/m14-dev TIMEOUT=240 tools/test-qemu.sh uefi kvm
+BUILD_DIR=build/m15-dev TIMEOUT=300 tools/test-qemu.sh bios tcg
+BUILD_DIR=build/m15-dev TIMEOUT=300 tools/test-qemu.sh uefi tcg
+BUILD_DIR=build/m15-dev TIMEOUT=300 tools/test-qemu.sh bios kvm
+BUILD_DIR=build/m15-dev TIMEOUT=300 tools/test-qemu.sh uefi kvm
 ```
 
 `make test` and `make test-kvm` are convenience targets. Separate `make`
@@ -3024,19 +3146,21 @@ BUILD_DIR=build/release TIMEOUT=120 \
 ```
 
 The release run is intentionally killed after 120 seconds; status 124 is the
-expected result after the M14 idle banner. Boot 1 must print
+expected result after the M15 idle banner. Boot 1 must print
 `kfs: persistent storage device=vda` and `kfs: persistent counter=1`; boot 2
 must print `kfs: persistent counter=2` from the same
 `build/release/virtio-blk-bios-tcg.img`. Both boots should report
-`kfs: fsck errors=0 fixed=0`, the twelve-module snapshot, the loader report,
+`kfs: fsck errors=0 fixed=0`, the thirteen-module snapshot, the loader report,
 the `kmod: loaded "m12sample"` line, the namespace/IPC initialization lines,
-the EEVDF startup line, the PCI bridge/resource report, the
+the EEVDF startup line, the trace report with only `boot=1`, the PCI
+bridge/resource report, the
 IOMMU/hotplug/AER lines, the e1000 and net stack lines, the VFS report, and
 `user: pid=1 ... exited status=0`. The release path falls back to `ata1` only
-when virtio-blk is absent. The M14 framebuffer screenshot procedure, including
+when virtio-blk is absent. The M15 framebuffer screenshot procedure, including
 the HMP `screendump` call, is documented in
-[`docs/evidence/stage1/m14-environment.txt`](docs/evidence/stage1/m14-environment.txt).
-The M13, M12, M11, M10, M7, M6, M5, M4, M3, M2, and M1 capture procedures remain in
+[`docs/evidence/stage1/m15-environment.txt`](docs/evidence/stage1/m15-environment.txt).
+The M14, M13, M12, M11, M10, M7, M6, M5, M4, M3, M2, and M1 capture procedures remain in
+[`docs/evidence/stage1/m14-environment.txt`](docs/evidence/stage1/m14-environment.txt),
 [`docs/evidence/stage1/m13-environment.txt`](docs/evidence/stage1/m13-environment.txt),
 [`docs/evidence/stage1/m12-environment.txt`](docs/evidence/stage1/m12-environment.txt),
 [`docs/evidence/stage1/m11-environment.txt`](docs/evidence/stage1/m11-environment.txt),

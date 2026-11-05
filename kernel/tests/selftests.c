@@ -16,6 +16,8 @@
 #include <kernel/m12_tests.h>
 #include <kernel/m13_tests.h>
 #include <kernel/m14_tests.h>
+#include <kernel/m15_tests.h>
+#include <kernel/trace.h>
 #include <kernel/tests.h>
 
 void kernel_selftests_run(void)
@@ -211,6 +213,20 @@ void kernel_selftests_run(void)
     ktest_run("sched.eevdf_latency", m14_test_latency);
     ktest_run("syscall.m14_table", m14_test_syscall_table);
     ktest_run("user.m14_program", m14_test_user_program);
+
+    pr_info("selftest: starting M15 tracing tests");
+    ktest_run("trace.core", m15_test_core);
+    ktest_run("trace.ring", m15_test_ring);
+    ktest_run("trace.control", m15_test_control);
+    ktest_run("trace.sched", m15_test_sched);
+    ktest_run("trace.irq", m15_test_irq);
+    ktest_run("trace.syscall", m15_test_syscall);
+    ktest_run("trace.kmod", m15_test_kmod);
+    ktest_run("trace.overhead", m15_test_overhead);
+    ktest_run("syscall.m15_table", m15_test_syscall_table);
+    ktest_run("user.m15_program", m15_test_user_program);
+
+    trace_report();
 
 #if CONFIG_PANIC_TEST
     if (ktest_failed_count() == 0) {

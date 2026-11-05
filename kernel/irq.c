@@ -10,6 +10,7 @@
 #include <kernel/log.h>
 #include <kernel/panic.h>
 #include <kernel/string.h>
+#include <kernel/trace.h>
 
 #define IRQ_MAX_GSI 256u
 
@@ -223,6 +224,7 @@ void irq_dispatch(struct exception_frame *frame)
      */
     apic_send_eoi();
     atomic_fetch_add(&statistics.eoi, 1u);
+    trace_irq_event((uint8_t)vector);
 
     irq_handler_t handler = irq_handler((uint8_t)vector);
     if (handler != NULL) {

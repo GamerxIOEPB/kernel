@@ -1,4 +1,4 @@
-# Testing — Stage 8, M14
+# Testing — Stage 8, M15
 
 ## Tested environment
 
@@ -15,8 +15,10 @@
 | UEFI firmware | `/usr/share/edk2/x64/OVMF.4m.fd` |
 
 The exact artifact, log, screenshot, persistent-image, toolchain, host-asset,
-EEVDF-policy/ABI, namespace/IPC-layout, module-ABI, and module-layout record for
-M14 is in
+tracing-design/ABI, EEVDF-policy/ABI, namespace/IPC-layout, module-ABI, and
+module-layout record for M15 is in
+[`evidence/stage1/m15-environment.txt`](evidence/stage1/m15-environment.txt).
+The M14 record remains at
 [`evidence/stage1/m14-environment.txt`](evidence/stage1/m14-environment.txt).
 The M13 record remains at
 [`evidence/stage1/m13-environment.txt`](evidence/stage1/m13-environment.txt).
@@ -46,11 +48,12 @@ The M0–M4 environment records remain at
 ## Build
 
 ```bash
-make BUILD_DIR=build/m14-dev SELFTEST=1 iso
+make BUILD_DIR=build/m15-dev SELFTEST=1 iso
                          # self-test kernel and hybrid ISO (also builds
                          #   init.elf, m6test.elf, m7test.elf, m11test.elf,
-                         #   m13test.elf, m14test.elf, initramfs.cpio, and
-                         #   the five m12*.elf ET_REL modules)
+                         #   m13test.elf, m14test.elf, m15test.elf,
+                         #   initramfs.cpio, and the five m12*.elf ET_REL
+                         #   modules)
 make BUILD_DIR=build/panic-test PANIC_TEST=1 iso
                          # deliberate page-fault build
 make BUILD_DIR=build/release SELFTEST=0 iso
@@ -59,27 +62,29 @@ make BUILD_DIR=build/release SELFTEST=0 iso
 
 The build is strict: all warnings are errors. Self-test, panic-test, and release
 builds use separate object directories and ISO paths, so switching modes cannot
-reuse a stale image. The M14 self-test suite is 162 tests (154 retained plus 8
-new EEVDF policy/order/attribute/fairness/weighted/latency/syscall/ring-3
-tests).
+reuse a stale image. The M15 self-test suite is 172 tests (162 retained plus 10
+new tracing core/ring/control/scheduler/IRQ/syscall/module/overhead/syscall/
+ring-3 tests).
 
 `make iso` builds the separate userland first. `user/Makefile` produces
 `build/<kind>/user/init.elf`, `build/<kind>/user/m6test.elf`,
 `build/<kind>/user/m7test.elf`, `build/<kind>/user/m11test.elf`,
-`build/<kind>/user/m13test.elf`, and `build/<kind>/user/m14test.elf` from
-`user/` and `uapi/syscall.h`; `tools/make-initramfs.sh` produces
+`build/<kind>/user/m13test.elf`, `build/<kind>/user/m14test.elf`, and
+`build/<kind>/user/m15test.elf` from
+`user/` and `uapi/syscall.h`/`uapi/trace.h`; `tools/make-initramfs.sh` produces
 `build/<kind>/initramfs.cpio` from `user/initramfs/`; no user object or archive
 byte is linked into `kernel.elf`. `tools/make-iso.sh` installs them as
 `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`,
-`/boot/m13test.elf`, `/boot/m14test.elf`, and `/boot/initramfs.cpio`, and
-`limine.conf` lists all seven module paths.
+`/boot/m13test.elf`, `/boot/m14test.elf`, `/boot/m15test.elf`, and
+`/boot/initramfs.cpio`, and
+`limine.conf` lists all thirteen module paths.
 
 The top-level Makefile also compiles every `modules/*.c` with the kernel flags
 plus `-g0` and links it with `ld -r` into a standalone `ET_REL` ELF under
 `build/<kind>/modules/`. `tools/make-iso.sh` installs the five test modules as
 `/boot/m12sample.elf`, `/boot/m12fault.elf`, `/boot/m12undef.elf`,
 `/boot/m12badver.elf`, and `/boot/m12fail.elf`, and `limine.conf` lists all
-twelve module paths. No module object or module symbol is linked into
+thirteen module paths. No module object or module symbol is linked into
 `kernel.elf`, and the loader consumes the kernel-owned boot copies rather than
 filesystem files. The kernel command line intentionally remains `m4` because
 the frozen M2 `boot.snapshot` test asserts that exact string.
@@ -94,11 +99,12 @@ key kernel symbols, and size. A healthy self-test build has:
 - no SSE/x87 instructions;
 - a fixed 256 KiB `.ksymtab` ending at `__kernel_end`;
 - separate `user/init.elf`, `user/m6test.elf`, `user/m7test.elf`,
-  `user/m11test.elf`, `user/m13test.elf`, and `user/m14test.elf` images at
+  `user/m11test.elf`, `user/m13test.elf`, `user/m14test.elf`, and
+  `user/m15test.elf` images at
   `0x400000` with two PT_LOAD segments each, a 1,024-byte newc
   `initramfs.cpio`, and no
   `user_main`/`user_start_c`/`init_data_marker`/`m6test`/`m7test`/`m11test`/
-  `m13test`/`m14test` symbol in `kernel.elf`;
+  `m13test`/`m14test`/`m15test` symbol in `kernel.elf`;
 - five separate `ET_REL` `m12*.elf` modules under `build/<kind>/modules/`, each
   with `.kmod_info`, and no `kmod_add`/`kmod_globals`/`kmod_greeting` or other
   module symbol in `kernel.elf`. The kernel does contain the five loader
@@ -109,8 +115,8 @@ The symbol table is produced by two links. `tools/gen-symbols.py` reads the
 first-pass `nm` output and generates assembly for the reserved `.ksymtab`
 region. If the table exceeds 256 KiB, the build fails rather than silently
 truncating symbols. `debug.symbols` checks lookup and formatting at runtime. The
-recorded M14 self-test/panic links carry 1,866 runtime symbols (3,736 total `nm`
-symbols) and the release link carries 1,629 runtime symbols (3,262 total).
+recorded M15 self-test/panic links carry 1,918 runtime symbols (3,840 total `nm`
+symbols) and the release link carries 1,661 runtime symbols (3,326 total).
 
 ## Running QEMU
 
@@ -158,7 +164,7 @@ The harness boots with:
 -cdrom <iso> -boot order=d
 ```
 
-The M14 harness defaults to four CPUs; `SMP_CPUS` overrides the count. TCG uses
+The M15 harness defaults to four CPUs; `SMP_CPUS` overrides the count. TCG uses
 `-M q35 -accel tcg,thread=single -cpu max`. KVM uses
 `-M q35,kernel-irqchip=split -accel kvm -cpu host` because VT-d interrupt
 remapping requires a split irqchip, and is skipped with exit 77 if `/dev/kvm`
@@ -198,11 +204,12 @@ socket, DNS, and stress tests, and probes the host-forwarded guest TCP 39004
 and UDP 39005 for the server-path test. The peer log is written next to the
 serial log as `peer-<firmware>-<accel>[-panic].log`. QEMU user-mode networking
 maps `10.0.2.2` to the host and `10.0.2.3` to its DNS service; the e1000 client
-acquires `10.0.2.15/24` from the slirp DHCP server. M12–M14 add no harness
-injection: the five module ELFs, `m13test.elf`, and `m14test.elf` are ordinary
+acquires `10.0.2.15/24` from the slirp DHCP server. M12–M15 add no harness
+injection: the five module ELFs, `m13test.elf`, `m14test.elf`, and
+`m15test.elf` are ordinary
 Limine modules already installed in the ISO, and the module tests load the
-ET_REL images through the in-kernel loader while the namespace and scheduler
-tests use `m13test.elf` and `m14test.elf`.
+ET_REL images through the in-kernel loader while the namespace, scheduler, and
+tracing tests use `m13test.elf`, `m14test.elf`, and `m15test.elf`.
 
 The virtio-input test waits for a physical key press and prints
 `m8: input waiting`. For normal and panic runs, the harness watches the serial
@@ -221,12 +228,12 @@ pflash drive, so NVRAM state never leaks between runs.
 Each run is killed after 180 seconds by default (`TIMEOUT` overrides this).
 Serial output is captured under
 `build/<kind>/logs/<firmware>-<accel>[-panic|-release].log`. Release mode
-expects exit 124 after the M14 idle banner and requires the
+expects exit 124 after the M15 idle banner and requires the
 `kfs: persistent counter=`, `pci: devices=`, `pci: bridge`, `driver: registered=`,
 `display: devices=`, `iommu: DMA translation=`, `m10: hotplug port`,
 `m10: aer device`, `net: stack ready`, `e1000: eth`, `kfs: persistent storage
 device=vda`, `kmod: loaded "m12sample"`, `ns: initial`, `ipc: ready=`,
-`sched: EEVDF initialized`, and `M14 boot complete` markers.
+`sched: EEVDF initialized`, `trace: events=`, and `M15 boot complete` markers.
 
 ### One frozen build for the matrix
 
@@ -236,15 +243,15 @@ against an already-built ISO instead of interleaving `make test` calls:
 
 ```bash
 make clean
-make -j"$(nproc)" BUILD_DIR=build/m14-dev SELFTEST=1 all iso
+make -j"$(nproc)" BUILD_DIR=build/m15-dev SELFTEST=1 all iso
 
-BUILD_DIR=build/m14-dev ISO=build/m14-dev/kernel.iso TIMEOUT=240 \
+BUILD_DIR=build/m15-dev ISO=build/m15-dev/kernel.iso TIMEOUT=300 \
     tools/test-qemu.sh bios tcg
-BUILD_DIR=build/m14-dev ISO=build/m14-dev/kernel.iso TIMEOUT=240 \
+BUILD_DIR=build/m15-dev ISO=build/m15-dev/kernel.iso TIMEOUT=300 \
     tools/test-qemu.sh uefi tcg
-BUILD_DIR=build/m14-dev ISO=build/m14-dev/kernel.iso TIMEOUT=240 \
+BUILD_DIR=build/m15-dev ISO=build/m15-dev/kernel.iso TIMEOUT=300 \
     tools/test-qemu.sh bios kvm
-BUILD_DIR=build/m14-dev ISO=build/m14-dev/kernel.iso TIMEOUT=240 \
+BUILD_DIR=build/m15-dev ISO=build/m15-dev/kernel.iso TIMEOUT=300 \
     tools/test-qemu.sh uefi kvm
 ```
 
@@ -403,12 +410,23 @@ Expected self-test tail:
 [TEST] sched.eevdf_latency ... PASS
 [TEST] syscall.m14_table ... PASS
 [TEST] user.m14_program ... PASS
-[TEST] summary: 162 passed, 0 failed
+[INFO] selftest: starting M15 tracing tests
+[TEST] trace.core ... PASS
+[TEST] trace.ring ... PASS
+[TEST] trace.control ... PASS
+[TEST] trace.sched ... PASS
+[TEST] trace.irq ... PASS
+[TEST] trace.syscall ... PASS
+[TEST] trace.kmod ... PASS
+[TEST] trace.overhead ... PASS
+[TEST] syscall.m15_table ... PASS
+[TEST] user.m15_program ... PASS
+[TEST] summary: 172 passed, 0 failed
 [TEST] exit: PASS
 ```
 
 The M13 tests run after the M12 tests and the scheduler are active. Their log
-includes the twelve-module snapshot, the ring-3 init lines,
+includes the thirteen-module snapshot, the ring-3 init lines,
 `m5: init exited status=0; syscalls ...`, the `m6test` ring-3 lines,
 `user: pid=2 ... exited status=0`, the `m7test` ring-3 lines,
 `user: pid=5 ... exited status=0`, the `m7: ring-3 program pid=5 opens=6
@@ -445,7 +463,17 @@ nice0_weight=1024`, then the policy/order/attribute results, the live
 `m14: fair pair ...` (worst count ratio 1.12), `m14: weighted nice=-5/3121 ...`
 (minimum ratio 7.96), and `m14: latency slices expirations short=35..36 long=7`
 windows, `m14: ring-3 scheduler program pid=10`, and the eight results listed
-under [M14 test cases](#m14-test-cases).
+under [M14 test cases](#m14-test-cases). The M15 section prints
+`m15: tracing initialized capacity=64 cpus=4 boot_ready=1`,
+`m15: overwrite ring retained=64 overwritten=16 first=16 last=79`,
+`m15: enable/disable/clear/read controls and bounded snapshots verified`,
+`m15: scheduler tracepoints ...`, `m15: IRQ tracepoints external_vector=0xef ...`,
+`m15: syscall tracepoints ...`, `m15: module tracepoints load/unload verified`,
+`m15: trace overhead events=20000 ... ns_per_event=...`,
+`m15: syscall ABI extended to 56 calls`,
+`m15: ring-3 tracing program pid=12 tracectls=15 tracereads=6 user_events=3`,
+the final `trace: events=...` and `trace: categories ...` report, and the ten
+results listed under [M15 test cases](#m15-test-cases).
 
 The normal logs also contain expected negative-path warnings: PMM rejection of
 zero, free+1, and max+1 frame requests; heap rejection of zero size, invalid
@@ -464,6 +492,7 @@ pointer `-EFAULT`. These are test inputs, not regressions.
 /boot/m11test.elf
 /boot/m13test.elf
 /boot/m14test.elf
+/boot/m15test.elf
 /boot/initramfs.cpio
 /boot/m12sample.elf
 /boot/m12fault.elf
@@ -478,12 +507,13 @@ pointer `-EFAULT`. These are test inputs, not regressions.
 
 `tools/make-iso.sh` creates the directory tree, runs `xorriso` with both El
 Torito boot images, then runs `limine bios-install` on the resulting image. The
-image has a protective MBR and a GPT. The recorded M14 self-test ISO is
-17,512,448 bytes with SHA-256
-`5dbf7436a4b542b3838dee6148a0adf0f15e82626c2557079da9d1cb4c858d96`; it
+image has a protective MBR and a GPT. The recorded M15 self-test ISO is
+17,780,736 bytes with SHA-256
+`98d2960869f798f8d2ba56ec9ea4385f39c16d99d7a2ed184a423f9b7a23d6ca`; it
 contains two El Torito boot images (BIOS and UEFI), the separate
 `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`,
-`/boot/m13test.elf`, `/boot/m14test.elf`, and `/boot/initramfs.cpio` modules,
+`/boot/m13test.elf`, `/boot/m14test.elf`, `/boot/m15test.elf`, and
+`/boot/initramfs.cpio` modules,
 and the five `m12*.elf` ET_REL modules alongside the kernel.
 
 ## M0 test cases
@@ -655,6 +685,21 @@ host has no way to fake those responses without changing the boot image.
 | 161 | `syscall.m14_table` | Frozen M13 maximum equals `msgctl` (52); ABI maximum is `schedget` (54); the table has 54 calls and both new names are valid; call 55 is invalid, nameless, and returns `-ENOSYS`; the public default/min/max slice constants match the policy core |
 | 162 | `user.m14_program` | Module 11 is `/boot/m14test.elf`; it loads at `/m14test`, runs as pid 10, waits, and exits 0; the `schedset` and `schedget` syscall counters advance |
 
+## M15 test cases
+
+| # | Name | Main assertions |
+| ---: | --- | --- |
+| 163 | `trace.core` | The facility is initialized and disabled at suite start; stats getters reject NULL and report ring capacity 64, a sane online CPU count, and a nonzero TSC frequency; all six category names and every event name resolve, unknown names return `unknown`, a NULL snapshot copies nothing, and the forced BOOT_READY marker is retained with `arg1=64` and a nonzero TSC |
+| 164 | `trace.ring` | After clear, 80 records injected with interrupts disabled retain exactly 64, overwrite at least 16, oldest retained `arg0=16`, newest `arg0=79`, sequences strictly increase, and the per-CPU ring count equals capacity |
+| 165 | `trace.control` | Disabled recording is a no-op; enable/disable state and the stats flag agree; clear resets events, overwrites, reads, category counts, and ring counts while advancing `clears` and leaving enable state unchanged; a bounded snapshot copies only the requested prefix |
+| 166 | `trace.sched` | Two nice-0 workers on the first online non-BSP CPU run for 300 ms; switch, slice, preempt, and yield records all appear and the scheduler category count is at least four |
+| 167 | `trace.irq` | Vector `0xEF` is registered and raised by self-IPI, then 450 ms of timer activity follows; an external record carries vector `0xEF` and at least one sampled timer record appears |
+| 168 | `trace.syscall` | GETPID produces CALL(3); an invalid call above the ABI maximum produces UNKNOWN(57); the global call/unknown counters advance by exactly 2/1 |
+| 169 | `trace.kmod` | Loading and unloading `/boot/m12sample.elf` with tracing enabled produces KMOD LOAD and UNLOAD records |
+| 170 | `trace.overhead` | 20,000 disabled and 20,000 enabled records with interrupts off; the boot category count is exactly 20,000, at least 19,936 are overwritten, the retained `arg0` range is 19,936–19,999, and the measured cost is below 100,000 ns/event |
+| 171 | `syscall.m15_table` | Frozen M13/M14 maximums are 52/54; the live maximum is 56 with a contiguous table; both new names resolve; call 57 is invalid, nameless, and returns `-ENOSYS`; the trace call/unknown counters advance exactly |
+| 172 | `user.m15_program` | Module 12 is `/boot/m15test.elf`; it loads at `/m15test`, runs as pid 12, exercises stats/enable/disable/clear, invalid commands/pointers, bounded reads, overwrite, and fork/exit tracing, exits 0, and advances the tracectl/traceread and USER/SYSCALL category counters |
+
 ## M12 test cases
 
 | # | Name | Main assertions |
@@ -729,7 +774,63 @@ host has no way to fake those responses without changing the boot image.
 | 107 | `virtio.net` | virtio-net has a MAC; an ARP request for 10.0.2.2 is sent; a 42+ byte ARP reply arrives with EtherType `0x0806`, opcode 2, and sender 10.0.2.2; the interrupt count advances |
 | 108 | `display.vga` | A display device exists and is bound to the `framebuffer` driver; its physical address, width, height, pitch, and bpp match the Limine framebuffer |
 
-## M14 gate verification
+## M15 gate verification
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Trace core, names, and boot marker | **PASS** | `trace.core`; initialized/disabled state, stats getters with NULL rejection, capacity 64, CPU count, TSC frequency, all category/event names, unknown-name handling, NULL snapshot, and retained BOOT_READY marker |
+| Overwrite ring and global sequence | **PASS** | `trace.ring`; 80 injected records retain exactly 64, at least 16 are overwritten, retained `arg0` spans 16–79, sequences increase strictly, and the CPU ring count equals capacity |
+| Enable/disable/clear/stats and bounded reads | **PASS** | `trace.control`; disabled recording is a no-op, state and stats agree, clear resets events/overwrites/reads/counters and advances clears, and snapshots copy only the requested prefix |
+| Scheduler tracepoints | **PASS** | `trace.sched`; two nice-0 AP workers produce switch, slice, preempt, and yield records |
+| IRQ tracepoints | **PASS** | `trace.irq`; vector `0xEF` via self-IPI and sampled LAPIC-timer records both appear |
+| Syscall tracepoints | **PASS** | `trace.syscall`; `CALL(3)` and `UNKNOWN(57)` records appear and the global call/unknown counters advance by exactly 2/1 |
+| Module tracepoints | **PASS** | `trace.kmod`; loading and unloading `/boot/m12sample.elf` produces KMOD LOAD and UNLOAD records |
+| Bounded overhead | **PASS** | `trace.overhead`; 20,000 disabled and 20,000 enabled records retain the expected window and cost below 100,000 ns/event (317–320 ns TCG, 39–40 ns KVM) |
+| Syscall ABI 55–56 | **PASS** | `syscall.m15_table`; frozen M13/M14 maximums 52/54, live maximum 56, contiguous table, both names, call 57 `-ENOSYS`, and exact counter increments |
+| Ring-3 tracing program | **PASS** | `user.m15_program`; `m15test.elf` runs as pid 12, exercises controls/reads/overwrite/fork tracing, exits 0, and advances the tracectl/traceread and category counters |
+| Full matrix | **PASS** | 172/172 on BIOS/UEFI64 with TCG/KVM from one frozen self-test build |
+| Deliberate panic after all tests | **PASS** | [`m15-panic-bios-tcg.log`](evidence/stage1/m15-panic-bios-tcg.log); 172 PASS lines, no FAIL, real `#PF`, resolved trace, exit 35 |
+| Persistent release boot | **PASS** | [`m15-release-boot1.log`](evidence/stage1/m15-release-boot1.log) and [`m15-release-boot2.log`](evidence/stage1/m15-release-boot2.log); same virtio-blk image reports `persistent counter=1` then `=2`, fsck clean, sample module loaded, tracing default-off |
+| Framebuffer output | **PASS** | [`m15-framebuffer.png`](evidence/stage1/m15-framebuffer.png); 1280×800 release capture shows the trace report and `tracing ready, idling` banner |
+
+All four positive M15 logs report `-smp 4`, `smp: detected=4 online=4`,
+`module: copied=13 capacity=16 arena=266752/2097152 bytes`,
+`kmod: loader ABI=1 export_version=1 exports=5 slots=8`,
+`sched: EEVDF initialized idle threads=4 threads=32 slice=20000000 ns
+nice0_weight=1024`,
+`ns: ready=1 created=6 destroyed=0 unshares=0 proxies=0/0`,
+`ns: initial user=1 uts=2 pid=3 mnt=4 net=5 ipc=6 hostname=kernel`,
+`ipc: ready=1 queues=0 creates=0 sends=0 receives=0 removes=0`,
+`syscall: ABI=1..56 count=56`, `block: devices=4`,
+`swap: device=ata slots=4095`,
+`m8: pci devices=15 ecam=1 blk=1af4:1001 net=1af4:1000 input=1af4:1052`,
+`iommu: DMA translation=1 identity_domain=1 ir=1 irtes=0 faults=0`,
+`m10: hotplug port 00:07.0 secondary=2 slot_cap=0x7b control=0x3f9 status=0x50`,
+`m10: aer device 00:07.0 cap=0x100 severity=0x462030`,
+`m10: aer device 00:08.0 cap=0x100 severity=0x462030`,
+`driver: registered=4 bound=4`,
+`display: vga0 1280x800 pitch=5120 bpp=32 bar=0 phys=0xfd000000`,
+`e1000: eth1 ...`, `e1000: eth2 ...`,
+`net: stack ready interfaces=4 routes=2 default=eth0`, the three `init:`
+lines, `user: pid=1 ... exited status=0`, the `m6test`/`m7test`/`m11test`/
+`m13test`/`m14test`/`m15test` lines, `user: pid=12 ... exited status=0`, and
+172 passing tests. The M15 section prints
+`m15: tracing initialized capacity=64 cpus=4 boot_ready=1`,
+`m15: overwrite ring retained=64 overwritten=16 first=16 last=79`,
+`m15: enable/disable/clear/read controls and bounded snapshots verified`,
+`m15: scheduler tracepoints ...`,
+`m15: IRQ tracepoints external_vector=0xef ...`,
+`m15: syscall tracepoints ...`,
+`m15: module tracepoints load/unload verified`,
+`m15: trace overhead events=20000 ... ns_per_event=...`,
+`m15: syscall ABI extended to 56 calls`,
+`m15: ring-3 tracing program pid=12 ...`,
+the final `trace: events=...`/`trace: categories ...` report, and the ten
+results listed under [M15 test cases](#m15-test-cases). The recorded overhead
+is 317/320 ns/event under TCG and 39/40 ns/event under KVM; all four runs
+retain 64 records and overwrite 16 in the ring test.
+
+## M14 gate verification (retained)
 
 | Gate item | Result | Evidence |
 | --- | --- | --- |
@@ -1183,7 +1284,55 @@ Limine pointer or a use-after-free remained.
 
 The M1 evidence is historical and is not rewritten by the M2 or M3 runs.
 
-## M14 panic procedure
+## M15 panic procedure
+
+The panic build runs all 172 tests and, only if they pass, arms the deliberate
+unmapped read at `0xffffffffc0000000`.
+
+```bash
+make -j4 BUILD_DIR=build/panic-test PANIC_TEST=1 all iso
+BUILD_DIR=build/panic-test TIMEOUT=240 tools/test-qemu.sh bios tcg panic
+```
+
+The recorded panic build is `m15-dev (2026-11-04T17:00:58Z)`. The harness
+accepts it only with QEMU exit 35 and the markers listed under
+[Result contract](#result-contract). Selected output:
+
+```text
+[TEST] user.m15_program ... PASS
+[TEST] panic.injection ... ARMED (deliberate page fault)
+
+*** KERNEL PANIC ***
+build: m15-dev (2026-11-04T17:00:58Z)
+reason: unhandled CPU exception
+[EXC] fatal vector=14 (page fault) error=0x0 rip=0xffffffff80053e50
+state: cs=0x8 rflags=0x10046 rsp=0xffffffff80a47f90 ss=0x10
+fault: cr2=0xffffffffc0000000 cr3=0x7f000 cr0=0x80010011 cr4=0x3000a0 efer=0xd01
+page-fault flags: present=0 write=0 user=0 reserved=0 instruction=0 pk=0 shadow_stack=0 sgx=0
+[TRACE] exception stack
+[TRACE] #0 0xffffffff80053e50 panic_fault_leaf+0x0
+[TRACE] #1 0xffffffff80055aee m1_panic_injection+0x1e
+[TRACE] #2 0xffffffff8006b74b kernel_selftests_run+0xe0b
+[TRACE] #3 0xffffffff80019fa5 kmain+0x305
+[TRACE] #4 0xffffffff8006b7f3 _start.hang+0x0
+*** SYSTEM HALTED ***
+```
+
+The panic occurs with all four CPUs online, the scheduler started, the VFS/KFS
+layers exercised, the IOMMU/hotplug/AER tests complete, the M11 network stack
+and ring-3 socket program exercised, the nine M12 module tests complete, the
+nine M13 namespace/IPC tests complete, the eight M14 EEVDF tests complete, and
+the ten M15 tracing tests complete.
+The log contains 172 `PASS` lines and no `FAIL` line; the panic is injected
+before the summary line, so the evidence is the PASS count plus the panic
+report. Evidence:
+[`m15-panic-bios-tcg.log`](evidence/stage1/m15-panic-bios-tcg.log), SHA-256
+`890bd85fe6b410358a6ee632886273e7e9940525d8ae866e091b33bfdfa0526b`.
+
+The M14 panic run (`m14-panic-bios-tcg.log`, build `09:02:01Z`, 162 tests)
+remains byte-for-byte unchanged as historical evidence.
+
+## M14 panic procedure (retained)
 
 The panic build runs all 162 tests and, only if they pass, arms the deliberate
 unmapped read at `0xffffffffc0000000`.
@@ -1540,7 +1689,61 @@ tracing is not implemented. Evidence:
 The earlier M6 panic run (`m6-panic-bios-tcg.log`, build `10:44:11Z`, 82
 tests) remains byte-for-byte unchanged as historical evidence.
 
-## M14 release and persistence verification
+## M15 release and persistence verification
+
+`make SELFTEST=0 iso` builds a kernel with no test objects linked. The M15
+release build is `m15-dev (2026-11-04T17:01:46Z)`; it initializes the EEVDF
+scheduler, creates the six initial namespaces and IPC layer, initializes the
+tracing facility disabled, initializes PCI
+through `driver_init()`, enables the IOMMU, registers the e1000 driver in
+`net_init()`, reports four network interfaces and two routes, loads
+`/boot/m12sample.elf` through the ET_REL loader, mounts KFS on virtio-blk
+`vda`, and reaches the M15 idle banner.
+
+```bash
+make -j4 BUILD_DIR=build/release SELFTEST=0 all iso
+rm -f build/release/virtio-blk-bios-tcg.img \
+      build/release/kfs-bios-tcg.img
+BUILD_DIR=build/release TIMEOUT=120 \
+    tools/test-qemu.sh bios tcg release
+BUILD_DIR=build/release TIMEOUT=120 \
+    tools/test-qemu.sh bios tcg release
+```
+
+The release run is intentionally killed after 120 seconds; status 124 is the
+expected result after the M15 idle banner. Boot 1 must print:
+
+```text
+[INFO] ns: ready=1 created=6 destroyed=0 unshares=0 proxies=0/0
+[INFO] ns: initial user=1 uts=2 pid=3 mnt=4 net=5 ipc=6 hostname=kernel
+[INFO] ipc: ready=1 queues=0 creates=0 sends=0 receives=0 removes=0
+[INFO] pci: devices=15 used=15 ecam=1 drivers=4 buses=3 bridges=2
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=23 exports=7
+[INFO] kfs: persistent storage device=vda
+[INFO] kfs: formatted vda (4096 blocks)
+[INFO] kfs: fsck errors=0 fixed=0 free_blocks=4051 free_inodes=255
+[INFO] kfs: persistent counter=1
+[INFO] sched: EEVDF initialized idle threads=4 threads=32 slice=20000000 ns nice0_weight=1024
+[INFO] trace: events=1 overwritten=0 reads=0 clears=0 enabled=0 cpus=4 capacity=64 tsc_frequency=2711903992
+[INFO] trace: categories boot=1 sched=0 irq=0 syscall=0 kmod=0 user=0
+[INFO] kernel: M15 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on 4 CPUs; tracing ready, idling
+```
+
+Boot 2 reuses `build/release/virtio-blk-bios-tcg.img` and reports
+`free_blocks=4050 free_inodes=254`, `persistent counter=2`, and the same
+namespace/IPC lines, EEVDF startup, trace report with only the boot marker,
+module load, and idle banner. Both boots
+report a clean fsck and a thirteen-module snapshot. Evidence:
+[`m15-release-boot1.log`](evidence/stage1/m15-release-boot1.log), SHA-256
+`b98533fa08762aede001d1eb4bd24888357e49f5bd38039cacd9b50ebe628404`, and
+[`m15-release-boot2.log`](evidence/stage1/m15-release-boot2.log), SHA-256
+`d17caa18dda764cf539d4898e3a9a41db15cbddb0bef1818b64f95be957bbe3f`.
+The persisted image is 16,777,216 bytes with SHA-256
+`90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff`, unchanged
+from M14 because the release path performs the same KFS counter transaction and
+tracing remains disabled by default, so it does not touch persistent storage.
+
+## M14 release and persistence verification (retained)
 
 `make SELFTEST=0 iso` builds a kernel with no test objects linked. The M14
 release build is `m14-dev (2026-11-04T09:02:45Z)`; it initializes the EEVDF
@@ -1957,7 +2160,36 @@ recorded image `build/release/kfs-bios-tcg.img` was not modified.
 The earlier M6 release/idle run (`m6-release-idle.log`, build `10:44:26Z`,
 two-module snapshot) remains byte-for-byte unchanged as historical evidence.
 
-## M14 framebuffer screenshot
+## M15 framebuffer screenshot
+
+`m15-framebuffer.png` is a 1280×800 PNG captured from the M15 release build
+with QEMU's HMP `screendump` command. The boot output is longer than the screen,
+so the build banner scrolled off; the visible screen shows the module load,
+KFS/VFS output, EEVDF startup and per-CPU scheduler report, the ring-3 `init:`
+output, the M15 trace report (`events=1`, category `boot=1`), and the M15 idle
+banner ending in `tracing ready, idling`. The serial capture is
+`m15-framebuffer-serial.log`; it records build `17:01:46Z`, the M15 trace
+report, the module load, KFS `persistent counter=1`, and the complete idle
+banner. The
+full command is recorded in
+[`evidence/stage1/m15-environment.txt`](evidence/stage1/m15-environment.txt);
+it reuses the M14 topology with `build/release/kernel.iso`, the
+`/tmp/opencode/m15shot.*` paths, and a wait for `M15 boot complete` before:
+
+```bash
+(echo 'screendump /tmp/opencode/m15shot.ppm'; sleep 3; echo 'quit') | \
+    timeout 15 socat - UNIX-CONNECT:/tmp/opencode/m15shot.sock
+ffmpeg -y -loglevel error -i /tmp/opencode/m15shot.ppm \
+    /tmp/opencode/m15-framebuffer.png
+```
+
+SHA-256: `7be862576f08a577f469299efdd4b3dc3e173dfc86325d6500d9e23c2cac9631`
+(PNG) and
+`8936abbe387e1d13dd11684c0fc066534b33828e9fb47f5049cb11fcef442557`
+(serial). The in-kernel `fb.pixels` and `fb.console` tests satisfy the
+framebuffer gate independently in all four configurations.
+
+## M14 framebuffer screenshot (retained)
 
 `m14-framebuffer.png` is a 1280×800 PNG captured from the M14 release build
 with QEMU's HMP `screendump` command. The boot output is longer than the screen,
@@ -2397,7 +2629,7 @@ grep -R "TEMPORARY FAULT INJECTION\|KTEST_ASSERT(0)" kernel || true
 ```
 
 The current tree contains the intentional `m1_panic_injection()` path, but it is
-compiled only under `CONFIG_PANIC_TEST` and is reached only after all 162 tests
+compiled only under `CONFIG_PANIC_TEST` and is reached only after all 172 tests
 pass. It is the panic-mode test, not a hidden self-test failure.
 
 ### M1 panic mode
@@ -2406,7 +2638,89 @@ The M1 panic evidence remains in
 [`m1-panic-bios-tcg.log`](evidence/stage1/m1-panic-bios-tcg.log). That run was
 captured from the M1 build and is not replaced by the M8 panic log.
 
-## Recorded M14 matrix
+## Recorded M15 matrix
+
+Self-test build: `m15-dev (2026-11-04T16:58:44Z)`. Every boot used `-smp 4`,
+the harness ATA swap disk, the 16 MiB ATA primary-slave KFS image, a fresh
+16 MiB virtio-blk image, the M9 `pci-bridge`/e1000/ivshmem topology, a
+`virtio-keyboard-pci` device, a `virtio-net-pci` device on QEMU user-mode
+networking, an `intel-iommu` with `intremap=on`, a `pcie-root-port` at
+`00:07.0`, an `e1000` behind it, and an `e1000e` at `00:08.0`. The bridge
+e1000 (`net1`) carried host-forwarded TCP 39004 and UDP 39005. TCG used plain
+`-M q35`; KVM used `-M q35,kernel-irqchip=split` so VT-d interrupt remapping
+works. The harness injected `sendkey a` after `m8: input waiting`, removed and
+re-added `hot0` at the hotplug request points, injected the two AER errors at
+the AER request points, and started `tools/m11-peer.py` on host TCP 39001, UDP
+39002, and DNS 39003. M15 installed the thirteenth Limine module
+(`/boot/m15test.elf`) but added no new harness injection.
+
+| Firmware | Acceleration | Result | Log | SHA-256 |
+| --- | --- | --- | --- | --- |
+| BIOS | TCG | PASS, 172/172 | [`m15-bios-tcg.log`](evidence/stage1/m15-bios-tcg.log) | `3670088cb28de501f6ca52e8ccd0b9985aa42585c085427405d11a2dc187cd0f` |
+| UEFI64 | TCG | PASS, 172/172 | [`m15-uefi-tcg.log`](evidence/stage1/m15-uefi-tcg.log) | `42e6b3a799b146c3333c3f388bc2291372baf0ab8d84c8b587e9fa6c14ead2ca` |
+| BIOS | KVM | PASS, 172/172 | [`m15-bios-kvm.log`](evidence/stage1/m15-bios-kvm.log) | `2badd07bd76f37d437a6200f43c2ddece79eb8b589befbe147925d74a8b3dd2e` |
+| UEFI64 | KVM | PASS, 172/172 | [`m15-uefi-kvm.log`](evidence/stage1/m15-uefi-kvm.log) | `c6356c189eddc88c04bb7de17c0b87d4b47097d268913cbdd2fd37e98b30c88f` |
+
+Supplementary runs:
+
+| Kind | Build | Result | Log/image | SHA-256 |
+| --- | --- | --- | --- | --- |
+| Deliberate `#PF` panic | `17:00:58Z` | 172 PASS lines, no FAIL, QEMU exit 35, panic PASS | [`m15-panic-bios-tcg.log`](evidence/stage1/m15-panic-bios-tcg.log) | `890bd85fe6b410358a6ee632886273e7e9940525d8ae866e091b33bfdfa0526b` |
+| Release persistence boot 1 | `17:01:46Z` | timeout 124 expected, formats `vda`, `persistent counter=1`, fsck clean, sample module loaded, tracing default-off | [`m15-release-boot1.log`](evidence/stage1/m15-release-boot1.log) | `b98533fa08762aede001d1eb4bd24888357e49f5bd38039cacd9b50ebe628404` |
+| Release persistence boot 2 | `17:01:46Z` | same virtio-blk image, timeout 124 expected, `persistent counter=2`, fsck clean, sample module loaded, tracing default-off | [`m15-release-boot2.log`](evidence/stage1/m15-release-boot2.log) | `d17caa18dda764cf539d4898e3a9a41db15cbddb0bef1818b64f95be957bbe3f` |
+| Framebuffer screenshot | release ISO | 1280×800 PNG, trace report and `tracing ready, idling` banner | [`m15-framebuffer.png`](evidence/stage1/m15-framebuffer.png) | `7be862576f08a577f469299efdd4b3dc3e173dfc86325d6500d9e23c2cac9631` |
+| Framebuffer serial | release ISO | build banner, M15 trace report, module load, KFS counter=1, M15 idle banner | [`m15-framebuffer-serial.log`](evidence/stage1/m15-framebuffer-serial.log) | `8936abbe387e1d13dd11684c0fc066534b33828e9fb47f5049cb11fcef442557` |
+
+Peer logs:
+
+| Firmware | Acceleration | Log | SHA-256 |
+| --- | --- | --- | --- |
+| BIOS | TCG | [`m15-peer-bios-tcg.log`](evidence/stage1/m15-peer-bios-tcg.log) | `71659b489b856c3a29b96d69dd8a1f3dc09bb552824a50f64b41923d05fd9245` |
+| UEFI64 | TCG | [`m15-peer-uefi-tcg.log`](evidence/stage1/m15-peer-uefi-tcg.log) | `107263840e7f3d69303e55da1480cd634748a0e1ae470d01598019372a0ba148` |
+| BIOS | KVM | [`m15-peer-bios-kvm.log`](evidence/stage1/m15-peer-bios-kvm.log) | `b9b2851634f7e5753318ca55c642627e5efab54c221cda003aafd23ce360aa0e` |
+| UEFI64 | KVM | [`m15-peer-uefi-kvm.log`](evidence/stage1/m15-peer-uefi-kvm.log) | `0eb83843cfac11f0956ac3a5d8920125cc138fe118e64721ab1623ef9ffe9137` |
+
+Artifacts:
+
+```text
+self-test  ELF 13,177,624 bytes  7c9f1037231b9a12032c8d8b4ce3af7b6d12e4700662f5eae776ca2561e6cf0f
+           ISO 17,780,736 bytes  98d2960869f798f8d2ba56ec9ea4385f39c16d99d7a2ed184a423f9b7a23d6ca
+init       ELF     20,312 bytes  6030036b70eb01bde6e522980083239e25db358346e7372a5d65d88c518a3c7c
+m6test     ELF     40,544 bytes  d3d9009a4647e902248d32e4d9a2e9831ab121a2faf22fe39043bb7dca49ae4e
+m7test     ELF     40,376 bytes  5199fb7338ed7460e4b39374a260629342d0d600e26f6ea2a11a98b85055e576
+m11test    ELF     46,104 bytes  a4e1c2b6d22ffeaa4d1296e0c65f5664ddd7e7906da3155c2aec6d70106adf9f
+m13test    ELF     51,096 bytes  0bffcbfcffeddbf9b742e905a9c6aba770fa06b01d4bb8ba8284c71a3799e0ca
+m14test    ELF     29,792 bytes  c7f44bd7d877c9856bf687645f5bf805e3aac364c131c4b4a3ee7b499ee99b94
+m15test    ELF     28,416 bytes  cbc4543545def9df72b03d1d01de3f8f8e20b19e3d56f8f2f22246ab7982b0c6
+initramfs  cpio     1,024 bytes  d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6
+m12sample  ELF      3,336 bytes  788ad8bdc1b4581eb5dbc0d4199687109f98ffa3951c9b8578f770a4237ca8a6
+m12fault   ELF      1,400 bytes  07b1ffa74d798198e646b7dfabad2399c12a62c4ba8e476051e7b961ac21a9c5
+m12undef   ELF      1,528 bytes  24e9f7bbf63ad435202dd21da38048f138c5300858ae472cf75006550374650e
+m12badver  ELF      1,376 bytes  cfad9674962ce55634c8608cdb48f854e3b417648fd046eb50f46084f476ab35
+m12fail    ELF      1,384 bytes  61d32e1f524d5517722021c66f6a78cae69408eef0222eba29c56231c29c86c9
+panic      ELF 13,177,744 bytes  31f6171d6d5c5c74bf4566be2bbe5cf6abca1c599692ab1015b43d3de18940c9
+           ISO 17,780,736 bytes  06225936f09c09432dacb00e9cd5ffddc360f4fd09b765647c073b87476a3c61
+release    ELF 12,290,192 bytes  cc2a54cdf166b88d8c8370d637efc261b586c4292154ac6867f7ceaf4a7b0930
+           ISO 16,893,952 bytes  c1d135f6c7b2bc310a3d83d00658318aeaa4f1eed4deb775ef9ba7aff8041505
+virtio-blk image   16,777,216 bytes  90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff
+```
+
+The persisted image is `build/release/virtio-blk-bios-tcg.img` after boot 2.
+Boot 1 formats it and reports `free_blocks=4051 free_inodes=255`; boot 2 reports
+`free_blocks=4050 free_inodes=254` and `persistent counter=2`. Both runs are
+killed by the expected 120-second timeout (exit 124) after the M15 idle banner.
+The normal logs contain QEMU's VT-d diagnostics during the deliberate fault test
+and the M11 fuzz test's intentionally malformed frames; these are expected test
+inputs, not harness failures. The guarded module fault test adds one deliberate
+`#PF` at `0xffffffffdead0000`, which the exception path converts into `-EFAULT`
+without a panic. The ring-3 M13 program forks a PID-namespace child; that fork
+and the parent's `waitpid` are expected and produce a second `user:` record. The
+ring-3 M14 program forks a child to verify scheduler inheritance and waits for
+it, producing another expected `user:` record. The ring-3 M15 program also forks
+a child, exercises the trace controls and overwrite path, and reads the rings;
+its fork/exit and syscall records are expected.
+
+## Recorded M14 matrix (retained)
 
 Self-test build: `m14-dev (2026-11-04T09:00:05Z)`. Every boot used `-smp 4`,
 the harness ATA swap disk, the 16 MiB ATA primary-slave KFS image, a fresh
@@ -3370,7 +3684,7 @@ remains documented in the M1 evidence; it is not a current M2 result.
 | `sched.eevdf_fair` or `sched.eevdf_weighted` fails | Check that both workers run on the same non-BSP CPU with interrupts enabled for the 700 ms window, the weight table is loaded, and slice expiry/accounting updates `vruntime`; the ratio guards are 4× for equal weight and 2× for −5/+5 |
 | `sched.eevdf_latency` fails | Equal-weight entities should receive equal CPU time, so compare per-thread `slice_expirations`, not switch counts; 10 ms and 50 ms slices must round to 1 and 5 ticks |
 | `user.m14_program` fails | Inspect the `m14test` ring-3 lines, `schedset`/`schedget` invalid-value and bad-pointer checks, fork inheritance, and the two syscall counters; confirm module 11 is `/boot/m14test.elf` |
-| Release boot does not print `kmod: loaded "m12sample"` | Confirm `/boot/m12sample.elf` is in the ISO and `limine.conf`, the module snapshot copied twelve modules before reclamation, and `kmod_load_boot()` runs after `net_init()` and before `vfs_boot_init()` |
+| Release boot does not print `kmod: loaded "m12sample"` | Confirm `/boot/m12sample.elf` is in the ISO and `limine.conf`, the module snapshot copied thirteen modules before reclamation, and `kmod_load_boot()` runs after `net_init()` and before `vfs_boot_init()` |
 | Release boot does not print `ns: initial` or `ipc: ready=` | Confirm `ns_init()` and `ipc_report()` run before `vfs_boot_init()`, the initial namespace IDs are 1–6, and the release banner includes the namespace scope |
 | Release boot does not print `persistent counter=` | Confirm a writable virtio-blk image is attached and `vda` is registered (or `ata1` for the fallback), and that `release_storage_boot()` formatted/mounted it before init |
 | Release boot does not print `net: stack ready` or `e1000: eth` | Confirm `net_init()` runs after `driver_init()`, the e1000 driver matches `8086:100E`, and the PCI bind pass occurs after e1000 registration |
@@ -3378,8 +3692,8 @@ remains documented in the M1 evidence; it is not a current M2 result.
 | UEFI run does not reach the kernel | Check the OVMF path and that the ISO has `/EFI/BOOT/BOOTX64.EFI`; retry a Limine pre-kernel stall |
 | BIOS run does not reach the kernel | Verify `limine bios-install` ran and `/boot/limine/limine-bios.sys` exists |
 | KVM run exits 77 | `/dev/kvm` is not accessible; use TCG |
-| QEMU times out in a self-test run | Inspect the log; the 162 tests should finish well inside 240 seconds (the three live EEVDF windows add about 2.1 seconds); `virtio.input` waits up to 5 seconds for the injected key, `irq.intx` waits up to 100 timer ticks for the e1000 interrupt, the hotplug/AER tests wait up to 5 seconds for the monitor-injected events, and the M11 DHCP/live/DNS/host-forwarded tests wait on the host peer |
+| QEMU times out in a self-test run | Inspect the log; the 172 tests should finish well inside 300 seconds (the three live EEVDF windows add about 2.1 seconds and the M15 trace windows add about 1.5 seconds); `virtio.input` waits up to 5 seconds for the injected key, `irq.intx` waits up to 100 timer ticks for the e1000 interrupt, the hotplug/AER tests wait up to 5 seconds for the monitor-injected events, and the M11 DHCP/live/DNS/host-forwarded tests wait on the host peer |
 | Panic mode does not exit 35 | Build with `PANIC_TEST=1`; a normal self-test build exits 35 only on failure |
 | No serial output | Confirm `-serial stdio` (or the screenshot command's serial file) and that COM1 is not disabled in QEMU |
 | `fb.pixels` or `fb.console` fails | Inspect the reported framebuffer geometry/format; QEMU BIOS/TCG uses 1280×800, 32 bpp here |
-| Stale image after switching modes | Paths are per-mode (`build/m14-dev`, `build/panic-test`, `build/release`); run `make clean` if unsure |
+| Stale image after switching modes | Paths are per-mode (`build/m15-dev`, `build/panic-test`, `build/release`); run `make clean` if unsure |

@@ -20,6 +20,7 @@
 #include <kernel/spinlock.h>
 #include <kernel/string.h>
 #include <kernel/timer.h>
+#include <kernel/trace.h>
 
 #define SCHED_IRQ_FLAG (1ull << 9)
 #define SCHED_START_TIMEOUT_SECONDS 5u
@@ -609,6 +610,13 @@ static void sched_schedule(bool preempted)
         statistics.idle_entries++;
     }
 
+    trace_record(UAPI_TRACE_CAT_SCHED, UAPI_TRACE_SCHED_SWITCH,
+                 (uint64_t)(int64_t)old_id, (uint64_t)(int64_t)next_id);
+    if (preempted) {
+        trace_record(UAPI_TRACE_CAT_SCHED, UAPI_TRACE_SCHED_PREEMPT,
+                     (uint64_t)(int64_t)old_id, (uint64_t)(int64_t)next_id);
+    }
+
     spinlock_unlock(&sched_lock);
 
     /*
@@ -761,11 +769,15 @@ bool sched_thread_started(int id)
 void sched_yield(void)
 {
     uint64_t flags;
+    int id;
 
     flags = spinlock_lock_irqsave(&sched_lock);
     statistics.yields++;
     spinlock_unlock_irqrestore(&sched_lock, flags);
 
+    id = sched_current_thread_id();
+    trace_record(UAPI_TRACE_CAT_SCHED, UAPI_TRACE_SCHED_YIELD,
+                 (uint64_t)(int64_t)id, 0);
     sched_schedule(false);
 }
 
@@ -876,6 +888,8 @@ void sched_tick(void)
         thread->slice_expirations++;
         eevdf_rearm(&thread->ee);
         statistics.slice_expirations++;
+        trace_record(UAPI_TRACE_CAT_SCHED, UAPI_TRACE_SCHED_SLICE,
+                     (uint64_t)(int64_t)thread->id, thread->slice_ticks);
         if (cpu_state->rq.count > 0) {
             cpu_state->need_resched = true;
             cpu_state->slice_expired = true;

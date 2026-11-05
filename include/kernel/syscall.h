@@ -92,6 +92,8 @@ struct syscall_stats {
     uint64_t msgctl;
     uint64_t schedsets;
     uint64_t schedgets;
+    uint64_t tracectls;
+    uint64_t tracereads;
 };
 
 bool syscall_init(void);

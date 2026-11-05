@@ -80,7 +80,11 @@
 #define UAPI_SYS_SCHEDSET     53u
 #define UAPI_SYS_SCHEDGET     54u
 
-#define UAPI_SYSCALL_MAX UAPI_SYS_SCHEDGET
+/* M15 tracing calls. */
+#define UAPI_SYS_TRACECTL     55u
+#define UAPI_SYS_TRACEREAD    56u
+
+#define UAPI_SYSCALL_MAX UAPI_SYS_TRACEREAD
 
 /* Frozen ABI prefixes. Historical milestone tests check these exact bounds. */
 #define UAPI_SYSCALL_M5_MAX UAPI_SYS_GETTID
@@ -89,6 +93,7 @@
 #define UAPI_SYSCALL_M11_MAX UAPI_SYS_RECV
 #define UAPI_SYSCALL_M12_MAX UAPI_SYS_RECV
 #define UAPI_SYSCALL_M13_MAX UAPI_SYS_MSGCTL
+#define UAPI_SYSCALL_M14_MAX UAPI_SYS_SCHEDGET
 
 /* EEVDF scheduling parameters. Slices are weighted virtual-time requests. */
 #define UAPI_SCHED_NICE_MIN (-20)

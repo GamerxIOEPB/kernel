@@ -20,6 +20,7 @@
 #include <kernel/sched.h>
 #include <kernel/string.h>
 #include <kernel/syscall.h>
+#include <kernel/trace.h>
 #include <kernel/user.h>
 #include <kernel/vfs.h>
 #include <kernel/vm.h>
@@ -41,6 +42,8 @@ extern char syscall_entry[];
 
 static struct syscall_stats statistics;
 static struct syscall_frame *active_frames[KERNEL_MAX_CPUS];
+static struct uapi_trace_record
+    trace_read_buffer[UAPI_TRACE_MAX_CPUS][UAPI_TRACE_MAX_READ];
 
 static bool syscall_copy_string(char *destination, size_t size,
                                 uint64_t source)
@@ -959,6 +962,89 @@ static long syscall_schedget(uint64_t buffer, uint64_t arg2, uint64_t arg3,
         return -UAPI_EFAULT;
     }
     return 0;
+}
+
+static long syscall_tracectl(uint64_t command, uint64_t argument,
+                             uint64_t arg3, uint64_t arg4, uint64_t arg5,
+                             uint64_t arg6)
+{
+    struct uapi_trace_stats stats;
+
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+
+    statistics.tracectls++;
+    switch (command) {
+    case UAPI_TRACE_CMD_ENABLE:
+        trace_set_enabled(true);
+        return 0;
+    case UAPI_TRACE_CMD_DISABLE:
+        trace_set_enabled(false);
+        return 0;
+    case UAPI_TRACE_CMD_CLEAR:
+        trace_clear();
+        return 0;
+    case UAPI_TRACE_CMD_STATS:
+        if (argument == 0 ||
+            !user_range_valid(argument, sizeof(stats), true)) {
+            return -UAPI_EFAULT;
+        }
+        if (!trace_get_stats(&stats)) {
+            return -UAPI_EINVAL;
+        }
+        if (!copy_to_user((void *)(uintptr_t)argument, &stats,
+                          sizeof(stats))) {
+            return -UAPI_EFAULT;
+        }
+        return 0;
+    default:
+        return -UAPI_EINVAL;
+    }
+}
+
+static long syscall_traceread(uint64_t buffer, uint64_t capacity,
+                              uint64_t arg3, uint64_t arg4, uint64_t arg5,
+                              uint64_t arg6)
+{
+    struct uapi_trace_record *records;
+    size_t bytes;
+    uint32_t count;
+    uint32_t cpu;
+
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+
+    statistics.tracereads++;
+    if (capacity == 0) {
+        return 0;
+    }
+    if (buffer == 0) {
+        return -UAPI_EFAULT;
+    }
+
+    count = capacity > UAPI_TRACE_MAX_READ ? UAPI_TRACE_MAX_READ
+                                           : (uint32_t)capacity;
+    bytes = (size_t)count * sizeof(struct uapi_trace_record);
+    if (!user_range_valid(buffer, bytes, true)) {
+        return -UAPI_EFAULT;
+    }
+
+    cpu = percpu_index();
+    if (cpu >= UAPI_TRACE_MAX_CPUS) {
+        return -UAPI_EINVAL;
+    }
+    records = trace_read_buffer[cpu];
+    count = trace_snapshot(records, count);
+    if (count != 0 &&
+        !copy_to_user((void *)(uintptr_t)buffer, records,
+                      (size_t)count * sizeof(struct uapi_trace_record))) {
+        return -UAPI_EFAULT;
+    }
+    return (long)count;
 }
 
 static long syscall_yield(uint64_t arg1, uint64_t arg2, uint64_t arg3,
@@ -1919,6 +2005,8 @@ static const struct syscall_entry syscall_table[UAPI_SYSCALL_MAX + 1u] = {
     [UAPI_SYS_MSGCTL] = {"msgctl", syscall_msgctl},
     [UAPI_SYS_SCHEDSET] = {"schedset", syscall_schedset},
     [UAPI_SYS_SCHEDGET] = {"schedget", syscall_schedget},
+    [UAPI_SYS_TRACECTL] = {"tracectl", syscall_tracectl},
+    [UAPI_SYS_TRACEREAD] = {"traceread", syscall_traceread},
 };
 
 static syscall_handler_t syscall_handler(uint64_t number)
@@ -1939,8 +2027,12 @@ static long syscall_invoke_counted(uint64_t number, uint64_t arg1,
     statistics.calls++;
     if (handler == NULL || syscall_table[number].name == NULL) {
         statistics.unknown++;
+        trace_record(UAPI_TRACE_CAT_SYSCALL, UAPI_TRACE_SYSCALL_UNKNOWN,
+                     number, 0);
         return -UAPI_ENOSYS;
     }
+    trace_record(UAPI_TRACE_CAT_SYSCALL, UAPI_TRACE_SYSCALL_CALL, number,
+                 arg1);
     return handler(arg1, arg2, arg3, arg4, arg5, arg6);
 }
 

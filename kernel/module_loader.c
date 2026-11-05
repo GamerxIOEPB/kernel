@@ -20,6 +20,7 @@
 #include <kernel/string.h>
 #include <kernel/syscall.h>
 #include <kernel/timer.h>
+#include <kernel/trace.h>
 
 #define KMOD_SLOT_SIZE (4ull * 1024ull * 1024ull)
 #define KMOD_REGION_BASE 0xffffffffa0000000ull
@@ -1292,6 +1293,8 @@ int kmod_load(const char *source, const void *data, size_t size,
             (unsigned long long)module->page_count,
             (unsigned long long)image.relocation_count,
             (unsigned int)module->export_count);
+    trace_record(UAPI_TRACE_CAT_KMOD, UAPI_TRACE_KMOD_LOAD,
+                 module->page_count, image.relocation_count);
     spinlock_unlock_irqrestore(&loader_lock, flags);
     return 0;
 }
@@ -1309,6 +1312,7 @@ int kmod_load_boot(const char *path, const char **error)
 int kmod_unload(const char *name)
 {
     struct kmod_loaded *module;
+    uint64_t pages;
     uint64_t flags;
 
     if (name == NULL) {
@@ -1326,7 +1330,10 @@ int kmod_unload(const char *name)
         return -UAPI_EBUSY;
     }
 
+    pages = module->page_count;
     kmod_unload_slot(module, true);
+    trace_record(UAPI_TRACE_CAT_KMOD, UAPI_TRACE_KMOD_UNLOAD, pages,
+                 loader_stats.active);
     spinlock_unlock_irqrestore(&loader_lock, flags);
     return 0;
 }

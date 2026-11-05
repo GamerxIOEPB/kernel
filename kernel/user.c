@@ -20,6 +20,7 @@
 #include <kernel/sched.h>
 #include <kernel/string.h>
 #include <kernel/syscall.h>
+#include <kernel/trace.h>
 #include <kernel/user.h>
 #include <kernel/vfs.h>
 #include <kernel/vm.h>
@@ -659,6 +660,9 @@ bool user_process_start(struct user_process *process)
     process->thread_id = thread_id;
     process->tid = thread_id + 1;
     statistics.started++;
+    trace_record(UAPI_TRACE_CAT_USER, UAPI_TRACE_USER_START,
+                 (uint64_t)(int64_t)process->pid,
+                 (uint64_t)(int64_t)thread_id);
     pr_info("user: pid=%d scheduled as thread=%d on cpu[%u]",
             process->pid, thread_id, bsp);
     return true;
@@ -821,6 +825,9 @@ long user_fork_current(struct syscall_frame *frame)
 
     statistics.started++;
     statistics.forks++;
+    trace_record(UAPI_TRACE_CAT_USER, UAPI_TRACE_USER_START,
+                 (uint64_t)(int64_t)child->pid,
+                 (uint64_t)(int64_t)thread_id);
     pr_info("user: fork parent=%d child=%d tid=%d", parent->pid, child->pid,
             child->tid);
     {
@@ -901,6 +908,9 @@ void user_exit_current(int status)
     process->failed = status != 0;
     atomic_store_release(&process->completed, true);
     statistics.exited++;
+    trace_record(UAPI_TRACE_CAT_USER, UAPI_TRACE_USER_EXIT,
+                 (uint64_t)(int64_t)process->pid,
+                 (uint64_t)(int64_t)status);
 
     pr_info("user: pid=%d tid=%d exited status=%d", process->pid,
             process->tid, status);
@@ -924,6 +934,8 @@ void user_terminate_from_exception(const struct exception_frame *frame)
     process->failed = true;
     atomic_store_release(&process->completed, true);
     statistics.faults++;
+    trace_record(UAPI_TRACE_CAT_USER, UAPI_TRACE_USER_FAULT, frame->vector,
+                 frame->rip);
 
     pr_error("user: pid=%d terminated vector=%llu (%s) error=0x%llx rip=0x%llx cr2=0x%llx",
              process->pid, (unsigned long long)frame->vector,

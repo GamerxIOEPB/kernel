@@ -1,0 +1,563 @@
+Stage 8 M15 verification environment
+Captured: 2026-11-04 (Asia/Kolkata); evidence builds stamped 2026-11-04 UTC
+Working tree: /home/abhinav/Projects/kernel
+Parent commit at capture: a453190 (M14: add per-CPU EEVDF scheduling with
+weighted nice values and schedset/schedget)
+M15 source state at capture: uncommitted working tree; this record describes the
+captured build timestamps and hashes, not a commit hash.
+
+M15 delivers the tracing milestone and completes Stage 8. It adds a per-CPU
+overwrite-ring tracing facility with a global monotonic sequence, TSC
+timestamps, six event categories, per-category/per-CPU counters, kernel
+diagnostics, and the ring-3 `tracectl`/`traceread` syscalls. The in-kernel suite
+grows to 172 tests with ten M15 tests. The separate userland gains
+`m15test.elf`, installed as the thirteenth Limine module. No user object, user
+symbol, module object, or module symbol is linked into kernel.elf.
+
+Stage 8 is complete for the scope below: M0-M15 are all delivered and the M15
+matrix, panic, release-persistence, framebuffer, and separation gates pass.
+
+Host
+  uname:        Linux archlinux 7.2.14-arch1-1 #1 SMP PREEMPT_DYNAMIC
+                Fri, 30 Oct 2026 14:32:40 +0000 x86_64 GNU/Linux
+  CPU:          Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+  Topology:     2 cores, 2 threads per core, 4 logical CPUs, VT-x enabled
+  /dev/kvm:     character device 10,232, readable/writable
+
+Toolchain
+  gcc:          gcc (GCC) 16.2.1 20260810
+  ld:           GNU ld (GNU Binutils) 2.47
+  nasm:         NASM version 3.02 compiled on Jun 30 2026
+  qemu:         QEMU emulator version 11.1.3
+  xorriso:      xorriso 1.5.8.pl02
+  limine:       Limine 12.9.6
+  ffmpeg:       ffmpeg version n9.0.2
+  cpio:         GNU cpio 2.15
+  socat:        socat 1.8.1.3
+  python:       Python 3.14.9 (M11 host network peer)
+
+Host build assets (unchanged from M14)
+  /usr/share/limine:
+                BOOTX64.EFI              389120 bytes
+                sha256 e486ae7abd7d5b88f98f43cfd6e8f9057ff975ecd667dfb33f1581de36e00982
+                limine-bios.sys          342220 bytes
+                sha256 1028c759053597ae299bf05197570ad97f7869f1b6e9fbc17893d3395016d168
+                limine-bios-cd.bin        28672 bytes
+                sha256 691be8c7763577facb8447812556ac72a813ebbfde9d40c616641e4f3896c2c4
+                limine-uefi-cd.bin      3145728 bytes
+                sha256 ea7e8139540ac2ce11f421fd6b282d1f6ccc4723d598b0e62da871c24af91924
+  OVMF:         /usr/share/edk2/x64/OVMF.4m.fd
+                4194304 bytes
+                sha256 2a489a243844bc210f46c6d2093766830a97763ee1456ef83f8b3ae033f41f4c
+
+  These are host-installed build assets, not vendored files. The kernel
+  protocol request remains base revision 6.
+
+Vendored third-party pins (unchanged from M14)
+  third_party/limine/limine.h
+  source:       https://github.com/Limine-Bootloader/limine-protocol
+  commit:       3a0526b700e356f0eac1b71a77697b3fd1c707a3
+  file:         include/limine.h
+  sha256:       0aadf2633c85d8cb145344c968add158aeb1deb68af567d55ba8431c492b6d4c
+  license:      0BSD (SPDX header preserved)
+  requested base revision: 6
+
+  third_party/fonts/font8x8_basic.h
+  source:       https://github.com/dhepper/font8x8
+  commit:       8e279d2d864e79128e96188a6b9526cfa3fbfef9
+  file:         font8x8_basic.h
+  sha256:       49d8df366296b203ca3211bc0672cf2a762135bf12710735b6292756b19dffd5
+  license:      Public Domain
+
+M15 tracing design
+
+  ABI:              uapi/trace.h
+  Kernel API:       include/kernel/trace.h
+  Implementation:   kernel/trace.c
+  Rings:            one overwrite ring per CPU, UAPI_TRACE_RING_CAPACITY=64
+                    records; UAPI_TRACE_MAX_CPUS=8; a snapshot copies at most
+                    UAPI_TRACE_MAX_READ=256 records
+  Record:           sequence, TSC timestamp, arg0, arg1, cpu, category, event,
+                    flags, reserved (48 bytes)
+  Ordering:         sequence numbers are global and monotonic across CPUs;
+                    snapshot copies CPU rings in CPU order, oldest first
+  Locking:          one global spinlock, taken with interrupts saved/disabled
+                    for every public operation; the disabled fast path is an
+                    acquire load before touching the lock
+  Default state:    disabled; trace_init() force-records one BOOT_READY marker
+                    while disabled so the facility is self-describing
+  Init marker:      category boot, event ready, arg0 = TSC frequency,
+                    arg1 = ring capacity
+  Stats:            events, overwritten, reads, clears, tsc_frequency,
+                    category_counts[6], cpu_events[8], cpu_ring_count[8],
+                    enabled, initialized, cpu_count, ring_capacity
+  Clear:            resets rings, sequence, events, overwritten, reads,
+                    category/cpu counters, then increments clears; the enable
+                    state is unchanged
+  Read accounting:  trace_snapshot() adds the number of copied records to the
+                    persistent read counter
+  Timer IRQ:        vector 0x40 is sampled every 16th interrupt; external IRQs
+                    are recorded individually
+  Kernel diagnostics: trace_report() prints the aggregate counters and the
+                    six category counts at the end of the self-test and in the
+                    release path
+
+  Categories and events:
+    boot     ready
+    sched    switch, slice, preempt, yield
+    irq      external, timer
+    syscall  call, unknown
+    kmod     load, unload
+    user     start, exit, fault
+
+  Tracepoint arguments:
+    sched switch/preempt  arg0 = previous thread id, arg1 = next thread id
+    sched slice           arg0 = thread id, arg1 = slice ticks
+    sched yield           arg0 = thread id
+    irq external/timer    arg0 = vector
+    syscall call/unknown  arg0 = syscall number, arg1 = first argument
+    kmod load             arg0 = page count, arg1 = relocation count
+    kmod unload           arg0 = page count, arg1 = remaining active modules
+    user start            arg0 = pid, arg1 = scheduler thread id
+    user exit             arg0 = pid, arg1 = exit status
+    user fault            arg0 = exception vector, arg1 = faulting RIP
+
+  tracectl commands:
+    ENABLE=1, DISABLE=2, CLEAR=3, STATS=4 (STATS copies struct
+    uapi_trace_stats to the supplied user pointer)
+  traceread(buffer, capacity) returns the number of records copied, capped at
+  UAPI_TRACE_MAX_READ; capacity 0 returns 0, and a null or unmapped buffer
+  returns -EFAULT.
+
+M15 syscall ABI and userspace
+
+  Syscalls:
+    55  tracectl(command, argument)  enable/disable/clear the facility or copy
+                                    the statistics block; invalid commands
+                                    return -EINVAL, a null/unmapped stats
+                                    pointer returns -EFAULT
+    56  traceread(records, capacity) copy the retained per-CPU rings, oldest
+                                    first; returns the record count; null or
+                                    unmapped buffers return -EFAULT
+
+  `UAPI_SYSCALL_MAX` is 56. `UAPI_SYSCALL_M13_MAX` remains frozen at 52
+  (`msgctl`) and `UAPI_SYSCALL_M14_MAX` is frozen at 54 (`schedget`). The M15
+  tests assert the 54-call historical prefix and the new 56-call maximum.
+
+  `m15test.elf` first confirms that its own USER_START record is still retained
+  at the head of the BSP ring, exercises STATS/ENABLE/DISABLE/CLEAR,
+  invalid-command and invalid-pointer errors, bounded reads, and ring
+  overwrite during 100 getpid calls, then clears the facility mid-run. After
+  the clear it re-enables tracing, forks a child that exits with status 7,
+  reaps it, verifies the post-clear USER and SYSCALL category counters and a
+  retained SYSCALL_CALL record, and leaves tracing enabled so the kernel
+  observes its exit. The kernel test additionally requires that the
+  tracectl/traceread counters advanced, that the USER category advanced by at
+  least three (child start, child exit, parent exit), and that the SYSCALL
+  category advanced.
+
+M15 test inventory (tests 163-172)
+
+  163 trace.core        facility initialized and disabled at suite start, stats
+                        getters including NULL rejection, ring capacity/CPU
+                        count/TSC frequency, six category names, every event
+                        name, unknown category/event names, NULL snapshot, and
+                        the retained BOOT_READY marker with arg1=64 and a
+                        nonzero TSC
+  164 trace.ring        clear, 80 records injected with interrupts disabled,
+                        64 retained, overwritten >=16, oldest retained arg0=16
+                        and newest=79, strictly increasing sequence, ring count
+                        == capacity
+  165 trace.control     disabled path records nothing, enable/disable state,
+                        STATS field coherence, clear resets events/overwrites/
+                        reads/counters while incrementing clears, and bounded
+                        snapshot copies only the requested prefix
+  166 trace.sched       two nice-0 workers on the first online non-BSP CPU run
+                        for 300 ms; switch, slice, preempt, and yield records
+                        all appear, with sched category count >=4
+  167 trace.irq         register vector 0xEF, send a self-IPI, wait for the
+                        handler and 450 ms of timer activity; external IRQ 0xEF
+                        and sampled timer records both appear
+  168 trace.syscall     GETPID and an invalid call above the ABI maximum;
+                        CALL(3) and UNKNOWN(57) records appear and the global
+                        call/unknown counters advance by exactly 2/1
+  169 trace.kmod        load `/boot/m12sample.elf` and unload it with tracing
+                        enabled; KMOD LOAD and UNLOAD records appear
+  170 trace.overhead    20,000 records while disabled and 20,000 while enabled
+                        with interrupts off; boot category count is exactly
+                        20,000, overwritten >=20,000-64, ring count 64,
+                        retained arg0 range 19936..19999, and measured cost
+                        below 100,000 ns/event
+  171 syscall.m15_table frozen M13 max 52, frozen M14 max 54, live max 56,
+                        contiguous count, names for both new calls, call 57
+                        invalid/nameless/-ENOSYS, and exact call/unknown counter
+                        increments
+  172 user.m15_program   loads module 12 `/boot/m15test.elf`, runs it at
+                        `/m15test`, waits, requires exit 0, and checks that the
+                        tracectl/traceread counters, USER category (>=3), and
+                        SYSCALL category (>=2) advanced after the mid-run clear
+
+M15 matrix results
+
+  All four normal logs share the frozen self-test build
+  `m15-dev (2026-11-04T16:58:44Z)` and report 172 passed, 0 failed, exit PASS.
+  Each log contains 173 `[TEST] ... PASS` lines (the 172 executed tests plus
+  `[TEST] exit: PASS`) and no FAIL lines.
+
+  Observed M15 diagnostics (identical except for the live counters):
+
+    [INFO] kernel: M15 build m15-dev (2026-11-04T16:58:44Z)
+    [INFO] module: copied=13 capacity=16 arena=266752/2097152 bytes
+    [INFO] module: [12] path="/boot/m15test.elf" size=28416
+    [INFO] syscall: ABI=1..56 count=56
+    [INFO] selftest: starting M15 tracing tests
+    [TEST] trace.core ... PASS
+    [TEST] trace.ring ... PASS
+    [TEST] trace.control ... PASS
+    [TEST] trace.sched ... PASS
+    [TEST] trace.irq ... PASS
+    [TEST] trace.syscall ... PASS
+    [TEST] trace.kmod ... PASS
+    [TEST] trace.overhead ... PASS
+    [TEST] syscall.m15_table ... PASS
+    [TEST] user.m15_program ... PASS
+    [TEST] summary: 172 passed, 0 failed
+
+  Per-configuration M15 measurements:
+
+    BIOS/TCG:
+      tracing initialized capacity=64 cpus=4 tsc_frequency=2711872392
+      overwrite ring retained=64 overwritten=16 first=16 last=79
+      scheduler tracepoints switches=18 slices=31 preempts=16 yields=1
+      IRQ tracepoints external_vector=0xef timer_samples=8 hits=1
+      syscall tracepoints calls=1 unknown=1
+      trace overhead events=20000 elapsed_ns=6359075 ns_per_event=317
+      ring-3 tracing program pid=12 tracectls=15 tracereads=6 user_events=3
+      final trace events=5976 overwritten=5903 reads=137 clears=10
+      categories boot=0 sched=5957 irq=9 syscall=7 kmod=0 user=3
+
+    UEFI64/TCG:
+      tracing initialized capacity=64 cpus=4 tsc_frequency=2725205200
+      overwrite ring retained=64 overwritten=16 first=16 last=79
+      scheduler tracepoints switches=19 slices=32 preempts=17 yields=1
+      IRQ tracepoints external_vector=0xef timer_samples=8 hits=1
+      syscall tracepoints calls=1 unknown=1
+      trace overhead events=20000 elapsed_ns=6412033 ns_per_event=320
+      ring-3 tracing program pid=12 tracectls=15 tracereads=6 user_events=3
+      final trace events=7538 overwritten=7465 reads=137 clears=10
+      categories boot=0 sched=7519 irq=9 syscall=7 kmod=0 user=3
+
+    BIOS/KVM:
+      tracing initialized capacity=64 cpus=4 tsc_frequency=2711937368
+      overwrite ring retained=64 overwritten=16 first=16 last=79
+      scheduler tracepoints switches=18 slices=31 preempts=16 yields=1
+      IRQ tracepoints external_vector=0xef timer_samples=8 hits=1
+      syscall tracepoints calls=1 unknown=1
+      trace overhead events=20000 elapsed_ns=792774 ns_per_event=39
+      ring-3 tracing program pid=12 tracectls=15 tracereads=6 user_events=3
+      final trace events=23 overwritten=0 reads=42 clears=10
+      categories boot=0 sched=4 irq=9 syscall=7 kmod=0 user=3
+
+    UEFI64/KVM:
+      tracing initialized capacity=64 cpus=4 tsc_frequency=2716215900
+      overwrite ring retained=64 overwritten=16 first=16 last=79
+      scheduler tracepoints switches=19 slices=32 preempts=17 yields=1
+      IRQ tracepoints external_vector=0xef timer_samples=8 hits=1
+      syscall tracepoints calls=1 unknown=1
+      trace overhead events=20000 elapsed_ns=807797 ns_per_event=40
+      ring-3 tracing program pid=12 tracectls=15 tracereads=6 user_events=3
+      final trace events=23 overwritten=0 reads=42 clears=10
+      categories boot=0 sched=4 irq=9 syscall=7 kmod=0 user=3
+
+  The TCG logs accumulate thousands of scheduler records because the 4-CPU
+  timer keeps sampling during the user-program wait, which correctly drives the
+  overwrite path. KVM completes the tests quickly, so the post-clear rings hold
+  only 23 records and nothing is overwritten before the final report. All four
+  configurations pass the same category and event assertions.
+
+Recorded builds and artifacts
+
+  Self-test build: m15-dev (2026-11-04T16:58:44Z)
+    kernel.elf  build/m15-dev/kernel.elf       13177624 bytes on disk
+                sha256 7c9f1037231b9a12032c8d8b4ce3af7b6d12e4700662f5eae776ca2561e6cf0f
+                text 439348, rodata 125484, data 1076, bss 10203152,
+                ksymtab 262144 bytes
+                entry point 0xffffffff8006b7c0
+                runtime symbols 1918; total nm symbols 3840; undefined 0
+    kernel.iso  build/m15-dev/kernel.iso       17780736 bytes
+                sha256 98d2960869f798f8d2ba56ec9ea4385f39c16d99d7a2ed184a423f9b7a23d6ca
+
+  Panic build: m15-dev (2026-11-04T17:00:58Z)
+    kernel.elf  build/panic-test/kernel.elf    13177744 bytes on disk
+                sha256 31f6171d6d5c5c74bf4566be2bbe5cf6abca1c599692ab1015b43d3de18940c9
+                text 439380, rodata 125548, data 1076, bss 10203152,
+                ksymtab 262144 bytes
+                entry point 0xffffffff8006b7e0
+                runtime symbols 1918; total nm symbols 3840; undefined 0
+    kernel.iso  build/panic-test/kernel.iso    17780736 bytes
+                sha256 06225936f09c09432dacb00e9cd5ffddc360f4fd09b765647c073b87476a3c61
+
+  Release build: m15-dev (2026-11-04T17:01:46Z)
+    kernel.elf  build/release/kernel.elf       12290192 bytes on disk
+                sha256 cc2a54cdf166b88d8c8370d637efc261b586c4292154ac6867f7ceaf4a7b0930
+                text 264692, rodata 34328, data 1068, bss 10170384,
+                ksymtab 262144 bytes
+                entry point 0xffffffff80040d80
+                runtime symbols 1661; total nm symbols 3326; undefined 0
+    kernel.iso  build/release/kernel.iso       16893952 bytes
+                sha256 c1d135f6c7b2bc310a3d83d00658318aeaa4f1eed4deb775ef9ba7aff8041505
+
+  Userland artifacts (identical in all three builds; rebuilt for M15)
+    init.elf    build/m15-dev/user/init.elf      20312 bytes
+                sha256 6030036b70eb01bde6e522980083239e25db358346e7372a5d65d88c518a3c7c
+                entry 0x400000, 2 PT_LOAD
+    m6test.elf  build/m15-dev/user/m6test.elf    40544 bytes
+                sha256 d3d9009a4647e902248d32e4d9a2e9831ab121a2faf22fe39043bb7dca49ae4e
+                entry 0x400000, 2 PT_LOAD
+    m7test.elf  build/m15-dev/user/m7test.elf    40376 bytes
+                sha256 5199fb7338ed7460e4b39374a260629342d0d600e26f6ea2a11a98b85055e576
+                entry 0x400000, 2 PT_LOAD
+    m11test.elf build/m15-dev/user/m11test.elf   46104 bytes
+                sha256 a4e1c2b6d22ffeaa4d1296e0c65f5664ddd7e7906da3155c2aec6d70106adf9f
+                entry 0x400000, 2 PT_LOAD
+    m13test.elf build/m15-dev/user/m13test.elf   51096 bytes
+                sha256 0bffcbfcffeddbf9b742e905a9c6aba770fa06b01d4bb8ba8284c71a3799e0ca
+                entry 0x400000, 2 PT_LOAD
+    m14test.elf build/m15-dev/user/m14test.elf   29792 bytes
+                sha256 c7f44bd7d877c9856bf687645f5bf805e3aac364c131c4b4a3ee7b499ee99b94
+                entry 0x400000, 2 PT_LOAD
+    m15test.elf build/m15-dev/user/m15test.elf   28416 bytes
+                sha256 cbc4543545def9df72b03d1d01de3f8f8e20b19e3d56f8f2f22246ab7982b0c6
+                entry 0x400000, 2 PT_LOAD
+    initramfs   build/m15-dev/initramfs.cpio      1024 bytes
+                sha256 d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6
+
+  Module artifacts (identical in all three builds; unchanged from M12)
+    m12sample.elf    3336 bytes
+                     sha256 788ad8bdc1b4581eb5dbc0d4199687109f98ffa3951c9b8578f770a4237ca8a6
+                     .text 0x16b, .rodata 0x10, .data 0x10, .bss 0x18,
+                     .kmod_info 0x7c; 23 relocations; 7 exports
+    m12fault.elf     1400 bytes
+                     sha256 07b1ffa74d798198e646b7dfabad2399c12a62c4ba8e476051e7b961ac21a9c5
+                     .text 0x15, .kmod_info 0x7c; no relocations
+    m12undef.elf     1528 bytes
+                     sha256 24e9f7bbf63ad435202dd21da38048f138c5300858ae472cf75006550374650e
+                     .text 0xd, .kmod_info 0x7c; 1 relocation
+    m12badver.elf    1376 bytes
+                     sha256 cfad9674962ce55634c8608cdb48f854e3b417648fd046eb50f46084f476ab35
+                     .text 0x3, .kmod_info 0x7c; no relocations
+    m12fail.elf      1384 bytes
+                     sha256 61d32e1f524d5517722021c66f6a78cae69408eef0222eba29c56231c29c86c9
+                     .text 0x6, .kmod_info 0x7c; no relocations
+
+  Persisted release image after boot 2
+    build/release/virtio-blk-bios-tcg.img      16777216 bytes
+                sha256 90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff
+    The image hash is unchanged from M12/M13/M14, as expected: the M15 release
+    path performs the same KFS counter transaction and does not persist trace
+    ring contents or scheduler state.
+
+Evidence logs and screenshots
+
+  m15-bios-tcg.log          35896 bytes
+                            sha256 3670088cb28de501f6ca52e8ccd0b9985aa42585c085427405d11a2dc187cd0f
+  m15-uefi-tcg.log          47091 bytes
+                            sha256 42e6b3a799b146c3333c3f388bc2291372baf0ab8d84c8b587e9fa6c14ead2ca
+  m15-bios-kvm.log          35792 bytes
+                            sha256 2badd07bd76f37d437a6200f43c2ddece79eb8b589befbe147925d74a8b3dd2e
+  m15-uefi-kvm.log          46412 bytes
+                            sha256 c6356c189eddc88c04bb7de17c0b87d4b47097d268913cbdd2fd37e98b30c88f
+  m15-panic-bios-tcg.log    36808 bytes
+                            sha256 890bd85fe6b410358a6ee632886273e7e9940525d8ae866e091b33bfdfa0526b
+  m15-release-boot1.log     18615 bytes
+                            sha256 b98533fa08762aede001d1eb4bd24888357e49f5bd38039cacd9b50ebe628404
+  m15-release-boot2.log     18574 bytes
+                            sha256 d17caa18dda764cf539d4898e3a9a41db15cbddb0bef1818b64f95be957bbe3f
+  m15-framebuffer.png       37825 bytes
+                            sha256 7be862576f08a577f469299efdd4b3dc3e173dfc86325d6500d9e23c2cac9631
+  m15-framebuffer-serial.log 18545 bytes
+                            sha256 8936abbe387e1d13dd11684c0fc066534b33828e9fb47f5049cb11fcef442557
+  m15-peer-bios-tcg.log       582 bytes
+                            sha256 71659b489b856c3a29b96d69dd8a1f3dc09bb552824a50f64b41923d05fd9245
+  m15-peer-uefi-tcg.log       582 bytes
+                            sha256 107263840e7f3d69303e55da1480cd634748a0e1ae470d01598019372a0ba148
+  m15-peer-bios-kvm.log       627 bytes
+                            sha256 b9b2851634f7e5753318ca55c642627e5efab54c221cda003aafd23ce360aa0e
+  m15-peer-uefi-kvm.log       627 bytes
+                            sha256 0eb83843cfac11f0956ac3a5d8920125cc138fe118e64721ab1623ef9ffe9137
+
+Recorded M15 diagnostics
+
+  The four normal logs share the self-test build and report 172 passed, 0
+  failed. The common M15 startup diagnostics are:
+
+    [INFO] kernel: M15 build m15-dev (2026-11-04T16:58:44Z)
+    [INFO] module: copied=13 capacity=16 arena=266752/2097152 bytes
+    [INFO] module: [12] path="/boot/m15test.elf" size=28416
+    [INFO] syscall: ABI=1..56 count=56
+    [INFO] selftest: starting M15 tracing tests
+    [TEST] trace.core ... PASS
+    [TEST] trace.ring ... PASS
+    [TEST] trace.control ... PASS
+    [TEST] trace.sched ... PASS
+    [TEST] trace.irq ... PASS
+    [TEST] trace.syscall ... PASS
+    [TEST] trace.kmod ... PASS
+    [TEST] trace.overhead ... PASS
+    [TEST] syscall.m15_table ... PASS
+    [TEST] user.m15_program ... PASS
+    [TEST] summary: 172 passed, 0 failed
+
+  Each log contains 173 `[TEST] ... PASS` lines: the 172 executed tests plus
+  `[TEST] exit: PASS`. There are no FAIL lines.
+
+  Trace overhead is 317/320 ns per event under TCG and 39/40 ns per event under
+  KVM, far below the 100,000 ns/event gate. The 64-record retention and
+  16-record overwrite are identical in all four configurations.
+
+  Release boot 1 (m15-release-boot1.log):
+    [INFO] trace: events=1 overwritten=0 reads=0 clears=0 enabled=0 cpus=4 capacity=64 tsc_frequency=2711903992
+    [INFO] trace: categories boot=1 sched=0 irq=0 syscall=0 kmod=0 user=0
+    [INFO] kfs: persistent counter=1
+    [INFO] kernel: M15 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on 4 CPUs; tracing ready, idling
+
+  Release boot 2 (m15-release-boot2.log) reuses the same virtio-blk image:
+    [INFO] trace: events=1 overwritten=0 reads=0 clears=0 enabled=0 cpus=4 capacity=64 tsc_frequency=2711947493
+    [INFO] trace: categories boot=1 sched=0 irq=0 syscall=0 kmod=0 user=0
+    [INFO] kfs: fsck errors=0 fixed=0 free_blocks=4050 free_inodes=254
+    [INFO] kfs: persistent counter=2
+    [INFO] kernel: M15 boot complete; ... tracing ready, idling
+
+  The release build leaves tracing disabled and reports only the forced boot
+  marker, proving the default-off policy does not perturb the idle path.
+
+  Panic build (m15-panic-bios-tcg.log): all 172 tests pass (172 PASS lines,
+  no FAIL), then the armed unmapped read at 0xffffffffc0000000 raises vector
+  14. The report resolves panic_fault_leaf, m1_panic_injection,
+  kernel_selftests_run, kmain, and _start.hang. QEMU exits 35. The panic
+  occurs before the summary line.
+
+  Framebuffer screenshot (m15-framebuffer.png) is a separate release boot on
+  a fresh 16 MiB virtio-blk image. The serial capture records build
+  17:01:46Z, the M15 trace report (`events=1`, category `boot=1`), KFS
+  `persistent counter=1`, the ring-3 init output, and the M15 idle banner
+  ending in `tracing ready, idling`. The screen is 1280x800.
+
+Build and capture procedures
+
+  Self-test matrix (one frozen link):
+
+    make -j4 BUILD_DIR=build/m15-dev SELFTEST=1 all iso
+    BUILD_DIR=build/m15-dev TIMEOUT=300 tools/test-qemu.sh bios tcg
+    BUILD_DIR=build/m15-dev TIMEOUT=300 tools/test-qemu.sh uefi tcg
+    BUILD_DIR=build/m15-dev TIMEOUT=300 tools/test-qemu.sh bios kvm
+    BUILD_DIR=build/m15-dev TIMEOUT=300 tools/test-qemu.sh uefi kvm
+
+  The device list, four-CPU default, swap/KFS/virtio-blk image handling, and
+  M11 peer topology are unchanged from M14. The only new ISO content is
+  `/boot/m15test.elf`, the thirteenth Limine module. The kernel snapshot
+  reports `module: copied=13 capacity=16 arena=266752/2097152 bytes`; the
+  module capacity was raised from 12 to 16 to hold the new module.
+
+  Deliberate panic:
+
+    make -j4 BUILD_DIR=build/panic-test PANIC_TEST=1 all iso
+    BUILD_DIR=build/panic-test TIMEOUT=240 tools/test-qemu.sh bios tcg panic
+
+  Release persistence (same virtio-blk image across two boots):
+
+    make -j4 BUILD_DIR=build/release SELFTEST=0 all iso
+    rm -f build/release/virtio-blk-bios-tcg.img \
+          build/release/kfs-bios-tcg.img
+    BUILD_DIR=build/release TIMEOUT=120 \
+        tools/test-qemu.sh bios tcg release
+    cp build/release/logs/bios-tcg-release.log \
+       docs/evidence/stage1/m15-release-boot1.log
+    BUILD_DIR=build/release TIMEOUT=120 \
+        tools/test-qemu.sh bios tcg release
+    cp build/release/logs/bios-tcg-release.log \
+       docs/evidence/stage1/m15-release-boot2.log
+
+  The release harness requires `M15 boot complete`, `kmod: loaded
+  "m12sample"`, `ns: initial user=`, `ipc: ready=1`, and the retained M7-M14
+  markers.
+
+  Framebuffer screenshot (release ISO, fresh 16 MiB virtio-blk, swap, and KFS
+  images in `/tmp/opencode`): the M14 topology was reused with the M15 release
+  ISO and `/tmp/opencode/m15shot.*` paths. QEMU ran with `-M q35 -accel
+  tcg,thread=single -cpu max -m 512M -smp 4 -display none`, the full M9-M11
+  device set, and an HMP monitor socket. The capture waited for
+  `M15 boot complete` in the serial file before:
+
+    (echo 'screendump /tmp/opencode/m15shot.ppm'; sleep 2; echo 'quit') | \
+        timeout 15 socat - UNIX-CONNECT:/tmp/opencode/m15shot.sock
+    ffmpeg -y -loglevel error -i /tmp/opencode/m15shot.ppm \
+        /tmp/opencode/m15shot.png
+
+  The ISO contains thirteen Limine modules in this order:
+    [0] init.elf           [1] m6test.elf        [2] m7test.elf
+    [3] initramfs.cpio     [4] m11test.elf       [5] m12sample.elf
+    [6] m12fault.elf       [7] m12undef.elf      [8] m12badver.elf
+    [9] m12fail.elf        [10] m13test.elf      [11] m14test.elf
+    [12] m15test.elf
+
+  Separation and invariant checks:
+
+    nm build/m15-dev/kernel.elf | \
+        grep -Ei 'm11test|m13test|m14test|m15test|m7test|m6test|user_main|user_start_c|init_data_marker'
+    # no output
+    nm build/m15-dev/kernel.elf | \
+        grep -E ' (kmod_add|kmod_globals|kmod_greeting|kmod_init|kmod_exit|kmod_alloc_roundtrip)$'
+    # no output
+    grep -n 'cmdline' limine.conf
+    # 15:    cmdline: m4
+    grep -c 'module_path' limine.conf
+    # 13
+    nm build/m15-dev/kernel.elf | \
+        grep -E ' kmod_(print|alloc|free|ticks|syscalls)$'
+    # five exported functions only
+
+  The kernel links no user object, user symbol, or module object. The userland
+  ELFs, initramfs, and five M12 module ELFs remain separate Limine modules.
+  limine.conf still carries the frozen M2 command line m4. The frozen
+  M0-M14 evidence files and build artifacts were not overwritten; only new
+  `m15-` files were added.
+
+Scope limits
+
+  Tracing is a debugging/observability facility, not a security or accounting
+  mechanism. There is no persistence across reboot, no dynamic event filtering,
+  no per-event enable mask, no task/cgroup scoping, and no tracing of every
+  instruction. The rings are fixed 64-record arrays per CPU; a burst larger
+  than 64 records overwrites the oldest entries, and a snapshot copies only
+  the oldest-first retained window up to 256 records. Sequence numbers are
+  global but a snapshot is not an atomic cut across CPUs: records written
+  during a snapshot may appear in a later read.
+
+  One global spinlock serializes all tracing operations. The disabled fast path
+  avoids the lock, but an enabled high-frequency tracepoint can contend across
+  CPUs; the measured 39-320 ns/event is a same-CPU, interrupts-disabled loop,
+  not a four-CPU contention benchmark. Timer IRQs are sampled every 16th
+  vector-0x40 interrupt rather than recorded individually, so timer record
+  counts are deliberately approximate.
+
+  The ABI exposes only enable/disable/clear/stats and a raw record read. It
+  does not expose event-name tables, live filtering, per-CPU selection,
+  timestamps in nanoseconds, or a trace file descriptor. `tracectl` and
+  `traceread` are self-service and do not restrict access by privilege; any
+  ring-3 process in this single-user kernel can control the facility.
+
+  M15 does not change the Stage 8 scheduler, namespace, networking, storage,
+  or module semantics. It only raises the module capacity from 12 to 16 so the
+  thirteenth module fits. User processes remain pinned to the BSP even though
+  kernel workers and the scheduler tests run on APs. There is no CPU affinity,
+  load balancing, or migration, as recorded in M14.
+
+Historical evidence
+
+  M0-M14 evidence files are unchanged. M15 evidence uses the m15- prefix. The
+  earlier M14 matrix (162/162), M13 matrix (154/154), M12 matrix (145/145),
+  M11 matrix (136/136), M10 matrix (122/122), M9 matrix (114/114), M8 matrix
+  (108/108), M7 matrix (96/96), M6 matrix (82/82), M5 matrix (72/72), M4
+  matrix (67/67), M3 (57/57), M2 (47/47), M1 (28/28), and M0 (13/13) remain
+  valid historical records.

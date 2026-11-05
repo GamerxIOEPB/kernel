@@ -1,4 +1,4 @@
-# Architecture — Stage 8, M14
+# Architecture — Stage 8, M15
 
 ## Scope
 
@@ -131,7 +131,31 @@ builds `init.elf`, `m6test.elf`, `m7test.elf`, `m11test.elf`, `m13test.elf`,
 and `m14test.elf` plus `initramfs.cpio`; all seven are Limine modules (with the
 five ET_REL modules, twelve modules total), and none is linked into the kernel.
 
-M14 still **does not** implement tracing. Namespace objects
+M15 adds tracing ownership. `kernel/trace.c` implements per-CPU 64-record
+overwrite rings, global monotonic sequence numbers, TSC timestamps, six event
+categories, aggregate and per-CPU statistics, and a default-disabled policy
+with one forced boot-ready marker. One global IRQ-safe spinlock serializes all
+operations; the disabled fast path is an acquire load. Scheduler switch, slice,
+preempt, and yield events, external and sampled timer IRQs, syscall
+call/unknown events, module load/unload events, and user start/exit/fault events
+are recorded. `tracectl` (55) and `traceread` (56) expose controls, statistics,
+and a bounded ring snapshot to ring 3. Ten new tests and a seventh ring-3
+program, `m15test.elf`, exercise the core, overwrite path, controls,
+tracepoints, overhead, ABI, and userspace. The separate userland now builds
+`init.elf`, `m6test.elf`, `m7test.elf`, `m11test.elf`, `m13test.elf`,
+`m14test.elf`, and `m15test.elf` plus `initramfs.cpio`; all eight are Limine
+modules (with the five ET_REL modules, thirteen modules total), and none is
+linked into the kernel.
+
+M15 still **does not** implement a general-purpose tracing framework. Rings are
+fixed 64-record per-CPU arrays; sequence numbers are global but a snapshot is
+not an atomic cut across CPUs. There is no persistence across reboot, dynamic
+event filtering, per-event enable mask, task/cgroup scoping, per-CPU selection,
+nanosecond timestamp conversion, or trace file descriptor. One global spinlock
+serializes all operations, and timer IRQs are sampled every 16th interrupt
+rather than recorded individually, so timer counts are approximate. `tracectl`
+and `traceread` are self-service and do not restrict access by privilege.
+Namespace objects
 come from static pools (64 registry entries, 16 proxies, 12 non-initial objects
 per type) and there is no `setns`, namespace file descriptor, process list per
 namespace, or init/reaper behavior. User namespaces map one inside ID to one
@@ -160,7 +184,8 @@ class, bandwidth control, or cgroup accounting. Slices are weighted virtual-time
 requests rather than hard timers, the 100 Hz tick bounds resolution to 10 ms,
 `min_vruntime` is monotonic with a wrap guard rather than periodically rebased,
 and there is no sleep/wakeup queue or blocking wait with timeout. Scheduler
-statistics are counters and per-thread snapshots, not a trace ring. It also
+statistics are counters and per-thread snapshots, not a trace-derived
+accounting source. It also
 still **does not** implement ACPI PCI hotplug, dynamic resource
 rebalancing, per-bridge `_PRT` tables, GSI sharing, interrupt affinity,
 streaming DMA/scatter-gather, a general `ioremap`/`vmalloc`, a block request
@@ -183,10 +208,10 @@ objects, tmpfs to a four-instance pool (the root plus up to three mounts) with
 polling PIO. Swap is polling PIO on the ATA primary master. The allocator
 covers only physical memory below 4 GiB, the PCI MMIO window is fixed at
 128 MiB, the DMA allocator has 32 static regions and a 1 MiB per-allocation
-limit, and the heap does not grow. Those boundaries are part of the M14 result:
-passing the M14 gate means the Stage 8 EEVDF-scheduler scope is complete, not
-that Stage 8, the kernel, or the system is general-purpose or Linux-compatible.
-Tracing remains the outstanding Stage 8 deliverable.
+limit, and the heap does not grow. Those boundaries are part of the M15 result:
+passing the M15 gate completes the Stage 8 tracing scope, and with M12–M14
+already complete, Stage 8 is complete for the recorded scope; the kernel and
+system are still not general-purpose or Linux-compatible.
 
 ## Boot path
 
@@ -205,7 +230,7 @@ BIOS or UEFI firmware
                           +-- entry.asm: cli, cld, switch to the kernel stack
                           +-- kmain:
                                 serial_init
-                                print the M14 build banner
+                                print the M15 build banner
                                 validate Limine base revision 6
                                 boot_snapshot (copy and detach Limine data)
                                 symbols_init (generated .ksymtab)
@@ -219,7 +244,7 @@ BIOS or UEFI firmware
                                 heap_init
                                 vm_init + vm_report
                                 swap_init + swap_report
-                                module_init + module_report (twelve modules)
+                                module_init + module_report (thirteen modules)
                                 kmod_loader_init
                                 ns_init + ns_report
                                 ipc_report
@@ -289,21 +314,21 @@ immediately. The menu is still available by holding a key during boot.
 ## Linker and runtime layout
 
 The kernel is a non-PIE ELF64 executable linked in the topmost 2 GiB, as
-required by the Limine protocol. The recorded M14 self-test build has this
+required by the Limine protocol. The recorded M15 self-test build has this
 layout:
 
 | Virtual address | Section | Size | Permissions | Purpose |
 | --- | --- | ---: | --- | --- |
 | `0xffffffff80000000` | `.limine_requests` | `0x370` | RW | Base revision, markers, twelve requests |
-| `0xffffffff80001000` | `.text` | `0x67354` | RX | Entry, CPU, memory, interrupt, SMP, EEVDF and scheduler, VM, VFS/filesystem, namespaces/IPC, PCI bridge/resource/ACPI routing, PCIe hotplug/AER, VT-d, driver/virtio, networking, module loader, user/syscall code, tests |
-| `0xffffffff80069000` | `.rodata` | `0x1cd2c` | R | Strings, tables, constant data |
-| `0xffffffff80086000` | `.data` | `0x434` | RW | Initialized writable state |
-| `0xffffffff80087000` | `.bss` | `0x99a010` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, VFS/tmpfs/KFS pools, namespace/IPC pools, EEVDF run queues/entities, PCI bridge/resource/ACPI-route/DMA/driver state, IOMMU tables/domains/IRT/QI, network state, module arena and loader state, per-CPU state, stacks, GDT/IDT/TSS |
-| `0xffffffff80a21010` | `.ksymtab` | `0x40000` | RW | Fixed-size runtime symbol table |
-| `0xffffffff80a61010` | `__kernel_end` | — | — | End of the loaded image |
+| `0xffffffff80001000` | `.text` | `0x6b434` | RX | Entry, CPU, memory, interrupt, SMP, EEVDF and scheduler, tracing, VM, VFS/filesystem, namespaces/IPC, PCI bridge/resource/ACPI routing, PCIe hotplug/AER, VT-d, driver/virtio, networking, module loader, user/syscall code, tests |
+| `0xffffffff8006d000` | `.rodata` | `0x1ea2c` | R | Strings, tables, constant data |
+| `0xffffffff8008c000` | `.data` | `0x434` | RW | Initialized writable state |
+| `0xffffffff8008d000` | `.bss` | `0x9bb010` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, VFS/tmpfs/KFS pools, namespace/IPC pools, EEVDF run queues/entities, tracing rings, PCI bridge/resource/ACPI-route/DMA/driver state, IOMMU tables/domains/IRT/QI, network state, module arena and loader state, per-CPU state, stacks, GDT/IDT/TSS |
+| `0xffffffff80a48010` | `.ksymtab` | `0x40000` | RW | Fixed-size runtime symbol table |
+| `0xffffffff80a88010` | `__kernel_end` | — | — | End of the loaded image |
 
 `__kernel_start` is exactly `0xffffffff80000000`; the recorded self-test entry
-point is `0xffffffff800676e0` (`_start`). The physical load address is chosen
+point is `0xffffffff8006b7c0` (`_start`). The physical load address is chosen
 by Limine. Release builds omit the test objects, so their section sizes and
 addresses differ; the fixed `.ksymtab` reservation and layout rules are the
 same.
@@ -1570,9 +1595,16 @@ M14 extends it to 54 entries:
 53 schedset      54 schedget
 ```
 
-`syscall_count()` returns `UAPI_SYSCALL_MAX` (54); call 55 is invalid and
-returns `-ENOSYS`, and the M13 maximum remains frozen at `msgctl` (52) for the
-older table test. The syscall layer stores the current process's namespace
+M15 extends it to 56 entries:
+
+```text
+55 tracectl      56 traceread
+```
+
+`syscall_count()` returns `UAPI_SYSCALL_MAX` (56); call 57 is invalid and
+returns `-ENOSYS`, and the M13 and M14 maximums remain frozen at `msgctl` (52)
+and `schedget` (54) for the older table tests. The syscall layer stores the
+current process's namespace
 proxy with the process, resolves credentials through the user namespace, and
 counts each new operation in `struct ns_stats` and `struct ipc_stats`.
 `ns_init()` runs before VFS and network initialization, and `ipc_report()`
@@ -1589,14 +1621,28 @@ path; a null or unmapped pointer returns `-EFAULT`. Both calls increment
 record is 80 bytes and `UAPI_SCHED_SLICE_MIN_NS`/`MAX_NS` publish the 1–100 ms
 range.
 
-The ring-3 `m13test.elf` program is installed as the eleventh Limine module and
-`m14test.elf` as the twelfth. `m13test` checks the initial IDs, does a
+`tracectl(command, argument)` (55) implements `ENABLE`, `DISABLE`, `CLEAR`, and
+`STATS`. `STATS` copies a `struct uapi_trace_stats` through the checked
+user-copy path; a null or unmapped pointer returns `-EFAULT`, and an unknown
+command returns `-EINVAL`. `traceread(records, capacity)` (56) copies the
+oldest-first retained per-CPU rings into a user array, capped at 256 records;
+capacity 0 returns 0 and a null or unmapped buffer returns `-EFAULT`. Every
+call increments the `tracectls`/`tracereads` counters in the syscall
+statistics. The tracing ABI lives in `uapi/trace.h`.
+
+The ring-3 `m13test.elf` program is installed as the eleventh Limine module,
+`m14test.elf` as the twelfth, and `m15test.elf` as the thirteenth. `m13test`
+checks the initial IDs, does a
 private-queue round trip, rejects invalid unshare flags, unshares each type in
 turn, maps uid/gid, sets a private UTS name, proves cross-IPC-namespace queue
 rejection, unshares the PID namespace, forks a child that observes PID 1 and
 PPID 0, waits for status 7, and exits 0. `m14test` checks `schedset`/`schedget`
 round trips, invalid nice/slice values, null and unmapped pointers, tick
 monotonicity, fork inheritance, and the initial nice/slice, then exits 0.
+`m15test` checks its retained USER_START record, controls, invalid
+commands/pointers, bounded reads, overwrite during 100 `getpid` calls, clears
+mid-run, re-enables, forks a child that exits 7, reaps it, verifies the
+post-clear USER/SYSCALL counters and a retained syscall record, and exits 0.
 
 ## Subsystems
 
@@ -1862,11 +1908,11 @@ periodic bit, and marks the timer started. M5–M14 inherit the per-CPU timer
 startup through `timer_start_ap()`. The release build starts the BSP timer,
 adopts the BSP boot context, starts every AP timer as the AP enters the
 scheduler, executes `sti`, starts the separate ring-3 init process, waits for
-it to exit with status 0, prints `M14 boot complete; ring-3 init exited
+it to exit with status 0, prints `M15 boot complete; ring-3 init exited
 status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active;
 PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket
-stack active; loadable modules active; EEVDF scheduler active on 4 CPUs,
-idling`, and idles
+stack active; loadable modules active; EEVDF scheduler active on 4 CPUs;
+tracing ready, idling`, and idles
 in the per-CPU idle threads. The self-test build starts the BSP timer for the M3
 timer tests and the full per-CPU timer set when `sched.init` starts the
 scheduler; interrupts are disabled again around tests that do not need them.
@@ -2056,6 +2102,46 @@ with interrupts enabled, not by sleeping. Slices are weighted virtual-time
 requests rather than hard timers, and the 100 Hz tick bounds preemption
 resolution to 10 ms.
 
+### Tracing
+
+`kernel/trace.c` owns the tracing facility. Each online CPU has a fixed
+64-record overwrite ring (`UAPI_TRACE_RING_CAPACITY`) and a per-CPU event
+counter. Every record contains a global sequence number, a TSC timestamp,
+`arg0`, `arg1`, the CPU index, the category, the event, flags, and reserved
+space. Sequence numbers are allocated from one global counter, so they are
+monotonic across CPUs; a snapshot walks the CPU rings in index order and copies
+each retained window oldest-first, up to `UAPI_TRACE_MAX_READ` (256) records.
+
+All public operations take one global spinlock with interrupts saved and
+disabled. The disabled fast path performs an acquire load of the enable flag
+before taking the lock, so a disabled event is a single read and a branch.
+`trace_init()` records one boot-ready event even while tracing is disabled;
+that event carries the TSC frequency in `arg0` and the ring capacity in `arg1`.
+`trace_set_enabled()`, `trace_clear()`, `trace_get_stats()`, and
+`trace_snapshot()` are the control/read API. Clear resets the rings, sequence,
+events, overwrites, reads, and category/per-CPU counters, then increments
+`clears`; the enable state is unchanged. A snapshot adds the number of copied
+records to the persistent read counter.
+
+The six categories are boot, scheduler, IRQ, syscall, module, and user.
+Scheduler events are switch, slice, preempt, and yield; scheduler events carry
+thread IDs (and slice ticks for slice). IRQ events are external and timer, with
+the vector in `arg0`; vector `0x40` is sampled every 16th interrupt and external
+IRQs are recorded individually. Syscall events are call and unknown, with the
+syscall number in `arg0` and the first argument in `arg1`. Module events are
+load and unload with page/relocation or remaining-module counts. User events are
+start, exit, and fault with pid/thread, exit status, or vector/RIP arguments.
+The stats block aggregates events, overwrites, reads, clears, per-category and
+per-CPU counts, enable state, initialization, CPU count, and ring capacity.
+`trace_report()` prints the final aggregate report at the end of the self-test
+and in the release path.
+
+There is no dynamic filtering, per-event mask, task/cgroup scoping, per-CPU
+selection, persistence, nanosecond conversion, or trace file descriptor. The
+rings are fixed-size and lossy by design: a burst larger than 64 records per CPU
+overwrites the oldest entries, and a snapshot is not an atomic cross-CPU cut.
+`tracectl`/`traceread` do not restrict access by privilege.
+
 ### Userland module and static arena
 
 The userland is a separate build, not part of the kernel. `user/` contains
@@ -2064,29 +2150,32 @@ The userland is a separate build, not part of the kernel. `user/` contains
 `m6test.c` (the M6 VM/fork/file checks), `m7test.c` (the M7 VFS/filesystem
 checks), `m11test.c` (the M11 socket checks), `m13test.c` (the M13
 namespace/IPC checks), `m14test.c` (the M14 EEVDF scheduler checks),
+`m15test.c` (the M15 tracing checks),
 `initramfs/` (the staged `/etc/motd`, `/bin/hello`, and `/mnt`),
 `include/userlib.h` (inline syscall wrappers), `user.lds`, and its own
-`Makefile`. The six programs link at `0x400000` with their own `_start`. The
-kernel and userland share only `uapi/syscall.h`; the kernel and modules share
-only `uapi/kmod.h`.
+`Makefile`. The seven programs link at `0x400000` with their own `_start`. The
+kernel and userland share `uapi/syscall.h` and `uapi/trace.h`; the kernel and
+modules share only `uapi/kmod.h`.
 
 The top-level build produces `build/<kind>/user/init.elf`,
 `build/<kind>/user/m6test.elf`, `build/<kind>/user/m7test.elf`,
 `build/<kind>/user/m11test.elf`, `build/<kind>/user/m13test.elf`,
-`build/<kind>/user/m14test.elf`, and `build/<kind>/initramfs.cpio` from
+`build/<kind>/user/m14test.elf`, `build/<kind>/user/m15test.elf`, and
+`build/<kind>/initramfs.cpio` from
 `tools/make-initramfs.sh`. It also builds every `modules/*.c` into a
 `build/<kind>/modules/*.elf` ET_REL object. `tools/make-iso.sh` installs the
 user programs as `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`,
-`/boot/m11test.elf`, `/boot/m13test.elf`, and `/boot/m14test.elf`, the archive
+`/boot/m11test.elf`, `/boot/m13test.elf`, `/boot/m14test.elf`, and
+`/boot/m15test.elf`, the archive
 as `/boot/initramfs.cpio`, and the five M12 modules as `/boot/m12sample.elf`,
 `/boot/m12fault.elf`, `/boot/m12undef.elf`, `/boot/m12badver.elf`, and
-`/boot/m12fail.elf`. `limine.conf` lists all twelve module paths. The kernel
+`/boot/m12fail.elf`. `limine.conf` lists all thirteen module paths. The kernel
 command line deliberately stays `m4` because the
 frozen M2 `boot.snapshot` test asserts that exact string. The milestone is
 identified by the build banner and evidence, not by changing the tested command
 line.
 
-`kernel/module.c` requests the Limine module response, limits the list to 12
+`kernel/module.c` requests the Limine module response, limits the list to 16
 modules and 128-byte paths, rejects images larger than 16 MiB, and copies each
 image into a static 2 MiB arena in `.bss` with 16-byte alignment. The copy
 happens before `pmm_reclaim_bootloader()`, because Limine owns the original
@@ -2096,7 +2185,8 @@ change. `module_report()` prints the count and arena use. The boot order is
 `module_get(0)` init, `module_get(1)` M6 test, `module_get(2)` M7 test,
 `module_get(3)` initramfs, `module_get(4)` M11 test, `module_get(5..9)` the five
 M12 ET_REL modules in `limine.conf` order, `module_get(10)` the M13
-namespace/IPC test, and `module_get(11)` the M14 EEVDF test.
+namespace/IPC test, `module_get(11)` the M14 EEVDF test, and `module_get(12)`
+the M15 tracing test.
 `kmod_loader_init()` initializes the separate
 loadable-module state, and `kmod_load_boot()` finds the kernel-owned copy by
 path. No userland bytes, module bytes, or user/module symbols are compiled into
@@ -2235,10 +2325,11 @@ cannot mistake the CPU for a nested exception.
 `user_process_wait()` spins with interrupts enabled until the thread is
 finished and the process completed, with a TSC deadline. The release path
 waits up to 30 seconds and panics unless init exits with status 0, prints
-`M14 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC
+`M15 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC
 namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER
 active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules
-active; EEVDF scheduler active on 4 CPUs, idling`, and enters the idle loop. The
+active; EEVDF scheduler active on 4 CPUs; tracing ready, idling`, and enters
+the idle loop. The
 self-test `user.init` uses the same wait, validates the syscall statistics,
 then destroys the process and unmaps its pages. The M6 `user.m6_program` test
 launches module 1 as pid 2 on the running scheduler; it forks twice, waits
@@ -2247,7 +2338,9 @@ launches module 2 as pid 5, exercises the VFS/filesystem calls, and exits 0.
 The M11 `user.m11_program` test launches module 4 as pid 6 and exercises the
 nine socket calls. The M13 `user.m13_program` test launches module 10 as pid 8
 and exercises the namespace and IPC calls. The M14 `user.m14_program` test
-launches module 11 as pid 10 and exercises `schedset`/`schedget`. The M8, M9,
+launches module 11 as pid 10 and exercises `schedset`/`schedget`. The M15
+`user.m15_program` test launches module 12 as pid 12 and exercises the tracing
+controls, reads, overwrite path, and fork/exit records. The M8, M9,
 M10, and M12 tests do not add a userland program; M12 loads separate ET_REL
 modules through the kernel loader instead.
 
@@ -2277,13 +2370,13 @@ address is resolved through the generated symbol table. The build uses
 3. The second link fills the reservation. Because the reservation size is
    fixed, no code or data address moves.
 
-The recorded M14 self-test table is at `0xffffffff80a21010`, size `0x40000`;
-`__kernel_end` is `0xffffffff80a61010`. First-pass and final addresses match
+The recorded M15 self-test table is at `0xffffffff80a48010`, size `0x40000`;
+`__kernel_end` is `0xffffffff80a88010`. First-pass and final addresses match
 for `__kernel_start`, `__kernel_end`, `__ksymtab_start`, `__ksymtab_end`,
 `_start`, and `kmain`. `symbols_init()` validates ordering, names, and the
-terminator; lookup is a binary search. The table holds 1,866 runtime symbols in
-self-test/panic builds and 1,629 in release builds (3,736 and 3,262 total `nm`
-symbols respectively). The exact M1 link values remain in the M1 evidence
+terminator; lookup is a binary search. The table holds 1,918 runtime symbols in
+self-test/panic builds and 1,661 in release builds (3,840/3,840 and 3,326 total
+`nm` symbols respectively). The exact M1 link values remain in the M1 evidence
 record.
 
 The unwinder is frame-pointer-only and covers only the main kernel stack. It
@@ -2395,6 +2488,7 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/smp.c` | MP startup, IPIs, cross-CPU calls, TLB shootdown |
 | `kernel/sched.c` | Per-CPU EEVDF run queues, threads, context switch, preemption, inspection |
 | `kernel/eevdf.c` | EEVDF policy: nice weights, vruntime, eligibility, deadlines, pick |
+| `kernel/trace.c` | Per-CPU overwrite rings, tracepoints, stats, control/read API |
 | `kernel/module.c` | Limine module snapshot into a static 2 MiB arena |
 | `kernel/module_loader.c` | ET_REL parse/layout/relocations, export table, slots, W^X, lifecycle, fault recovery |
 | `kernel/ns.c` | Namespace registry/proxies, initial namespaces, unshare, user UID/GID mapping, stats |
@@ -2411,7 +2505,7 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/lib/string.c` | Freestanding memory/string routines |
 | `kernel/lib/printf.c` | Formatter |
 | `kernel/tests/ktest.c` | Test registration, reporting, exit |
-| `kernel/tests/selftests.c` | M0–M14 test order and panic injection hook |
+| `kernel/tests/selftests.c` | M0–M15 test order and panic injection hook |
 | `kernel/tests/m0_tests.c` | Thirteen M0 boot/library tests |
 | `kernel/tests/m1_tests.c` | Fifteen M1 CPU/exception/diagnostic tests |
 | `kernel/tests/m2_tests.c` | Nineteen PMM/paging/heap/slab tests |
@@ -2427,17 +2521,19 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/tests/m12_tests.c` | Nine module parse/load/relocation/W^X/unload/symbol/fault/limit/init-failure tests |
 | `kernel/tests/m13_tests.c` | Nine namespace registry/UTS/user/PID/mount/network/IPC/syscall/ring-3 tests |
 | `kernel/tests/m14_tests.c` | Eight EEVDF policy/order/attribute/fairness/weighted/latency/syscall/ring-3 tests |
+| `kernel/tests/m15_tests.c` | Ten tracing core/ring/control/scheduler/IRQ/syscall/module/overhead/syscall/ring-3 tests |
 | `kernel/net/` | Packet buffers, checksums, Ethernet/ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, sockets, DHCP, DNS, and the device/route core |
 | `kernel/drivers/e1000.c` | Polled Intel 82540EM e1000 network driver |
-| `kernel/main.c` | Boot orchestration, IOMMU placement, namespace/IPC initialization, loadable-module initialization, and M14 ordering |
+| `kernel/main.c` | Boot orchestration, IOMMU placement, namespace/IPC initialization, tracing initialization, loadable-module initialization, and M15 ordering |
 | `kernel/linker.lds` | High-half layout, program headers, `.ksymtab` reservation |
 | `tools/gen-symbols.py` | Two-pass runtime symbol table generator |
 | `tools/make-initramfs.sh` | Reproducible newc cpio initramfs builder |
-| `tools/make-iso.sh` | Installs the kernel and twelve modules into the hybrid ISO |
+| `tools/make-iso.sh` | Installs the kernel and thirteen modules into the hybrid ISO |
 | `tools/m11-peer.py` | Host TCP/UDP echo and DNS peer for the M11 live tests |
-| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M14 module paths, input/hotplug/AER monitor injection, result-marker validation |
+| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M15 module paths, input/hotplug/AER monitor injection, result-marker validation |
 | `include/` | Kernel headers and freestanding C headers |
 | `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland |
+| `uapi/trace.h` | Shared tracing record/category/statistics/control ABI |
 | `uapi/kmod.h` | Shared loadable-module ABI and metadata |
 | `modules/` | Five separate ET_REL modules plus shared metadata/API headers |
 | `user/Makefile` | Separate freestanding userland build |
@@ -2449,13 +2545,14 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `user/m11test.c` | Ring-3 socket/bind/connect/listen/accept/send/recv checks |
 | `user/m13test.c` | Ring-3 namespace unshare/UID-GID/UTS/IPC/PID-fork checks |
 | `user/m14test.c` | Ring-3 `schedset`/`schedget`, invalid-argument, tick, and fork-inheritance checks |
+| `user/m15test.c` | Ring-3 trace controls, bounded reads, overwrite, and fork/exit records |
 | `user/initramfs/` | Staged `/etc/motd`, `/bin/hello`, and `/mnt` |
 | `user/include/userlib.h` | Inline user-side syscall wrappers |
 | `user/user.lds` | User image at `0x400000` with RX/RW segments |
 | `third_party/limine/limine.h` | Pinned 0BSD Limine protocol header |
 | `third_party/fonts/font8x8_basic.h` | Pinned public-domain 8×8 font |
 
-## Ownership boundary after M14
+## Ownership boundary after M15
 
 The kernel owns:
 
@@ -2478,7 +2575,8 @@ The kernel owns:
 - the static 2 MiB module arena and its kernel-owned copies of the Limine
   modules, including `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`,
   `/boot/initramfs.cpio`, `/boot/m11test.elf`, `/boot/m13test.elf`,
-  `/boot/m14test.elf`, and the five `/boot/m12*.elf` module images;
+  `/boot/m14test.elf`, `/boot/m15test.elf`, and the five
+  `/boot/m12*.elf` module images;
 - the loadable-module region at `0xffffffffa0000000`, its eight slots and
   guard pages, the loader/export tables, per-module refcounts and statistics,
   the guarded-call recovery state, and every mapped module page;
@@ -2486,7 +2584,10 @@ The kernel owns:
   hierarchies, VMA arrays, descriptor tables, COW/fork state, and
   `waitpid` lifecycle;
 - the ELF loader, eagerly loaded image pages, demand-paged stack, checked
-  user-copy helpers, syscall MSRs, and the 54-call table;
+  user-copy helpers, syscall MSRs, and the 56-call table;
+- the tracing facility: per-CPU 64-record rings, the global sequence counter,
+  the trace lock and enable state, category/per-CPU statistics, and the
+  tracepoint call sites;
 - the namespace registry, 16 `nsproxy` objects, six permanent initial
   namespaces, per-process namespace membership, user UID/GID mappings, UTS
   names, PID counters/maps and pending namespaces, mount namespace records,
@@ -2537,7 +2638,7 @@ VT-d IRTEs when IR is available, and, for explicitly routed legacy INTx lines,
 through I/O APIC redirection entries programmed by `irq_route_gsi()`; the M9
 e1000 test uses GSI 21. `exec`, signals, multi-threaded processes, KPTI, SMP
 user execution, ACPI PCI hotplug, dynamic resource rebalancing, per-bridge
-`_PRT`, GSI sharing, interrupt affinity, streaming DMA/scatter-gather, tracing,
+`_PRT`, GSI sharing, interrupt affinity, streaming DMA/scatter-gather,
 and container isolation are later work. The VFS, tmpfs,
 initramfs, block layer, KFS, PCI core, bridge/resource allocator, ACPI `_PRT`
 router, PCIe hotplug/AER path, VT-d tables, driver core, virtio/display
@@ -2550,6 +2651,6 @@ balancing, migration, CPU affinity mask, real-time/deadline class, or sleep
 queues, and a maximum of 32 pinned threads. The static CPU limit is eight (four
 tested). Stage 6 is complete as of M10; Stage 7 is complete as of M11; M12
 completes the loadable-module milestone, M13 the namespace/SysV-queue
-milestone, and M14 the EEVDF scheduler milestone, while Stage 8 remains in
-progress pending tracing. Modules execute in ring 0 and the guarded fault path
-is recovery, not isolation.
+milestone, M14 the EEVDF scheduler milestone, and M15 the tracing milestone,
+so Stage 8 is complete for the recorded scope. Modules execute in ring 0 and
+the guarded fault path is recovery, not isolation.

@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include <uapi/syscall.h>
+#include <uapi/trace.h>
 
 static inline long user_syscall6(long number, long arg1, long arg2, long arg3,
                                  long arg4, long arg5, long arg6)
@@ -52,6 +53,19 @@ static inline long user_schedget(struct uapi_sched_info *info)
 {
     return user_syscall6(UAPI_SYS_SCHEDGET, (long)(uintptr_t)info, 0, 0, 0, 0,
                          0);
+}
+
+static inline long user_tracectl(uint32_t command, void *argument)
+{
+    return user_syscall6(UAPI_SYS_TRACECTL, (long)command,
+                         (long)(uintptr_t)argument, 0, 0, 0, 0);
+}
+
+static inline long user_traceread(struct uapi_trace_record *records,
+                                  uint32_t capacity)
+{
+    return user_syscall6(UAPI_SYS_TRACEREAD, (long)(uintptr_t)records,
+                         (long)capacity, 0, 0, 0, 0);
 }
 
 static inline void *user_mmap(void *address, size_t length, int prot,
