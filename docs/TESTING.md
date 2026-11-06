@@ -1,4 +1,4 @@
-# Testing — Stage 8, M15
+# Testing — Stage 9, M16
 
 ## Tested environment
 
@@ -15,8 +15,11 @@
 | UEFI firmware | `/usr/share/edk2/x64/OVMF.4m.fd` |
 
 The exact artifact, log, screenshot, persistent-image, toolchain, host-asset,
-tracing-design/ABI, EEVDF-policy/ABI, namespace/IPC-layout, module-ABI, and
-module-layout record for M15 is in
+container-design/ABI, tracing-design/ABI, EEVDF-policy/ABI,
+namespace/IPC-layout, module-ABI, and
+module-layout record for M16 is in
+[`evidence/stage1/m16-environment.txt`](evidence/stage1/m16-environment.txt).
+The M15 record remains at
 [`evidence/stage1/m15-environment.txt`](evidence/stage1/m15-environment.txt).
 The M14 record remains at
 [`evidence/stage1/m14-environment.txt`](evidence/stage1/m14-environment.txt).
@@ -48,43 +51,43 @@ The M0–M4 environment records remain at
 ## Build
 
 ```bash
-make BUILD_DIR=build/m15-dev SELFTEST=1 iso
+make BUILD_DIR=build/m16-dev SELFTEST=1 iso
                          # self-test kernel and hybrid ISO (also builds
                          #   init.elf, m6test.elf, m7test.elf, m11test.elf,
                          #   m13test.elf, m14test.elf, m15test.elf,
-                         #   initramfs.cpio, and the five m12*.elf ET_REL
-                         #   modules)
-make BUILD_DIR=build/panic-test PANIC_TEST=1 iso
+                         #   m16test.elf, initramfs.cpio, and the five
+                         #   m12*.elf ET_REL modules)
+make BUILD_DIR=build/m16-panic PANIC_TEST=1 iso
                          # deliberate page-fault build
-make BUILD_DIR=build/release SELFTEST=0 iso
+make BUILD_DIR=build/m16-release SELFTEST=0 iso
                          # release/idle kernel
 ```
 
 The build is strict: all warnings are errors. Self-test, panic-test, and release
 builds use separate object directories and ISO paths, so switching modes cannot
-reuse a stale image. The M15 self-test suite is 172 tests (162 retained plus 10
-new tracing core/ring/control/scheduler/IRQ/syscall/module/overhead/syscall/
+reuse a stale image. The M16 self-test suite is 180 tests (172 retained plus 8
+new container core/lifecycle/isolation/limits/capability/seccomp/syscall/
 ring-3 tests).
 
 `make iso` builds the separate userland first. `user/Makefile` produces
 `build/<kind>/user/init.elf`, `build/<kind>/user/m6test.elf`,
 `build/<kind>/user/m7test.elf`, `build/<kind>/user/m11test.elf`,
-`build/<kind>/user/m13test.elf`, `build/<kind>/user/m14test.elf`, and
-`build/<kind>/user/m15test.elf` from
+`build/<kind>/user/m13test.elf`, `build/<kind>/user/m14test.elf`,
+`build/<kind>/user/m15test.elf`, and `build/<kind>/user/m16test.elf` from
 `user/` and `uapi/syscall.h`/`uapi/trace.h`; `tools/make-initramfs.sh` produces
 `build/<kind>/initramfs.cpio` from `user/initramfs/`; no user object or archive
 byte is linked into `kernel.elf`. `tools/make-iso.sh` installs them as
 `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`,
-`/boot/m13test.elf`, `/boot/m14test.elf`, `/boot/m15test.elf`, and
-`/boot/initramfs.cpio`, and
-`limine.conf` lists all thirteen module paths.
+`/boot/m13test.elf`, `/boot/m14test.elf`, `/boot/m15test.elf`,
+`/boot/m16test.elf`, and `/boot/initramfs.cpio`, and
+`limine.conf` lists all fourteen module paths.
 
 The top-level Makefile also compiles every `modules/*.c` with the kernel flags
 plus `-g0` and links it with `ld -r` into a standalone `ET_REL` ELF under
 `build/<kind>/modules/`. `tools/make-iso.sh` installs the five test modules as
 `/boot/m12sample.elf`, `/boot/m12fault.elf`, `/boot/m12undef.elf`,
 `/boot/m12badver.elf`, and `/boot/m12fail.elf`, and `limine.conf` lists all
-thirteen module paths. No module object or module symbol is linked into
+fourteen module paths. No module object or module symbol is linked into
 `kernel.elf`, and the loader consumes the kernel-owned boot copies rather than
 filesystem files. The kernel command line intentionally remains `m4` because
 the frozen M2 `boot.snapshot` test asserts that exact string.
@@ -99,12 +102,12 @@ key kernel symbols, and size. A healthy self-test build has:
 - no SSE/x87 instructions;
 - a fixed 256 KiB `.ksymtab` ending at `__kernel_end`;
 - separate `user/init.elf`, `user/m6test.elf`, `user/m7test.elf`,
-  `user/m11test.elf`, `user/m13test.elf`, `user/m14test.elf`, and
-  `user/m15test.elf` images at
+  `user/m11test.elf`, `user/m13test.elf`, `user/m14test.elf`,
+  `user/m15test.elf`, and `user/m16test.elf` images at
   `0x400000` with two PT_LOAD segments each, a 1,024-byte newc
   `initramfs.cpio`, and no
   `user_main`/`user_start_c`/`init_data_marker`/`m6test`/`m7test`/`m11test`/
-  `m13test`/`m14test`/`m15test` symbol in `kernel.elf`;
+  `m13test`/`m14test`/`m15test`/`m16test` symbol in `kernel.elf`;
 - five separate `ET_REL` `m12*.elf` modules under `build/<kind>/modules/`, each
   with `.kmod_info`, and no `kmod_add`/`kmod_globals`/`kmod_greeting` or other
   module symbol in `kernel.elf`. The kernel does contain the five loader
@@ -115,8 +118,8 @@ The symbol table is produced by two links. `tools/gen-symbols.py` reads the
 first-pass `nm` output and generates assembly for the reserved `.ksymtab`
 region. If the table exceeds 256 KiB, the build fails rather than silently
 truncating symbols. `debug.symbols` checks lookup and formatting at runtime. The
-recorded M15 self-test/panic links carry 1,918 runtime symbols (3,840 total `nm`
-symbols) and the release link carries 1,661 runtime symbols (3,326 total).
+recorded M16 self-test/panic links carry 1,977 runtime symbols (3,958 total `nm`
+symbols) and the release link carries 1,710 runtime symbols (3,424 total).
 
 ## Running QEMU
 
@@ -164,7 +167,7 @@ The harness boots with:
 -cdrom <iso> -boot order=d
 ```
 
-The M15 harness defaults to four CPUs; `SMP_CPUS` overrides the count. TCG uses
+The M16 harness defaults to four CPUs; `SMP_CPUS` overrides the count. TCG uses
 `-M q35 -accel tcg,thread=single -cpu max`. KVM uses
 `-M q35,kernel-irqchip=split -accel kvm -cpu host` because VT-d interrupt
 remapping requires a split irqchip, and is skipped with exit 77 if `/dev/kvm`
@@ -204,12 +207,13 @@ socket, DNS, and stress tests, and probes the host-forwarded guest TCP 39004
 and UDP 39005 for the server-path test. The peer log is written next to the
 serial log as `peer-<firmware>-<accel>[-panic].log`. QEMU user-mode networking
 maps `10.0.2.2` to the host and `10.0.2.3` to its DNS service; the e1000 client
-acquires `10.0.2.15/24` from the slirp DHCP server. M12–M15 add no harness
-injection: the five module ELFs, `m13test.elf`, `m14test.elf`, and
-`m15test.elf` are ordinary
+acquires `10.0.2.15/24` from the slirp DHCP server. M12–M16 add no harness
+injection: the five module ELFs, `m13test.elf`, `m14test.elf`, `m15test.elf`,
+and `m16test.elf` are ordinary
 Limine modules already installed in the ISO, and the module tests load the
-ET_REL images through the in-kernel loader while the namespace, scheduler, and
-tracing tests use `m13test.elf`, `m14test.elf`, and `m15test.elf`.
+ET_REL images through the in-kernel loader while the namespace, scheduler,
+tracing, and container tests use `m13test.elf`, `m14test.elf`, `m15test.elf`,
+and `m16test.elf`.
 
 The virtio-input test waits for a physical key press and prints
 `m8: input waiting`. For normal and panic runs, the harness watches the serial
@@ -228,12 +232,13 @@ pflash drive, so NVRAM state never leaks between runs.
 Each run is killed after 180 seconds by default (`TIMEOUT` overrides this).
 Serial output is captured under
 `build/<kind>/logs/<firmware>-<accel>[-panic|-release].log`. Release mode
-expects exit 124 after the M15 idle banner and requires the
+expects exit 124 after the M16 idle banner and requires the
 `kfs: persistent counter=`, `pci: devices=`, `pci: bridge`, `driver: registered=`,
 `display: devices=`, `iommu: DMA translation=`, `m10: hotplug port`,
 `m10: aer device`, `net: stack ready`, `e1000: eth`, `kfs: persistent storage
 device=vda`, `kmod: loaded "m12sample"`, `ns: initial`, `ipc: ready=`,
-`sched: EEVDF initialized`, `trace: events=`, and `M15 boot complete` markers.
+`container: ready`, `sched: EEVDF initialized`, `trace: events=`, and
+`M16 boot complete` markers.
 
 ### One frozen build for the matrix
 
@@ -243,15 +248,15 @@ against an already-built ISO instead of interleaving `make test` calls:
 
 ```bash
 make clean
-make -j"$(nproc)" BUILD_DIR=build/m15-dev SELFTEST=1 all iso
+make -j"$(nproc)" BUILD_DIR=build/m16-dev SELFTEST=1 all iso
 
-BUILD_DIR=build/m15-dev ISO=build/m15-dev/kernel.iso TIMEOUT=300 \
+BUILD_DIR=build/m16-dev ISO=build/m16-dev/kernel.iso TIMEOUT=300 \
     tools/test-qemu.sh bios tcg
-BUILD_DIR=build/m15-dev ISO=build/m15-dev/kernel.iso TIMEOUT=300 \
+BUILD_DIR=build/m16-dev ISO=build/m16-dev/kernel.iso TIMEOUT=300 \
     tools/test-qemu.sh uefi tcg
-BUILD_DIR=build/m15-dev ISO=build/m15-dev/kernel.iso TIMEOUT=300 \
+BUILD_DIR=build/m16-dev ISO=build/m16-dev/kernel.iso TIMEOUT=300 \
     tools/test-qemu.sh bios kvm
-BUILD_DIR=build/m15-dev ISO=build/m15-dev/kernel.iso TIMEOUT=300 \
+BUILD_DIR=build/m16-dev ISO=build/m16-dev/kernel.iso TIMEOUT=300 \
     tools/test-qemu.sh uefi kvm
 ```
 
@@ -421,12 +426,21 @@ Expected self-test tail:
 [TEST] trace.overhead ... PASS
 [TEST] syscall.m15_table ... PASS
 [TEST] user.m15_program ... PASS
-[TEST] summary: 172 passed, 0 failed
+[INFO] selftest: starting M16 container tests
+[TEST] container.init ... PASS
+[TEST] container.create ... PASS
+[TEST] container.isolation ... PASS
+[TEST] container.limits ... PASS
+[TEST] container.caps ... PASS
+[TEST] container.seccomp ... PASS
+[TEST] syscall.m16_table ... PASS
+[TEST] user.m16_program ... PASS
+[TEST] summary: 180 passed, 0 failed
 [TEST] exit: PASS
 ```
 
 The M13 tests run after the M12 tests and the scheduler are active. Their log
-includes the thirteen-module snapshot, the ring-3 init lines,
+includes the fourteen-module snapshot, the ring-3 init lines,
 `m5: init exited status=0; syscalls ...`, the `m6test` ring-3 lines,
 `user: pid=2 ... exited status=0`, the `m7test` ring-3 lines,
 `user: pid=5 ... exited status=0`, the `m7: ring-3 program pid=5 opens=6
@@ -473,7 +487,18 @@ under [M14 test cases](#m14-test-cases). The M15 section prints
 `m15: syscall ABI extended to 56 calls`,
 `m15: ring-3 tracing program pid=12 tracectls=15 tracereads=6 user_events=3`,
 the final `trace: events=...` and `trace: categories ...` report, and the ten
-results listed under [M15 test cases](#m15-test-cases).
+results listed under [M15 test cases](#m15-test-cases). The M16 section prints
+`container: ready objects=8 created=0 destroyed=0 enters=0 denials=0/0/0`,
+`m16: container core ready caps=0x63ef30eb default=0x1a430eb`,
+`m16: lifecycle create/info/destroy objects created=2 destroyed=2`,
+`m16: private root hides host paths and clamps parent traversal`,
+`m16: cpu/memory/io/pid quotas enforced with per-limit hit counters`,
+`m16: capability bitmap stored per container and subset-checked at create`,
+`m16: monotonic seccomp mask denies getuid/capget and rejects widening`,
+`m16: syscall ABI extended to 63 calls`,
+`m16: ring-3 container workload pid=14 exit=137 creates=10 destroys=10
+enters=1 seccomp=3`, and the eight results listed under
+[M16 test cases](#m16-test-cases).
 
 The normal logs also contain expected negative-path warnings: PMM rejection of
 zero, free+1, and max+1 frame requests; heap rejection of zero size, invalid
@@ -493,6 +518,7 @@ pointer `-EFAULT`. These are test inputs, not regressions.
 /boot/m13test.elf
 /boot/m14test.elf
 /boot/m15test.elf
+/boot/m16test.elf
 /boot/initramfs.cpio
 /boot/m12sample.elf
 /boot/m12fault.elf
@@ -507,12 +533,13 @@ pointer `-EFAULT`. These are test inputs, not regressions.
 
 `tools/make-iso.sh` creates the directory tree, runs `xorriso` with both El
 Torito boot images, then runs `limine bios-install` on the resulting image. The
-image has a protective MBR and a GPT. The recorded M15 self-test ISO is
-17,780,736 bytes with SHA-256
-`98d2960869f798f8d2ba56ec9ea4385f39c16d99d7a2ed184a423f9b7a23d6ca`; it
+image has a protective MBR and a GPT. The recorded M16 self-test ISO is
+18,065,408 bytes with SHA-256
+`b351e8efd9180f41dd54c99a2c37a04745605425abfed2337b54735e1e936086`; it
 contains two El Torito boot images (BIOS and UEFI), the separate
 `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`,
-`/boot/m13test.elf`, `/boot/m14test.elf`, `/boot/m15test.elf`, and
+`/boot/m13test.elf`, `/boot/m14test.elf`, `/boot/m15test.elf`,
+`/boot/m16test.elf`, and
 `/boot/initramfs.cpio` modules,
 and the five `m12*.elf` ET_REL modules alongside the kernel.
 
@@ -700,6 +727,19 @@ host has no way to fake those responses without changing the boot image.
 | 171 | `syscall.m15_table` | Frozen M13/M14 maximums are 52/54; the live maximum is 56 with a contiguous table; both new names resolve; call 57 is invalid, nameless, and returns `-ENOSYS`; the trace call/unknown counters advance exactly |
 | 172 | `user.m15_program` | Module 12 is `/boot/m15test.elf`; it loads at `/m15test`, runs as pid 12, exercises stats/enable/disable/clear, invalid commands/pointers, bounded reads, overwrite, and fork/exit tracing, exits 0, and advances the tracectl/traceread and USER/SYSCALL category counters |
 
+## M16 test cases
+
+| # | Name | Main assertions |
+| ---: | --- | --- |
+| 173 | `container.init` | Eight ready objects with zero counters; frozen M13/M14/M15 maximums and live maximum 63; name/namespace/seccomp/state/exit/quota constants; default capability composition and exclusions; kernel context holds every capability; stats/limit getters reject NULL; invalid create parameters (flags, oversized `pid_max`, 32-byte name, bits above `UAPI_CAP_ALL`, NULL id pointer) return `-EINVAL` |
+| 174 | `container.create` | Create/info/destroy reports the exact name, owner, limits, and state; the six namespace ids are distinct and all differ from the initial namespaces; the object addresses the composed proxy; missing and double-destroyed ids return `-ESRCH`; the released slot is reused with zero capabilities and unlimited limits |
+| 175 | `container.isolation` | A container has its own tmpfs root; `/etc/motd` and `/bin/hello` are absent; `/../../etc/motd` and `/../etc/motd` clamp at the root; a private file is visible only inside; the host view is unchanged; and the mount count returns to baseline after destroy |
+| 176 | `container.limits` | CPU quota boundary and tick rejection; memory quota boundary and page release; I/O quota boundary; PID quota boundary and release; exact used amounts and per-limit hit counters; zero limits mean unlimited |
+| 177 | `container.caps` | Kernel context holds every capability; `capget` rejects NULL; default, none, and all bitmaps round-trip through create/info; destroy succeeds |
+| 178 | `container.seccomp` | A monotonic mask clears `getuid` and the denied call returns `-EPERM` with global/container counters advancing; widening and NULL process are rejected; a second narrowing step denies `capget` while `getpid` and `seccomp` stay allowed |
+| 179 | `syscall.m16_table` | Frozen M13/M14/M15 maximums 52/54/56; live maximum 63; contiguous table; all seven new names resolve; call 64 is invalid, nameless, and `-ENOSYS`; call/unknown counters advance exactly |
+| 180 | `user.m16_program` | Module 13 is `/boot/m16test.elf`; it loads at `/m16test`, runs as pid 14, exits 137 via the CPU quota, advances the container create/enter/info/limits/destroy, seccomp, capget, create-denial, capability-denial, and per-limit counters, and leaves no container behind after process destruction |
+
 ## M12 test cases
 
 | # | Name | Main assertions |
@@ -774,7 +814,59 @@ host has no way to fake those responses without changing the boot image.
 | 107 | `virtio.net` | virtio-net has a MAC; an ARP request for 10.0.2.2 is sent; a 42+ byte ARP reply arrives with EtherType `0x0806`, opcode 2, and sender 10.0.2.2; the interrupt count advances |
 | 108 | `display.vga` | A display device exists and is bound to the `framebuffer` driver; its physical address, width, height, pitch, and bpp match the Limine framebuffer |
 
-## M15 gate verification
+## M16 gate verification
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Container core, defaults, and validation | **PASS** | `container.init`; eight ready objects, zero counters, frozen M13/M14/M15 maxima, live maximum 63, constants, default bitmap composition/exclusions, kernel-context capability checks, NULL getter rejection, and invalid create parameters |
+| Lifecycle API | **PASS** | `container.create`; exact name/owner/limits/state, six distinct namespaces different from the initial set, proxy identity, missing/double-destroy `-ESRCH`, and slot reuse with zero capabilities and unlimited limits |
+| Private filesystem and namespace isolation | **PASS** | `container.isolation`; host paths absent, parent traversal clamped, private file visible only inside, host view unchanged, and mount count restored |
+| CPU/memory/I/O/PID limits | **PASS** | `container.limits`; quota boundaries, tick rejection, memory page release, exact used amounts and per-limit hit counters, and zero limits meaning unlimited |
+| Capability bitmap | **PASS** | `container.caps`; kernel context holds every capability, `capget` rejects NULL, default/none/all round-trips, and destroy succeeds |
+| Monotonic seccomp filtering | **PASS** | `container.seccomp`; `getuid` denial and counters, widening/NULL rejection, and a second narrowing step denying `capget` while `getpid` and `seccomp` stay allowed |
+| Syscall ABI 57–63 | **PASS** | `syscall.m16_table`; frozen M13/M14/M15 maximums, live maximum 63, contiguous table, all seven names, call 64 `-ENOSYS`, and exact counter increments |
+| Ring-3 container workload | **PASS** | `user.m16_program`; `m16test.elf` runs as pid 14, exercises lifecycle/isolation/limits/capabilities/seccomp, exits 137 by CPU quota, advances the counters, and leaves no container behind |
+| Full matrix | **PASS** | 180/180 on BIOS/UEFI64 with TCG/KVM from one frozen self-test build |
+| Deliberate panic after all tests | **PASS** | [`m16-panic-bios-tcg.log`](evidence/stage1/m16-panic-bios-tcg.log); 180 PASS lines, no FAIL, real `#PF`, resolved trace, exit 35 |
+| Persistent release boot | **PASS** | [`m16-release-boot1.log`](evidence/stage1/m16-release-boot1.log) and [`m16-release-boot2.log`](evidence/stage1/m16-release-boot2.log); same virtio-blk image reports `persistent counter=1` then `=2`, fsck clean, sample module loaded, empty container pool |
+| Framebuffer output | **PASS** | [`m16-framebuffer.png`](evidence/stage1/m16-framebuffer.png); 1280×800 release capture shows the module/KFS/scheduler output, trace report, and `container core ready; tracing ready, idling` banner |
+
+All four positive M16 logs report `-smp 4`, `smp: detected=4 online=4`,
+`module: copied=14 capacity=16 arena=326832/2097152 bytes`,
+`kmod: loader ABI=1 export_version=1 exports=5 slots=8`,
+`container: ready objects=8 created=0 destroyed=0 enters=0 denials=0/0/0`,
+`sched: EEVDF initialized idle threads=4 threads=32 slice=20000000 ns
+nice0_weight=1024`,
+`ns: ready=1 created=6 destroyed=0 unshares=0 proxies=0/0`,
+`ns: initial user=1 uts=2 pid=3 mnt=4 net=5 ipc=6 hostname=kernel`,
+`ipc: ready=1 queues=0 creates=0 sends=0 receives=0 removes=0`,
+`syscall: ABI=1..63 count=63`, `block: devices=4`,
+`swap: device=ata slots=4095`,
+`m8: pci devices=15 ecam=1 blk=1af4:1001 net=1af4:1000 input=1af4:1052`,
+`iommu: DMA translation=1 identity_domain=1 ir=1 irtes=0 faults=0`,
+`m10: hotplug port 00:07.0 secondary=2 slot_cap=0x7b control=0x3f9 status=0x50`,
+`m10: aer device 00:07.0 cap=0x100 severity=0x462030`,
+`m10: aer device 00:08.0 cap=0x100 severity=0x462030`,
+`driver: registered=4 bound=4`,
+`display: vga0 1280x800 pitch=5120 bpp=32 bar=0 phys=0xfd000000`,
+`e1000: eth1 ...`, `e1000: eth2 ...`,
+`net: stack ready interfaces=4 routes=2 default=eth0`, the three `init:`
+lines, `user: pid=1 ... exited status=0`, the `m6test`/`m7test`/`m11test`/
+`m13test`/`m14test`/`m15test` lines, `user: pid=12 ... exited status=0`,
+`user: pid=14 ... exited status=137`, and 180 passing tests. The M16 section
+prints `m16: container core ready caps=0x63ef30eb default=0x1a430eb`,
+`m16: lifecycle create/info/destroy objects created=2 destroyed=2`,
+`m16: private root hides host paths and clamps parent traversal`,
+`m16: cpu/memory/io/pid quotas enforced with per-limit hit counters`,
+`m16: capability bitmap stored per container and subset-checked at create`,
+`m16: monotonic seccomp mask denies getuid/capget and rejects widening`,
+`m16: syscall ABI extended to 63 calls`,
+`m16: ring-3 container workload pid=14 exit=137 creates=10 destroys=10
+enters=1 seccomp=3`, and the eight results listed under
+[M16 test cases](#m16-test-cases). All four configurations report the same
+`180 passed, 0 failed` summary and `[TEST] exit: PASS`.
+
+## M15 gate verification (retained)
 
 | Gate item | Result | Evidence |
 | --- | --- | --- |
@@ -1284,7 +1376,59 @@ Limine pointer or a use-after-free remained.
 
 The M1 evidence is historical and is not rewritten by the M2 or M3 runs.
 
-## M15 panic procedure
+## M16 panic procedure
+
+The panic build runs all 180 tests and, only if they pass, arms the deliberate
+unmapped read at `0xffffffffc0000000`.
+
+```bash
+make -j4 BUILD_DIR=build/m16-panic PANIC_TEST=1 all iso
+BUILD_DIR=build/m16-panic TIMEOUT=240 tools/test-qemu.sh bios tcg panic
+```
+
+The recorded panic build is `m16-dev (2026-11-05T10:11:27Z)`. The harness
+accepts it only with QEMU exit 35 and the markers listed under
+[Result contract](#result-contract). Selected output:
+
+```text
+[TEST] user.m16_program ... PASS
+[TEST] panic.injection ... ARMED (deliberate page fault)
+
+*** KERNEL PANIC ***
+build: m16-dev (2026-11-05T10:11:27Z)
+reason: unhandled CPU exception
+[EXC] fatal vector=14 (page fault) error=0x0 rip=0xffffffff80058aa0
+state: cs=0x8 rflags=0x10046 rsp=0xffffffff80a64f90 ss=0x10
+fault: cr2=0xffffffffc0000000 cr3=0x7f000 cr0=0x80010011 cr4=0x3000a0 efer=0xd01
+page-fault flags: present=0 write=0 user=0 reserved=0 instruction=0 pk=0 shadow_stack=0 sgx=0
+registers: rax=0x39 rbx=0x0 rcx=0x500 rdx=0x4
+registers: rsi=0x13fc rdi=0xffffffff80088220 rbp=0xffffffff80a64fb0
+registers: r8=0x0 r9=0x320 r10=0x320 r11=0x0
+registers: r12=0x0 r13=0x0 r14=0x0 r15=0x0
+[TRACE] exception stack
+[TRACE] #0 0xffffffff80058aa0 panic_fault_leaf+0x0
+[TRACE] #1 0xffffffff8005a73e m1_panic_injection+0x1e
+[TRACE] #2 0xffffffff80070436 kernel_selftests_run+0xeb6
+[TRACE] #3 0xffffffff8001b87f kmain+0x31f
+[TRACE] #4 0xffffffff800704d3 _start.hang+0x0
+*** SYSTEM HALTED ***
+```
+
+The panic occurs with all four CPUs online, the scheduler started, the VFS/KFS
+layers exercised, the IOMMU/hotplug/AER tests complete, the M11 network stack
+and ring-3 socket program exercised, the nine M12 module tests complete, the
+nine M13 namespace/IPC tests complete, the eight M14 EEVDF tests complete, the
+ten M15 tracing tests complete, and the eight M16 container tests complete.
+The log contains 180 `PASS` lines and no `FAIL` line; the panic is injected
+before the summary line, so the evidence is the PASS count plus the panic
+report. Evidence:
+[`m16-panic-bios-tcg.log`](evidence/stage1/m16-panic-bios-tcg.log), SHA-256
+`c903fc2bb2df8407c51298bf5a96c868a20a7db8fdc379b942ac662b251fd4c7`.
+
+The M15 panic run (`m15-panic-bios-tcg.log`, build `17:00:58Z`, 172 tests)
+remains byte-for-byte unchanged as historical evidence.
+
+## M15 panic procedure (retained)
 
 The panic build runs all 172 tests and, only if they pass, arms the deliberate
 unmapped read at `0xffffffffc0000000`.
@@ -1689,7 +1833,64 @@ tracing is not implemented. Evidence:
 The earlier M6 panic run (`m6-panic-bios-tcg.log`, build `10:44:11Z`, 82
 tests) remains byte-for-byte unchanged as historical evidence.
 
-## M15 release and persistence verification
+## M16 release and persistence verification
+
+`make SELFTEST=0 iso` builds a kernel with no test objects linked. The M16
+release build is `m16-dev (2026-11-05T10:12:11Z)`; it initializes the EEVDF
+scheduler, creates the six initial namespaces and IPC layer, initializes the
+container core with an empty pool, initializes the tracing facility disabled,
+initializes PCI
+through `driver_init()`, enables the IOMMU, registers the e1000 driver in
+`net_init()`, reports four network interfaces and two routes, loads
+`/boot/m12sample.elf` through the ET_REL loader, mounts KFS on virtio-blk
+`vda`, and reaches the M16 idle banner.
+
+```bash
+make -j4 BUILD_DIR=build/m16-release SELFTEST=0 all iso
+rm -f build/m16-release/virtio-blk-bios-tcg.img \
+      build/m16-release/kfs-bios-tcg.img
+BUILD_DIR=build/m16-release TIMEOUT=120 \
+    tools/test-qemu.sh bios tcg release
+BUILD_DIR=build/m16-release TIMEOUT=120 \
+    tools/test-qemu.sh bios tcg release
+```
+
+The release run is intentionally killed after 120 seconds; status 124 is the
+expected result after the M16 idle banner. Boot 1 must print:
+
+```text
+[INFO] ns: ready=1 created=6 destroyed=0 unshares=0 proxies=0/0
+[INFO] ns: initial user=1 uts=2 pid=3 mnt=4 net=5 ipc=6 hostname=kernel
+[INFO] ipc: ready=1 queues=0 creates=0 sends=0 receives=0 removes=0
+[INFO] container: ready objects=8 created=0 destroyed=0 enters=0 denials=0/0/0
+[INFO] pci: devices=15 used=15 ecam=1 drivers=4 buses=3 bridges=2
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=23 exports=7
+[INFO] kfs: persistent storage device=vda
+[INFO] kfs: formatted vda (4096 blocks)
+[INFO] kfs: fsck errors=0 fixed=0 free_blocks=4051 free_inodes=255
+[INFO] kfs: persistent counter=1
+[INFO] sched: EEVDF initialized idle threads=4 threads=32 slice=20000000 ns nice0_weight=1024
+[INFO] trace: events=1 overwritten=0 reads=0 clears=0 enabled=0 cpus=4 capacity=64 tsc_frequency=2712043394
+[INFO] trace: categories boot=1 sched=0 irq=0 syscall=0 kmod=0 user=0
+[INFO] kernel: M16 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on 4 CPUs; container core ready; tracing ready, idling
+```
+
+Boot 2 reuses `build/m16-release/virtio-blk-bios-tcg.img` and reports
+`free_blocks=4050 free_inodes=254`, `persistent counter=2`, and the same
+namespace/IPC/container lines, EEVDF startup, trace report with only the boot
+marker, module load, and idle banner. Both boots
+report a clean fsck and a fourteen-module snapshot. Evidence:
+[`m16-release-boot1.log`](evidence/stage1/m16-release-boot1.log), SHA-256
+`ae489c86d9c197f3cb9643fd5e3d2e42243e980367302401a07d6b85c54d5d61`, and
+[`m16-release-boot2.log`](evidence/stage1/m16-release-boot2.log), SHA-256
+`75654e284654f410627901d209e826532a5518099ecc8746e2dd7fbc5c355c51`.
+The persisted image is 16,777,216 bytes with SHA-256
+`90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff`, unchanged
+from M14/M15 because the release path performs the same KFS counter transaction
+and container/tracing state is not persisted, so it does not touch persistent
+storage.
+
+## M15 release and persistence verification (retained)
 
 `make SELFTEST=0 iso` builds a kernel with no test objects linked. The M15
 release build is `m15-dev (2026-11-04T17:01:46Z)`; it initializes the EEVDF
@@ -2160,7 +2361,38 @@ recorded image `build/release/kfs-bios-tcg.img` was not modified.
 The earlier M6 release/idle run (`m6-release-idle.log`, build `10:44:26Z`,
 two-module snapshot) remains byte-for-byte unchanged as historical evidence.
 
-## M15 framebuffer screenshot
+## M16 framebuffer screenshot
+
+`m16-framebuffer.png` is a 1280×800 PNG captured from the M16 release build
+with QEMU's HMP `screendump` command. The boot output is longer than the screen,
+so the build banner and the `container: ready` line scrolled off; the visible
+screen shows the module load, KFS/VFS output, EEVDF startup and per-CPU
+scheduler report, the ring-3 `init:` output, the M16 trace report (`events=1`,
+category `boot=1`), and the M16 idle banner ending in
+`container core ready; tracing ready, idling`. The serial capture is
+`m16-framebuffer-serial.log`; it records build `10:12:11Z`,
+`container: ready objects=8`, KFS `persistent counter=1`, the ring-3 init
+output, and the complete idle banner. The
+full command is recorded in
+[`evidence/stage1/m16-environment.txt`](evidence/stage1/m16-environment.txt);
+it reuses the M14 topology with `build/m16-release/kernel.iso`, fresh
+virtio-blk/swap/KFS images, the `/tmp/opencode/m16shot.*` paths, and a wait for
+`M16 boot complete` before:
+
+```bash
+(echo 'screendump /tmp/opencode/m16shot.ppm'; sleep 2; echo 'quit') | \
+    timeout 15 socat - UNIX-CONNECT:/tmp/opencode/m16shot.sock
+ffmpeg -y -loglevel error -i /tmp/opencode/m16shot.ppm \
+    /tmp/opencode/m16shot.png
+```
+
+SHA-256: `7738a4d55735d39d54f26a2883ecdb99dcb9757aca9c9000ac542f6796c33ba3`
+(PNG) and
+`96df78c84052218a5d10bf4f243a8186afc9c1bf769141a6031b7332c0ef432e`
+(serial). The in-kernel `fb.pixels` and `fb.console` tests satisfy the
+framebuffer gate independently in all four configurations.
+
+## M15 framebuffer screenshot (retained)
 
 `m15-framebuffer.png` is a 1280×800 PNG captured from the M15 release build
 with QEMU's HMP `screendump` command. The boot output is longer than the screen,
@@ -2629,7 +2861,7 @@ grep -R "TEMPORARY FAULT INJECTION\|KTEST_ASSERT(0)" kernel || true
 ```
 
 The current tree contains the intentional `m1_panic_injection()` path, but it is
-compiled only under `CONFIG_PANIC_TEST` and is reached only after all 172 tests
+compiled only under `CONFIG_PANIC_TEST` and is reached only after all 180 tests
 pass. It is the panic-mode test, not a hidden self-test failure.
 
 ### M1 panic mode
@@ -2638,7 +2870,98 @@ The M1 panic evidence remains in
 [`m1-panic-bios-tcg.log`](evidence/stage1/m1-panic-bios-tcg.log). That run was
 captured from the M1 build and is not replaced by the M8 panic log.
 
-## Recorded M15 matrix
+## Recorded M16 matrix
+
+Self-test build: `m16-dev (2026-11-05T10:09:30Z)`. Every boot used `-smp 4`,
+the harness ATA swap disk, the 16 MiB ATA primary-slave KFS image, a fresh
+16 MiB virtio-blk image, the M9 `pci-bridge`/e1000/ivshmem topology, a
+`virtio-keyboard-pci` device, a `virtio-net-pci` device on QEMU user-mode
+networking, an `intel-iommu` with `intremap=on`, a `pcie-root-port` at
+`00:07.0`, an `e1000` behind it, and an `e1000e` at `00:08.0`. The bridge
+e1000 (`net1`) carried host-forwarded TCP 39004 and UDP 39005. TCG used plain
+`-M q35`; KVM used `-M q35,kernel-irqchip=split` so VT-d interrupt remapping
+works. The harness injected `sendkey a` after `m8: input waiting`, removed and
+re-added `hot0` at the hotplug request points, injected the two AER errors at
+the AER request points, and started `tools/m11-peer.py` on host TCP 39001, UDP
+39002, and DNS 39003. M16 installed the fourteenth Limine module
+(`/boot/m16test.elf`) but added no new harness injection. The UEFI/KVM
+configuration was rerun once with `TIMEOUT=420` after an earlier attempt hit the
+M11 network timeout; the rerun passed 180/180 with no source changes.
+
+| Firmware | Acceleration | Result | Log | SHA-256 |
+| --- | --- | --- | --- | --- |
+| BIOS | TCG | PASS, 180/180 | [`m16-bios-tcg.log`](evidence/stage1/m16-bios-tcg.log) | `9957d29d006b7ab87820bdacccd30c47217707766257c72c5f3619c90a9e7bbb` |
+| UEFI64 | TCG | PASS, 180/180 | [`m16-uefi-tcg.log`](evidence/stage1/m16-uefi-tcg.log) | `e4c4222a03e171ccb9bad37839cc3ab2ad63ac9612ebb94cf0953625f3c690a6` |
+| BIOS | KVM | PASS, 180/180 | [`m16-bios-kvm.log`](evidence/stage1/m16-bios-kvm.log) | `c6ec8b846345133e9809fd03d5b2b2bacc201aaaaa5138cc1a8585a684851177` |
+| UEFI64 | KVM | PASS, 180/180 | [`m16-uefi-kvm.log`](evidence/stage1/m16-uefi-kvm.log) | `33dc1f1bc72639fbd05377ff005dada43a7aa2646b48a2bed2770376aade73d4` |
+
+Supplementary runs:
+
+| Kind | Build | Result | Log/image | SHA-256 |
+| --- | --- | --- | --- | --- |
+| Deliberate `#PF` panic | `10:11:27Z` | 180 PASS lines, no FAIL, QEMU exit 35, panic PASS | [`m16-panic-bios-tcg.log`](evidence/stage1/m16-panic-bios-tcg.log) | `c903fc2bb2df8407c51298bf5a96c868a20a7db8fdc379b942ac662b251fd4c7` |
+| Release persistence boot 1 | `10:12:11Z` | timeout 124 expected, formats `vda`, `persistent counter=1`, fsck clean, sample module loaded, container pool empty, tracing default-off | [`m16-release-boot1.log`](evidence/stage1/m16-release-boot1.log) | `ae489c86d9c197f3cb9643fd5e3d2e42243e980367302401a07d6b85c54d5d61` |
+| Release persistence boot 2 | `10:12:11Z` | same virtio-blk image, timeout 124 expected, `persistent counter=2`, fsck clean, sample module loaded, container pool empty, tracing default-off | [`m16-release-boot2.log`](evidence/stage1/m16-release-boot2.log) | `75654e284654f410627901d209e826532a5518099ecc8746e2dd7fbc5c355c51` |
+| Framebuffer screenshot | release ISO | 1280×800 PNG, container/trace report and `container core ready; tracing ready, idling` banner | [`m16-framebuffer.png`](evidence/stage1/m16-framebuffer.png) | `7738a4d55735d39d54f26a2883ecdb99dcb9757aca9c9000ac542f6796c33ba3` |
+| Framebuffer serial | release ISO | build banner, container ready line, KFS counter=1, M16 idle banner | [`m16-framebuffer-serial.log`](evidence/stage1/m16-framebuffer-serial.log) | `96df78c84052218a5d10bf4f243a8186afc9c1bf769141a6031b7332c0ef432e` |
+
+Peer logs:
+
+| Firmware | Acceleration | Log | SHA-256 |
+| --- | --- | --- | --- |
+| BIOS | TCG | [`m16-peer-bios-tcg.log`](evidence/stage1/m16-peer-bios-tcg.log) | `9cb3641a7ef040207e0b90e551393c40b68bfb37be56e452923eed3bc7416727` |
+| UEFI64 | TCG | [`m16-peer-uefi-tcg.log`](evidence/stage1/m16-peer-uefi-tcg.log) | `522bcafca6a5da8669daca0c9f541d7c9eebece73944383a6e53d587dc34b010` |
+| BIOS | KVM | [`m16-peer-bios-kvm.log`](evidence/stage1/m16-peer-bios-kvm.log) | `94703069f32cb8bf90666477995db8efe6f6881570b095a59e1d196d14a87f8a` |
+| UEFI64 | KVM | [`m16-peer-uefi-kvm.log`](evidence/stage1/m16-peer-uefi-kvm.log) | `54e98ee22ff763f066c327c10386dae6c393a0ab199875812c2925d0754f7be3` |
+
+Artifacts:
+
+```text
+self-test  ELF 13,400,968 bytes  14c89683a9bd11a867a863175170184455870c7d511b4061fd91620cfc2731bf
+           ISO 18,065,408 bytes  b351e8efd9180f41dd54c99a2c37a04745605425abfed2337b54735e1e936086
+init       ELF     20,312 bytes  82adab84330f3642075347e33d3dd2c9fac7963917005e8430464dc23cdead04
+m6test     ELF     40,544 bytes  4931d17ac34afb0d4eb23b6e7a7a4fdd53e28f7e0a1ea0abc6fa2e8e5f1161f0
+m7test     ELF     40,376 bytes  844776dc4374f0dc494a9a500d7d2681ba018dead5a107e10b03d6242225c62b
+m11test    ELF     46,104 bytes  c5b71c784c18c8df369ee0944c7131ab0316a0cda615a537e80a373674238166
+m13test    ELF     51,096 bytes  8a08708c3878da6b653b4809d3bb04885abdb255548ef5073391c21690d5525a
+m14test    ELF     29,792 bytes  627e4d0c810132cfca6dc921fc685cba237bf5731ca19a3e25fb4d501be054b7
+m15test    ELF     28,416 bytes  807700c4f7203ec0aa6cd7c29fedfd655a6766f72d12aaceeee0576303c08b98
+m16test    ELF     60,080 bytes  f374d0eec3b07dd5f8fbccecbb6b7079844709015e743ab7e370ef6ea8cd3c81
+initramfs  cpio     1,024 bytes  d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6
+m12sample  ELF      3,336 bytes  788ad8bdc1b4581eb5dbc0d4199687109f98ffa3951c9b8578f770a4237ca8a6
+m12fault   ELF      1,400 bytes  07b1ffa74d798198e646b7dfabad2399c12a62c4ba8e476051e7b961ac21a9c5
+m12undef   ELF      1,528 bytes  24e9f7bbf63ad435202dd21da38048f138c5300858ae472cf75006550374650e
+m12badver  ELF      1,376 bytes  cfad9674962ce55634c8608cdb48f854e3b417648fd046eb50f46084f476ab35
+m12fail    ELF      1,384 bytes  61d32e1f524d5517722021c66f6a78cae69408eef0222eba29c56231c29c86c9
+panic      ELF 13,401,096 bytes  a98362396eb601797442655e430f9d9ac87a7e2d18717cfc53b9b3034d0910a0
+           ISO 18,065,408 bytes  468053e595a295c1e1c8962a512183ae93d34f568cedbd8796cc0c63efb8fbed
+release    ELF 12,462,432 bytes  45664bd5498b5425334c0550c7b1c151c613db56901b0f8fbd55458ee1f4c227
+           ISO 17,127,424 bytes  a4bee9fd29bae0c2e79f12481079469ff0a98af0f10cc60cd9e3ba2e2908dd8e
+virtio-blk image   16,777,216 bytes  90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff
+```
+
+The persisted image is `build/m16-release/virtio-blk-bios-tcg.img` after boot 2.
+Boot 1 formats it and reports `free_blocks=4051 free_inodes=255`; boot 2 reports
+`free_blocks=4050 free_inodes=254` and `persistent counter=2`. Both runs are
+killed by the expected 120-second timeout (exit 124) after the M16 idle banner.
+The normal logs contain QEMU's VT-d diagnostics during the deliberate fault test
+and the M11 fuzz test's intentionally malformed frames; these are expected test
+inputs, not harness failures. The guarded module fault test adds one deliberate
+`#PF` at `0xffffffffdead0000`, which the exception path converts into `-EFAULT`
+without a panic. The M16 memory-limit child adds one deliberate ring-3 `#PF` as
+it touches beyond its quota; the fault kills only that child and the parent
+observes the expected exit status. The ring-3 M13 program forks a PID-namespace
+child; that fork and the parent's `waitpid` are expected and produce a second
+`user:` record. The ring-3 M14 program forks a child to verify scheduler
+inheritance and waits for it, producing another expected `user:` record. The
+ring-3 M15 program also forks a child, exercises the trace controls and
+overwrite path, and reads the rings; its fork/exit and syscall records are
+expected. The ring-3 M16 program forks children for the memory and PID quota
+checks and finally terminates itself by exceeding the CPU quota, so
+`user: pid=14 ... exited status=137` and the `m16: ring-3 container workload
+pid=14 exit=137` line are the expected success path, not a crash.
+
+## Recorded M15 matrix (retained)
 
 Self-test build: `m15-dev (2026-11-04T16:58:44Z)`. Every boot used `-smp 4`,
 the harness ATA swap disk, the 16 MiB ATA primary-slave KFS image, a fresh
@@ -3523,15 +3846,16 @@ remains documented in the M1 evidence; it is not a current M2 result.
 - The allocator is tested with 512 MiB of guest RAM. The 4 GiB bitmap covers the
   full managed window regardless of installed memory, and the logs note physical
   memory above 4 GiB when present.
-- Each normal M13 run attaches a fresh 16 MiB raw swap image and a fresh 16 MiB
+- Each normal M16 run attaches a fresh 16 MiB raw swap image and a fresh 16 MiB
   virtio-blk image. The 16 MiB KFS image is created if missing and reused on
   later runs; do not reuse an image between concurrent runs. The release
   persistence check deliberately reuses the same virtio-blk image across two
   boots.
 - UEFI/KVM runs can occasionally stall inside Limine before kernel entry, as
-  recorded for M1, M3, M4, M5, M6, and M7. The M13 matrix did not reproduce that
+  recorded for M1, M3, M4, M5, M6, and M7. The M13 and M16 matrices did not
+  reproduce that
   stall; if it occurs, retry before treating it as a kernel failure.
-- The M11 network tests still run under M13 and depend on host ports
+- The M11 network tests still run under M16 and depend on host ports
   39001–39005 being free and on `tools/m11-peer.py` running. The peer needs
   Python 3. The harness starts it for normal and panic runs and stops it
   afterward; release runs do not use a peer. QEMU user-mode networking supplies
@@ -3546,8 +3870,9 @@ remains documented in the M1 evidence; it is not a current M2 result.
   counters. There is no `setns`, no namespace file descriptor, no
   per-namespace process list, and no init/reaper behavior. The user namespace
   maps one inside ID to one parent ID, not arbitrary ranges. Mount namespaces
-  share refcounted superblocks but have no propagation groups, mount events, or
-  per-namespace root; the mount pool remains 16 records. Network namespaces
+  share refcounted superblocks but have no propagation groups or mount events;
+  a container's composed mount namespace receives its own tmpfs root, and the
+  mount pool remains 16 records. Network namespaces
   tag the global device/route/packet/socket pools; only a loopback exists per
   non-initial namespace, physical NICs stay in the initial namespace, and
   network counters plus DHCP/DNS pending state are global. The SysV IPC subset
@@ -3568,6 +3893,15 @@ remains documented in the M1 evidence; it is not a current M2 result.
   namespace. The child reports PID 1/PPID 0 and exits 7; the parent's
   `waitpid` must see 7 before the program exits 0. A failure at any step
   surfaces as a nonzero exit status from `user.m13_program`.
+- The M16 container tests use an eight-object container pool, a 16-PID cap per
+  container, and the shared eight-instance tmpfs pool. They compose and release
+  namespaces through the existing static pools; a leaked reference from a failed
+  test can make later creates fail with `-ENOMEM`. The ring-3 workload
+  `/boot/m16test.elf` is module index 13, forks children for the memory and PID
+  quota checks, and deliberately ends by exceeding its CPU quota: exit status
+  137 is the success path. The kernel test asserts that every created container
+  was destroyed, so a leaked container surfaces as a counter mismatch rather
+  than only in the ring-3 exit status.
 - The e1000 driver binds only `8086:100E`. The `e1000e` at `00:08.0` must stay
   unbound or the M10 IOMMU/AER tests and the M11/M12/M13 `eth1`/`eth2`
   numbering change.
@@ -3684,7 +4018,12 @@ remains documented in the M1 evidence; it is not a current M2 result.
 | `sched.eevdf_fair` or `sched.eevdf_weighted` fails | Check that both workers run on the same non-BSP CPU with interrupts enabled for the 700 ms window, the weight table is loaded, and slice expiry/accounting updates `vruntime`; the ratio guards are 4× for equal weight and 2× for −5/+5 |
 | `sched.eevdf_latency` fails | Equal-weight entities should receive equal CPU time, so compare per-thread `slice_expirations`, not switch counts; 10 ms and 50 ms slices must round to 1 and 5 ticks |
 | `user.m14_program` fails | Inspect the `m14test` ring-3 lines, `schedset`/`schedget` invalid-value and bad-pointer checks, fork inheritance, and the two syscall counters; confirm module 11 is `/boot/m14test.elf` |
-| Release boot does not print `kmod: loaded "m12sample"` | Confirm `/boot/m12sample.elf` is in the ISO and `limine.conf`, the module snapshot copied thirteen modules before reclamation, and `kmod_load_boot()` runs after `net_init()` and before `vfs_boot_init()` |
+| `container.init` or `container.create` fails | Check the eight-object pool, the `ready` publication flag, six-namespace composition/release, monotonic IDs, slot reuse, and that `container_destroy` drops both the namespace proxy and the tmpfs root |
+| `container.isolation` or `container.limits` fails | Confirm the container starts with a fresh tmpfs root and no host mounts, `..` resolves against the container root, memory is charged on fault/COW and released on unmap, and each limit has a matching hit counter |
+| `container.caps` or `container.seccomp` fails | Check the default bitmap exclusions, subset checking at create, `capget` NULL handling, two-word mask indexing for calls 0–63, monotonic narrowing, and `-EPERM`/`-ENOSYS` return paths |
+| `user.m16_program` fails | Inspect the `m16test` ring-3 lines, module index 13, created/destroyed counts, the I/O `-EDQUOT` and PID-limit assertions, and the final CPU-quota termination with status 137 |
+| Release boot does not print `container: ready` | Confirm `container_init()` runs before the release banner, the pool starts empty, and the banner contains `container core ready` |
+| Release boot does not print `kmod: loaded "m12sample"` | Confirm `/boot/m12sample.elf` is in the ISO and `limine.conf`, the module snapshot copied fourteen modules before reclamation, and `kmod_load_boot()` runs after `net_init()` and before `vfs_boot_init()` |
 | Release boot does not print `ns: initial` or `ipc: ready=` | Confirm `ns_init()` and `ipc_report()` run before `vfs_boot_init()`, the initial namespace IDs are 1–6, and the release banner includes the namespace scope |
 | Release boot does not print `persistent counter=` | Confirm a writable virtio-blk image is attached and `vda` is registered (or `ata1` for the fallback), and that `release_storage_boot()` formatted/mounted it before init |
 | Release boot does not print `net: stack ready` or `e1000: eth` | Confirm `net_init()` runs after `driver_init()`, the e1000 driver matches `8086:100E`, and the PCI bind pass occurs after e1000 registration |
@@ -3692,8 +4031,8 @@ remains documented in the M1 evidence; it is not a current M2 result.
 | UEFI run does not reach the kernel | Check the OVMF path and that the ISO has `/EFI/BOOT/BOOTX64.EFI`; retry a Limine pre-kernel stall |
 | BIOS run does not reach the kernel | Verify `limine bios-install` ran and `/boot/limine/limine-bios.sys` exists |
 | KVM run exits 77 | `/dev/kvm` is not accessible; use TCG |
-| QEMU times out in a self-test run | Inspect the log; the 172 tests should finish well inside 300 seconds (the three live EEVDF windows add about 2.1 seconds and the M15 trace windows add about 1.5 seconds); `virtio.input` waits up to 5 seconds for the injected key, `irq.intx` waits up to 100 timer ticks for the e1000 interrupt, the hotplug/AER tests wait up to 5 seconds for the monitor-injected events, and the M11 DHCP/live/DNS/host-forwarded tests wait on the host peer |
+| QEMU times out in a self-test run | Inspect the log; the 180 tests should finish well inside 300 seconds (the three live EEVDF windows add about 2.1 seconds, the M15 trace windows add about 1.5 seconds, and the M16 container/quota tests add bounded tick-driven windows); `virtio.input` waits up to 5 seconds for the injected key, `irq.intx` waits up to 100 timer ticks for the e1000 interrupt, the hotplug/AER tests wait up to 5 seconds for the monitor-injected events, and the M11 DHCP/live/DNS/host-forwarded tests wait on the host peer |
 | Panic mode does not exit 35 | Build with `PANIC_TEST=1`; a normal self-test build exits 35 only on failure |
 | No serial output | Confirm `-serial stdio` (or the screenshot command's serial file) and that COM1 is not disabled in QEMU |
 | `fb.pixels` or `fb.console` fails | Inspect the reported framebuffer geometry/format; QEMU BIOS/TCG uses 1280×800, 32 bpp here |
-| Stale image after switching modes | Paths are per-mode (`build/m15-dev`, `build/panic-test`, `build/release`); run `make clean` if unsure |
+| Stale image after switching modes | Paths are per-mode (`build/m16-dev`, `build/m16-panic`, `build/m16-release`); run `make clean` if unsure |

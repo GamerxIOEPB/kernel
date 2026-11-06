@@ -8,6 +8,7 @@
 #include <kernel/boot.h>
 #include <kernel/compiler.h>
 #include <kernel/console.h>
+#include <kernel/container.h>
 #include <kernel/cpu.h>
 #include <kernel/gdt.h>
 #include <kernel/ipc.h>
@@ -310,6 +311,7 @@ static long syscall_write_file(struct user_process *process, int fd,
     uint8_t kernel_buffer[SYSCALL_IO_BUFFER];
     uint64_t written = 0;
     uint64_t offset;
+    bool charged = false;
 
     if (entry == NULL) {
         return -UAPI_EBADF;
@@ -322,6 +324,12 @@ static long syscall_write_file(struct user_process *process, int fd,
     }
     if (count == 0) {
         return 0;
+    }
+    if (entry->vfs_file != NULL) {
+        if (!container_io_charge(process, count)) {
+            return -UAPI_EDQUOT;
+        }
+        charged = true;
     }
     offset = entry->offset;
     if (entry->vfs_file != NULL && (entry->flags & UAPI_O_APPEND) != 0) {
@@ -338,6 +346,9 @@ static long syscall_write_file(struct user_process *process, int fd,
         if (!copy_from_user(kernel_buffer,
                             (const void *)(uintptr_t)(buffer + written),
                             chunk)) {
+            if (charged) {
+                container_io_refund(process, count - written);
+            }
             return written != 0 ? (long)written : -UAPI_EFAULT;
         }
         if (entry->vfs_file != NULL) {
@@ -348,12 +359,18 @@ static long syscall_write_file(struct user_process *process, int fd,
                                    kernel_buffer, chunk);
         }
         if (result < 0) {
+            if (charged) {
+                container_io_refund(process, count - written);
+            }
             return written != 0 ? (long)written : result;
         }
         written += (uint64_t)result;
         if ((size_t)result != chunk) {
             break;
         }
+    }
+    if (charged && written < count) {
+        container_io_refund(process, count - written);
     }
     entry->offset = offset + written;
     statistics.file_writes++;
@@ -389,6 +406,7 @@ static long syscall_read(uint64_t fd, uint64_t buffer, uint64_t count,
     struct user_fd *entry;
     uint8_t kernel_buffer[SYSCALL_IO_BUFFER];
     uint64_t done = 0;
+    bool charged = false;
 
     (void)arg4;
     (void)arg5;
@@ -414,6 +432,12 @@ static long syscall_read(uint64_t fd, uint64_t buffer, uint64_t count,
     if (count == 0) {
         return 0;
     }
+    if (entry->vfs_file != NULL) {
+        if (!container_io_charge(process, count)) {
+            return -UAPI_EDQUOT;
+        }
+        charged = true;
+    }
 
     while (done < count) {
         size_t chunk = (size_t)(count - done);
@@ -430,6 +454,9 @@ static long syscall_read(uint64_t fd, uint64_t buffer, uint64_t count,
                                   kernel_buffer, chunk);
         }
         if (result < 0) {
+            if (charged) {
+                container_io_refund(process, count - done);
+            }
             return done != 0 ? (long)done : result;
         }
         if (result == 0) {
@@ -437,12 +464,18 @@ static long syscall_read(uint64_t fd, uint64_t buffer, uint64_t count,
         }
         if (!copy_to_user((void *)(uintptr_t)(buffer + done), kernel_buffer,
                           (size_t)result)) {
+            if (charged) {
+                container_io_refund(process, count - done);
+            }
             return done != 0 ? (long)done : -UAPI_EFAULT;
         }
         done += (uint64_t)result;
         if ((size_t)result != chunk) {
             break;
         }
+    }
+    if (charged && done < count) {
+        container_io_refund(process, count - done);
     }
     entry->offset += done;
     return (long)done;
@@ -591,6 +624,9 @@ static long syscall_unshare(uint64_t flags, uint64_t arg2, uint64_t arg3,
     (void)arg5;
     (void)arg6;
     statistics.unshares++;
+    if (!container_capable(UAPI_CAP_SYS_ADMIN)) {
+        return -UAPI_EPERM;
+    }
     return ns_unshare(flags);
 }
 
@@ -642,6 +678,9 @@ static long syscall_setuid(uint64_t value, uint64_t arg2, uint64_t arg3,
     (void)arg5;
     (void)arg6;
     statistics.setuid++;
+    if (!container_capable(UAPI_CAP_SETUID)) {
+        return -UAPI_EPERM;
+    }
     if (process == NULL || value > UINT32_MAX) {
         return -UAPI_EINVAL;
     }
@@ -667,6 +706,9 @@ static long syscall_setgid(uint64_t value, uint64_t arg2, uint64_t arg3,
     (void)arg5;
     (void)arg6;
     statistics.setgid++;
+    if (!container_capable(UAPI_CAP_SETGID)) {
+        return -UAPI_EPERM;
+    }
     if (process == NULL || value > UINT32_MAX) {
         return -UAPI_EINVAL;
     }
@@ -692,6 +734,9 @@ static long syscall_sethostname(uint64_t name, uint64_t length,
     (void)arg5;
     (void)arg6;
     statistics.sethostname++;
+    if (!container_capable(UAPI_CAP_SYS_ADMIN)) {
+        return -UAPI_EPERM;
+    }
     if (process == NULL) {
         return -UAPI_EPERM;
     }
@@ -763,6 +808,9 @@ static long syscall_setdomainname(uint64_t name, uint64_t length,
     (void)arg5;
     (void)arg6;
     statistics.setdomainname++;
+    if (!container_capable(UAPI_CAP_SYS_ADMIN)) {
+        return -UAPI_EPERM;
+    }
     if (process == NULL) {
         return -UAPI_EPERM;
     }
@@ -902,6 +950,9 @@ static long syscall_schedset(uint64_t nice, uint64_t slice_ns, uint64_t arg3,
     (void)arg6;
 
     statistics.schedsets++;
+    if (!container_capable(UAPI_CAP_SYS_NICE)) {
+        return -UAPI_EPERM;
+    }
     if (process == NULL || process->thread_id < 0) {
         return -UAPI_EPERM;
     }
@@ -976,6 +1027,9 @@ static long syscall_tracectl(uint64_t command, uint64_t argument,
     (void)arg6;
 
     statistics.tracectls++;
+    if (!container_capable(UAPI_CAP_SYS_TRACE)) {
+        return -UAPI_EPERM;
+    }
     switch (command) {
     case UAPI_TRACE_CMD_ENABLE:
         trace_set_enabled(true);
@@ -1019,6 +1073,9 @@ static long syscall_traceread(uint64_t buffer, uint64_t capacity,
     (void)arg6;
 
     statistics.tracereads++;
+    if (!container_capable(UAPI_CAP_SYS_TRACE)) {
+        return -UAPI_EPERM;
+    }
     if (capacity == 0) {
         return 0;
     }
@@ -1590,6 +1647,9 @@ static long syscall_mount(uint64_t source, uint64_t target, uint64_t type,
     if (process == NULL) {
         return -UAPI_EPERM;
     }
+    if (!container_capable(UAPI_CAP_SYS_ADMIN)) {
+        return -UAPI_EPERM;
+    }
     if (flags != 0) {
         return -UAPI_EINVAL;
     }
@@ -1601,8 +1661,18 @@ static long syscall_mount(uint64_t source, uint64_t target, uint64_t type,
     if (strcmp(kernel_type, "tmpfs") == 0) {
         mounted = vfs_mount_tmpfs(kernel_target);
     } else if (strcmp(kernel_type, "kfs") == 0) {
-        struct block_device *device = block_find(kernel_source);
+        struct block_device *device;
 
+        /*
+         * Block-backed mounts need CAP_SYS_ADMIN in the initial user
+         * namespace. A container's own CAP_SYS_ADMIN cannot expose host
+         * storage inside its private mount tree.
+         */
+        if (ns_current_user() != user_ns_initial() ||
+            !container_capable(UAPI_CAP_SYS_RAWIO)) {
+            return -UAPI_EPERM;
+        }
+        device = block_find(kernel_source);
         if (device == NULL) {
             return -UAPI_ENODEV;
         }
@@ -1626,6 +1696,9 @@ static long syscall_umount(uint64_t target, uint64_t flags, uint64_t arg3,
     statistics.umounts++;
 
     if (process == NULL) {
+        return -UAPI_EPERM;
+    }
+    if (!container_capable(UAPI_CAP_SYS_ADMIN)) {
         return -UAPI_EPERM;
     }
     if (!syscall_copy_path(kernel_target, target)) {
@@ -1950,6 +2023,178 @@ static long syscall_recv(uint64_t fd, uint64_t buffer, uint64_t count,
     return result;
 }
 
+static long syscall_container_create(uint64_t name, uint64_t limits_address,
+                                     uint64_t caps, uint64_t id_address,
+                                     uint64_t arg5, uint64_t arg6)
+{
+    struct user_process *process = user_current_process();
+    struct uapi_container_limits limits;
+    const struct uapi_container_limits *limits_ptr = NULL;
+    char kernel_name[UAPI_CONTAINER_NAME_MAX];
+    uint32_t id = 0;
+    long result;
+
+    (void)arg5;
+    (void)arg6;
+    statistics.container_creates++;
+    if (process == NULL) {
+        return -UAPI_EPERM;
+    }
+    if (id_address == 0 ||
+        !user_range_valid(id_address, sizeof(id), true)) {
+        return -UAPI_EFAULT;
+    }
+    if (name != 0) {
+        if (!syscall_copy_string(kernel_name, sizeof(kernel_name), name)) {
+            return -UAPI_EFAULT;
+        }
+    } else {
+        kernel_name[0] = '\0';
+    }
+    if (limits_address != 0) {
+        if (!user_range_valid(limits_address, sizeof(limits), false) ||
+            !copy_from_user(&limits,
+                            (const void *)(uintptr_t)limits_address,
+                            sizeof(limits))) {
+            return -UAPI_EFAULT;
+        }
+        limits_ptr = &limits;
+    }
+    result = container_create(name != 0 ? kernel_name : NULL, limits_ptr,
+                              caps, &id);
+    if (result < 0) {
+        return result;
+    }
+    if (!copy_to_user((void *)(uintptr_t)id_address, &id, sizeof(id))) {
+        (void)container_destroy(id);
+        return -UAPI_EFAULT;
+    }
+    return 0;
+}
+
+static long syscall_container_enter(uint64_t id, uint64_t arg2,
+                                    uint64_t arg3, uint64_t arg4,
+                                    uint64_t arg5, uint64_t arg6)
+{
+    (void)arg2;
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.container_enters++;
+    if (id > UINT32_MAX) {
+        return -UAPI_EINVAL;
+    }
+    return container_enter((uint32_t)id);
+}
+
+static long syscall_container_info(uint64_t id, uint64_t info_address,
+                                   uint64_t arg3, uint64_t arg4,
+                                   uint64_t arg5, uint64_t arg6)
+{
+    struct uapi_container_info info;
+    long result;
+
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.container_infos++;
+    if (id > UINT32_MAX) {
+        return -UAPI_EINVAL;
+    }
+    if (info_address == 0 ||
+        !user_range_valid(info_address, sizeof(info), true)) {
+        return -UAPI_EFAULT;
+    }
+    result = container_info((uint32_t)id, &info);
+    if (result < 0) {
+        return result;
+    }
+    if (!copy_to_user((void *)(uintptr_t)info_address, &info,
+                      sizeof(info))) {
+        return -UAPI_EFAULT;
+    }
+    return 0;
+}
+
+static long syscall_container_limits(uint64_t id, uint64_t limits_address,
+                                     uint64_t arg3, uint64_t arg4,
+                                     uint64_t arg5, uint64_t arg6)
+{
+    struct uapi_container_limits limits;
+
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.container_limits++;
+    if (id > UINT32_MAX) {
+        return -UAPI_EINVAL;
+    }
+    if (limits_address == 0 ||
+        !user_range_valid(limits_address, sizeof(limits), false) ||
+        !copy_from_user(&limits, (const void *)(uintptr_t)limits_address,
+                        sizeof(limits))) {
+        return -UAPI_EFAULT;
+    }
+    return container_set_limits((uint32_t)id, &limits);
+}
+
+static long syscall_container_destroy(uint64_t id, uint64_t arg2,
+                                      uint64_t arg3, uint64_t arg4,
+                                      uint64_t arg5, uint64_t arg6)
+{
+    (void)arg2;
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.container_destroys++;
+    if (id > UINT32_MAX) {
+        return -UAPI_EINVAL;
+    }
+    return container_destroy((uint32_t)id);
+}
+
+static long syscall_seccomp(uint64_t allow_low, uint64_t allow_high,
+                            uint64_t arg3, uint64_t arg4, uint64_t arg5,
+                            uint64_t arg6)
+{
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.seccomps++;
+    return container_seccomp_install(user_current_process(), allow_low,
+                                     allow_high);
+}
+
+static long syscall_capget(uint64_t caps_address, uint64_t arg2, uint64_t arg3,
+                           uint64_t arg4, uint64_t arg5, uint64_t arg6)
+{
+    uint64_t caps;
+
+    (void)arg2;
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.capgets++;
+    if (caps_address == 0 ||
+        !user_range_valid(caps_address, sizeof(caps), true)) {
+        return -UAPI_EFAULT;
+    }
+    if (container_capget(&caps) != 0) {
+        return -UAPI_EPERM;
+    }
+    if (!copy_to_user((void *)(uintptr_t)caps_address, &caps,
+                      sizeof(caps))) {
+        return -UAPI_EFAULT;
+    }
+    return 0;
+}
+
 static const struct syscall_entry syscall_table[UAPI_SYSCALL_MAX + 1u] = {
     [UAPI_SYS_WRITE] = {"write", syscall_write},
     [UAPI_SYS_EXIT] = {"exit", syscall_exit},
@@ -2007,6 +2252,16 @@ static const struct syscall_entry syscall_table[UAPI_SYSCALL_MAX + 1u] = {
     [UAPI_SYS_SCHEDGET] = {"schedget", syscall_schedget},
     [UAPI_SYS_TRACECTL] = {"tracectl", syscall_tracectl},
     [UAPI_SYS_TRACEREAD] = {"traceread", syscall_traceread},
+    [UAPI_SYS_CONTAINER_CREATE] = {"container_create",
+                                   syscall_container_create},
+    [UAPI_SYS_CONTAINER_ENTER] = {"container_enter", syscall_container_enter},
+    [UAPI_SYS_CONTAINER_INFO] = {"container_info", syscall_container_info},
+    [UAPI_SYS_CONTAINER_LIMITS] = {"container_limits",
+                                   syscall_container_limits},
+    [UAPI_SYS_CONTAINER_DESTROY] = {"container_destroy",
+                                    syscall_container_destroy},
+    [UAPI_SYS_SECCOMP] = {"seccomp", syscall_seccomp},
+    [UAPI_SYS_CAPGET] = {"capget", syscall_capget},
 };
 
 static syscall_handler_t syscall_handler(uint64_t number)
@@ -2030,6 +2285,11 @@ static long syscall_invoke_counted(uint64_t number, uint64_t arg1,
         trace_record(UAPI_TRACE_CAT_SYSCALL, UAPI_TRACE_SYSCALL_UNKNOWN,
                      number, 0);
         return -UAPI_ENOSYS;
+    }
+    if (!container_syscall_allowed(user_current_process(), number)) {
+        trace_record(UAPI_TRACE_CAT_SYSCALL, UAPI_TRACE_SYSCALL_UNKNOWN,
+                     number, 0);
+        return -UAPI_EPERM;
     }
     trace_record(UAPI_TRACE_CAT_SYSCALL, UAPI_TRACE_SYSCALL_CALL, number,
                  arg1);

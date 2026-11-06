@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M15)
+# Stage 1 evidence (M0–M16)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -8,7 +8,7 @@ use the `m5-` prefix, M6 files use the `m6-` prefix, M7 files use the `m7-`
 prefix, M8 files use the `m8-` prefix, M9 files use the `m9-` prefix, M10 files
 use the `m10-` prefix, M11 files use the `m11-` prefix, M12 files use the
 `m12-` prefix, M13 files use the `m13-` prefix, M14 files use the `m14-`
-prefix, and M15 files use the `m15-` prefix.
+prefix, M15 files use the `m15-` prefix, and M16 files use the `m16-` prefix.
 
 ## M0 (unchanged)
 
@@ -2407,6 +2407,239 @@ All four M14 normal runs passed; the ring-3 scheduler program ran in every
 configuration. M14 completes the EEVDF-scheduler portion of Stage 8. Tracing
 remains the final Stage 8 milestone.
 
+## M16
+
+The four positive M16 logs share one frozen self-test build,
+`m16-dev (2026-11-05T10:09:30Z)`. No `make` invocation was run between the four
+boots and the hash capture. Every boot used QEMU `-smp 4`, the ATA swap and KFS
+images, a fresh 16 MiB virtio-blk image, the M9/M10/M11 device topology, and the
+fourteen Limine modules: the eight earlier userland/archive modules, the five
+M12 ET_REL modules, and `m16test.elf`. The kernel snapshot
+reports `module: copied=14 capacity=16 arena=326832/2097152 bytes`; the module
+capacity remains 16.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m16-bios-tcg.log` | BIOS | QEMU TCG | 180 passed, 0 failed, exit PASS | `9957d29d006b7ab87820bdacccd30c47217707766257c72c5f3619c90a9e7bbb` |
+| `m16-uefi-tcg.log` | UEFI64 | QEMU TCG | 180 passed, 0 failed, exit PASS | `e4c4222a03e171ccb9bad37839cc3ab2ad63ac9612ebb94cf0953625f3c690a6` |
+| `m16-bios-kvm.log` | BIOS | QEMU KVM | 180 passed, 0 failed, exit PASS | `c6ec8b846345133e9809fd03d5b2b2bacc201aaaaa5138cc1a8585a684851177` |
+| `m16-uefi-kvm.log` | UEFI64 | QEMU KVM | 180 passed, 0 failed, exit PASS | `33dc1f1bc72639fbd05377ff005dada43a7aa2646b48a2bed2770376aade73d4` |
+
+The M16 gate is covered by tests 173–180:
+
+- `container.init`: the facility reports eight ready objects and zero counters;
+  the frozen M13/M14/M15 ABI maxima hold and the live maximum is 63; the name,
+  namespace-count, seccomp-word, state, exit-status, and quota constants match;
+  the default capability bitmap composes the documented twelve bits and excludes
+  module/raw-I/O/ptrace/boot/time/TTY-config/trace; kernel context holds every
+  capability; the
+  stats/limit getters reject NULL; and invalid create parameters (nonzero flags,
+  oversized `pid_max`, a 32-byte name, capability bits above `UAPI_CAP_ALL`, a
+  NULL id pointer) return `-EINVAL`.
+- `container.create`: create/info/destroy reports the exact name, owner, limits,
+  and state; the six namespace ids are distinct, all differ from the initial
+  namespaces, and the object addresses the composed proxy; a missing id returns
+  `-ESRCH`; double destroy returns `-ESRCH`; and the released slot is reused
+  with zero capabilities and unlimited limits.
+- `container.isolation`: a container mounts its own tmpfs root; host paths
+  (`/etc/motd`, `/bin/hello`) are absent; `/../../etc/motd` and `/../etc/motd`
+  clamp at the container root; a private file is visible only inside; the host
+  view is unchanged; and the mount count returns to its baseline after destroy.
+- `container.limits`: CPU quota boundary and tick rejection, memory quota
+  boundary and page release, I/O quota boundary, PID quota boundary and release,
+  exact used amounts and per-limit hit counters for all four resources, and zero
+  limits meaning unlimited.
+- `container.caps`: kernel context holds every capability; `capget` rejects
+  NULL; default, none, and all bitmaps round-trip through create/info; and the
+  object destroys cleanly.
+- `container.seccomp`: a monotonic mask clears `getuid` and the denied call
+  returns `-EPERM` with the global and container denial counters advancing;
+  widening and a NULL process are rejected with `-EPERM`; a second narrowing
+  step also denies `capget` while `getpid` and `seccomp` remain allowed.
+- `syscall.m16_table`: frozen M13/M14/M15 maximums, live maximum 63, contiguous
+  count, all seven new handler names, call 64 invalid and `-ENOSYS`, and exact
+  call/unknown counter increments.
+- `user.m16_program`: module 13 is `/boot/m16test.elf`; the kernel loads it at
+  `/m16test`, the program runs as pid 14 and exits 137 through the CPU quota,
+  and the container create/enter/info/limits/destroy, seccomp, capget,
+  create-denial, capability-denial, and per-limit counters all advance. After
+  process destruction every created container is destroyed.
+
+Recorded M16 diagnostics:
+
+```text
+[INFO] kernel: M16 build m16-dev (2026-11-05T10:09:30Z)
+[INFO] module: copied=14 capacity=16 arena=326832/2097152 bytes
+[INFO] module: [13] path="/boot/m16test.elf" size=60080
+[INFO] container: ready objects=8 created=0 destroyed=0 enters=0 denials=0/0/0
+[INFO] syscall: ABI=1..63 count=63
+[INFO] selftest: starting M16 container tests
+[TEST] container.init ... PASS
+[TEST] container.create ... PASS
+[TEST] container.isolation ... PASS
+[TEST] container.limits ... PASS
+[TEST] container.caps ... PASS
+[TEST] container.seccomp ... PASS
+[TEST] syscall.m16_table ... PASS
+[TEST] user.m16_program ... PASS
+[INFO] m16: container core ready caps=0x63ef30eb default=0x1a430eb
+[INFO] m16: lifecycle create/info/destroy objects created=2 destroyed=2
+[INFO] m16: private root hides host paths and clamps parent traversal
+[INFO] m16: cpu/memory/io/pid quotas enforced with per-limit hit counters
+[INFO] m16: capability bitmap stored per container and subset-checked at create
+[INFO] m16: monotonic seccomp mask denies getuid/capget and rejects widening
+[INFO] m16: syscall ABI extended to 63 calls
+[INFO] m16: ring-3 container workload pid=14 exit=137 creates=10 destroys=10 enters=1 seccomp=3
+[TEST] summary: 180 passed, 0 failed
+```
+
+Each normal log contains 181 `[TEST] ... PASS` lines: the 180 executed tests
+plus `[TEST] exit: PASS`, with no FAIL lines. The eight M16 tests are
+deterministic: the quota, accounting, PID, and seccomp assertions do not depend
+on timing. All four configurations report the same M16 workload line and
+summary. The UEFI logs prefix the boot banner with ANSI positioning escapes
+from Limine/OVMF, but the build marker and summary are present.
+
+The four M16 runs also start the M11 host peer. The peer logs are retained
+separately: [`m16-peer-bios-tcg.log`](m16-peer-bios-tcg.log), SHA-256
+`9cb3641a7ef040207e0b90e551393c40b68bfb37be56e452923eed3bc7416727`;
+[`m16-peer-uefi-tcg.log`](m16-peer-uefi-tcg.log), SHA-256
+`522bcafca6a5da8669daca0c9f541d7c9eebece73944383a6e53d587dc34b010`;
+[`m16-peer-bios-kvm.log`](m16-peer-bios-kvm.log), SHA-256
+`94703069f32cb8bf90666477995db8efe6f6881570b095a59e1d196d14a87f8a`; and
+[`m16-peer-uefi-kvm.log`](m16-peer-uefi-kvm.log), SHA-256
+`54e98ee22ff763f066c327c10386dae6c393a0ab199875812c2925d0754f7be3`.
+
+The M16 syscall table is contiguous from 1 through 63. M16 adds
+`container_create` (57), `container_enter` (58), `container_info` (59),
+`container_limits` (60), `container_destroy` (61), `seccomp` (62), and
+`capget` (63). `UAPI_SYSCALL_MAX` is 63; the frozen M5/M6/M7/M11/M12/M13/M14/M15
+maximums are unchanged at `gettid`, `close`, `umount`, `recv`, `recv`, `msgctl`,
+`schedget`, and `traceread`.
+
+### M16 deliberate panic
+
+`m16-panic-bios-tcg.log` comes from a separate `PANIC_TEST=1` build,
+`m16-dev (2026-11-05T10:11:27Z)`. All 180 tests pass first (the log contains
+180 `PASS` lines and no `FAIL`), then the armed unmapped read at
+`0xffffffffc0000000` raises vector 14. The report resolves `panic_fault_leaf`,
+`m1_panic_injection`, `kernel_selftests_run`, `kmain`, and `_start.hang`; QEMU
+exits 35. The panic is injected before the summary line. SHA-256:
+`c903fc2bb2df8407c51298bf5a96c868a20a7db8fdc379b942ac662b251fd4c7`.
+
+### M16 release persistence
+
+The release build `m16-dev (2026-11-05T10:12:11Z)` was booted twice with the
+same 16 MiB virtio-blk image (`build/m16-release/virtio-blk-bios-tcg.img`).
+Boot 1 formats the image, reports `kfs: persistent counter=1`, and leaves a
+clean fsck (`free_blocks=4051 free_inodes=255`). Boot 2 reports
+`kfs: persistent counter=2` with a clean fsck (`free_blocks=4050
+free_inodes=254`). Both reach `M16 boot complete` and are killed by the
+expected 120-second timeout. The release path initializes the container pool
+empty and tracing disabled, loads `/boot/m12sample.elf`, and reports:
+
+```text
+[INFO] container: ready objects=8 created=0 destroyed=0 enters=0 denials=0/0/0
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=23 exports=7
+[INFO] kfs: persistent counter=1
+[INFO] kernel: M16 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on 4 CPUs; container core ready; tracing ready, idling
+```
+
+Evidence: [`m16-release-boot1.log`](m16-release-boot1.log), SHA-256
+`ae489c86d9c197f3cb9643fd5e3d2e42243e980367302401a07d6b85c54d5d61`, and
+[`m16-release-boot2.log`](m16-release-boot2.log), SHA-256
+`75654e284654f410627901d209e826532a5518099ecc8746e2dd7fbc5c355c51`. Boot 2's
+counter line is `kfs: persistent counter=2`. The persisted image is 16,777,216
+bytes with SHA-256
+`90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff`, unchanged
+from M12–M15 as expected because the release path performs the same KFS counter
+transaction and does not persist container objects, limits, or seccomp masks.
+
+### M16 framebuffer screenshot
+
+`m16-framebuffer.png` is a 1280×800 screenshot captured from the release build
+with QEMU's HMP `screendump` command on a fresh virtio-blk image. The boot
+output is longer than the screen, so the build banner and the `container:
+ready` report scrolled off; the visible screen shows the module load/loader
+report, the KFS counter, the scheduler output, the ring-3 `init:` output, the
+trace report, and the idle banner ending in `container core ready; tracing
+ready, idling`. SHA-256:
+`7738a4d55735d39d54f26a2883ecdb99dcb9757aca9c9000ac542f6796c33ba3`. The
+matching serial capture is `m16-framebuffer-serial.log`, SHA-256
+`96df78c84052218a5d10bf4f243a8186afc9c1bf769141a6031b7332c0ef432e`; it
+contains build `10:12:11Z`, `module: copied=14`, the container and syscall ABI
+reports, KFS `persistent counter=1`, and the complete idle banner.
+
+The framebuffer gate is satisfied independently by the in-kernel `fb.pixels`
+and `fb.console` readback tests in all four self-test configurations. The
+screenshot is supplementary visual evidence.
+
+### M16 environment and artifacts
+
+[`m16-environment.txt`](m16-environment.txt) records:
+
+- the container object pool, `ready`-flag publication, fresh six-namespace
+  composition, private tmpfs root, and per-resource accounting design;
+- the capability bitmap and default set, the syscall capability gates, the
+  monotonic two-word seccomp mask, and the per-limit hit counters;
+- the seven new syscalls, the contiguous 1–63 ABI, and the frozen historical
+  maximums;
+- the eight new tests and the ring-3 workload's assertions;
+- final artifact sizes and hashes for the self-test, panic, and release builds,
+  the eight userland ELFs, the initramfs, the five M12 module ELFs, and the
+  persisted virtio-blk image;
+- the 1,977/1,977/1,710 runtime symbol counts and 3,958/3,958/3,424 total `nm`
+  symbol counts;
+- kernel entry points, section sizes, the 262,144-byte `.ksymtab`, and the
+  module section/layout details;
+- the log, peer, screenshot, and panic hashes;
+- toolchain versions, host asset hashes, and the exact build, boot, panic,
+  persistence, screenshot, and separation procedures;
+- the scope limits, including the fixed object/PID pools, non-Linux capability
+  model, mask-only seccomp, and the accounting coverage boundaries.
+
+Recorded M16 artifacts:
+
+```text
+self-test  ELF 13,400,968 bytes  14c89683a9bd11a867a863175170184455870c7d511b4061fd91620cfc2731bf
+           ISO 18,065,408 bytes  b351e8efd9180f41dd54c99a2c37a04745605425abfed2337b54735e1e936086
+panic      ELF 13,401,096 bytes  a98362396eb601797442655e430f9d9ac87a7e2d18717cfc53b9b3034d0910a0
+           ISO 18,065,408 bytes  468053e595a295c1e1c8962a512183ae93d34f568cedbd8796cc0c63efb8fbed
+release    ELF 12,462,432 bytes  45664bd5498b5425334c0550c7b1c151c613db56901b0f8fbd55458ee1f4c227
+           ISO 17,127,424 bytes  a4bee9fd29bae0c2e79f12481079469ff0a98af0f10cc60cd9e3ba2e2908dd8e
+init       ELF     20,312 bytes  82adab84330f3642075347e33d3dd2c9fac7963917005e8430464dc23cdead04
+m6test     ELF     40,544 bytes  4931d17ac34afb0d4eb23b6e7a7a4fdd53e28f7e0a1ea0abc6fa2e8e5f1161f0
+m7test     ELF     40,376 bytes  844776dc4374f0dc494a9a500d7d2681ba018dead5a107e10b03d6242225c62b
+m11test    ELF     46,104 bytes  c5b71c784c18c8df369ee0944c7131ab0316a0cda615a537e80a373674238166
+m13test    ELF     51,096 bytes  8a08708c3878da6b653b4809d3bb04885abdb255548ef5073391c21690d5525a
+m14test    ELF     29,792 bytes  627e4d0c810132cfca6dc921fc685cba237bf5731ca19a3e25fb4d501be054b7
+m15test    ELF     28,416 bytes  807700c4f7203ec0aa6cd7c29fedfd655a6766f72d12aaceeee0576303c08b98
+m16test    ELF     60,080 bytes  f374d0eec3b07dd5f8fbccecbb6b7079844709015e743ab7e370ef6ea8cd3c81
+initramfs  CPIO     1,024 bytes  d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6
+m12sample  ELF      3,336 bytes  788ad8bdc1b4581eb5dbc0d4199687109f98ffa3951c9b8578f770a4237ca8a6
+m12fault   ELF      1,400 bytes  07b1ffa74d798198e646b7dfabad2399c12a62c4ba8e476051e7b961ac21a9c5
+m12undef   ELF      1,528 bytes  24e9f7bbf63ad435202dd21da38048f138c5300858ae472cf75006550374650e
+m12badver  ELF      1,376 bytes  cfad9674962ce55634c8608cdb48f854e3b417648fd046eb50f46084f476ab35
+m12fail    ELF      1,384 bytes  61d32e1f524d5517722021c66f6a78cae69408eef0222eba29c56231c29c86c9
+virtio-blk image   16,777,216 bytes  90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff
+```
+
+The kernel links no user object, user symbol, module object, or module symbol.
+`nm build/m16-dev/kernel.elf` resolves only the five module export hosts
+(`kmod_print`, `kmod_alloc`, `kmod_free`, `kmod_ticks`, `kmod_syscalls`) and
+none of the user or module test symbols; `grep -a 'm16test:'` on the kernel ELF
+finds no user-program marker bytes. `limine.conf` still carries
+`cmdline: m4` and fourteen `module_path` entries; the ISO `/boot` directory
+contains `init.elf`, `m6test.elf`, `m7test.elf`, `initramfs.cpio`,
+`m11test.elf`, the five M12 module ELFs, `m13test.elf`, `m14test.elf`,
+`m15test.elf`, and `m16test.elf` in that order.
+
+M16 delivers the Stage 9 container-core milestone: the matrix, deliberate panic,
+two-boot release persistence, framebuffer capture, ABI freeze, separation
+checks, and evidence record all pass for that scope. Stage 9 remains in
+progress. The frozen M0–M15 evidence files were not overwritten; only new
+`m16-` files were added.
+
 ## M15
 
 The four positive M15 logs share one frozen self-test build,
@@ -2662,14 +2895,14 @@ new `m15-` files were added.
 - Kernel build timestamps in each log identify the link that produced it.
   Because `build_info.o` is rebuilt on every `make`, later rebuilds will have a
   different timestamp and hash even with identical sources.
-- M0 logs and `environment.txt` are retained byte-for-byte; M1–M15 records are
+- M0 logs and `environment.txt` are retained byte-for-byte; M1–M16 records are
   additive and use the `m1-`, `m2-`, `m3-`, `m4-`, `m5-`, `m6-`, `m7-`,
-  `m8-`, `m9-`, `m10-`, `m11-`, `m12-`, `m13-`, `m14-`, and `m15-` prefixes.
-  Earlier logs were not rewritten.
+  `m8-`, `m9-`, `m10-`, `m11-`, `m12-`, `m13-`, `m14-`, `m15-`, and `m16-`
+  prefixes. Earlier logs were not rewritten.
 - Console output is serialized by a global spinlock from M4 onward, so
   diagnostics from different CPUs are not character-interleaved. AP startup
   and report ordering can still vary between boots.
 
-The full matrix, M15 gate, and limitations are summarized in
+The full matrix, M16 gate, and limitations are summarized in
 [`../../../KERNEL_STATUS.md`](../../../KERNEL_STATUS.md). Test procedures are in
 [`../../TESTING.md`](../../TESTING.md).

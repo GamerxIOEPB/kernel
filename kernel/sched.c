@@ -6,6 +6,7 @@
 #include <kernel/atomic.h>
 #include <kernel/boot.h>
 #include <kernel/compiler.h>
+#include <kernel/container.h>
 #include <kernel/cpu.h>
 #include <kernel/eevdf.h>
 #include <kernel/io.h>
@@ -21,6 +22,7 @@
 #include <kernel/string.h>
 #include <kernel/timer.h>
 #include <kernel/trace.h>
+#include <kernel/user.h>
 
 #define SCHED_IRQ_FLAG (1ull << 9)
 #define SCHED_START_TIMEOUT_SECONDS 5u
@@ -877,6 +879,18 @@ void sched_tick(void)
         return;
     }
 
+    /*
+     * Container CPU time is charged on the same 10 ms tick that drives
+     * EEVDF. A quota breach requests a reschedule; sched_irq_exit() notices
+     * the per-process flag and terminates the task with the container exit
+     * status.
+     */
+    if (thread->process != NULL &&
+        container_cpu_tick((struct user_process *)thread->process,
+                           TIMER_PERIOD_NS)) {
+        cpu_state->need_resched = true;
+    }
+
     eevdf_account(&thread->ee, TIMER_PERIOD_NS);
     eevdf_update_min_vruntime(&cpu_state->rq, &thread->ee);
 
@@ -920,8 +934,21 @@ void sched_ipi_reschedule(void)
 void sched_irq_exit(void)
 {
     uint32_t cpu = percpu_index();
+    struct user_process *process;
 
     if (!sched_initialized || cpu >= sched_cpus) {
+        return;
+    }
+
+    /*
+     * A container CPU-quota breach is recorded by sched_tick(). Terminate the
+     * offending task before the normal preemption path; user_exit_current()
+     * switches away permanently and never returns.
+     */
+    process = sched_current_process();
+    if (process != NULL && process->container_exit) {
+        process->container_exit = false;
+        user_exit_current(UAPI_CONTAINER_EXIT_CPU);
         return;
     }
     if (!atomic_load_acquire(&cpu_states[cpu].need_resched)) {

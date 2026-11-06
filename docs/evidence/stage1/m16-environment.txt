@@ -1,0 +1,614 @@
+Stage 9 M16 container-core verification environment
+Captured: 2026-11-05 (Asia/Kolkata); evidence builds stamped 2026-11-05 UTC
+Working tree: /home/abhinav/Projects/kernel
+Parent commit at capture: ddf3457 (M15: add per-CPU tracing and complete
+Stage 8)
+M16 source state at capture: uncommitted working tree; this record describes the
+captured build timestamps and hashes, not a commit hash.
+
+M16 begins Stage 9 with a container core. It adds a lifecycle API, a composed
+six-namespace proxy per container, a private tmpfs mount root with no host
+mounts, a per-container capability bitmap with subset checks, CPU/memory/I/O/
+PID limits with per-limit hit counters, and a monotonic seccomp-style syscall
+allow mask. The in-kernel suite grows from 172 to 180 tests with eight M16
+tests. The separate userland gains `m16test.elf`, installed as the fourteenth
+Limine module. No user object, user symbol, module object, or module symbol is
+linked into kernel.elf.
+
+Stage 9 is not complete. M16 delivers the container-core milestone recorded
+below; the M16 matrix, panic, release-persistence, framebuffer, and separation
+gates pass for that scope.
+
+Host
+  uname:        Linux archlinux 7.2.14-arch1-1 #1 SMP PREEMPT_DYNAMIC
+                Fri, 30 Oct 2026 14:32:40 +0000 x86_64 GNU/Linux
+  CPU:          Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+  Topology:     2 cores, 2 threads per core, 4 logical CPUs, VT-x enabled
+  /dev/kvm:     character device 10,232, readable/writable
+
+Toolchain
+  gcc:          gcc (GCC) 16.2.1 20260810
+  ld:           GNU ld (GNU Binutils) 2.47
+  nasm:         NASM version 3.02 compiled on Jun 30 2026
+  qemu:         QEMU emulator version 11.1.3
+  xorriso:      xorriso 1.5.8.pl02
+  limine:       Limine 12.9.6
+  ffmpeg:       ffmpeg version n9.0.2
+  cpio:         GNU cpio 2.15
+  socat:        socat version 1.8.1.3
+  python:       Python 3.14.9 (M11 host network peer)
+
+Host build assets (unchanged from M15)
+  /usr/share/limine:
+                BOOTX64.EFI              389120 bytes
+                sha256 e486ae7abd7d5b88f98f43cfd6e8f9057ff975ecd667dfb33f1581de36e00982
+                limine-bios.sys          342220 bytes
+                sha256 1028c759053597ae299bf05197570ad97f7869f1b6e9fbc17893d3395016d168
+                limine-bios-cd.bin        28672 bytes
+                sha256 691be8c7763577facb8447812556ac72a813ebbfde9d40c616641e4f3896c2c4
+                limine-uefi-cd.bin      3145728 bytes
+                sha256 ea7e8139540ac2ce11f421fd6b282d1f6ccc4723d598b0e62da871c24af91924
+  OVMF:         /usr/share/edk2/x64/OVMF.4m.fd
+                4194304 bytes
+                sha256 2a489a243844bc210f46c6d2093766830a97763ee1456ef83f8b3ae033f41f4c
+
+  These are host-installed build assets, not vendored files. The kernel
+  protocol request remains base revision 6.
+
+Vendored third-party pins (unchanged from M15)
+  third_party/limine/limine.h
+  source:       https://github.com/Limine-Bootloader/limine-protocol
+  commit:       3a0526b700e356f0eac1b71a77697b3fd1c707a3
+  file:         include/limine.h
+  sha256:       0aadf2633c85d8cb145344c968add158aeb1deb68af567d55ba8431c492b6d4c
+  license:      0BSD (SPDX header preserved)
+  requested base revision: 6
+
+  third_party/fonts/font8x8_basic.h
+  source:       https://github.com/dhepper/font8x8
+  commit:       8e279d2d864e79128e96188a6b9526cfa3fbfef9
+  file:         font8x8_basic.h
+  sha256:       49d8df366296b203ca3211bc0672cf2a762135bf12710735b6292756b19dffd5
+  license:      Public Domain
+
+M16 container design
+
+  ABI:              uapi/syscall.h
+  Kernel API:       include/kernel/container.h
+  Implementation:   kernel/container.c
+  Object pool:      eight static containers (CONTAINER_MAX_OBJECTS=8), a
+                    monotonic 32-bit id, and a reference count. A slot is
+                    marked used during construction but is not discoverable
+                    until the `ready` flag is set after all six namespaces
+                    and the proxy commit.
+  Namespace set:    user, UTS, PID, mount, network, and IPC. Every namespace
+                    is created fresh from its initial counterpart; no
+                    namespace is cloned from the caller. The composed
+                    `nsproxy` is owned by the container.
+  Mount view:       the mount namespace starts with a fresh tmpfs root named
+                    "container". The host mount tree is not cloned, so host
+                    paths are absent. The tmpfs mount pool is raised from four
+                    to eight to hold the root plus container-private mounts.
+  PID limit:        CONTAINER_MAX_PIDS=16; `pids` counts attached processes.
+                    `container_attach()` charges one PID and one reference.
+                    Forked children inherit the container and attach before
+                    their global PID is assigned.
+  Capabilities:     a 64-bit per-container bitmap. Creation rejects bits
+                    outside UAPI_CAP_ALL with -EINVAL, and bits the caller
+                    does not hold with -EPERM. Entering intersects the
+                    process bitmap with the container bitmap and sets uid/gid
+                    to 0 inside the user namespace.
+  Default caps:     CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID,
+                    NET_ADMIN, NET_RAW, SYS_CHROOT, SYS_ADMIN, SYS_NICE,
+                    SYS_RESOURCE (0x1a430eb). SYS_MODULE, SYS_RAWIO,
+                    SYS_PTRACE, SYS_BOOT, SYS_TIME, SYS_TTY_CONFIG, and
+                    SYS_TRACE are excluded.
+  Capability gates: unshare/sethostname/setdomainname/mount/umount require
+                    SYS_ADMIN; setuid requires SETUID; setgid requires SETGID;
+                    schedset requires SYS_NICE; tracectl/traceread require
+                    SYS_TRACE. Block-backed `kfs` mounts additionally require
+                    the initial user namespace and SYS_RAWIO. Container
+                    namespaces may mount only tmpfs.
+  Access control:   enter, destroy, and limit updates are controlled by the
+                    owner PID. Any other process needs SYS_ADMIN in the
+                    initial user namespace. Info reads are not restricted.
+  Limits:           `struct uapi_container_limits` carries cpu_ns,
+                    memory_pages, io_bytes, pid_max, and a zero flags field.
+                    Zero means unlimited. pid_max cannot exceed
+                    CONTAINER_MAX_PIDS; unknown flags and names of 32 bytes
+                    or more are rejected with -EINVAL.
+  CPU accounting:   the 100 Hz scheduler tick charges 10,000,000 ns per tick
+                    to the running process's container. A breach sets a
+                    per-process `container_exit` flag; the IRQ-exit path
+                    terminates the task with UAPI_CONTAINER_EXIT_CPU (137).
+  Memory accounting: a charged page is one 4 KiB user page installed by a
+                    fault or inherited COW clone. Unmap, reclaim, and process
+                    teardown uncharge it. A breach fails the fault without
+                    installing the PTE.
+  I/O accounting:   regular-file read/write syscalls reserve the requested
+                    byte count before the first chunk and refund the
+                    unwritten/unread tail. A breach returns -EDQUOT (122)
+                    without charging or performing the transfer.
+  Per-limit hits:   container and global counters record CPU, memory, I/O,
+                    PID, and seccomp denial events. `container_info()` reports
+                    the object's counters plus used amounts, state, owner,
+                    PID count, capability bitmap, six namespace ids, and name.
+  Seccomp filter:   two 32-bit words cover syscalls 0-63. A never-installed
+                    filter starts all ones. Installation may only clear bits;
+                    any widening returns -EPERM. A denied syscall returns
+                    -EPERM and increments global and container denial
+                    counters. Unknown or out-of-range syscall numbers still
+                    return -ENOSYS before the filter is consulted.
+  Statistics:       container_report() prints pool size and creation,
+                    destruction, enter, creation-denial, access-denial,
+                    capability-denial, per-limit, and seccomp counters.
+  Initialization:   container_init() runs before ring-3 init and before the
+                    self-tests; a failure is fatal.
+
+M16 syscall ABI and userspace
+
+  Syscalls:
+    57  container_create(name, limits, caps, id_out)
+                                    create a container from the caller's
+                                    namespaces; returns a nonzero id; bad
+                                    pointers return -EFAULT, invalid
+                                    parameters -EINVAL, denied capability
+                                    subsets -EPERM
+    58  container_enter(id)         attach the calling process, switch to the
+                                    composed namespace proxy, set uid/gid 0,
+                                    and intersect capabilities; missing id
+                                    returns -ESRCH, control denied -EPERM,
+                                    already attached elsewhere -EBUSY, PID
+                                    limit -EAGAIN
+    59  container_info(id, info)     copy the info block; bad pointer
+                                    -EFAULT, missing id -ESRCH
+    60  container_limits(id, limits) replace all four limits; bad pointer
+                                    -EFAULT, invalid values -EINVAL, missing
+                                    id -ESRCH
+    61  container_destroy(id)        remove the object from lookup and drop
+                                    the creation reference; attached
+                                    processes keep their reference; double
+                                    destroy -ESRCH
+    62  seccomp(allow_low, allow_high)
+                                    monotonically narrow the calling process
+                                    filter; widening -EPERM
+    63  capget(caps_out)             copy the calling process capability
+                                    bitmap; null pointer -EINVAL
+
+  `UAPI_SYSCALL_MAX` is 63. `UAPI_SYSCALL_M13_MAX` remains frozen at 52
+  (`msgctl`), `UAPI_SYSCALL_M14_MAX` at 54 (`schedget`), and
+  `UAPI_SYSCALL_M15_MAX` at 56 (`traceread`); `UAPI_SYSCALL_M16_MAX` is 63
+  (`capget`). The M16 tests assert every historical bound, the contiguous
+  table, and that call 64 is invalid and returns -ENOSYS.
+
+  `m16test.elf` is the eighth separate ring-3 program and the fourteenth
+  Limine module (index 13). It creates and destroys a temporary container,
+  creates and enters a main container, verifies its six namespace ids differ
+  from the host, and checks `getuid()/getgid() == 0`, `getpid() == 1`.
+  It then:
+    - probes host-path invisibility (`/etc/motd`, `/bin/hello`), writes a
+      private root file, verifies `/../../etc/motd` and `/../etc/motd` fail,
+      mounts and unmounts a private tmpfs;
+    - checks capget equals the default bitmap, omitted bits are absent,
+      SYS_ADMIN is present, tracectl and kfs mount return -EPERM, a nested
+      CAP_ALL container is denied, and a nested default container succeeds;
+    - writes exactly 4096 bytes to a regular file, requires the next byte to
+      return -EDQUOT, and checks the hit and exact byte accounting;
+    - limits a child to the current page use plus 128 pages, then faults 512
+      pages; the child is terminated by the resulting vector-14 fault with
+      status 142 and the memory limit hit counter advances;
+    - sets pid_max=3, forks two children that must observe container PIDs 3
+      and 4, requires the third fork to return -EAGAIN, and checks `pids==1`
+      after both children exit;
+    - installs a filter denying getuid, observes -EPERM, verifies getpid
+      still works, rejects widening, and checks the denial counter;
+    - faults one anchor page so the final info report has nonzero live
+      memory, verifies every used/hit counter is nonzero, arms the CPU quota
+      at `cpu_ns_used + 1 ms`, destroys the named container, prints
+      `m16test: cpu quota armed`, and spins until the scheduler tick
+      terminates it with exit status 137.
+
+M16 test inventory (tests 173-180)
+
+  173 container.init   initialized pool and zero counters, frozen M15/M16 ABI
+                       maxima, name/namespace/seccomp/state constants, exit
+                       137 and EDQUOT 122, default-capability composition and
+                       exclusions, SYS_ADMIN presence, kernel-context
+                       capability checks, NULL getter rejection, and invalid
+                       create parameters (flags, pid_max, long name, bits
+                       above UAPI_CAP_ALL, NULL id pointer)
+  174 container.create lifecycle create/info/destroy, exact limits/name/owner,
+                       six distinct namespace ids all different from the
+                       initial namespaces, namespace-proxy identity, ESRCH for
+                       a missing id, double-destroy rejection, and slot reuse
+                       with zero capabilities and unlimited limits
+  175 container.isolation
+                       a private mount namespace with its own tmpfs root;
+                       host paths absent, parent traversal clamped at the
+                       root, a private file visible only inside, host paths
+                       still visible outside, and mount count restored after
+                       destroy
+  176 container.limits  CPU quota boundary and tick rejection, memory quota
+                       boundary and release, I/O quota boundary, PID quota
+                       boundary and release, exact used amounts and per-limit
+                       hit counters, and zero limits meaning unlimited
+  177 container.caps    kernel context holds every capability, capget rejects
+                       NULL, default/none/all bitmap round-trips through
+                       create/info, and destroy succeeds
+  178 container.seccomp monotonic mask clearing for getuid, denial counter,
+                       widening rejection, NULL process rejection, and a
+                       second narrowing step that also denies capget while
+                       getpid and seccomp remain allowed
+  179 syscall.m16_table frozen M13/M14/M15 maximums, live maximum 63,
+                       contiguous count, all seven new names, call 64 invalid,
+                       nameless, -ENOSYS, and exact call/unknown increments
+  180 user.m16_program  module 13 is `/boot/m16test.elf`; it loads at
+                       `/m16test`, runs as pid 14, exits 137 by CPU quota, and
+                       advances the container create/enter/info/limits/destroy,
+                       seccomp, capget, create-denial, capability-denial, and
+                       per-limit counters; after process destruction every
+                       created container is destroyed
+
+M16 matrix results
+
+  All four normal logs share the frozen self-test build
+  `m16-dev (2026-11-05T10:09:30Z)` and report 180 passed, 0 failed, exit PASS.
+  Each log contains 181 `[TEST] ... PASS` lines (the 180 executed tests plus
+  `[TEST] exit: PASS`) and no FAIL lines. The four logs were produced from one
+  frozen link; no `make` invocation was run between the boots and the hash
+  capture.
+
+  Observed M16 diagnostics (identical except for the live counters):
+
+    [INFO] kernel: M16 build m16-dev (2026-11-05T10:09:30Z)
+    [INFO] module: copied=14 capacity=16 arena=326832/2097152 bytes
+    [INFO] module: [13] path="/boot/m16test.elf" size=60080
+    [INFO] container: ready objects=8 created=0 destroyed=0 enters=0 denials=0/0/0
+    [INFO] syscall: ABI=1..63 count=63
+    [INFO] selftest: starting M16 container tests
+    [INFO] m16: container core ready caps=0x63ef30eb default=0x1a430eb
+    [TEST] container.init ... PASS
+    [INFO] m16: lifecycle create/info/destroy objects created=2 destroyed=2
+    [TEST] container.create ... PASS
+    [INFO] m16: private root hides host paths and clamps parent traversal
+    [TEST] container.isolation ... PASS
+    [INFO] m16: cpu/memory/io/pid quotas enforced with per-limit hit counters
+    [TEST] container.limits ... PASS
+    [INFO] m16: capability bitmap stored per container and subset-checked at create
+    [TEST] container.caps ... PASS
+    [INFO] m16: monotonic seccomp mask denies getuid/capget and rejects widening
+    [TEST] container.seccomp ... PASS
+    [INFO] m16: syscall ABI extended to 63 calls
+    [TEST] syscall.m16_table ... PASS
+    m16test: start
+    m16test: cpu quota armed
+    [INFO] m16: ring-3 container workload pid=14 exit=137 creates=10 destroys=10 enters=1 seccomp=3
+    [TEST] user.m16_program ... PASS
+    [TEST] summary: 180 passed, 0 failed
+
+  The BIOS/TCG, UEFI64/TCG, BIOS/KVM, and UEFI64/KVM logs all report the same
+  M16 lines: `ring-3 container workload pid=14 exit=137 creates=10 destroys=10
+  enters=1 seccomp=3`, `summary: 180 passed, 0 failed`, and `exit: PASS`. The
+  UEFI logs prefix the boot banner with ANSI positioning escapes from
+  Limine/OVMF, but the build marker and summary are present. The M16 tests do
+  not have a timing-sensitive measurement; the quota, accounting, PID, and
+  seccomp assertions are deterministic.
+
+Recorded builds and artifacts
+
+  Self-test build: m16-dev (2026-11-05T10:09:30Z)
+    kernel.elf  build/m16-dev/kernel.elf       13400968 bytes on disk
+                sha256 14c89683a9bd11a867a863175170184455870c7d511b4061fd91620cfc2731bf
+                text 459028, rodata 132972, data 1108, bss 10293264,
+                ksymtab 262144 bytes
+                entry point 0xffffffff800704a0
+                runtime symbols 1977; total nm symbols 3958; undefined 0
+    kernel.iso  build/m16-dev/kernel.iso       18065408 bytes
+                sha256 b351e8efd9180f41dd54c99a2c37a04745605425abfed2337b54735e1e936086
+
+  Panic build: m16-dev (2026-11-05T10:11:27Z)
+    kernel.elf  build/m16-panic/kernel.elf     13401096 bytes on disk
+                sha256 a98362396eb601797442655e430f9d9ac87a7e2d18717cfc53b9b3034d0910a0
+                text 459060, rodata 133036, data 1108, bss 10293264,
+                ksymtab 262144 bytes
+                entry point 0xffffffff800704c0
+                runtime symbols 1977; total nm symbols 3958; undefined 0
+    kernel.iso  build/m16-panic/kernel.iso     18065408 bytes
+                sha256 468053e595a295c1e1c8962a512183ae93d34f568cedbd8796cc0c63efb8fbed
+
+  Release build: m16-dev (2026-11-05T10:12:11Z)
+    kernel.elf  build/m16-release/kernel.elf   12462432 bytes on disk
+                sha256 45664bd5498b5425334c0550c7b1c151c613db56901b0f8fbd55458ee1f4c227
+                text 274292, rodata 34680, data 1100, bss 10264592,
+                ksymtab 262144 bytes
+                entry point 0xffffffff80043300
+                runtime symbols 1710; total nm symbols 3424; undefined 0
+    kernel.iso  build/m16-release/kernel.iso   17127424 bytes
+                sha256 a4bee9fd29bae0c2e79f12481079469ff0a98af0f10cc60cd9e3ba2e2908dd8e
+
+  Userland artifacts (identical in all three builds; rebuilt for M16)
+    init.elf    build/m16-dev/user/init.elf      20312 bytes
+                sha256 82adab84330f3642075347e33d3dd2c9fac7963917005e8430464dc23cdead04
+                entry 0x400000, 2 PT_LOAD
+    m6test.elf  build/m16-dev/user/m6test.elf    40544 bytes
+                sha256 4931d17ac34afb0d4eb23b6e7a7a4fdd53e28f7e0a1ea0abc6fa2e8e5f1161f0
+                entry 0x400000, 2 PT_LOAD
+    m7test.elf  build/m16-dev/user/m7test.elf    40376 bytes
+                sha256 844776dc4374f0dc494a9a500d7d2681ba018dead5a107e10b03d6242225c62b
+                entry 0x400000, 2 PT_LOAD
+    m11test.elf build/m16-dev/user/m11test.elf   46104 bytes
+                sha256 c5b71c784c18c8df369ee0944c7131ab0316a0cda615a537e80a373674238166
+                entry 0x400000, 2 PT_LOAD
+    m13test.elf build/m16-dev/user/m13test.elf   51096 bytes
+                sha256 8a08708c3878da6b653b4809d3bb04885abdb255548ef5073391c21690d5525a
+                entry 0x400000, 2 PT_LOAD
+    m14test.elf build/m16-dev/user/m14test.elf   29792 bytes
+                sha256 627e4d0c810132cfca6dc921fc685cba237bf5731ca19a3e25fb4d501be054b7
+                entry 0x400000, 2 PT_LOAD
+    m15test.elf build/m16-dev/user/m15test.elf   28416 bytes
+                sha256 807700c4f7203ec0aa6cd7c29fedfd655a6766f72d12aaceeee0576303c08b98
+                entry 0x400000, 2 PT_LOAD
+    m16test.elf build/m16-dev/user/m16test.elf   60080 bytes
+                sha256 f374d0eec3b07dd5f8fbccecbb6b7079844709015e743ab7e370ef6ea8cd3c81
+                entry 0x400000, 2 PT_LOAD (RX text, RW/NX data+bss)
+                .text 0x1594, .rodata 0xcd, .bss 0x1004
+    initramfs   build/m16-dev/initramfs.cpio      1024 bytes
+                sha256 d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6
+
+  Module artifacts (identical in all three builds; unchanged from M12)
+    m12sample.elf    3336 bytes
+                     sha256 788ad8bdc1b4581eb5dbc0d4199687109f98ffa3951c9b8578f770a4237ca8a6
+                     .text 0x16b, .rodata 0x10, .data 0x10, .bss 0x18,
+                     .kmod_info 0x7c; 23 relocations; 7 exports
+    m12fault.elf     1400 bytes
+                     sha256 07b1ffa74d798198e646b7dfabad2399c12a62c4ba8e476051e7b961ac21a9c5
+                     .text 0x15, .kmod_info 0x7c; no relocations
+    m12undef.elf     1528 bytes
+                     sha256 24e9f7bbf63ad435202dd21da38048f138c5300858ae472cf75006550374650e
+                     .text 0xd, .kmod_info 0x7c; 1 relocation
+    m12badver.elf    1376 bytes
+                     sha256 cfad9674962ce55634c8608cdb48f854e3b417648fd046eb50f46084f476ab35
+                     .text 0x3, .kmod_info 0x7c; no relocations
+    m12fail.elf      1384 bytes
+                     sha256 61d32e1f524d5517722021c66f6a78cae69408eef0222eba29c56231c29c86c9
+                     .text 0x6, .kmod_info 0x7c; no relocations
+
+  Persisted release image after boot 2
+    build/m16-release/virtio-blk-bios-tcg.img  16777216 bytes
+                sha256 90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff
+    The image hash is unchanged from M12/M13/M14/M15, as expected: the M16
+    release path performs the same KFS counter transaction and does not
+    persist container objects, limits, or seccomp masks.
+
+Evidence logs and screenshots
+
+  m16-bios-tcg.log          37889 bytes
+                            sha256 9957d29d006b7ab87820bdacccd30c47217707766257c72c5f3619c90a9e7bbb
+  m16-uefi-tcg.log          49487 bytes
+                            sha256 e4c4222a03e171ccb9bad37839cc3ab2ad63ac9612ebb94cf0953625f3c690a6
+  m16-bios-kvm.log          37786 bytes
+                            sha256 c6ec8b846345133e9809fd03d5b2b2bacc201aaaaa5138cc1a8585a684851177
+  m16-uefi-kvm.log          48808 bytes
+                            sha256 33dc1f1bc72639fbd05377ff005dada43a7aa2646b48a2bed2770376aade73d4
+  m16-panic-bios-tcg.log    38802 bytes
+                            sha256 c903fc2bb2df8407c51298bf5a96c868a20a7db8fdc379b942ac662b251fd4c7
+  m16-release-boot1.log     18984 bytes
+                            sha256 ae489c86d9c197f3cb9643fd5e3d2e42243e980367302401a07d6b85c54d5d61
+  m16-release-boot2.log     18943 bytes
+                            sha256 75654e284654f410627901d209e826532a5518099ecc8746e2dd7fbc5c355c51
+  m16-framebuffer.png       37184 bytes
+                            sha256 7738a4d55735d39d54f26a2883ecdb99dcb9757aca9c9000ac542f6796c33ba3
+  m16-framebuffer-serial.log 18914 bytes
+                            sha256 96df78c84052218a5d10bf4f243a8186afc9c1bf769141a6031b7332c0ef432e
+  m16-peer-bios-tcg.log       627 bytes
+                            sha256 9cb3641a7ef040207e0b90e551393c40b68bfb37be56e452923eed3bc7416727
+  m16-peer-uefi-tcg.log       582 bytes
+                            sha256 522bcafca6a5da8669daca0c9f541d7c9eebece73944383a6e53d587dc34b010
+  m16-peer-bios-kvm.log       582 bytes
+                            sha256 94703069f32cb8bf90666477995db8efe6f6881570b095a59e1d196d14a87f8a
+  m16-peer-uefi-kvm.log       582 bytes
+                            sha256 54e98ee22ff763f066c327c10386dae6c393a0ab199875812c2925d0754f7be3
+
+Recorded M16 diagnostics
+
+  The four normal logs share the self-test build and report 180 passed, 0
+  failed. The common M16 startup diagnostics are:
+
+    [INFO] kernel: M16 build m16-dev (2026-11-05T10:09:30Z)
+    [INFO] module: copied=14 capacity=16 arena=326832/2097152 bytes
+    [INFO] module: [13] path="/boot/m16test.elf" size=60080
+    [INFO] container: ready objects=8 created=0 destroyed=0 enters=0 denials=0/0/0
+    [INFO] syscall: ABI=1..63 count=63 entry=0xffffffff80070ff0
+    [INFO] selftest: starting M16 container tests
+    [TEST] container.init ... PASS
+    [TEST] container.create ... PASS
+    [TEST] container.isolation ... PASS
+    [TEST] container.limits ... PASS
+    [TEST] container.caps ... PASS
+    [TEST] container.seccomp ... PASS
+    [TEST] syscall.m16_table ... PASS
+    [TEST] user.m16_program ... PASS
+    [TEST] summary: 180 passed, 0 failed
+
+  Each log contains 181 `[TEST] ... PASS` lines: the 180 executed tests plus
+  `[TEST] exit: PASS`. There are no FAIL lines. The ring-3 workload line is
+  identical in every configuration:
+    [INFO] m16: ring-3 container workload pid=14 exit=137 creates=10
+    destroys=10 enters=1 seccomp=3
+
+  Release boot 1 (m16-release-boot1.log):
+    [INFO] kernel: M16 build m16-dev (2026-11-05T10:12:11Z)
+    [INFO] container: ready objects=8 created=0 destroyed=0 enters=0 denials=0/0/0
+    [INFO] kfs: persistent counter=1
+    [INFO] kernel: M16 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on 4 CPUs; container core ready; tracing ready, idling
+
+  Release boot 2 (m16-release-boot2.log) reuses the same virtio-blk image:
+    [INFO] kernel: M16 build m16-dev (2026-11-05T10:12:11Z)
+    [INFO] container: ready objects=8 created=0 destroyed=0 enters=0 denials=0/0/0
+    [INFO] kfs: fsck errors=0 fixed=0 free_blocks=4050 free_inodes=254
+    [INFO] kfs: persistent counter=2
+    [INFO] kernel: M16 boot complete; ... container core ready; tracing ready, idling
+
+  The release build leaves containers empty and tracing disabled. It performs
+  the same KFS counter transaction as earlier milestones, and the two boots
+  report `fsck errors=0` and counters 1 and 2 on the same image. Both runs are
+  killed by the expected 120-second timeout (status 124).
+
+  Panic build (m16-panic-bios-tcg.log): all 180 tests pass (180 PASS lines,
+  no FAIL), then the armed unmapped read at 0xffffffffc0000000 raises vector
+  14. The report resolves panic_fault_leaf, m1_panic_injection,
+  kernel_selftests_run, kmain, and _start.hang. QEMU exits 35. The panic
+  occurs before the summary line.
+
+  Framebuffer screenshot (m16-framebuffer.png) is a separate release boot on
+  a fresh 16 MiB virtio-blk image. The serial capture records build
+  10:12:11Z, `container: ready objects=8`, KFS `persistent counter=1`, the
+  ring-3 init output, and the idle banner ending in
+  `container core ready; tracing ready, idling`. The screen is 1280x800.
+
+Build and capture procedures
+
+  Self-test matrix (one frozen link):
+
+    make -j4 BUILD_DIR=build/m16-dev SELFTEST=1 all iso
+    BUILD_DIR=build/m16-dev TIMEOUT=300 tools/test-qemu.sh bios tcg
+    BUILD_DIR=build/m16-dev TIMEOUT=300 tools/test-qemu.sh uefi tcg
+    BUILD_DIR=build/m16-dev TIMEOUT=300 tools/test-qemu.sh bios kvm
+    BUILD_DIR=build/m16-dev TIMEOUT=300 tools/test-qemu.sh uefi kvm
+
+  The device list, four-CPU default, swap/KFS/virtio-blk image handling, and
+  M11 peer topology are unchanged from M15. The only new ISO content is
+  `/boot/m16test.elf`, the fourteenth Limine module. The kernel snapshot
+  reports `module: copied=14 capacity=16 arena=326832/2097152 bytes`; the
+  module capacity remains 16. The final matrix was run with TIMEOUT=420 for
+  the UEFI/KVM configuration after one earlier run hit the M11 network
+  timeout; the rerun passed 180/180. No source changed between that rerun and
+  the other three configurations.
+
+  Deliberate panic:
+
+    make -j4 BUILD_DIR=build/m16-panic PANIC_TEST=1 all iso
+    BUILD_DIR=build/m16-panic TIMEOUT=240 tools/test-qemu.sh bios tcg panic
+
+  Release persistence (same virtio-blk image across two boots):
+
+    make -j4 BUILD_DIR=build/m16-release SELFTEST=0 all iso
+    rm -f build/m16-release/virtio-blk-bios-tcg.img \
+          build/m16-release/kfs-bios-tcg.img
+    BUILD_DIR=build/m16-release TIMEOUT=120 \
+        tools/test-qemu.sh bios tcg release
+    cp build/m16-release/logs/bios-tcg-release.log \
+       docs/evidence/stage1/m16-release-boot1.log
+    BUILD_DIR=build/m16-release TIMEOUT=120 \
+        tools/test-qemu.sh bios tcg release
+    cp build/m16-release/logs/bios-tcg-release.log \
+       docs/evidence/stage1/m16-release-boot2.log
+
+  The release harness requires `M16 boot complete`, `kmod: loaded
+  "m12sample"`, `ns: initial user=`, `ipc: ready=1`, and the retained M7-M15
+  markers. The M16 idle banner additionally contains `container core ready`.
+
+  Framebuffer screenshot (release ISO, fresh 16 MiB virtio-blk, swap, and KFS
+  images in /tmp/opencode): the M14 topology was reused with the M16 release
+  ISO and `/tmp/opencode/m16shot.*` paths. QEMU ran with `-M q35 -accel
+  tcg,thread=single -cpu max -m 512M -smp 4 -display none`, the full M9-M11
+  device set, and an HMP monitor socket. The capture waited for
+  `M16 boot complete` in the serial file before:
+
+    (echo 'screendump /tmp/opencode/m16shot.ppm'; sleep 2; echo 'quit') | \
+        timeout 15 socat - UNIX-CONNECT:/tmp/opencode/m16shot.sock
+    ffmpeg -y -loglevel error -i /tmp/opencode/m16shot.ppm \
+        /tmp/opencode/m16shot.png
+
+  The ISO contains fourteen Limine modules in this order:
+    [0] init.elf           [1] m6test.elf        [2] m7test.elf
+    [3] initramfs.cpio     [4] m11test.elf       [5] m12sample.elf
+    [6] m12fault.elf       [7] m12undef.elf      [8] m12badver.elf
+    [9] m12fail.elf        [10] m13test.elf      [11] m14test.elf
+    [12] m15test.elf       [13] m16test.elf
+
+  Separation and invariant checks:
+
+    nm build/m16-dev/kernel.elf | \
+        grep -Ei 'm11test|m13test|m14test|m15test|m16test|m6test|m7test|user_main|user_start_c|init_data_marker'
+    # no output
+    nm build/m16-dev/kernel.elf | \
+        grep -E ' (kmod_add|kmod_globals|kmod_greeting|kmod_init|kmod_exit|kmod_alloc_roundtrip)$'
+    # no output
+    grep -a -c 'm16test:' build/m16-dev/kernel.elf
+    # 0
+    grep -n 'cmdline' limine.conf
+    # 15:    cmdline: m4
+    grep -c 'module_path' limine.conf
+    # 14
+    nm build/m16-dev/kernel.elf | \
+        grep -E ' kmod_(print|alloc|free|ticks|syscalls)$'
+    # five exported functions only
+    nm -u build/m16-dev/kernel.elf | wc -l
+    # 0
+
+  The kernel links no user object, user symbol, or module object. The userland
+  ELFs, initramfs, and five M12 module ELFs remain separate Limine modules.
+  limine.conf still carries the frozen M2 command line m4. The frozen
+  M0-M15 evidence files and build artifacts were not overwritten; only new
+  `m16-` files were added.
+
+Scope limits
+
+  The container core is a kernel-resident isolation and accounting mechanism,
+  not a complete Linux-compatible container runtime. It has no overlay
+  filesystem, image builder, init process, or OCI/runtime protocol. The
+  private filesystem view is a fresh tmpfs root plus container-local tmpfs
+  mounts; there is no bind mounting, pivot_root, chroot syscall, overlay, or
+  path injection from the host.
+
+  The object pool is fixed at eight containers and each container caps
+  attached PIDs at 16. There is no nesting-depth limit beyond the six
+  namespaces, no cgroup hierarchy, no delegation, and no persistent container
+  IDs across reboot. Creation always composes fresh namespaces; the API does
+  not request a subset of namespace types or clone a specific host namespace.
+
+  CPU time is charged only on the 100 Hz scheduler tick to the task that is
+  running when the tick fires. The quota is a hard per-container total, not a
+  periodic or per-CPU rate, and a task is terminated at IRQ exit rather than
+  being throttled. Memory accounting covers 4 KiB user pages installed by
+  faults and COW clones; kernel allocations, page tables, file-cache pages not
+  mapped by a container, and DMA are not charged. I/O accounting covers regular-file
+  read/write syscall bytes; socket, console, directory, and block-device I/O
+  are not charged.
+
+  The capability bitmap uses Linux numbering but is not the full Linux
+  capability model: there are no bounding, inheritable, ambient, or effective/
+  permitted sets, no file capabilities, and no user-namespace capability
+  translation. The bitmap is intersected on enter and inherited by fork.
+  Cross-container control requires initial-user-namespace SYS_ADMIN; the
+  single global user namespace mapping means uid/gid 0 inside a container is
+  not a distinct host credential. Capability checks protect the documented
+  syscalls only; they are not a general LSM or audit subsystem.
+
+  Seccomp is an immutable two-word allow mask over syscall numbers 0-63. It
+  has no argument filtering, no instruction interpreter, no per-thread
+  divergence (a fork inherits the mask), and no return-value rewriting. A
+  denied call returns -EPERM. Calls above 63 are outside the mask and return
+  -ENOSYS before filtering. The filter cannot be widened or removed, even by
+  the creator.
+
+  PID accounting is per-container attachment count, not a PID allocator quota
+  in the Linux sense; the container PID namespace still allocates its own
+  monotonic ids. Isolation is verified by in-kernel and ring-3 negative tests,
+  not by a formal escape-proof or side-channel analysis. User processes remain
+  pinned to the BSP, as recorded in M14.
+
+  M16 does not change the Stage 8 scheduler, networking, storage, or module
+  semantics outside the capability gates and the accounting hooks described
+  above. The only capacity change is the tmpfs mount pool (4 -> 8) needed for
+  container roots plus private mounts.
+
+Historical evidence
+
+  M0-M15 evidence files are unchanged. M16 evidence uses the m16- prefix. The
+  earlier M15 matrix (172/172), M14 matrix (162/162), M13 matrix (154/154),
+  M12 matrix (145/145), M11 matrix (136/136), M10 matrix (122/122), M9 matrix
+  (114/114), M8 matrix (108/108), M7 matrix (96/96), M6 matrix (82/82), M5
+  matrix (72/72), M4 matrix (67/67), M3 (57/57), M2 (47/47), M1 (28/28), and
+  M0 (13/13) remain valid historical records.

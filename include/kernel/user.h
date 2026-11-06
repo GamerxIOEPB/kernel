@@ -14,6 +14,7 @@
 struct exception_frame;
 struct vfs_file;
 struct net_socket;
+struct container;
 
 #define USER_IMAGE_BASE 0x400000ull
 #define USER_ADDRESS_LIMIT 0x0000800000000000ull
@@ -41,6 +42,12 @@ struct user_process {
 
     uint32_t uid;
     uint32_t gid;
+    uint64_t capabilities;
+    uint64_t seccomp_allow[UAPI_CONTAINER_SECCOMP_WORDS];
+    bool seccomp_active;
+    volatile bool container_exit;
+    struct container *container;
+    uint64_t container_pages_charged;
     struct nsproxy *nsproxy;
     struct pid_namespace *pending_pid_ns;
     struct pid_mapping pid_map[NS_MAX_PID_DEPTH];
@@ -101,6 +108,8 @@ void user_destroy_init(void);
 struct user_process *user_current_process(void);
 uint32_t user_pid_in_ns(const struct user_process *process,
                         struct pid_namespace *ns);
+void user_pid_map_reassign(struct user_process *process,
+                           struct pid_namespace *ns);
 long user_getppid_current(void);
 void user_exit_current(int status) KERNEL_NORETURN;
 void user_terminate_from_exception(const struct exception_frame *frame)

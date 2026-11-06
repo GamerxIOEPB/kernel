@@ -5,6 +5,7 @@
 #include <uapi/syscall.h>
 
 #include <kernel/compiler.h>
+#include <kernel/container.h>
 #include <kernel/heap.h>
 #include <kernel/log.h>
 #include <kernel/mm.h>
@@ -470,6 +471,7 @@ static bool vm_unmap_pages_locked(struct user_process *process,
             (void)paging_set_entry_root(process->root, address, 0);
             if (process->page_count != 0) {
                 process->page_count--;
+                container_memory_uncharge(process, 1u);
             }
             statistics.unmapped_pages++;
             changed = true;
@@ -907,6 +909,11 @@ static bool vm_fault_locked(struct user_process *process, uint64_t address,
     }
 
     if (!paging_set_entry_root(process->root, address, new_entry)) {
+        vm_page_put_locked(new_entry & PAGE_ADDRESS_MASK);
+        return false;
+    }
+    if (!container_memory_charge(process, 1u)) {
+        (void)paging_set_entry_root(process->root, address, 0);
         vm_page_put_locked(new_entry & PAGE_ADDRESS_MASK);
         return false;
     }
@@ -1634,6 +1641,7 @@ uint32_t vm_reclaim_pages(uint32_t target)
                 vm_page_put_locked(descriptor->physical);
                 if (owner->page_count != 0) {
                     owner->page_count--;
+                    container_memory_uncharge(owner, 1u);
                 }
                 statistics.unmapped_pages++;
                 if (root_count < ARRAY_SIZE(roots)) {
@@ -1674,6 +1682,7 @@ uint32_t vm_reclaim_pages(uint32_t target)
         vm_page_put_locked(descriptor->physical);
         if (owner->page_count != 0) {
             owner->page_count--;
+            container_memory_uncharge(owner, 1u);
         }
         statistics.unmapped_pages++;
         if (root_count < ARRAY_SIZE(roots)) {
@@ -1786,8 +1795,14 @@ bool vm_clone(struct user_process *parent, struct user_process *child)
                                                 PAGE_PRESENT);
             }
 
+            if (!container_memory_charge(child, 1u)) {
+                spinlock_unlock_irqrestore(&vm_lock, flags);
+                vm_process_destroy(child);
+                return false;
+            }
             if (!paging_map_page_root_noflush(child->root, page, physical,
                                               pte_flags)) {
+                container_memory_uncharge(child, 1u);
                 spinlock_unlock_irqrestore(&vm_lock, flags);
                 vm_process_destroy(child);
                 return false;

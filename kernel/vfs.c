@@ -1606,16 +1606,17 @@ bool vfs_init(void)
     return true;
 }
 
-static bool vfs_mount_root_tmpfs_locked(void)
+static bool vfs_mount_root_tmpfs_for_ns_locked(struct mnt_namespace *ns,
+                                               const char *type)
 {
-    struct mnt_namespace *ns = ns_current_mnt();
     struct vfs_superblock *superblock;
     struct vfs_dentry *root;
 
-    if (vfs_mount_root_locked(ns) != NULL) {
-        return true;
+    if (ns == NULL || type == NULL ||
+        vfs_mount_root_locked(ns) != NULL) {
+        return false;
     }
-    superblock = tmpfs_mount("root");
+    superblock = tmpfs_mount(type);
     if (superblock == NULL || superblock->root == NULL) {
         return false;
     }
@@ -1639,6 +1640,30 @@ static bool vfs_mount_root_tmpfs_locked(void)
     }
     statistics.mounts++;
     return true;
+}
+
+static bool vfs_mount_root_tmpfs_locked(void)
+{
+    struct mnt_namespace *ns = ns_current_mnt();
+
+    if (vfs_mount_root_locked(ns) != NULL) {
+        return true;
+    }
+    return vfs_mount_root_tmpfs_for_ns_locked(ns, "root");
+}
+
+bool vfs_mount_ns_root_tmpfs(struct mnt_namespace *ns, const char *type)
+{
+    uint64_t flags;
+    bool result;
+
+    if (!vfs_init() || ns == NULL || type == NULL) {
+        return false;
+    }
+    flags = vfs_lock_irqsave();
+    result = vfs_mount_root_tmpfs_for_ns_locked(ns, type);
+    vfs_unlock_irqrestore(flags);
+    return result;
 }
 
 bool vfs_mount_root_tmpfs(void)
@@ -1967,6 +1992,23 @@ int vfs_open(const char *path, uint32_t flags, uint32_t mode,
     }
     lock_flags = vfs_lock_irqsave();
     status = vfs_open_locked(ns_current_mnt(), path, flags, mode, cred, result);
+    vfs_unlock_irqrestore(lock_flags);
+    return status;
+}
+
+int vfs_open_in_ns(const char *path, uint32_t flags, uint32_t mode,
+                   struct vfs_cred cred, struct mnt_namespace *ns,
+                   struct vfs_file **result)
+{
+    uint64_t lock_flags;
+    int status;
+
+    if (!vfs_initialized) {
+        return -UAPI_ENOENT;
+    }
+    lock_flags = vfs_lock_irqsave();
+    status = vfs_open_locked(ns != NULL ? ns : ns_current_mnt(), path, flags,
+                             mode, cred, result);
     vfs_unlock_irqrestore(lock_flags);
     return status;
 }

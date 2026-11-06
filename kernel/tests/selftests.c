@@ -17,6 +17,7 @@
 #include <kernel/m13_tests.h>
 #include <kernel/m14_tests.h>
 #include <kernel/m15_tests.h>
+#include <kernel/m16_tests.h>
 #include <kernel/trace.h>
 #include <kernel/tests.h>
 
@@ -225,6 +226,16 @@ void kernel_selftests_run(void)
     ktest_run("trace.overhead", m15_test_overhead);
     ktest_run("syscall.m15_table", m15_test_syscall_table);
     ktest_run("user.m15_program", m15_test_user_program);
+
+    pr_info("selftest: starting M16 container tests");
+    ktest_run("container.init", m16_test_init);
+    ktest_run("container.create", m16_test_create);
+    ktest_run("container.isolation", m16_test_isolation);
+    ktest_run("container.limits", m16_test_limits);
+    ktest_run("container.caps", m16_test_caps);
+    ktest_run("container.seccomp", m16_test_seccomp);
+    ktest_run("syscall.m16_table", m16_test_syscall_table);
+    ktest_run("user.m16_program", m16_test_user_program);
 
     trace_report();
 

@@ -146,10 +146,14 @@ bool vfs_unpack_initramfs(const void *data, size_t size);
 bool vfs_mount_ns_clone(struct mnt_namespace *destination,
                         struct mnt_namespace *source);
 void vfs_mount_ns_release(struct mnt_namespace *ns);
+bool vfs_mount_ns_root_tmpfs(struct mnt_namespace *ns, const char *type);
 bool vfs_mount_tmpfs_in_ns(const char *path, struct mnt_namespace *ns);
 bool vfs_umount_in_ns(const char *path, bool force, struct mnt_namespace *ns);
 int vfs_stat_in_ns(const char *path, struct uapi_stat *result,
                    struct vfs_cred cred, struct mnt_namespace *ns);
+int vfs_open_in_ns(const char *path, uint32_t flags, uint32_t mode,
+                   struct vfs_cred cred, struct mnt_namespace *ns,
+                   struct vfs_file **result);
 uint32_t vfs_mount_count(void);
 
 int vfs_open(const char *path, uint32_t flags, uint32_t mode,

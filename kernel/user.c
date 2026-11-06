@@ -5,6 +5,7 @@
 #include <kernel/atomic.h>
 #include <kernel/boot.h>
 #include <kernel/compiler.h>
+#include <kernel/container.h>
 #include <kernel/cpu.h>
 #include <kernel/elf.h>
 #include <kernel/exceptions.h>
@@ -144,6 +145,15 @@ uint32_t user_pid_in_ns(const struct user_process *process,
         return (uint32_t)process->pid;
     }
     return 0;
+}
+
+void user_pid_map_reassign(struct user_process *process,
+                           struct pid_namespace *ns)
+{
+    if (process == NULL || ns == NULL) {
+        return;
+    }
+    user_pid_map_assign(process, ns, (uint32_t)process->pid);
 }
 
 long user_getppid_current(void)
@@ -463,6 +473,10 @@ bool user_process_load(struct user_process *process, const void *elf,
     memset(process, 0, sizeof(*process));
     process->thread_id = -1;
     process->used = true;
+    process->capabilities = UAPI_CAP_ALL;
+    for (uint32_t i = 0; i < UAPI_CONTAINER_SECCOMP_WORDS; i++) {
+        process->seccomp_allow[i] = UINT64_MAX;
+    }
     process->nsproxy = nsproxy_get(ns_current_proxy());
     if (process->nsproxy == NULL) {
         process->used = false;
@@ -715,6 +729,7 @@ void user_process_destroy(struct user_process *process)
     }
     user_close_all_fds(process);
     user_process_release_namespaces(process);
+    container_process_exit(process);
 
     process->vma_count = 0;
     process->page_count = 0;
@@ -764,6 +779,18 @@ long user_fork_current(struct syscall_frame *frame)
         paging_destroy_address_space(child->root);
         child->root = 0;
         user_process_release_namespaces(child);
+        user_process_free(child);
+        return -UAPI_EAGAIN;
+    }
+
+    child->capabilities = parent->capabilities;
+    child->seccomp_active = parent->seccomp_active;
+    for (uint32_t i = 0; i < UAPI_CONTAINER_SECCOMP_WORDS; i++) {
+        child->seccomp_allow[i] = parent->seccomp_allow[i];
+    }
+    if (parent->container != NULL &&
+        !container_attach(child, parent->container)) {
+        user_process_destroy(child);
         user_process_free(child);
         return -UAPI_EAGAIN;
     }

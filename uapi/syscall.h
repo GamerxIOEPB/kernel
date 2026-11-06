@@ -84,7 +84,16 @@
 #define UAPI_SYS_TRACECTL     55u
 #define UAPI_SYS_TRACEREAD    56u
 
-#define UAPI_SYSCALL_MAX UAPI_SYS_TRACEREAD
+/* M16 container calls. */
+#define UAPI_SYS_CONTAINER_CREATE  57u
+#define UAPI_SYS_CONTAINER_ENTER   58u
+#define UAPI_SYS_CONTAINER_INFO    59u
+#define UAPI_SYS_CONTAINER_LIMITS  60u
+#define UAPI_SYS_CONTAINER_DESTROY 61u
+#define UAPI_SYS_SECCOMP           62u
+#define UAPI_SYS_CAPGET            63u
+
+#define UAPI_SYSCALL_MAX UAPI_SYS_CAPGET
 
 /* Frozen ABI prefixes. Historical milestone tests check these exact bounds. */
 #define UAPI_SYSCALL_M5_MAX UAPI_SYS_GETTID
@@ -94,6 +103,87 @@
 #define UAPI_SYSCALL_M12_MAX UAPI_SYS_RECV
 #define UAPI_SYSCALL_M13_MAX UAPI_SYS_MSGCTL
 #define UAPI_SYSCALL_M14_MAX UAPI_SYS_SCHEDGET
+#define UAPI_SYSCALL_M15_MAX UAPI_SYS_TRACEREAD
+#define UAPI_SYSCALL_M16_MAX UAPI_SYS_CAPGET
+
+/* M16 container ABI. Zero limits mean unlimited. */
+#define UAPI_CONTAINER_NAME_MAX 32u
+#define UAPI_CONTAINER_NS_COUNT 6u
+#define UAPI_CONTAINER_SECCOMP_WORDS 2u
+#define UAPI_CONTAINER_PAGE_SIZE 4096u
+#define UAPI_CONTAINER_STATE_CREATED 1u
+#define UAPI_CONTAINER_STATE_ACTIVE  2u
+
+/* Exit status recorded when the CPU quota terminates a container task. */
+#define UAPI_CONTAINER_EXIT_CPU 137
+
+struct uapi_container_limits {
+    uint64_t cpu_ns;
+    uint64_t memory_pages;
+    uint64_t io_bytes;
+    uint32_t pid_max;
+    uint32_t flags;
+};
+
+struct uapi_container_info {
+    uint32_t id;
+    uint32_t state;
+    uint32_t owner_pid;
+    uint32_t pids;
+    uint64_t caps;
+    struct uapi_container_limits limits;
+    uint64_t cpu_ns_used;
+    uint64_t memory_pages_used;
+    uint64_t io_bytes_used;
+    uint64_t cpu_limit_hits;
+    uint64_t memory_limit_hits;
+    uint64_t io_limit_hits;
+    uint64_t pid_limit_hits;
+    uint64_t seccomp_denials;
+    uint64_t ns_ids[UAPI_CONTAINER_NS_COUNT];
+    char name[UAPI_CONTAINER_NAME_MAX];
+};
+
+/*
+ * Capability bits. They use Linux's numbering for the familiar names; the
+ * kernel's custom ABI is otherwise unrelated. CAP_SYS_TRACE is this kernel's
+ * own capability for the M15 tracing interface.
+ */
+#define UAPI_CAP_CHOWN          (1ull << 0)
+#define UAPI_CAP_DAC_OVERRIDE   (1ull << 1)
+#define UAPI_CAP_FOWNER         (1ull << 3)
+#define UAPI_CAP_KILL           (1ull << 5)
+#define UAPI_CAP_SETGID         (1ull << 6)
+#define UAPI_CAP_SETUID         (1ull << 7)
+#define UAPI_CAP_NET_ADMIN      (1ull << 12)
+#define UAPI_CAP_NET_RAW        (1ull << 13)
+#define UAPI_CAP_SYS_MODULE     (1ull << 16)
+#define UAPI_CAP_SYS_RAWIO      (1ull << 17)
+#define UAPI_CAP_SYS_CHROOT     (1ull << 18)
+#define UAPI_CAP_SYS_PTRACE     (1ull << 19)
+#define UAPI_CAP_SYS_ADMIN      (1ull << 21)
+#define UAPI_CAP_SYS_BOOT       (1ull << 22)
+#define UAPI_CAP_SYS_NICE       (1ull << 23)
+#define UAPI_CAP_SYS_RESOURCE   (1ull << 24)
+#define UAPI_CAP_SYS_TIME       (1ull << 25)
+#define UAPI_CAP_SYS_TTY_CONFIG (1ull << 29)
+#define UAPI_CAP_SYS_TRACE      (1ull << 30)
+
+#define UAPI_CAP_ALL (UAPI_CAP_CHOWN | UAPI_CAP_DAC_OVERRIDE | \
+                      UAPI_CAP_FOWNER | UAPI_CAP_KILL | UAPI_CAP_SETGID | \
+                      UAPI_CAP_SETUID | UAPI_CAP_NET_ADMIN | \
+                      UAPI_CAP_NET_RAW | UAPI_CAP_SYS_MODULE | \
+                      UAPI_CAP_SYS_RAWIO | UAPI_CAP_SYS_CHROOT | \
+                      UAPI_CAP_SYS_PTRACE | UAPI_CAP_SYS_ADMIN | \
+                      UAPI_CAP_SYS_BOOT | UAPI_CAP_SYS_NICE | \
+                      UAPI_CAP_SYS_RESOURCE | UAPI_CAP_SYS_TIME | \
+                      UAPI_CAP_SYS_TTY_CONFIG | UAPI_CAP_SYS_TRACE)
+
+#define UAPI_CAP_CONTAINER_DEFAULT \
+    (UAPI_CAP_CHOWN | UAPI_CAP_DAC_OVERRIDE | UAPI_CAP_FOWNER | \
+     UAPI_CAP_KILL | UAPI_CAP_SETGID | UAPI_CAP_SETUID | \
+     UAPI_CAP_NET_ADMIN | UAPI_CAP_NET_RAW | UAPI_CAP_SYS_CHROOT | \
+     UAPI_CAP_SYS_ADMIN | UAPI_CAP_SYS_NICE | UAPI_CAP_SYS_RESOURCE)
 
 /* EEVDF scheduling parameters. Slices are weighted virtual-time requests. */
 #define UAPI_SCHED_NICE_MIN (-20)
@@ -205,6 +295,7 @@ struct uapi_msqid_ds {
 #define UAPI_ETIMEDOUT    110
 #define UAPI_ECONNREFUSED 111
 #define UAPI_EINPROGRESS  115
+#define UAPI_EDQUOT       122
 
 #define UAPI_STDIN_FILENO  0
 #define UAPI_STDOUT_FILENO 1

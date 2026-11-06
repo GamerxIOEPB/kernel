@@ -11,7 +11,7 @@
 #include <kernel/tmpfs.h>
 #include <kernel/vfs.h>
 
-#define TMPFS_MAX_MOUNTS 4u
+#define TMPFS_MAX_MOUNTS 8u
 #define TMPFS_MAX_NODES  256u
 #define TMPFS_DIRENT_SIZE 64u
 #define TMPFS_DIRENT_NAME 56u

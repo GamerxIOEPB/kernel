@@ -4,6 +4,8 @@
 #include <kernel/boot.h>
 #include <kernel/build_info.h>
 #include <kernel/config.h>
+#include <kernel/console.h>
+#include <kernel/container.h>
 #include <kernel/cpu.h>
 #include <kernel/display.h>
 #include <kernel/driver.h>
@@ -142,7 +144,7 @@ void kmain(void)
 {
     serial_init();
 
-    pr_info("kernel: M15 build %s (%s)", kernel_build_id(), kernel_build_date());
+    pr_info("kernel: M16 build %s (%s)", kernel_build_id(), kernel_build_date());
     pr_info("kernel: entered on the bootstrap processor");
 
     /*
@@ -242,6 +244,16 @@ void kmain(void)
     }
     ns_report();
     ipc_report();
+
+    /*
+     * Containers compose namespaces, capabilities, limits, and the private
+     * filesystem view. Initialize the object pool before ring-3 can create or
+     * destroy processes that might carry a container reference.
+     */
+    if (!container_init()) {
+        kpanic("container initialization failed");
+    }
+    container_report();
 
     if (fb_console_init()) {
         const struct fb_info *fb = fb_get_info();
@@ -349,7 +361,7 @@ void kmain(void)
         }
     }
     trace_report();
-    pr_info("kernel: M15 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on %u CPUs; tracing ready, idling",
+    pr_info("kernel: M16 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on %u CPUs; container core ready; tracing ready, idling",
             (unsigned int)percpu_online_count());
     sched_enter_idle();
 #endif

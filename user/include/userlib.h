@@ -358,6 +358,51 @@ static inline long user_msgctl(int qid, int command, void *buffer)
                          (long)(uintptr_t)buffer, 0, 0, 0);
 }
 
+static inline long user_container_create(const char *name,
+                                         const struct uapi_container_limits *limits,
+                                         uint64_t caps, uint32_t *id)
+{
+    return user_syscall6(UAPI_SYS_CONTAINER_CREATE, (long)(uintptr_t)name,
+                         (long)(uintptr_t)limits, (long)caps,
+                         (long)(uintptr_t)id, 0, 0);
+}
+
+static inline long user_container_enter(uint32_t id)
+{
+    return user_syscall6(UAPI_SYS_CONTAINER_ENTER, (long)id, 0, 0, 0, 0, 0);
+}
+
+static inline long user_container_info(uint32_t id,
+                                       struct uapi_container_info *info)
+{
+    return user_syscall6(UAPI_SYS_CONTAINER_INFO, (long)id,
+                         (long)(uintptr_t)info, 0, 0, 0, 0);
+}
+
+static inline long user_container_limits(
+    uint32_t id, const struct uapi_container_limits *limits)
+{
+    return user_syscall6(UAPI_SYS_CONTAINER_LIMITS, (long)id,
+                         (long)(uintptr_t)limits, 0, 0, 0, 0);
+}
+
+static inline long user_container_destroy(uint32_t id)
+{
+    return user_syscall6(UAPI_SYS_CONTAINER_DESTROY, (long)id, 0, 0, 0, 0, 0);
+}
+
+static inline long user_seccomp(uint64_t allow_low, uint64_t allow_high)
+{
+    return user_syscall6(UAPI_SYS_SECCOMP, (long)allow_low, (long)allow_high,
+                         0, 0, 0, 0);
+}
+
+static inline long user_capget(uint64_t *caps)
+{
+    return user_syscall6(UAPI_SYS_CAPGET, (long)(uintptr_t)caps, 0, 0, 0, 0,
+                         0);
+}
+
 __attribute__((noreturn)) static inline void user_exit(int status)
 {
     (void)user_syscall6(UAPI_SYS_EXIT, status, 0, 0, 0, 0, 0);

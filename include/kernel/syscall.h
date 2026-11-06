@@ -94,6 +94,13 @@ struct syscall_stats {
     uint64_t schedgets;
     uint64_t tracectls;
     uint64_t tracereads;
+    uint64_t container_creates;
+    uint64_t container_enters;
+    uint64_t container_infos;
+    uint64_t container_limits;
+    uint64_t container_destroys;
+    uint64_t seccomps;
+    uint64_t capgets;
 };
 
 bool syscall_init(void);
