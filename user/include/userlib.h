@@ -391,6 +391,19 @@ static inline long user_container_destroy(uint32_t id)
     return user_syscall6(UAPI_SYS_CONTAINER_DESTROY, (long)id, 0, 0, 0, 0, 0);
 }
 
+static inline long user_container_rootfs(uint32_t id, const void *image,
+                                         size_t size)
+{
+    return user_syscall6(UAPI_SYS_CONTAINER_ROOTFS, (long)id,
+                         (long)(uintptr_t)image, (long)size, 0, 0, 0);
+}
+
+static inline long user_chroot(const char *path)
+{
+    return user_syscall6(UAPI_SYS_CHROOT, (long)(uintptr_t)path, 0, 0, 0, 0,
+                         0);
+}
+
 static inline long user_seccomp(uint64_t allow_low, uint64_t allow_high)
 {
     return user_syscall6(UAPI_SYS_SECCOMP, (long)allow_low, (long)allow_high,

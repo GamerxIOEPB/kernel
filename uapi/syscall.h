@@ -93,7 +93,11 @@
 #define UAPI_SYS_SECCOMP           62u
 #define UAPI_SYS_CAPGET            63u
 
-#define UAPI_SYSCALL_MAX UAPI_SYS_CAPGET
+/* M17 container filesystem-view calls. */
+#define UAPI_SYS_CHROOT            64u
+#define UAPI_SYS_CONTAINER_ROOTFS  65u
+
+#define UAPI_SYSCALL_MAX UAPI_SYS_CONTAINER_ROOTFS
 
 /* Frozen ABI prefixes. Historical milestone tests check these exact bounds. */
 #define UAPI_SYSCALL_M5_MAX UAPI_SYS_GETTID
@@ -105,6 +109,7 @@
 #define UAPI_SYSCALL_M14_MAX UAPI_SYS_SCHEDGET
 #define UAPI_SYSCALL_M15_MAX UAPI_SYS_TRACEREAD
 #define UAPI_SYSCALL_M16_MAX UAPI_SYS_CAPGET
+#define UAPI_SYSCALL_M17_MAX UAPI_SYS_CONTAINER_ROOTFS
 
 /* M16 container ABI. Zero limits mean unlimited. */
 #define UAPI_CONTAINER_NAME_MAX 32u
@@ -113,6 +118,13 @@
 #define UAPI_CONTAINER_PAGE_SIZE 4096u
 #define UAPI_CONTAINER_STATE_CREATED 1u
 #define UAPI_CONTAINER_STATE_ACTIVE  2u
+
+/*
+ * A container root filesystem is seeded once from a newc cpio image. The
+ * limit keeps the syscall copy bounded while leaving room for a useful
+ * directory tree of small files.
+ */
+#define UAPI_CONTAINER_ROOTFS_MAX (64u * 1024u)
 
 /* Exit status recorded when the CPU quota terminates a container task. */
 #define UAPI_CONTAINER_EXIT_CPU 137

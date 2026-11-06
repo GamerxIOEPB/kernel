@@ -40,7 +40,11 @@ static bool vfs_booted;
 
 static int vfs_mount_superblock_in_ns_locked(
     struct vfs_superblock *superblock, const char *path,
-    struct mnt_namespace *ns);
+    struct mnt_namespace *ns, struct vfs_dentry *anchor);
+static bool vfs_mount_kfs_anchored_locked(const char *path,
+                                          struct block_device *device,
+                                          struct mnt_namespace *ns,
+                                          struct vfs_dentry *anchor);
 
 static const struct vfs_cred vfs_root_cred = {0u, 0u};
 
@@ -504,7 +508,8 @@ static int vfs_lookup_child_locked(struct vfs_dentry *parent,
     return 0;
 }
 
-static int vfs_resolve_locked(struct mnt_namespace *ns, const char *path,
+static int vfs_resolve_locked(struct mnt_namespace *ns,
+                              struct vfs_dentry *anchor, const char *path,
                               struct vfs_cred cred, bool follow_final,
                               struct vfs_dentry **result_dentry,
                               struct vfs_inode **result_inode)
@@ -512,7 +517,8 @@ static int vfs_resolve_locked(struct mnt_namespace *ns, const char *path,
     char component[VFS_NAME_MAX + 1u];
     const char *cursor;
     struct vfs_dentry *current;
-    struct vfs_mount *root;
+    struct vfs_mount *mount_root;
+    uint64_t depth = 0;
     int status;
 
     if (result_dentry != NULL) {
@@ -524,15 +530,17 @@ static int vfs_resolve_locked(struct mnt_namespace *ns, const char *path,
     if (ns == NULL) {
         ns = ns_current_mnt();
     }
-    root = vfs_mount_root_locked(ns);
-    if (!vfs_initialized || root == NULL || root->superblock == NULL ||
-        root->superblock->root_dentry == NULL || path == NULL) {
+    mount_root = vfs_mount_root_locked(ns);
+    if (!vfs_initialized || mount_root == NULL ||
+        mount_root->superblock == NULL ||
+        mount_root->superblock->root_dentry == NULL || path == NULL) {
         return -UAPI_ENOENT;
     }
     if (path[0] != '/') {
         return -UAPI_EINVAL;
     }
-    current = root->superblock->root_dentry;
+    current = anchor != NULL ? anchor
+                             : mount_root->superblock->root_dentry;
     cursor = path;
     status = vfs_component(&cursor, component, sizeof(component));
     if (status < 0) {
@@ -561,18 +569,31 @@ static int vfs_resolve_locked(struct mnt_namespace *ns, const char *path,
         if (strcmp(component, ".") == 0) {
             /* Stay in the current directory. */
         } else if (strcmp(component, "..") == 0) {
-            if (current->parent != NULL) {
-                current = current->parent;
-            } else if (current->inode->superblock != NULL) {
-                struct vfs_mount *mount =
-                    vfs_mount_for_superblock_locked(
-                        ns, current->inode->superblock);
+            if (anchor != NULL && depth == 0) {
+                /*
+                 * The chroot root is the highest visible point. This also
+                 * covers a mount placed directly on the root dentry, where
+                 * following the mountpoint parent would otherwise escape.
+                 */
+                current = anchor;
+            } else {
+                if (current->parent != NULL) {
+                    current = current->parent;
+                } else if (current->inode->superblock != NULL) {
+                    struct vfs_mount *mount =
+                        vfs_mount_for_superblock_locked(
+                            ns, current->inode->superblock);
 
-                if (mount != NULL && mount->mountpoint != NULL) {
-                    struct vfs_dentry *mountpoint = mount->mountpoint;
+                    if (mount != NULL && mount->mountpoint != NULL) {
+                        struct vfs_dentry *mountpoint = mount->mountpoint;
 
-                    current = mountpoint->parent != NULL ? mountpoint->parent
-                                                         : mountpoint;
+                        current = mountpoint->parent != NULL
+                                      ? mountpoint->parent
+                                      : mountpoint;
+                    }
+                }
+                if (depth > 0) {
+                    depth--;
                 }
             }
         } else {
@@ -586,6 +607,7 @@ static int vfs_resolve_locked(struct mnt_namespace *ns, const char *path,
                 return status;
             }
             current = child;
+            depth++;
         }
         status = vfs_component(&cursor, component, sizeof(component));
         if (status < 0) {
@@ -609,6 +631,7 @@ static int vfs_resolve_locked(struct mnt_namespace *ns, const char *path,
 }
 
 static int vfs_resolve_parent_locked(struct mnt_namespace *ns,
+                                     struct vfs_dentry *anchor,
                                      const char *path, struct vfs_cred cred,
                                      struct vfs_dentry **result,
                                      char *name, size_t name_size)
@@ -650,7 +673,8 @@ static int vfs_resolve_parent_locked(struct mnt_namespace *ns,
     } else {
         buffer[base - 1u] = '\0';
     }
-    status = vfs_resolve_locked(ns, buffer, cred, true, &parent, &inode);
+    status = vfs_resolve_locked(ns, anchor, buffer, cred, true, &parent,
+                                &inode);
     if (status != 0) {
         return status;
     }
@@ -809,7 +833,8 @@ static int vfs_file_create_locked(struct vfs_dentry *dentry, uint32_t flags,
     return 0;
 }
 
-static int vfs_open_locked(struct mnt_namespace *ns, const char *path,
+static int vfs_open_locked(struct mnt_namespace *ns,
+                           struct vfs_dentry *anchor, const char *path,
                            uint32_t flags, uint32_t mode,
                            struct vfs_cred cred, struct vfs_file **result)
 {
@@ -826,14 +851,15 @@ static int vfs_open_locked(struct mnt_namespace *ns, const char *path,
     if (access > UAPI_O_RDWR) {
         return -UAPI_EINVAL;
     }
-    status = vfs_resolve_locked(ns, path, cred, true, &dentry, &inode);
+    status = vfs_resolve_locked(ns, anchor, path, cred, true, &dentry,
+                                &inode);
     if (status == -UAPI_ENOENT && (flags & UAPI_O_CREAT) != 0) {
         struct vfs_dentry *parent = NULL;
         struct vfs_inode *created = NULL;
         char name[VFS_NAME_MAX + 1u];
 
-        status = vfs_resolve_parent_locked(ns, path, cred, &parent, name,
-                                           sizeof(name));
+        status = vfs_resolve_parent_locked(ns, anchor, path, cred, &parent,
+                                           name, sizeof(name));
         if (status != 0) {
             return status;
         }
@@ -929,7 +955,8 @@ static int vfs_open_locked(struct mnt_namespace *ns, const char *path,
     return 0;
 }
 
-static int vfs_mkdir_locked(struct mnt_namespace *ns, const char *path,
+static int vfs_mkdir_locked(struct mnt_namespace *ns,
+                            struct vfs_dentry *anchor, const char *path,
                             uint32_t mode, struct vfs_cred cred)
 {
     struct vfs_dentry *parent = NULL;
@@ -938,7 +965,7 @@ static int vfs_mkdir_locked(struct mnt_namespace *ns, const char *path,
     char name[VFS_NAME_MAX + 1u];
     int status;
 
-    status = vfs_resolve_parent_locked(ns, path, cred, &parent, name,
+    status = vfs_resolve_parent_locked(ns, anchor, path, cred, &parent, name,
                                        sizeof(name));
     if (status != 0) {
         return status;
@@ -966,7 +993,8 @@ static int vfs_mkdir_locked(struct mnt_namespace *ns, const char *path,
     return 0;
 }
 
-static int vfs_unlink_locked(struct mnt_namespace *ns, const char *path,
+static int vfs_unlink_locked(struct mnt_namespace *ns,
+                             struct vfs_dentry *anchor, const char *path,
                              struct vfs_cred cred)
 {
     struct vfs_dentry *parent = NULL;
@@ -974,7 +1002,7 @@ static int vfs_unlink_locked(struct mnt_namespace *ns, const char *path,
     char name[VFS_NAME_MAX + 1u];
     int status;
 
-    status = vfs_resolve_parent_locked(ns, path, cred, &parent, name,
+    status = vfs_resolve_parent_locked(ns, anchor, path, cred, &parent, name,
                                        sizeof(name));
     if (status != 0) {
         return status;
@@ -1002,7 +1030,8 @@ static int vfs_unlink_locked(struct mnt_namespace *ns, const char *path,
     return status;
 }
 
-static int vfs_rmdir_locked(struct mnt_namespace *ns, const char *path,
+static int vfs_rmdir_locked(struct mnt_namespace *ns,
+                            struct vfs_dentry *anchor, const char *path,
                             struct vfs_cred cred)
 {
     struct vfs_dentry *parent = NULL;
@@ -1010,7 +1039,7 @@ static int vfs_rmdir_locked(struct mnt_namespace *ns, const char *path,
     char name[VFS_NAME_MAX + 1u];
     int status;
 
-    status = vfs_resolve_parent_locked(ns, path, cred, &parent, name,
+    status = vfs_resolve_parent_locked(ns, anchor, path, cred, &parent, name,
                                        sizeof(name));
     if (status != 0) {
         return status;
@@ -1038,7 +1067,9 @@ static int vfs_rmdir_locked(struct mnt_namespace *ns, const char *path,
     return status;
 }
 
-static int vfs_rename_locked(struct mnt_namespace *ns, const char *old_path,
+static int vfs_rename_locked(struct mnt_namespace *ns,
+                             struct vfs_dentry *anchor,
+                             const char *old_path,
                              const char *new_path, struct vfs_cred cred)
 {
     struct vfs_dentry *old_parent = NULL;
@@ -1051,13 +1082,15 @@ static int vfs_rename_locked(struct mnt_namespace *ns, const char *old_path,
     if (old_path == NULL || new_path == NULL) {
         return -UAPI_EINVAL;
     }
-    status = vfs_resolve_parent_locked(ns, old_path, cred, &old_parent,
-                                       old_name, sizeof(old_name));
+    status = vfs_resolve_parent_locked(ns, anchor, old_path, cred,
+                                       &old_parent, old_name,
+                                       sizeof(old_name));
     if (status != 0) {
         return status;
     }
-    status = vfs_resolve_parent_locked(ns, new_path, cred, &new_parent,
-                                       new_name, sizeof(new_name));
+    status = vfs_resolve_parent_locked(ns, anchor, new_path, cred,
+                                       &new_parent, new_name,
+                                       sizeof(new_name));
     if (status != 0) {
         vfs_dentry_put_locked(old_parent);
         return status;
@@ -1104,14 +1137,16 @@ static int vfs_rename_locked(struct mnt_namespace *ns, const char *old_path,
     return status;
 }
 
-static int vfs_truncate_locked(struct mnt_namespace *ns, const char *path,
+static int vfs_truncate_locked(struct mnt_namespace *ns,
+                               struct vfs_dentry *anchor, const char *path,
                                uint64_t size, struct vfs_cred cred)
 {
     struct vfs_dentry *dentry = NULL;
     struct vfs_inode *inode = NULL;
     int status;
 
-    status = vfs_resolve_locked(ns, path, cred, true, &dentry, &inode);
+    status = vfs_resolve_locked(ns, anchor, path, cred, true, &dentry,
+                                &inode);
     if (status != 0) {
         return status;
     }
@@ -1148,7 +1183,8 @@ static int vfs_truncate_locked(struct mnt_namespace *ns, const char *path,
     return status;
 }
 
-static int vfs_stat_locked(struct mnt_namespace *ns, const char *path,
+static int vfs_stat_locked(struct mnt_namespace *ns,
+                           struct vfs_dentry *anchor, const char *path,
                            struct uapi_stat *result, struct vfs_cred cred)
 {
     struct vfs_dentry *dentry = NULL;
@@ -1158,7 +1194,8 @@ static int vfs_stat_locked(struct mnt_namespace *ns, const char *path,
     if (result == NULL) {
         return -UAPI_EINVAL;
     }
-    status = vfs_resolve_locked(ns, path, cred, true, &dentry, &inode);
+    status = vfs_resolve_locked(ns, anchor, path, cred, true, &dentry,
+                                &inode);
     if (status != 0) {
         return status;
     }
@@ -1169,14 +1206,16 @@ static int vfs_stat_locked(struct mnt_namespace *ns, const char *path,
     return 0;
 }
 
-static int vfs_chmod_locked(struct mnt_namespace *ns, const char *path,
+static int vfs_chmod_locked(struct mnt_namespace *ns,
+                            struct vfs_dentry *anchor, const char *path,
                             uint32_t mode, struct vfs_cred cred)
 {
     struct vfs_dentry *dentry = NULL;
     struct vfs_inode *inode = NULL;
     int status;
 
-    status = vfs_resolve_locked(ns, path, cred, true, &dentry, &inode);
+    status = vfs_resolve_locked(ns, anchor, path, cred, true, &dentry,
+                                &inode);
     if (status != 0) {
         return status;
     }
@@ -1391,6 +1430,7 @@ static int vfs_getdents_locked(struct vfs_file *file, void *buffer,
 }
 
 static int vfs_make_parents_locked(struct mnt_namespace *ns,
+                                   struct vfs_dentry *anchor,
                                    const char *path, struct vfs_cred cred)
 {
     char buffer[VFS_MAX_PATH];
@@ -1409,7 +1449,7 @@ static int vfs_make_parents_locked(struct mnt_namespace *ns,
             continue;
         }
         buffer[i] = '\0';
-        int status = vfs_mkdir_locked(ns, buffer, 0755u, cred);
+        int status = vfs_mkdir_locked(ns, anchor, buffer, 0755u, cred);
 
         buffer[i] = '/';
         if (status != 0 && status != -UAPI_EEXIST) {
@@ -1419,7 +1459,8 @@ static int vfs_make_parents_locked(struct mnt_namespace *ns,
     return 0;
 }
 
-static int vfs_create_file_locked(struct mnt_namespace *ns, const char *path,
+static int vfs_create_file_locked(struct mnt_namespace *ns,
+                                  struct vfs_dentry *anchor, const char *path,
                                   uint32_t mode, struct vfs_cred cred,
                                   struct vfs_inode **result)
 {
@@ -1429,11 +1470,11 @@ static int vfs_create_file_locked(struct mnt_namespace *ns, const char *path,
     char name[VFS_NAME_MAX + 1u];
     int status;
 
-    status = vfs_make_parents_locked(ns, path, cred);
+    status = vfs_make_parents_locked(ns, anchor, path, cred);
     if (status != 0) {
         return status;
     }
-    status = vfs_resolve_parent_locked(ns, path, cred, &parent, name,
+    status = vfs_resolve_parent_locked(ns, anchor, path, cred, &parent, name,
                                        sizeof(name));
     if (status != 0) {
         return status;
@@ -1485,14 +1526,47 @@ static int vfs_create_file_locked(struct mnt_namespace *ns, const char *path,
     return 0;
 }
 
-static bool vfs_unpack_initramfs_locked(const void *data, size_t size)
+/*
+ * Cpio archives are user-supplied for container roots. Strip-relative names
+ * are accepted, but a ".." component is never legitimate and must not become
+ * a traversal attempt.
+ */
+static bool vfs_archive_path_safe(const char *path)
+{
+    const char *cursor = path;
+
+    while (*cursor != '\0') {
+        const char *start;
+        size_t length;
+
+        while (*cursor == '/') {
+            cursor++;
+        }
+        if (*cursor == '\0') {
+            break;
+        }
+        start = cursor;
+        while (*cursor != '\0' && *cursor != '/') {
+            cursor++;
+        }
+        length = (size_t)(cursor - start);
+        if (length == 2u && start[0] == '.' && start[1] == '.') {
+            return false;
+        }
+    }
+    return true;
+}
+
+static int vfs_unpack_cpio_locked(struct mnt_namespace *ns, const void *data,
+                                  size_t size)
 {
     const uint8_t *bytes = data;
     size_t offset = 0;
-    bool ok = true;
+    bool trailer = false;
+    int result = 0;
 
-    if (data == NULL || size < 110u) {
-        return false;
+    if (ns == NULL || data == NULL || size < 110u) {
+        return -UAPI_EINVAL;
     }
     while (offset + 110u <= size) {
         const uint8_t *header = bytes + offset;
@@ -1504,34 +1578,46 @@ static bool vfs_unpack_initramfs_locked(const void *data, size_t size)
         size_t name_offset;
         size_t data_offset;
         size_t next_offset;
+        size_t name_length;
 
         memcpy(magic, header, 6);
         magic[6] = '\0';
         if (strcmp(magic, "070701") != 0 && strcmp(magic, "070702") != 0) {
-            ok = false;
+            result = -UAPI_EINVAL;
             break;
         }
         mode = (uint32_t)vfs_hex((const char *)header + 14, 8);
         filesize = (uint32_t)vfs_hex((const char *)header + 54, 8);
         namesize = (uint32_t)vfs_hex((const char *)header + 94, 8);
         name_offset = offset + 110u;
-        if (namesize == 0 || name_offset + namesize > size) {
-            ok = false;
-            break;
-        }
-        if (namesize >= sizeof(name)) {
-            ok = false;
+        if (namesize == 0 || namesize > size - name_offset ||
+            namesize >= sizeof(name)) {
+            result = -UAPI_EINVAL;
             break;
         }
         memcpy(name, bytes + name_offset, namesize);
+        for (size_t i = 0; i + 1u < namesize; i++) {
+            if (name[i] == '\0') {
+                result = -UAPI_EINVAL;
+                break;
+            }
+        }
+        if (result != 0) {
+            break;
+        }
         name[namesize - 1u] = '\0';
         data_offset = (name_offset + namesize + 3u) & ~(size_t)3u;
-        if (data_offset + filesize > size) {
-            ok = false;
+        if (data_offset > size || filesize > size - data_offset) {
+            result = -UAPI_EINVAL;
             break;
         }
         next_offset = (data_offset + filesize + 3u) & ~(size_t)3u;
+        if (next_offset <= offset || next_offset > size) {
+            result = -UAPI_EINVAL;
+            break;
+        }
         if (strcmp(name, "TRAILER!!!") == 0) {
+            trailer = true;
             break;
         }
         while (name[0] == '.' && name[1] == '/') {
@@ -1540,52 +1626,69 @@ static bool vfs_unpack_initramfs_locked(const void *data, size_t size)
         while (name[0] == '/') {
             memmove(name, name + 1, strlen(name + 1) + 1u);
         }
-        if (name[0] == '\0' || strcmp(name, ".") == 0 ||
-            strcmp(name, "..") == 0) {
+        if (name[0] == '\0' || strcmp(name, ".") == 0) {
             offset = next_offset;
             continue;
         }
+        if (!vfs_archive_path_safe(name)) {
+            result = -UAPI_EINVAL;
+            break;
+        }
+        name_length = strlen(name);
         char full_path[VFS_MAX_PATH];
-        if (strlen(name) + 2u > sizeof(full_path)) {
-            ok = false;
+        if (name_length + 2u > sizeof(full_path)) {
+            result = -UAPI_ENAMETOOLONG;
             break;
         }
         full_path[0] = '/';
-        memcpy(full_path + 1, name, strlen(name) + 1u);
+        memcpy(full_path + 1, name, name_length + 1u);
         if ((mode & UAPI_S_IFMT) == UAPI_S_IFDIR) {
-            int status = vfs_mkdir_locked(ns_current_mnt(), full_path,
+            int status = vfs_mkdir_locked(ns, NULL, full_path,
                                           mode & 07777u, vfs_root_cred);
 
             if (status != 0 && status != -UAPI_EEXIST) {
-                ok = false;
+                result = status;
                 break;
             }
         } else if ((mode & UAPI_S_IFMT) == UAPI_S_IFREG) {
             struct vfs_inode *inode = NULL;
-            int status = vfs_create_file_locked(ns_current_mnt(), full_path,
+            int status = vfs_create_file_locked(ns, NULL, full_path,
                                                 mode & 07777u,
                                                 vfs_root_cred, &inode);
 
             if (status != 0) {
-                ok = false;
+                result = status;
                 break;
             }
             if (filesize > 0) {
-                long written = inode->ops->write(inode, 0,
-                                                 bytes + data_offset,
-                                                 filesize);
+                long written;
+
+                if (inode->ops == NULL || inode->ops->write == NULL) {
+                    vfs_inode_put_locked(inode);
+                    result = -UAPI_EINVAL;
+                    break;
+                }
+                written = inode->ops->write(inode, 0, bytes + data_offset,
+                                            filesize);
                 if (written != (long)filesize) {
                     vfs_inode_put_locked(inode);
-                    ok = false;
+                    result = written < 0 ? (int)written : -UAPI_EIO;
                     break;
                 }
                 inode->size = filesize;
             }
             vfs_inode_put_locked(inode);
+        } else {
+            /* Symlinks, devices, fifos, and sockets are not supported. */
+            result = -UAPI_EINVAL;
+            break;
         }
         offset = next_offset;
     }
-    return ok;
+    if (result == 0 && !trailer) {
+        result = -UAPI_EINVAL;
+    }
+    return result;
 }
 
 bool vfs_init(void)
@@ -1718,30 +1821,39 @@ bool vfs_ready(void)
     return vfs_booted;
 }
 
-bool vfs_mount_tmpfs_in_ns(const char *path, struct mnt_namespace *ns)
+static bool vfs_mount_tmpfs_anchored_locked(const char *path,
+                                            struct mnt_namespace *ns,
+                                            struct vfs_dentry *anchor)
 {
-    uint64_t flags;
     struct vfs_superblock *superblock;
     int status;
 
-    if (!vfs_init() || path == NULL) {
-        return false;
-    }
-    flags = vfs_lock_irqsave();
     superblock = tmpfs_mount("tmpfs");
     if (superblock == NULL) {
-        vfs_unlock_irqrestore(flags);
         return false;
     }
-    status = vfs_mount_superblock_in_ns_locked(superblock, path, ns);
+    status = vfs_mount_superblock_in_ns_locked(superblock, path, ns, anchor);
     if (status != 0) {
         vfs_inode_put_locked(superblock->root);
         superblock->root = NULL;
         tmpfs_unmount(superblock);
         vfs_superblock_free_locked(superblock);
     }
-    vfs_unlock_irqrestore(flags);
     return status == 0;
+}
+
+bool vfs_mount_tmpfs_in_ns(const char *path, struct mnt_namespace *ns)
+{
+    uint64_t flags;
+    bool result;
+
+    if (!vfs_init() || path == NULL) {
+        return false;
+    }
+    flags = vfs_lock_irqsave();
+    result = vfs_mount_tmpfs_anchored_locked(path, ns, NULL);
+    vfs_unlock_irqrestore(flags);
+    return result;
 }
 
 bool vfs_mount_tmpfs(const char *path)
@@ -1752,34 +1864,21 @@ bool vfs_mount_tmpfs(const char *path)
 bool vfs_mount_kfs(const char *path, struct block_device *device)
 {
     uint64_t flags;
-    struct vfs_superblock *superblock = NULL;
-    int status;
+    bool result;
 
     if (!vfs_init() || path == NULL || device == NULL) {
         return false;
     }
     flags = vfs_lock_irqsave();
-    if (!kfs_is_formatted_locked(device) ||
-        !kfs_mount_locked(device, &superblock)) {
-        vfs_unlock_irqrestore(flags);
-        return false;
-    }
-    status = vfs_mount_superblock_locked(superblock, path);
-    if (status != 0) {
-        vfs_inode_put_locked(superblock->root);
-        superblock->root = NULL;
-        if (superblock->ops != NULL && superblock->ops->unmount != NULL) {
-            superblock->ops->unmount(superblock);
-        }
-        vfs_superblock_free_locked(superblock);
-    }
+    result = vfs_mount_kfs_anchored_locked(path, device, ns_current_mnt(),
+                                           NULL);
     vfs_unlock_irqrestore(flags);
-    return status == 0;
+    return result;
 }
 
 static int vfs_mount_superblock_in_ns_locked(
     struct vfs_superblock *superblock, const char *path,
-    struct mnt_namespace *ns)
+    struct mnt_namespace *ns, struct vfs_dentry *anchor)
 {
     struct vfs_dentry *mountpoint = NULL;
     struct vfs_inode *inode = NULL;
@@ -1795,8 +1894,8 @@ static int vfs_mount_superblock_in_ns_locked(
     if (ns == NULL || strcmp(path, "/") == 0) {
         return -UAPI_EBUSY;
     }
-    status = vfs_resolve_locked(ns, path, vfs_root_cred, false, &mountpoint,
-                                &inode);
+    status = vfs_resolve_locked(ns, anchor, path, vfs_root_cred, false,
+                                &mountpoint, &inode);
     if (status != 0) {
         return status;
     }
@@ -1839,11 +1938,39 @@ int vfs_mount_superblock_locked(struct vfs_superblock *superblock,
                                 const char *path)
 {
     return vfs_mount_superblock_in_ns_locked(superblock, path,
-                                             ns_current_mnt());
+                                             ns_current_mnt(), NULL);
+}
+
+static bool vfs_mount_kfs_anchored_locked(const char *path,
+                                          struct block_device *device,
+                                          struct mnt_namespace *ns,
+                                          struct vfs_dentry *anchor)
+{
+    struct vfs_superblock *superblock = NULL;
+    int status;
+
+    if (path == NULL || device == NULL) {
+        return false;
+    }
+    if (!kfs_is_formatted_locked(device) ||
+        !kfs_mount_locked(device, &superblock)) {
+        return false;
+    }
+    status = vfs_mount_superblock_in_ns_locked(superblock, path, ns, anchor);
+    if (status != 0) {
+        vfs_inode_put_locked(superblock->root);
+        superblock->root = NULL;
+        if (superblock->ops != NULL && superblock->ops->unmount != NULL) {
+            superblock->ops->unmount(superblock);
+        }
+        vfs_superblock_free_locked(superblock);
+    }
+    return status == 0;
 }
 
 static bool vfs_umount_in_ns_locked(struct mnt_namespace *ns,
-                                    const char *path, bool force)
+                                    const char *path, bool force,
+                                    struct vfs_dentry *anchor)
 {
     struct vfs_dentry *mountpoint = NULL;
     struct vfs_inode *inode = NULL;
@@ -1858,8 +1985,8 @@ static bool vfs_umount_in_ns_locked(struct mnt_namespace *ns,
     if (path == NULL || ns == NULL) {
         return false;
     }
-    status = vfs_resolve_locked(ns, path, vfs_root_cred, false, &mountpoint,
-                                &inode);
+    status = vfs_resolve_locked(ns, anchor, path, vfs_root_cred, false,
+                                &mountpoint, &inode);
     if (status != 0) {
         return false;
     }
@@ -1892,7 +2019,7 @@ bool vfs_umount(const char *path, bool force)
         return false;
     }
     flags = vfs_lock_irqsave();
-    result = vfs_umount_in_ns_locked(ns_current_mnt(), path, force);
+    result = vfs_umount_in_ns_locked(ns_current_mnt(), path, force, NULL);
     vfs_unlock_irqrestore(flags);
     return result;
 }
@@ -1906,7 +2033,7 @@ bool vfs_umount_in_ns(const char *path, bool force, struct mnt_namespace *ns)
         return false;
     }
     flags = vfs_lock_irqsave();
-    result = vfs_umount_in_ns_locked(ns, path, force);
+    result = vfs_umount_in_ns_locked(ns, path, force, NULL);
     vfs_unlock_irqrestore(flags);
     return result;
 }
@@ -1967,18 +2094,24 @@ uint32_t vfs_mount_count(void)
     return mount_count;
 }
 
-bool vfs_unpack_initramfs(const void *data, size_t size)
+int vfs_unpack_cpio_in_ns(struct mnt_namespace *ns, const void *data,
+                          size_t size)
 {
     uint64_t flags;
-    bool result;
+    int result;
 
-    if (!vfs_initialized) {
-        return false;
+    if (!vfs_initialized || ns == NULL) {
+        return -UAPI_EINVAL;
     }
     flags = vfs_lock_irqsave();
-    result = vfs_unpack_initramfs_locked(data, size);
+    result = vfs_unpack_cpio_locked(ns, data, size);
     vfs_unlock_irqrestore(flags);
     return result;
+}
+
+bool vfs_unpack_initramfs(const void *data, size_t size)
+{
+    return vfs_unpack_cpio_in_ns(ns_current_mnt(), data, size) == 0;
 }
 
 int vfs_open(const char *path, uint32_t flags, uint32_t mode,
@@ -1991,7 +2124,8 @@ int vfs_open(const char *path, uint32_t flags, uint32_t mode,
         return -UAPI_ENOENT;
     }
     lock_flags = vfs_lock_irqsave();
-    status = vfs_open_locked(ns_current_mnt(), path, flags, mode, cred, result);
+    status = vfs_open_locked(ns_current_mnt(), NULL, path, flags, mode, cred,
+                             result);
     vfs_unlock_irqrestore(lock_flags);
     return status;
 }
@@ -2007,8 +2141,8 @@ int vfs_open_in_ns(const char *path, uint32_t flags, uint32_t mode,
         return -UAPI_ENOENT;
     }
     lock_flags = vfs_lock_irqsave();
-    status = vfs_open_locked(ns != NULL ? ns : ns_current_mnt(), path, flags,
-                             mode, cred, result);
+    status = vfs_open_locked(ns != NULL ? ns : ns_current_mnt(), NULL, path,
+                             flags, mode, cred, result);
     vfs_unlock_irqrestore(lock_flags);
     return status;
 }
@@ -2173,7 +2307,7 @@ int vfs_mkdir(const char *path, uint32_t mode, struct vfs_cred cred)
         return -UAPI_ENOENT;
     }
     flags = vfs_lock_irqsave();
-    result = vfs_mkdir_locked(ns_current_mnt(), path, mode, cred);
+    result = vfs_mkdir_locked(ns_current_mnt(), NULL, path, mode, cred);
     vfs_unlock_irqrestore(flags);
     return result;
 }
@@ -2187,7 +2321,7 @@ int vfs_rmdir(const char *path, struct vfs_cred cred)
         return -UAPI_ENOENT;
     }
     flags = vfs_lock_irqsave();
-    result = vfs_rmdir_locked(ns_current_mnt(), path, cred);
+    result = vfs_rmdir_locked(ns_current_mnt(), NULL, path, cred);
     vfs_unlock_irqrestore(flags);
     return result;
 }
@@ -2201,7 +2335,7 @@ int vfs_unlink(const char *path, struct vfs_cred cred)
         return -UAPI_ENOENT;
     }
     flags = vfs_lock_irqsave();
-    result = vfs_unlink_locked(ns_current_mnt(), path, cred);
+    result = vfs_unlink_locked(ns_current_mnt(), NULL, path, cred);
     vfs_unlock_irqrestore(flags);
     return result;
 }
@@ -2216,7 +2350,8 @@ int vfs_rename(const char *old_path, const char *new_path,
         return -UAPI_ENOENT;
     }
     flags = vfs_lock_irqsave();
-    result = vfs_rename_locked(ns_current_mnt(), old_path, new_path, cred);
+    result = vfs_rename_locked(ns_current_mnt(), NULL, old_path, new_path,
+                               cred);
     vfs_unlock_irqrestore(flags);
     return result;
 }
@@ -2230,7 +2365,7 @@ int vfs_truncate(const char *path, uint64_t size, struct vfs_cred cred)
         return -UAPI_ENOENT;
     }
     flags = vfs_lock_irqsave();
-    result = vfs_truncate_locked(ns_current_mnt(), path, size, cred);
+    result = vfs_truncate_locked(ns_current_mnt(), NULL, path, size, cred);
     vfs_unlock_irqrestore(flags);
     return result;
 }
@@ -2245,7 +2380,7 @@ int vfs_stat(const char *path, struct uapi_stat *result,
         return -UAPI_ENOENT;
     }
     flags = vfs_lock_irqsave();
-    status = vfs_stat_locked(ns_current_mnt(), path, result, cred);
+    status = vfs_stat_locked(ns_current_mnt(), NULL, path, result, cred);
     vfs_unlock_irqrestore(flags);
     return status;
 }
@@ -2260,7 +2395,7 @@ int vfs_stat_in_ns(const char *path, struct uapi_stat *result,
         return -UAPI_ENOENT;
     }
     flags = vfs_lock_irqsave();
-    status = vfs_stat_locked(ns != NULL ? ns : ns_current_mnt(), path,
+    status = vfs_stat_locked(ns != NULL ? ns : ns_current_mnt(), NULL, path,
                              result, cred);
     vfs_unlock_irqrestore(flags);
     return status;
@@ -2294,7 +2429,7 @@ int vfs_chmod(const char *path, uint32_t mode, struct vfs_cred cred)
         return -UAPI_ENOENT;
     }
     flags = vfs_lock_irqsave();
-    result = vfs_chmod_locked(ns_current_mnt(), path, mode, cred);
+    result = vfs_chmod_locked(ns_current_mnt(), NULL, path, mode, cred);
     vfs_unlock_irqrestore(flags);
     return result;
 }
@@ -2302,6 +2437,260 @@ int vfs_chmod(const char *path, uint32_t mode, struct vfs_cred cred)
 const struct vfs_stats *vfs_get_stats(void)
 {
     return &statistics;
+}
+
+static struct mnt_namespace *vfs_root_namespace(const struct vfs_root *root)
+{
+    if (root != NULL && root->ns != NULL) {
+        return root->ns;
+    }
+    return ns_current_mnt();
+}
+
+static struct vfs_dentry *vfs_root_anchor(const struct vfs_root *root)
+{
+    return root != NULL ? root->dentry : NULL;
+}
+
+int vfs_open_at(const char *path, uint32_t flags, uint32_t mode,
+                struct vfs_cred cred, const struct vfs_root *root,
+                struct vfs_file **result)
+{
+    uint64_t lock_flags;
+    int status;
+
+    if (!vfs_initialized) {
+        return -UAPI_ENOENT;
+    }
+    lock_flags = vfs_lock_irqsave();
+    status = vfs_open_locked(vfs_root_namespace(root), vfs_root_anchor(root),
+                             path, flags, mode, cred, result);
+    vfs_unlock_irqrestore(lock_flags);
+    return status;
+}
+
+int vfs_mkdir_at(const char *path, uint32_t mode, struct vfs_cred cred,
+                 const struct vfs_root *root)
+{
+    uint64_t flags;
+    int result;
+
+    if (!vfs_initialized) {
+        return -UAPI_ENOENT;
+    }
+    flags = vfs_lock_irqsave();
+    result = vfs_mkdir_locked(vfs_root_namespace(root),
+                              vfs_root_anchor(root), path, mode, cred);
+    vfs_unlock_irqrestore(flags);
+    return result;
+}
+
+int vfs_rmdir_at(const char *path, struct vfs_cred cred,
+                 const struct vfs_root *root)
+{
+    uint64_t flags;
+    int result;
+
+    if (!vfs_initialized) {
+        return -UAPI_ENOENT;
+    }
+    flags = vfs_lock_irqsave();
+    result = vfs_rmdir_locked(vfs_root_namespace(root),
+                              vfs_root_anchor(root), path, cred);
+    vfs_unlock_irqrestore(flags);
+    return result;
+}
+
+int vfs_unlink_at(const char *path, struct vfs_cred cred,
+                  const struct vfs_root *root)
+{
+    uint64_t flags;
+    int result;
+
+    if (!vfs_initialized) {
+        return -UAPI_ENOENT;
+    }
+    flags = vfs_lock_irqsave();
+    result = vfs_unlink_locked(vfs_root_namespace(root),
+                               vfs_root_anchor(root), path, cred);
+    vfs_unlock_irqrestore(flags);
+    return result;
+}
+
+int vfs_rename_at(const char *old_path, const char *new_path,
+                  struct vfs_cred cred, const struct vfs_root *root)
+{
+    uint64_t flags;
+    int result;
+
+    if (!vfs_initialized) {
+        return -UAPI_ENOENT;
+    }
+    flags = vfs_lock_irqsave();
+    result = vfs_rename_locked(vfs_root_namespace(root),
+                               vfs_root_anchor(root), old_path, new_path,
+                               cred);
+    vfs_unlock_irqrestore(flags);
+    return result;
+}
+
+int vfs_truncate_at(const char *path, uint64_t size, struct vfs_cred cred,
+                    const struct vfs_root *root)
+{
+    uint64_t flags;
+    int result;
+
+    if (!vfs_initialized) {
+        return -UAPI_ENOENT;
+    }
+    flags = vfs_lock_irqsave();
+    result = vfs_truncate_locked(vfs_root_namespace(root),
+                                 vfs_root_anchor(root), path, size, cred);
+    vfs_unlock_irqrestore(flags);
+    return result;
+}
+
+int vfs_stat_at(const char *path, struct uapi_stat *result,
+                struct vfs_cred cred, const struct vfs_root *root)
+{
+    uint64_t flags;
+    int status;
+
+    if (!vfs_initialized) {
+        return -UAPI_ENOENT;
+    }
+    flags = vfs_lock_irqsave();
+    status = vfs_stat_locked(vfs_root_namespace(root),
+                             vfs_root_anchor(root), path, result, cred);
+    vfs_unlock_irqrestore(flags);
+    return status;
+}
+
+int vfs_chmod_at(const char *path, uint32_t mode, struct vfs_cred cred,
+                 const struct vfs_root *root)
+{
+    uint64_t flags;
+    int result;
+
+    if (!vfs_initialized) {
+        return -UAPI_ENOENT;
+    }
+    flags = vfs_lock_irqsave();
+    result = vfs_chmod_locked(vfs_root_namespace(root),
+                              vfs_root_anchor(root), path, mode, cred);
+    vfs_unlock_irqrestore(flags);
+    return result;
+}
+
+bool vfs_mount_tmpfs_at(const char *path, const struct vfs_root *root)
+{
+    uint64_t flags;
+    bool result;
+
+    if (!vfs_init() || path == NULL) {
+        return false;
+    }
+    flags = vfs_lock_irqsave();
+    result = vfs_mount_tmpfs_anchored_locked(path, vfs_root_namespace(root),
+                                             vfs_root_anchor(root));
+    vfs_unlock_irqrestore(flags);
+    return result;
+}
+
+bool vfs_mount_kfs_at(const char *path, struct block_device *device,
+                      const struct vfs_root *root)
+{
+    uint64_t flags;
+    bool result;
+
+    if (!vfs_init() || path == NULL || device == NULL) {
+        return false;
+    }
+    flags = vfs_lock_irqsave();
+    result = vfs_mount_kfs_anchored_locked(path, device,
+                                           vfs_root_namespace(root),
+                                           vfs_root_anchor(root));
+    vfs_unlock_irqrestore(flags);
+    return result;
+}
+
+bool vfs_umount_at(const char *path, bool force, const struct vfs_root *root)
+{
+    uint64_t flags;
+    bool result;
+
+    if (!vfs_initialized || path == NULL) {
+        return false;
+    }
+    flags = vfs_lock_irqsave();
+    result = vfs_umount_in_ns_locked(vfs_root_namespace(root), path, force,
+                                     vfs_root_anchor(root));
+    vfs_unlock_irqrestore(flags);
+    return result;
+}
+
+int vfs_chroot_at(const char *path, struct vfs_cred cred,
+                  const struct vfs_root *base, struct vfs_dentry **result)
+{
+    struct mnt_namespace *ns;
+    struct vfs_dentry *dentry = NULL;
+    struct vfs_inode *inode = NULL;
+    uint64_t flags;
+    int status;
+
+    if (!vfs_initialized || path == NULL || result == NULL) {
+        return -UAPI_EINVAL;
+    }
+    *result = NULL;
+    ns = vfs_root_namespace(base);
+    if (ns == NULL) {
+        return -UAPI_ENOENT;
+    }
+    flags = vfs_lock_irqsave();
+    status = vfs_resolve_locked(ns, vfs_root_anchor(base), path, cred, true,
+                                &dentry, &inode);
+    if (status != 0) {
+        vfs_unlock_irqrestore(flags);
+        return status;
+    }
+    if (!vfs_is_dir(inode)) {
+        vfs_dentry_put_locked(dentry);
+        vfs_inode_put_locked(inode);
+        status = -UAPI_ENOTDIR;
+    } else {
+        /*
+         * The dentry pins its inode; the extra inode reference returned by
+         * path resolution is no longer needed.
+         */
+        vfs_inode_put_locked(inode);
+        *result = dentry;
+    }
+    vfs_unlock_irqrestore(flags);
+    return status;
+}
+
+void vfs_dentry_ref(struct vfs_dentry *dentry)
+{
+    uint64_t flags;
+
+    if (dentry == NULL) {
+        return;
+    }
+    flags = vfs_lock_irqsave();
+    vfs_dentry_ref_locked(dentry);
+    vfs_unlock_irqrestore(flags);
+}
+
+void vfs_dentry_put(struct vfs_dentry *dentry)
+{
+    uint64_t flags;
+
+    if (dentry == NULL) {
+        return;
+    }
+    flags = vfs_lock_irqsave();
+    vfs_dentry_put_locked(dentry);
+    vfs_unlock_irqrestore(flags);
 }
 
 void vfs_report(void)

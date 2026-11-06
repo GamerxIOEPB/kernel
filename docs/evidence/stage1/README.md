@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M16)
+# Stage 1 evidence (M0–M17)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -8,7 +8,8 @@ use the `m5-` prefix, M6 files use the `m6-` prefix, M7 files use the `m7-`
 prefix, M8 files use the `m8-` prefix, M9 files use the `m9-` prefix, M10 files
 use the `m10-` prefix, M11 files use the `m11-` prefix, M12 files use the
 `m12-` prefix, M13 files use the `m13-` prefix, M14 files use the `m14-`
-prefix, M15 files use the `m15-` prefix, and M16 files use the `m16-` prefix.
+prefix, M15 files use the `m15-` prefix, M16 files use the `m16-` prefix, and
+M17 files use the `m17-` prefix.
 
 ## M0 (unchanged)
 
@@ -2407,6 +2408,227 @@ All four M14 normal runs passed; the ring-3 scheduler program ran in every
 configuration. M14 completes the EEVDF-scheduler portion of Stage 8. Tracing
 remains the final Stage 8 milestone.
 
+## M17
+
+The four positive M17 logs share one frozen self-test build,
+`m17-dev (2026-11-06T06:50:24Z)`. No `make` invocation was run between the four
+boots and the hash capture. Every boot used QEMU `-smp 4`, the ATA swap and KFS
+images, a fresh 16 MiB virtio-blk image, the M9/M10/M11 device topology, and the
+fifteen Limine modules: the nine earlier userland/archive modules, the five M12
+ET_REL modules, and `m17test.elf`. The kernel snapshot reports
+`module: copied=15 capacity=16 arena=392352/2097152 bytes`; the module capacity
+remains 16.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m17-bios-tcg.log` | BIOS | QEMU TCG | 186 passed, 0 failed, exit PASS | `8f499e6570d22e7b710886e368a61ff9cd75d2d90661f67e50cd9d3a657976e3` |
+| `m17-uefi-tcg.log` | UEFI64 | QEMU TCG | 186 passed, 0 failed, exit PASS | `cc47dada1ccfd5a68e84980cb1b3bdddb366676e7d09349b26cf45f51f157512` |
+| `m17-bios-kvm.log` | BIOS | QEMU KVM | 186 passed, 0 failed, exit PASS | `37d119db5c1ec26c2ff69b2fa1ead8db0431e45132c12c1de668421e96563750` |
+| `m17-uefi-kvm.log` | UEFI64 | QEMU KVM | 186 passed, 0 failed, exit PASS | `fff6ffaafef3107ac5f1020f837fec559a6ce110bda3b05a3dfee9edc6d688a7` |
+
+The M17 gate is covered by tests 181–186:
+
+- `syscall.m17_table`: the frozen M16 maximum is `capget` and the M17 maximum
+  is `container_rootfs`; the live maximum is 65 with a contiguous table. The
+  64 KiB rootfs limit, both handler names (`chroot`, `container_rootfs`),
+  invalid call 66, `-ENOSYS`, and exact call/unknown counter increments are
+  checked.
+- `container.rootfs`: a container is created, the seeded path is verified
+  absent, and a valid newc image unpacks `sandbox/hello.txt`,
+  `sandbox/sub/nested.txt`, and `outside.txt`. The 18-byte hello payload is
+  read exactly, the outside file is checked, a second seed returns `-EEXIST`,
+  and the success/denial counters advance before destroy.
+- `container.rootfs_reject`: NULL image, zero size, oversized image, unknown
+  id, missing trailer, bad magic, a `..` path, and a symlink entry each return
+  their exact error. The one-shot state remains unused, a valid image then
+  succeeds, and the success/denial counters match.
+- `vfs.chroot`: creates `/m17-root/hello.txt`, chroots to `/m17-root`, and
+  verifies rooted open/read, `stat("/..")` as a directory, `/../hello.txt`, and
+  the absence of `/etc/motd` directly and through `..`. Chroot to a regular
+  file is `-ENOTDIR`, a relative path is `-EINVAL`, and failed calls leave the
+  output dentry NULL.
+- `vfs.chroot_ops`: mounts tmpfs at `/m17-ops`, chroots into the mounted root,
+  and exercises rooted mkdir, create/write, stat, chmod, rename, truncate,
+  unlink, rmdir, tmpfs mount, mount write, umount, and removal. `..` clamps at
+  the tmpfs mount root, and the host view is restored after the anchor is
+  released.
+- `user.m17_program`: module 14 is `/boot/m17test.elf`; the kernel loads it at
+  `/m17test`, the program runs as pid 18 and exits 0, the chroot and
+  container_rootfs syscall counters advance, container create/destroy advances
+  by at least 2 each, rootfs success advances, rootfs denials increase, and no
+  container is left behind after process destruction.
+
+Recorded M17 diagnostics:
+
+```text
+[INFO] kernel: M17 build m17-dev (2026-11-06T06:50:24Z)
+[INFO] module: copied=15 capacity=16 arena=392352/2097152 bytes
+[INFO] module: [14] path="/boot/m17test.elf" size=65480
+[INFO] container: ready objects=8 created=0 destroyed=0 enters=0 denials=0/0/0 rootfs=0/0
+[INFO] syscall: ABI=1..65 count=65
+[INFO] selftest: starting M17 filesystem-view tests
+[INFO] m17: syscall ABI extended to 65 calls
+[TEST] syscall.m17_table ... PASS
+[TEST] container.rootfs ... PASS
+[TEST] container.rootfs_reject ... PASS
+[TEST] vfs.chroot ... PASS
+[TEST] vfs.chroot_ops ... PASS
+[TEST] user.m17_program ... PASS
+[INFO] m17: ring-3 filesystem-view workload pid=18 exit=0 chroots=9 rootfs=3 denials=6
+[TEST] summary: 186 passed, 0 failed
+```
+
+Each normal log contains 187 `[TEST] ... PASS` lines: the 186 executed tests
+plus `[TEST] exit: PASS`, with no FAIL lines. The six M17 tests are
+deterministic: every assertion uses a fixed tree, a fixed counter, or a bounded
+synchronous workload, and no timing measurement is part of the gate. All four
+configurations report the same M17 workload line and summary. The UEFI logs
+prefix the boot banner with ANSI positioning escapes from Limine/OVMF, but the
+build marker and summary are present.
+
+The four M17 runs also start the M11 host peer. The peer logs are retained
+separately: [`m17-peer-bios-tcg.log`](m17-peer-bios-tcg.log), SHA-256
+`120bcba061e7ac570353fd1e70ba0accd4593ad7c7a0eaeea638cd2583020640`;
+[`m17-peer-uefi-tcg.log`](m17-peer-uefi-tcg.log), SHA-256
+`6dc064b91f1825a2e75e9624b7ef24bbd77f0af1f9bf82ecdbe9569d2031693f`;
+[`m17-peer-bios-kvm.log`](m17-peer-bios-kvm.log), SHA-256
+`61e9246733ad620295fb68986d24d1cdbc33da2bfda3b843e5ed7b87bba8abea`; and
+[`m17-peer-uefi-kvm.log`](m17-peer-uefi-kvm.log), SHA-256
+`babcb39e8340872d2a4f4c8a46cf0c8efccf59fb41aae23a7f2857a7a7d04483`.
+
+The M17 syscall table is contiguous from 1 through 65. M17 adds `chroot` (64)
+and `container_rootfs` (65). `UAPI_SYSCALL_MAX` is 65; the frozen
+M5/M6/M7/M11/M12/M13/M14/M15/M16 maximums are unchanged at `gettid`, `close`,
+`umount`, `recv`, `recv`, `msgctl`, `schedget`, `traceread`, and `capget`.
+
+### M17 deliberate panic
+
+`m17-panic-bios-tcg.log` comes from a separate `PANIC_TEST=1` build,
+`m17-dev (2026-11-06T06:52:36Z)`. All 186 tests pass first (the log contains
+186 `PASS` lines and no `FAIL`), then the armed unmapped read at
+`0xffffffffc0000000` raises vector 14. The report resolves `panic_fault_leaf`,
+`m1_panic_injection`, `kernel_selftests_run`, `kmain`, and `_start.hang`; QEMU
+exits 35. The panic is injected before the summary line. SHA-256:
+`90fbca5ebb5549145867fa3099d1ed1fa705c3d89f38f1183de22994ce4d1bcb`.
+
+### M17 release persistence
+
+The release build `m17-dev (2026-11-06T06:53:14Z)` was booted twice with the
+same 16 MiB virtio-blk image (`build/m17-release/virtio-blk-bios-tcg.img`).
+Boot 1 formats the image, reports `kfs: persistent counter=1`, and leaves a
+clean fsck (`free_blocks=4051 free_inodes=255`). Boot 2 reports
+`kfs: persistent counter=2` with a clean fsck (`free_blocks=4050
+free_inodes=254`). Both reach `M17 boot complete` and are killed by the
+expected 120-second timeout. The release path initializes the container pool
+empty, leaves every `rootfs` counter at zero, and loads
+`/boot/m12sample.elf`:
+
+```text
+[INFO] container: ready objects=8 created=0 destroyed=0 enters=0 denials=0/0/0 rootfs=0/0
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=23 exports=7
+[INFO] kfs: persistent counter=1
+[INFO] kernel: M17 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on 4 CPUs; container core ready; per-process chroot and container rootfs seeding active; tracing ready, idling
+```
+
+Evidence: [`m17-release-boot1.log`](m17-release-boot1.log), SHA-256
+`bb72276b721e6e2ad6d9071ed79922788588f271e2a1c1f55e2eb587ea15f67e`, and
+[`m17-release-boot2.log`](m17-release-boot2.log), SHA-256
+`828a0fc4fddec71cf0acedf063f12b7e56cf049cd12186147df05f79e5d630ed`. Boot 2's
+counter line is `kfs: persistent counter=2`. The persisted image is 16,777,216
+bytes with SHA-256
+`90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff`, unchanged
+from M12–M16 as expected because the release path performs the same KFS counter
+transaction and does not persist chroot anchors, container rootfs trees, or
+seeding state.
+
+### M17 framebuffer screenshot
+
+`m17-framebuffer.png` is a 1280×800 screenshot captured from the release build
+with QEMU's HMP `screendump` command on a fresh virtio-blk image. The visible
+screen shows the build banner, the container state with `rootfs=0/0`, the KFS
+counter, the ring-3 `init:` output, and the M17 idle banner ending in
+`per-process chroot and container rootfs seeding active; tracing ready, idling`.
+SHA-256:
+`beb6fe62c447adf5695e3839ea9a88b7d9b46fd9f5fe56e858eda6cc6b530524`. The
+matching serial capture is `m17-framebuffer-serial.log`, SHA-256
+`834a9e2ac23ce993fc6b6108cc975ba345eae398e423ee27b51eb5ee2baefe3c`; it
+contains build `06:53:14Z`, `module: copied=15`, `container: ready ...
+rootfs=0/0`, KFS `persistent counter=1`, and the complete idle banner.
+
+The framebuffer gate is satisfied independently by the in-kernel `fb.pixels`
+and `fb.console` readback tests in all four self-test configurations. The
+screenshot is supplementary visual evidence.
+
+### M17 environment and artifacts
+
+[`m17-environment.txt`](m17-environment.txt) records:
+
+- the rooted-resolution `vfs_root` anchor, the `..` depth clamp (including
+  mounted anchors), the rooted `_at` wrappers, and the per-process root
+  lifecycle across fork, container entry, and teardown;
+- the newc cpio subset, the 64 KiB image cap, the one-shot seed state, and the
+  owner/`CAP_SYS_ADMIN` access rule;
+- the two new syscalls, the contiguous 1–65 ABI, and the frozen historical
+  maximums;
+- the six new tests and the ring-3 workload's assertions;
+- final artifact sizes and hashes for the self-test, panic, and release builds,
+  the nine userland ELFs, the initramfs, the five M12 module ELFs, and the
+  persisted virtio-blk image;
+- the 2,016/2,016/1,735 runtime symbol counts and 4,036/4,036/3,474 total `nm`
+  symbol counts;
+- kernel entry points, section sizes, the 262,144-byte `.ksymtab`, and the
+  module section/layout details;
+- the log, peer, screenshot, and panic hashes;
+- toolchain versions, host asset hashes, and the exact build, boot, panic,
+  persistence, screenshot, and separation procedures;
+- the scope limits, including no pivot_root/bind/overlay runtime, per-process
+  rather than namespace-global chroot, non-inherited open descriptors, and the
+  global 32-record mount pool;
+- the correction of stale 16-mount documentation to the actual 32-record pool.
+
+Recorded M17 artifacts:
+
+```text
+self-test  ELF 13,494,680 bytes  55d1ec1bbb5ed6eac05a6ea3eeee25f6421a25fa2c8a56deb78b6baf28d3b37e
+           ISO 18,225,152 bytes  f1df0e95f8f24d3542b3bdddb074b7e93b27f81cbfac3221185caa32c27823c7
+panic      ELF 13,494,800 bytes  74157948a6550f8ae682e3127c342d3042ed6e868d37b2662cecd69770ca61e5
+           ISO 18,225,152 bytes  4d0c9f8664a9b1543e46669f32e5a5aa426cef3c2af81670bd6a058c4c9c7499
+release    ELF 12,511,672 bytes  ef10a6e4e8320c9aca29e59676213ab7d83373820c09baf4553c1d3c473ea44a
+           ISO 17,242,112 bytes  fd06dfa73de5070fd617a7f7ede79fe13885acd738d68f1c7e5d3faa1cfff27f
+init       ELF     20,312 bytes  b6c4722ef6d4627be5c2e5b29aac7b0fb0ad4ab1d4b88c16bc558b1046d95a02
+m6test     ELF     40,544 bytes  a135d0e8518987abaff3b5ef2da7f293218ffcc6332f728fbd6de5a9cd78b3f3
+m7test     ELF     40,376 bytes  391c6cf14bdede7a3f0ee981fd72e452fbb2aecba9aed575cf67717ef8e0e977
+m11test    ELF     46,104 bytes  2036d9655fb3438d21eb9afb6dfe854721c16d9d1e08a5885c43a201da93f209
+m13test    ELF     51,104 bytes  35aede9fa5a13bd12539e15c76015ebe487ee7fb09dae893cce21cd08995346a
+m14test    ELF     29,792 bytes  70d15394b737823700816036517bfaccda85b8f7874b6e78326218a141a783b6
+m15test    ELF     28,416 bytes  33e13d469c2cec495ae6bc39a36c2d6720bddadac941c0a873a993c80499033c
+m16test    ELF     60,104 bytes  25ca6160d50c1b8eb79a7458b492badc314370b2a289b453cf953614fc870820
+m17test    ELF     65,480 bytes  4d244553d4c2645d6d6d451b09d0bf7866788403d7247deecdd198cfa111e6a3
+initramfs  CPIO     1,024 bytes  d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6
+m12sample  ELF      3,336 bytes  788ad8bdc1b4581eb5dbc0d4199687109f98ffa3951c9b8578f770a4237ca8a6
+m12fault   ELF      1,400 bytes  07b1ffa74d798198e646b7dfabad2399c12a62c4ba8e476051e7b961ac21a9c5
+m12undef   ELF      1,528 bytes  24e9f7bbf63ad435202dd21da38048f138c5300858ae472cf75006550374650e
+m12badver  ELF      1,376 bytes  cfad9674962ce55634c8608cdb48f854e3b417648fd046eb50f46084f476ab35
+m12fail    ELF      1,384 bytes  61d32e1f524d5517722021c66f6a78cae69408eef0222eba29c56231c29c86c9
+virtio-blk image   16,777,216 bytes  90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff
+```
+
+The kernel links no user object, user symbol, module object, or module symbol.
+`nm build/m17-dev/kernel.elf` resolves only the five module export hosts
+(`kmod_print`, `kmod_alloc`, `kmod_free`, `kmod_ticks`, `kmod_syscalls`) and
+none of the user or module test symbols; `grep -a 'm17test:'` on the kernel ELF
+finds no user-program marker bytes. `limine.conf` still carries
+`cmdline: m4` and fifteen `module_path` entries; the ISO `/boot` directory
+contains `init.elf`, `m6test.elf`, `m7test.elf`, `initramfs.cpio`,
+`m11test.elf`, the five M12 module ELFs, `m13test.elf`, `m14test.elf`,
+`m15test.elf`, `m16test.elf`, and `m17test.elf` in that order.
+
+M17 completes Stage 9 for the recorded filesystem-view scope: the matrix,
+deliberate panic, two-boot release persistence, framebuffer capture, ABI at 65
+calls, `VFS_MAX_MOUNTS` corrected to 32 throughout the documentation,
+separation checks, and evidence record all pass. The frozen M0–M16 evidence
+files were not overwritten; only new `m17-` files were added.
+
 ## M16
 
 The four positive M16 logs share one frozen self-test build,
@@ -2895,10 +3117,10 @@ new `m15-` files were added.
 - Kernel build timestamps in each log identify the link that produced it.
   Because `build_info.o` is rebuilt on every `make`, later rebuilds will have a
   different timestamp and hash even with identical sources.
-- M0 logs and `environment.txt` are retained byte-for-byte; M1–M16 records are
+- M0 logs and `environment.txt` are retained byte-for-byte; M1–M17 records are
   additive and use the `m1-`, `m2-`, `m3-`, `m4-`, `m5-`, `m6-`, `m7-`,
-  `m8-`, `m9-`, `m10-`, `m11-`, `m12-`, `m13-`, `m14-`, `m15-`, and `m16-`
-  prefixes. Earlier logs were not rewritten.
+  `m8-`, `m9-`, `m10-`, `m11-`, `m12-`, `m13-`, `m14-`, `m15-`, `m16-`, and
+  `m17-` prefixes. Earlier logs were not rewritten.
 - Console output is serialized by a global spinlock from M4 onward, so
   diagnostics from different CPUs are not character-interleaved. AP startup
   and report ordering can still vary between boots.

@@ -176,6 +176,15 @@ long user_getppid_current(void)
     return 0;
 }
 
+static void user_process_release_rootfs(struct user_process *process)
+{
+    if (process == NULL || process->fs_root == NULL) {
+        return;
+    }
+    vfs_dentry_put(process->fs_root);
+    process->fs_root = NULL;
+}
+
 static void user_process_release_namespaces(struct user_process *process)
 {
     if (process == NULL) {
@@ -729,6 +738,7 @@ void user_process_destroy(struct user_process *process)
     }
     user_close_all_fds(process);
     user_process_release_namespaces(process);
+    user_process_release_rootfs(process);
     container_process_exit(process);
 
     process->vma_count = 0;
@@ -793,6 +803,16 @@ long user_fork_current(struct syscall_frame *frame)
         user_process_destroy(child);
         user_process_free(child);
         return -UAPI_EAGAIN;
+    }
+
+    /*
+     * A chroot is per-process state. The child stays in the same mount
+     * namespace, so it inherits the pinned anchor and releases its own
+     * reference when it exits.
+     */
+    if (parent->fs_root != NULL) {
+        vfs_dentry_ref(parent->fs_root);
+        child->fs_root = parent->fs_root;
     }
 
     for (int fd = 3; fd < (int)USER_MAX_FDS; fd++) {

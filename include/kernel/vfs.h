@@ -111,6 +111,17 @@ struct vfs_cred {
     uint32_t gid;
 };
 
+/*
+ * A path-resolution anchor. A NULL ns selects the caller's mount namespace
+ * and a NULL dentry selects that namespace's root. A non-NULL dentry pins a
+ * chroot-style view: resolution starts there and parent traversal cannot rise
+ * above it. All dentries in this structure are caller-owned references.
+ */
+struct vfs_root {
+    struct mnt_namespace *ns;
+    struct vfs_dentry *dentry;
+};
+
 struct vfs_stats {
     uint64_t lookups;
     uint64_t creates;
@@ -155,6 +166,47 @@ int vfs_open_in_ns(const char *path, uint32_t flags, uint32_t mode,
                    struct vfs_cred cred, struct mnt_namespace *ns,
                    struct vfs_file **result);
 uint32_t vfs_mount_count(void);
+
+/*
+ * Rooted forms used by the syscall layer to enforce a process's chroot view.
+ * They behave like their unrooted counterparts with the resolution anchor
+ * taken from *root (NULL means the current mount-namespace root).
+ */
+int vfs_open_at(const char *path, uint32_t flags, uint32_t mode,
+                struct vfs_cred cred, const struct vfs_root *root,
+                struct vfs_file **result);
+int vfs_mkdir_at(const char *path, uint32_t mode, struct vfs_cred cred,
+                 const struct vfs_root *root);
+int vfs_rmdir_at(const char *path, struct vfs_cred cred,
+                 const struct vfs_root *root);
+int vfs_unlink_at(const char *path, struct vfs_cred cred,
+                  const struct vfs_root *root);
+int vfs_rename_at(const char *old_path, const char *new_path,
+                  struct vfs_cred cred, const struct vfs_root *root);
+int vfs_truncate_at(const char *path, uint64_t size, struct vfs_cred cred,
+                    const struct vfs_root *root);
+int vfs_stat_at(const char *path, struct uapi_stat *result,
+                struct vfs_cred cred, const struct vfs_root *root);
+int vfs_chmod_at(const char *path, uint32_t mode, struct vfs_cred cred,
+                 const struct vfs_root *root);
+bool vfs_mount_tmpfs_at(const char *path, const struct vfs_root *root);
+bool vfs_mount_kfs_at(const char *path, struct block_device *device,
+                      const struct vfs_root *root);
+bool vfs_umount_at(const char *path, bool force, const struct vfs_root *root);
+
+/*
+ * Resolve path to a pinned directory dentry suitable for use as a chroot
+ * root. On success the caller owns one dentry reference and must release it
+ * with vfs_dentry_put().
+ */
+int vfs_chroot_at(const char *path, struct vfs_cred cred,
+                  const struct vfs_root *base, struct vfs_dentry **result);
+void vfs_dentry_ref(struct vfs_dentry *dentry);
+void vfs_dentry_put(struct vfs_dentry *dentry);
+
+/* Unpack a newc cpio image into ns's root, returning 0 or a negative error. */
+int vfs_unpack_cpio_in_ns(struct mnt_namespace *ns, const void *data,
+                          size_t size);
 
 int vfs_open(const char *path, uint32_t flags, uint32_t mode,
              struct vfs_cred cred, struct vfs_file **result);

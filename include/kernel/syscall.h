@@ -101,6 +101,8 @@ struct syscall_stats {
     uint64_t container_destroys;
     uint64_t seccomps;
     uint64_t capgets;
+    uint64_t chroots;
+    uint64_t container_rootfs;
 };
 
 bool syscall_init(void);

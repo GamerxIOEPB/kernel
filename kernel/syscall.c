@@ -11,11 +11,13 @@
 #include <kernel/container.h>
 #include <kernel/cpu.h>
 #include <kernel/gdt.h>
+#include <kernel/heap.h>
 #include <kernel/ipc.h>
 #include <kernel/log.h>
 #include <kernel/mm.h>
 #include <kernel/net.h>
 #include <kernel/net_socket.h>
+#include <kernel/ns.h>
 #include <kernel/panic.h>
 #include <kernel/percpu.h>
 #include <kernel/sched.h>
@@ -92,6 +94,14 @@ static struct vfs_cred syscall_cred(struct user_process *process)
         cred.gid = gid;
     }
     return cred;
+}
+
+static void syscall_root(struct user_process *process, struct vfs_root *root)
+{
+    root->ns = process != NULL && process->nsproxy != NULL
+                   ? nsproxy_mnt(process->nsproxy)
+                   : NULL;
+    root->dentry = process != NULL ? process->fs_root : NULL;
 }
 
 static uint64_t syscall_align_length(uint64_t length)
@@ -1309,6 +1319,7 @@ static long syscall_open(uint64_t path, uint64_t flags, uint64_t mode,
                         uint64_t arg4, uint64_t arg5, uint64_t arg6)
 {
     struct user_process *process = user_current_process();
+    struct vfs_root root;
     struct vfs_file *file = NULL;
     char kernel_path[VFS_MAX_PATH];
     int fd;
@@ -1328,8 +1339,9 @@ static long syscall_open(uint64_t path, uint64_t flags, uint64_t mode,
     if (flags > UINT32_MAX || mode > UINT32_MAX) {
         return -UAPI_EINVAL;
     }
-    status = vfs_open(kernel_path, (uint32_t)flags, (uint32_t)mode,
-                      syscall_cred(process), &file);
+    syscall_root(process, &root);
+    status = vfs_open_at(kernel_path, (uint32_t)flags, (uint32_t)mode,
+                         syscall_cred(process), &root, &file);
     if (status != 0) {
         return status;
     }
@@ -1346,6 +1358,7 @@ static long syscall_mkdir(uint64_t path, uint64_t mode, uint64_t arg3,
                           uint64_t arg4, uint64_t arg5, uint64_t arg6)
 {
     struct user_process *process = user_current_process();
+    struct vfs_root root;
     char kernel_path[VFS_MAX_PATH];
 
     (void)arg3;
@@ -1360,13 +1373,16 @@ static long syscall_mkdir(uint64_t path, uint64_t mode, uint64_t arg3,
     if (!syscall_copy_path(kernel_path, path)) {
         return -UAPI_EFAULT;
     }
-    return vfs_mkdir(kernel_path, (uint32_t)mode, syscall_cred(process));
+    syscall_root(process, &root);
+    return vfs_mkdir_at(kernel_path, (uint32_t)mode, syscall_cred(process),
+                        &root);
 }
 
 static long syscall_rmdir(uint64_t path, uint64_t arg2, uint64_t arg3,
                           uint64_t arg4, uint64_t arg5, uint64_t arg6)
 {
     struct user_process *process = user_current_process();
+    struct vfs_root root;
     char kernel_path[VFS_MAX_PATH];
 
     (void)arg2;
@@ -1382,13 +1398,15 @@ static long syscall_rmdir(uint64_t path, uint64_t arg2, uint64_t arg3,
     if (!syscall_copy_path(kernel_path, path)) {
         return -UAPI_EFAULT;
     }
-    return vfs_rmdir(kernel_path, syscall_cred(process));
+    syscall_root(process, &root);
+    return vfs_rmdir_at(kernel_path, syscall_cred(process), &root);
 }
 
 static long syscall_unlink(uint64_t path, uint64_t arg2, uint64_t arg3,
                            uint64_t arg4, uint64_t arg5, uint64_t arg6)
 {
     struct user_process *process = user_current_process();
+    struct vfs_root root;
     char kernel_path[VFS_MAX_PATH];
 
     (void)arg2;
@@ -1404,13 +1422,15 @@ static long syscall_unlink(uint64_t path, uint64_t arg2, uint64_t arg3,
     if (!syscall_copy_path(kernel_path, path)) {
         return -UAPI_EFAULT;
     }
-    return vfs_unlink(kernel_path, syscall_cred(process));
+    syscall_root(process, &root);
+    return vfs_unlink_at(kernel_path, syscall_cred(process), &root);
 }
 
 static long syscall_rename(uint64_t old_path, uint64_t new_path, uint64_t arg3,
                            uint64_t arg4, uint64_t arg5, uint64_t arg6)
 {
     struct user_process *process = user_current_process();
+    struct vfs_root root;
     char kernel_old[VFS_MAX_PATH];
     char kernel_new[VFS_MAX_PATH];
 
@@ -1427,13 +1447,15 @@ static long syscall_rename(uint64_t old_path, uint64_t new_path, uint64_t arg3,
         !syscall_copy_path(kernel_new, new_path)) {
         return -UAPI_EFAULT;
     }
-    return vfs_rename(kernel_old, kernel_new, syscall_cred(process));
+    syscall_root(process, &root);
+    return vfs_rename_at(kernel_old, kernel_new, syscall_cred(process), &root);
 }
 
 static long syscall_truncate(uint64_t path, uint64_t size, uint64_t arg3,
                              uint64_t arg4, uint64_t arg5, uint64_t arg6)
 {
     struct user_process *process = user_current_process();
+    struct vfs_root root;
     char kernel_path[VFS_MAX_PATH];
 
     (void)arg3;
@@ -1448,7 +1470,8 @@ static long syscall_truncate(uint64_t path, uint64_t size, uint64_t arg3,
     if (!syscall_copy_path(kernel_path, path)) {
         return -UAPI_EFAULT;
     }
-    return vfs_truncate(kernel_path, size, syscall_cred(process));
+    syscall_root(process, &root);
+    return vfs_truncate_at(kernel_path, size, syscall_cred(process), &root);
 }
 
 static long syscall_ftruncate(uint64_t fd, uint64_t size, uint64_t arg3,
@@ -1519,6 +1542,7 @@ static long syscall_stat(uint64_t path, uint64_t buffer, uint64_t arg3,
                          uint64_t arg4, uint64_t arg5, uint64_t arg6)
 {
     struct user_process *process = user_current_process();
+    struct vfs_root root;
     struct uapi_stat status_buffer;
     char kernel_path[VFS_MAX_PATH];
     int status;
@@ -1538,7 +1562,9 @@ static long syscall_stat(uint64_t path, uint64_t buffer, uint64_t arg3,
     if (!syscall_copy_path(kernel_path, path)) {
         return -UAPI_EFAULT;
     }
-    status = vfs_stat(kernel_path, &status_buffer, syscall_cred(process));
+    syscall_root(process, &root);
+    status = vfs_stat_at(kernel_path, &status_buffer, syscall_cred(process),
+                         &root);
     if (status != 0) {
         return status;
     }
@@ -1614,6 +1640,7 @@ static long syscall_chmod(uint64_t path, uint64_t mode, uint64_t arg3,
                           uint64_t arg4, uint64_t arg5, uint64_t arg6)
 {
     struct user_process *process = user_current_process();
+    struct vfs_root root;
     char kernel_path[VFS_MAX_PATH];
 
     (void)arg3;
@@ -1628,13 +1655,16 @@ static long syscall_chmod(uint64_t path, uint64_t mode, uint64_t arg3,
     if (!syscall_copy_path(kernel_path, path)) {
         return -UAPI_EFAULT;
     }
-    return vfs_chmod(kernel_path, (uint32_t)mode, syscall_cred(process));
+    syscall_root(process, &root);
+    return vfs_chmod_at(kernel_path, (uint32_t)mode, syscall_cred(process),
+                        &root);
 }
 
 static long syscall_mount(uint64_t source, uint64_t target, uint64_t type,
                           uint64_t flags, uint64_t arg5, uint64_t arg6)
 {
     struct user_process *process = user_current_process();
+    struct vfs_root root;
     char kernel_source[VFS_MAX_PATH];
     char kernel_target[VFS_MAX_PATH];
     char kernel_type[16];
@@ -1658,8 +1688,9 @@ static long syscall_mount(uint64_t source, uint64_t target, uint64_t type,
         !syscall_copy_string(kernel_type, sizeof(kernel_type), type)) {
         return -UAPI_EFAULT;
     }
+    syscall_root(process, &root);
     if (strcmp(kernel_type, "tmpfs") == 0) {
-        mounted = vfs_mount_tmpfs(kernel_target);
+        mounted = vfs_mount_tmpfs_at(kernel_target, &root);
     } else if (strcmp(kernel_type, "kfs") == 0) {
         struct block_device *device;
 
@@ -1676,7 +1707,7 @@ static long syscall_mount(uint64_t source, uint64_t target, uint64_t type,
         if (device == NULL) {
             return -UAPI_ENODEV;
         }
-        mounted = vfs_mount_kfs(kernel_target, device);
+        mounted = vfs_mount_kfs_at(kernel_target, device, &root);
     } else {
         return -UAPI_ENODEV;
     }
@@ -1687,6 +1718,7 @@ static long syscall_umount(uint64_t target, uint64_t flags, uint64_t arg3,
                            uint64_t arg4, uint64_t arg5, uint64_t arg6)
 {
     struct user_process *process = user_current_process();
+    struct vfs_root root;
     char kernel_target[VFS_MAX_PATH];
 
     (void)arg3;
@@ -1704,7 +1736,8 @@ static long syscall_umount(uint64_t target, uint64_t flags, uint64_t arg3,
     if (!syscall_copy_path(kernel_target, target)) {
         return -UAPI_EFAULT;
     }
-    return vfs_umount(kernel_target, flags != 0) ? 0 : -UAPI_EBUSY;
+    syscall_root(process, &root);
+    return vfs_umount_at(kernel_target, flags != 0, &root) ? 0 : -UAPI_EBUSY;
 }
 
 static long syscall_socket(uint64_t domain, uint64_t type, uint64_t protocol,
@@ -2195,6 +2228,89 @@ static long syscall_capget(uint64_t caps_address, uint64_t arg2, uint64_t arg3,
     return 0;
 }
 
+static long syscall_chroot(uint64_t path, uint64_t arg2, uint64_t arg3,
+                           uint64_t arg4, uint64_t arg5, uint64_t arg6)
+{
+    struct user_process *process = user_current_process();
+    struct vfs_root base;
+    struct vfs_dentry *root = NULL;
+    char kernel_path[VFS_MAX_PATH];
+    long result;
+
+    (void)arg2;
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.chroots++;
+
+    if (process == NULL) {
+        return -UAPI_EPERM;
+    }
+    if (!container_capable(UAPI_CAP_SYS_CHROOT)) {
+        return -UAPI_EPERM;
+    }
+    if (path == 0) {
+        return -UAPI_EFAULT;
+    }
+    if (!syscall_copy_path(kernel_path, path)) {
+        return -UAPI_EFAULT;
+    }
+    base.ns = process->nsproxy != NULL ? nsproxy_mnt(process->nsproxy)
+                                       : NULL;
+    base.dentry = process->fs_root;
+    result = vfs_chroot_at(kernel_path, syscall_cred(process), &base, &root);
+    if (result != 0) {
+        return result;
+    }
+    vfs_dentry_put(process->fs_root);
+    process->fs_root = root;
+    return 0;
+}
+
+static long syscall_container_rootfs(uint64_t id, uint64_t image,
+                                     uint64_t size, uint64_t arg4,
+                                     uint64_t arg5, uint64_t arg6)
+{
+    struct user_process *process = user_current_process();
+    void *kernel_image;
+    long result;
+
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.container_rootfs++;
+
+    if (process == NULL) {
+        return -UAPI_EPERM;
+    }
+    if (id > UINT32_MAX) {
+        return -UAPI_EINVAL;
+    }
+    if (size == 0) {
+        return -UAPI_EINVAL;
+    }
+    if (size > UAPI_CONTAINER_ROOTFS_MAX) {
+        return -UAPI_E2BIG;
+    }
+    if (image == 0 ||
+        !user_range_valid(image, (size_t)size, false)) {
+        return -UAPI_EFAULT;
+    }
+    kernel_image = heap_alloc((size_t)size);
+    if (kernel_image == NULL) {
+        return -UAPI_ENOMEM;
+    }
+    if (!copy_from_user(kernel_image, (const void *)(uintptr_t)image,
+                        (size_t)size)) {
+        heap_free(kernel_image);
+        return -UAPI_EFAULT;
+    }
+    result = container_rootfs((uint32_t)id, kernel_image, (size_t)size);
+    heap_free(kernel_image);
+    return result;
+}
+
 static const struct syscall_entry syscall_table[UAPI_SYSCALL_MAX + 1u] = {
     [UAPI_SYS_WRITE] = {"write", syscall_write},
     [UAPI_SYS_EXIT] = {"exit", syscall_exit},
@@ -2262,6 +2378,9 @@ static const struct syscall_entry syscall_table[UAPI_SYSCALL_MAX + 1u] = {
                                     syscall_container_destroy},
     [UAPI_SYS_SECCOMP] = {"seccomp", syscall_seccomp},
     [UAPI_SYS_CAPGET] = {"capget", syscall_capget},
+    [UAPI_SYS_CHROOT] = {"chroot", syscall_chroot},
+    [UAPI_SYS_CONTAINER_ROOTFS] = {"container_rootfs",
+                                   syscall_container_rootfs},
 };
 
 static syscall_handler_t syscall_handler(uint64_t number)

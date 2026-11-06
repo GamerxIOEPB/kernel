@@ -88,6 +88,8 @@ static void container_put_locked(struct container *container,
     container->ready = false;
     container->id = 0;
     container->pids = 0;
+    container->rootfs_ready = false;
+    container->rootfs_seeding = false;
     memset(container->name, 0, sizeof(container->name));
 }
 
@@ -151,14 +153,16 @@ void container_report(void)
 {
     const struct container_stats *stats = &statistics;
 
-    pr_info("container: ready objects=%u created=%llu destroyed=%llu enters=%llu denials=%llu/%llu/%llu",
+    pr_info("container: ready objects=%u created=%llu destroyed=%llu enters=%llu denials=%llu/%llu/%llu rootfs=%llu/%llu",
             (unsigned int)CONTAINER_MAX_OBJECTS,
             (unsigned long long)stats->created,
             (unsigned long long)stats->destroyed,
             (unsigned long long)stats->enters,
             (unsigned long long)stats->creates_denied,
             (unsigned long long)stats->access_denials,
-            (unsigned long long)stats->cap_denials);
+            (unsigned long long)stats->cap_denials,
+            (unsigned long long)stats->rootfs,
+            (unsigned long long)stats->rootfs_denials);
 }
 
 long container_create(const char *name,
@@ -405,6 +409,17 @@ bool container_attach(struct user_process *process, struct container *container)
     process->gid = 0;
     process->capabilities &= container->caps;
     /*
+     * A chroot anchor pins a dentry in the previous mount namespace. The
+     * container brings its own mount tree, so an inherited anchor would be
+     * meaningless and must not survive the switch.
+     */
+    if (process->fs_root != NULL) {
+        struct vfs_dentry *fs_root = process->fs_root;
+
+        process->fs_root = NULL;
+        vfs_dentry_put(fs_root);
+    }
+    /*
      * A freshly forked child has no global PID yet; user_fork_current()
      * assigns its per-namespace PID after user_alloc_pid(). Reassigning here
      * would consume a second PID in the container namespace.
@@ -519,6 +534,82 @@ long container_destroy(uint32_t id)
     }
     container_put(container);
     return 0;
+}
+
+/*
+ * Seed a container's private tmpfs root from a newc cpio image. The image is
+ * validated and unpacked by the VFS under its own lock; the container lock
+ * only guards the one-shot state machine. A successful seed is final: the
+ * second call reports -EEXIST instead of merging an ambiguous second tree.
+ */
+long container_rootfs(uint32_t id, const void *image, size_t size)
+{
+    struct container *container;
+    struct nsproxy *proxy = NULL;
+    struct mnt_namespace *mnt;
+    uint64_t flags;
+    long result;
+
+    if (!initialized || image == NULL || size == 0) {
+        return -UAPI_EINVAL;
+    }
+    if (size > UAPI_CONTAINER_ROOTFS_MAX) {
+        return -UAPI_E2BIG;
+    }
+    container = container_get(id);
+    if (container == NULL) {
+        return -UAPI_ESRCH;
+    }
+    if (!container_access_allowed(container)) {
+        flags = spinlock_lock_irqsave(&container_lock);
+        statistics.access_denials++;
+        statistics.rootfs_denials++;
+        spinlock_unlock_irqrestore(&container_lock, flags);
+        container_put(container);
+        return -UAPI_EPERM;
+    }
+
+    flags = spinlock_lock_irqsave(&container_lock);
+    if (container->rootfs_seeding) {
+        statistics.rootfs_denials++;
+        spinlock_unlock_irqrestore(&container_lock, flags);
+        container_put(container);
+        return -UAPI_EBUSY;
+    }
+    if (container->rootfs_ready) {
+        statistics.rootfs_denials++;
+        spinlock_unlock_irqrestore(&container_lock, flags);
+        container_put(container);
+        return -UAPI_EEXIST;
+    }
+    container->rootfs_seeding = true;
+    proxy = container->nsproxy;
+    if (proxy == NULL) {
+        container->rootfs_seeding = false;
+        statistics.rootfs_denials++;
+        spinlock_unlock_irqrestore(&container_lock, flags);
+        container_put(container);
+        return -UAPI_ESRCH;
+    }
+    nsproxy_get(proxy);
+    spinlock_unlock_irqrestore(&container_lock, flags);
+
+    mnt = nsproxy_mnt(proxy);
+    result = vfs_unpack_cpio_in_ns(mnt, image, size);
+
+    flags = spinlock_lock_irqsave(&container_lock);
+    container->rootfs_seeding = false;
+    if (result == 0) {
+        container->rootfs_ready = true;
+        statistics.rootfs++;
+    } else {
+        statistics.rootfs_denials++;
+    }
+    spinlock_unlock_irqrestore(&container_lock, flags);
+
+    nsproxy_put(proxy);
+    container_put(container);
+    return result;
 }
 
 long container_set_limits(uint32_t id,

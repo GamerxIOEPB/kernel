@@ -1,4 +1,4 @@
-# Architecture — Stage 9, M16
+# Architecture — Stage 9, M17
 
 ## Scope
 
@@ -165,6 +165,27 @@ workload. The separate userland now builds `init.elf`, `m6test.elf`,
 are Limine modules (with the five ET_REL modules, fourteen modules total), and
 none is linked into the kernel.
 
+M17 completes Stage 9 for the recorded filesystem-view scope. It adds a
+per-process root anchor: `struct vfs_root { struct mnt_namespace *ns; struct
+vfs_dentry *dentry; }`, where a NULL namespace selects the caller's current
+mount namespace and a NULL dentry selects that namespace's root. The resolver
+tracks its distance below the anchor and clamps `..` at depth zero, including
+when the anchor is a mounted filesystem root, so a rooted view cannot escape
+through the host dentry tree. Rooted `_at` variants of open, mkdir, rmdir,
+unlink, rename, truncate, stat, chmod, tmpfs/KFS mount, and umount layer on the
+existing unrooted implementations. `chroot` (64) stores a referenced directory
+dentry in the process; fork copies the reference, a switch to a different
+container clears it, and teardown releases it. `container_rootfs` (65) seeds a
+container's private tmpfs root once from a bounded newc cpio image, accepting
+directories and regular files and rejecting traversal, links, devices, FIFOs,
+sockets, malformed headers, and images above 64 KiB. Six tests and a ninth
+ring-3 program, `m17test.elf`, exercise the ABI, rootfs seeding and rejection,
+rooted resolution, rooted operations across a mount, and the ring-3 workload.
+The separate userland now builds `init.elf`, `m6test.elf`, `m7test.elf`,
+`m11test.elf`, `m13test.elf`, `m14test.elf`, `m15test.elf`, `m16test.elf`, and
+`m17test.elf` plus `initramfs.cpio`; all ten are Limine modules (with the five
+ET_REL modules, fifteen modules total), and none is linked into the kernel.
+
 M15 still **does not** implement a general-purpose tracing framework. Rings are
 fixed 64-record per-CPU arrays; sequence numbers are global but a snapshot is
 not an atomic cut across CPUs. There is no persistence across reboot, dynamic
@@ -175,9 +196,10 @@ rather than recorded individually, so timer counts are approximate. `tracectl`
 and `traceread` are self-service and do not restrict access by privilege.
 M16 containers use a fixed eight-object pool and cap each at 16 attached PIDs.
 Creation always composes all six fresh namespaces; the API cannot request a
-subset or clone a specific host namespace. The private root is tmpfs, not an
-overlay or chroot, and there is no bind mounting, image layering, or
-`pivot_root`. CPU time is charged only on the 100 Hz tick to the task running
+subset or clone a specific host namespace. The private root is tmpfs, and M17
+adds a per-process chroot root over it, but there is no overlay, bind mounting,
+image layering, or `pivot_root`. CPU time is charged only on the 100 Hz tick to
+the task running
 when it fires, and a breach terminates rather than throttles. Memory accounting
 covers resident 4 KiB user pages installed by faults and COW clones, not kernel
 allocations, page tables, unmapped file-cache pages, or DMA. I/O accounting
@@ -185,15 +207,16 @@ covers regular-file read/write syscall bytes only. The capability bitmap has no
 bounding, inheritable, ambient, or effective/permitted sets, no file
 capabilities, and no user-namespace capability translation. Seccomp is a
 two-word allow mask with no argument filtering, instruction interpreter,
-per-thread divergence, or return-value rewriting; calls above 63 bypass the mask
-and return `-ENOSYS`. Container objects, limits, and masks are not persisted
+per-thread divergence, or return-value rewriting; calls 64 and 65 are outside
+the two-word mask, and higher numbers return `-ENOSYS`.
+Container objects, limits, and masks are not persisted
 across reboot. Namespace objects
 come from static pools (64 registry entries, 16 proxies, 12 non-initial objects
 per type) and there is no `setns`, namespace file descriptor, process list per
 namespace, or init/reaper behavior. User namespaces map one inside ID to one
 parent ID rather than arbitrary ranges and have no map-write interface or
 capability model. Mount namespaces have no propagation groups, mount events, or
-per-namespace root, and the global mount pool stays at 16 records. Network
+per-namespace root, and the global mount pool stays at 32 records. Network
 namespaces tag global pools rather than allocate independent stacks; only a
 loopback exists per non-initial namespace, physical NICs stay in the initial
 namespace, and global counters plus DHCP/DNS pending state are shared. IPC
@@ -240,11 +263,11 @@ objects, tmpfs to an eight-instance pool (the root plus additional mounts) with
 polling PIO. Swap is polling PIO on the ATA primary master. The allocator
 covers only physical memory below 4 GiB, the PCI MMIO window is fixed at
 128 MiB, the DMA allocator has 32 static regions and a 1 MiB per-allocation
-limit, and the heap does not grow. Those boundaries are part of the M16 result:
-passing the M16 gate delivers the Stage 9 container core, Stage 8 remains
-complete for its recorded scope, and Stage 9 remains in progress pending an
-overlay/chroot filesystem view; the kernel and system are still not
-general-purpose or Linux-compatible.
+limit, and the heap does not grow. Those boundaries are part of the M17 result:
+passing the M17 gate delivers the Stage 9 container core and the recorded
+filesystem view, Stage 8 remains complete for its recorded scope, and Stage 9 is
+complete for that scope; the kernel and system are still not general-purpose or
+Linux-compatible.
 
 ## Boot path
 
@@ -263,7 +286,7 @@ BIOS or UEFI firmware
                           +-- entry.asm: cli, cld, switch to the kernel stack
                           +-- kmain:
                                 serial_init
-                                print the M16 build banner
+                                print the M17 build banner
                                 validate Limine base revision 6
                                 boot_snapshot (copy and detach Limine data)
                                 symbols_init (generated .ksymtab)
@@ -277,7 +300,7 @@ BIOS or UEFI firmware
                                 heap_init
                                 vm_init + vm_report
                                 swap_init + swap_report
-                                module_init + module_report (fourteen modules)
+                                module_init + module_report (fifteen modules)
                                 kmod_loader_init
                                 ns_init + ns_report
                                 ipc_report
@@ -326,7 +349,8 @@ the module snapshot and before any user process can fault; `swap_init()` finds
 the harness ATA disk or selects the RAM fallback. The module snapshot also
 precedes reclamation: Limine owns the module bytes, so `init.elf`, `m6test.elf`,
 `m7test.elf`, `initramfs.cpio`, `m11test.elf`, `m13test.elf`, `m14test.elf`,
-`m15test.elf`, `m16test.elf`, and the five M12 module ELFs are copied into the
+`m15test.elf`, `m16test.elf`, `m17test.elf`, and the five M12 module ELFs are
+copied into the
 kernel arena while that memory is still valid.
 `kmod_loader_init()` initializes the loadable-module state immediately after
 the snapshot; the ET_REL loader consumes the kernel-owned copies on demand.
@@ -350,28 +374,28 @@ immediately. The menu is still available by holding a key during boot.
 ## Linker and runtime layout
 
 The kernel is a non-PIE ELF64 executable linked in the topmost 2 GiB, as
-required by the Limine protocol. The recorded M16 self-test build has this
+required by the Limine protocol. The recorded M17 self-test build has this
 layout:
 
 | Virtual address | Section | Size | Permissions | Purpose |
 | --- | --- | ---: | --- | --- |
 | `0xffffffff80000000` | `.limine_requests` | `0x370` | RW | Base revision, markers, twelve requests |
-| `0xffffffff80001000` | `.text` | `0x70114` | RX | Entry, CPU, memory, interrupt, SMP, EEVDF and scheduler, tracing, containers, VM, VFS/filesystem, namespaces/IPC, PCI bridge/resource/ACPI routing, PCIe hotplug/AER, VT-d, driver/virtio, networking, module loader, user/syscall code, tests |
-| `0xffffffff80072000` | `.rodata` | `0x2076c` | R | Strings, tables, constant data |
-| `0xffffffff80093000` | `.data` | `0x454` | RW | Initialized writable state |
-| `0xffffffff80094000` | `.bss` | `0x9d1010` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, VFS/tmpfs/KFS pools, namespace/IPC pools, container objects/namespaces, EEVDF run queues/entities, tracing rings, PCI bridge/resource/ACPI-route/DMA/driver state, IOMMU tables/domains/IRT/QI, network state, module arena and loader state, per-CPU state, stacks, GDT/IDT/TSS |
-| `0xffffffff80a65010` | `.ksymtab` | `0x40000` | RW | Fixed-size runtime symbol table |
-| `0xffffffff80aa5010` | `__kernel_end` | — | — | End of the loaded image |
+| `0xffffffff80001000` | `.text` | `0x73664` | RX | Entry, CPU, memory, interrupt, SMP, EEVDF and scheduler, tracing, containers, VM, VFS/filesystem, namespaces/IPC, PCI bridge/resource/ACPI routing, PCIe hotplug/AER, VT-d, driver/virtio, networking, module loader, user/syscall code, tests |
+| `0xffffffff80075000` | `.rodata` | `0x21bac` | R | Strings, tables, constant data |
+| `0xffffffff80097000` | `.data` | `0x454` | RW | Initialized writable state |
+| `0xffffffff80098000` | `.bss` | `0x9d2010` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, VFS/tmpfs/KFS pools, chroot anchors, namespace/IPC pools, container objects/namespaces, EEVDF run queues/entities, tracing rings, PCI bridge/resource/ACPI-route/DMA/driver state, IOMMU tables/domains/IRT/QI, network state, module arena and loader state, per-CPU state, stacks, GDT/IDT/TSS |
+| `0xffffffff80a6a010` | `.ksymtab` | `0x40000` | RW | Fixed-size runtime symbol table |
+| `0xffffffff80aaa010` | `__kernel_end` | — | — | End of the loaded image |
 
 `__kernel_start` is exactly `0xffffffff80000000`; the recorded self-test entry
-point is `0xffffffff800704a0` (`_start`). The physical load address is chosen
+point is `0xffffffff800739f0` (`_start`). The physical load address is chosen
 by Limine. Release builds omit the test objects, so their section sizes and
 addresses differ; the fixed `.ksymtab` reservation and layout rules are the
 same.
 
 The linker script defines `__bss_start` at `__data_end`
-(`0xffffffff80093454`), while the `.bss` output section begins at the next
-4 KiB boundary, `0xffffffff80094000`. The 0xbac-byte gap is inside the RW
+(`0xffffffff80097454`), while the `.bss` output section begins at the next
+4 KiB boundary, `0xffffffff80098000`. The 0xbac-byte gap is inside the RW
 segment and is covered by the zero-filled BSS mapping. The four program headers
 separate the request block (writable because Limine stores response pointers
 there), executable text, read-only data, and writable data/BSS. `.bss` is
@@ -654,7 +678,7 @@ backend directly.
 
 `kernel/vfs.c` implements a small in-kernel VFS over static pools:
 `VFS_MAX_INODES` = 256, `VFS_MAX_DENTRIES` = 512, `VFS_MAX_FILES` = 64,
-`VFS_MAX_SUPERBLOCKS` = 8, `VFS_MAX_MOUNTS` = 16, and `VFS_MAX_PATH` = 256.
+`VFS_MAX_SUPERBLOCKS` = 8, `VFS_MAX_MOUNTS` = 32, and `VFS_MAX_PATH` = 256.
 `struct vfs_superblock` names a filesystem type and points at its root inode,
 root dentry, operations, private data, optional block device, and mountpoint.
 `struct vfs_inode` carries type/mode/uid/gid, size/blocks, timestamps, a
@@ -670,15 +694,38 @@ that is invoked from the VFS uses the corresponding `_locked` variants to avoid
 recursive locking. Reference counts keep inodes and dentries alive while a
 file is open or a path walk is in progress.
 
-Paths are absolute. Resolution starts at the root or an explicit start dentry,
-splits on `/`, skips empty components and `.`, handles `..` by moving to the
-parent (or back across a mountpoint), and checks execute permission on each
-directory. A non-directory component returns `-ENOTDIR`; a missing name returns
-`-ENOENT`; a relative path returns `-EINVAL`. When a dentry has a mounted
-superblock, resolution continues at that superblock's root. Mounts are stored
-on the mountpoint dentry and in the superblock, and unmount is refused for the
-root, a non-mount, or a superblock that still has open files. Nested mounts must
-be unmounted before their parent; unmount does not scan for them.
+Paths are absolute. An unrooted resolution starts at the mount-namespace root
+or an explicit start dentry and splits on `/`, skipping empty components and
+`.`. A rooted resolution is described by
+
+```c
+struct vfs_root {
+    struct mnt_namespace *ns;      /* NULL: caller's current namespace */
+    struct vfs_dentry *dentry;     /* NULL: that namespace's root */
+};
+```
+
+and starts at the anchor instead. The resolver tracks the number of path
+components below that anchor; `..` moves to the parent (or back across a
+mountpoint) and decrements the depth, but at depth zero it resolves to the
+anchor itself. The clamp also applies when the anchor is a mounted filesystem
+root, so the host dentry above the mount is unreachable. Each component checks
+execute permission. A non-directory component returns `-ENOTDIR`; a missing
+name returns `-ENOENT`; a relative path returns `-EINVAL`. When a dentry has a
+mounted superblock, resolution continues at that superblock's root. Mounts are
+stored on the mountpoint dentry and in the superblock, and unmount is refused
+for the root, a non-mount, or a superblock that still has open files. Nested
+mounts must be unmounted before their parent; unmount does not scan for them.
+
+Rooted entry points are `vfs_open_at`, `vfs_mkdir_at`, `vfs_rmdir_at`,
+`vfs_unlink_at`, `vfs_rename_at`, `vfs_truncate_at`, `vfs_stat_at`,
+`vfs_chmod_at`, `vfs_mount_tmpfs_at`, `vfs_mount_kfs_at`, and `vfs_umount_at`;
+each takes a `const struct vfs_root *` and layers on the unrooted
+implementation. `vfs_chroot_at()` resolves an absolute directory below the
+current anchor and returns a referenced dentry. `vfs_dentry_ref()` and
+`vfs_dentry_put()` publish and release that reference. A `NULL` root pointer,
+namespace, or dentry means the caller's current namespace and its root; the
+anchor structure itself is caller-owned and is not retained by the VFS.
 
 Permissions use the low nine mode bits and owner/group/other classes against a
 `struct vfs_cred` of uid/gid. uid 0 bypasses mode checks. `chmod` is restricted
@@ -714,7 +761,7 @@ a live cache at once even though 64 descriptors may be open.
 ### tmpfs and initramfs
 
 `kernel/fs/tmpfs.c` provides both the root filesystem and mountable tmpfs
-instances. It has four mount slots (the root uses one) and 256 nodes per mount.
+instances. It has eight mount slots (the root uses one) and 256 nodes per mount.
 A node owns a
 `vfs_inode`, an optional data buffer allocated in 4 KiB chunks, mode/uid/gid,
 link count, size/blocks, and timestamps. Directories store fixed 64-byte
@@ -733,6 +780,17 @@ rejected. `..` components inside entry names are not rejected, and CRC
 archives are accepted without checking the CRC. The build stages `/etc/motd`,
 `/bin/hello`, and `/mnt` and `tools/make-initramfs.sh` produces a reproducible
 archive with `cpio -H newc --reproducible`.
+
+M17 adds `vfs_unpack_cpio_in_ns()` for container rootfs seeding. It runs under
+the VFS lock against the container's mount namespace and accepts the same
+`070701`/`070702` newc framing but a stricter entry set: directories and
+regular files only. Every name is normalized and rejected if any component is
+`..`; symlinks, devices, FIFOs, sockets, bad magic, missing `TRAILER!!!`, and
+truncated or overflowing fields fail the whole seed with `-EINVAL`. The caller
+supplies a bounded image (64 KiB maximum), and the container records a one-shot
+`rootfs_ready` state only after a fully successful unpack. A second seed
+returns `-EEXIST`, a concurrent attempt returns `-EBUSY`, and a failure leaves
+the state untouched so a corrected image can be retried.
 
 ### Block devices
 
@@ -1572,7 +1630,10 @@ superblock references.
 This is a mount-table view, not a full propagation model: there are no
 shared/slave/private peer groups and no mount events. A container's newly
 composed mount namespace receives its own tmpfs root; other namespaces have no
-separate VFS root. The mount pool remains a global 16-record pool across
+separate VFS root. M17 adds a per-process anchor on top of this view: each
+process may root its own path resolution at a directory, but the mount
+namespace itself is unchanged and other processes in the same namespace are
+unaffected. The mount pool remains a global 32-record pool across
 namespaces.
 
 ### Network namespaces
@@ -1646,9 +1707,16 @@ M16 extends it to 63 entries:
 61 container_destroy 62 seccomp       63 capget
 ```
 
-`syscall_count()` returns `UAPI_SYSCALL_MAX` (63); call 64 is invalid and
-returns `-ENOSYS`, and the M13, M14, and M15 maximums remain frozen at `msgctl`
-(52), `schedget` (54), and `traceread` (56) for the older table tests. The
+M17 extends it to 65 entries:
+
+```text
+64 chroot          65 container_rootfs
+```
+
+`syscall_count()` returns `UAPI_SYSCALL_MAX` (65); call 66 is invalid and
+returns `-ENOSYS`, and the M13, M14, M15, and M16 maximums remain frozen at
+`msgctl` (52), `schedget` (54), `traceread` (56), and `capget` (63) for the
+older table tests. The
 syscall layer stores the current process's namespace
 proxy with the process, resolves credentials through the user namespace, and
 counts each new operation in `struct ns_stats` and `struct ipc_stats`.
@@ -1676,8 +1744,9 @@ call increments the `tracectls`/`tracereads` counters in the syscall
 statistics. The tracing ABI lives in `uapi/trace.h`.
 
 The ring-3 `m13test.elf` program is installed as the eleventh Limine module,
-`m14test.elf` as the twelfth, `m15test.elf` as the thirteenth, and `m16test.elf`
-as the fourteenth. `m13test` checks the initial IDs, does a
+`m14test.elf` as the twelfth, `m15test.elf` as the thirteenth, `m16test.elf`
+as the fourteenth, and `m17test.elf` as the fifteenth. `m13test` checks the
+initial IDs, does a
 private-queue round trip, rejects invalid unshare flags, unshares each type in
 turn, maps uid/gid, sets a private UTS name, proves cross-IPC-namespace queue
 rejection, unshares the PID namespace, forks a child that observes PID 1 and
@@ -1692,6 +1761,10 @@ post-clear USER/SYSCALL counters and a retained syscall record, and exits 0.
 clamp, rejects an invalid capability request, installs a narrowing seccomp
 mask, verifies memory/I/O/PID limits through forked children, destroys every
 container it created, and ends by exceeding its CPU quota (status 137).
+`m17test` creates a container, seeds its private rootfs from a newc image, reads
+a file through the private tree, chroots into directories (including a
+subdirectory), verifies that a forked child inherits the same anchor, checks
+denial paths, and exits 0.
 
 ## Subsystems
 
@@ -1957,10 +2030,11 @@ periodic bit, and marks the timer started. M5–M14 inherit the per-CPU timer
 startup through `timer_start_ap()`. The release build starts the BSP timer,
 adopts the BSP boot context, starts every AP timer as the AP enters the
 scheduler, executes `sti`, starts the separate ring-3 init process, waits for
-it to exit with status 0, prints `M16 boot complete; ring-3 init exited
+it to exit with status 0, prints `M17 boot complete; ring-3 init exited
 status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active;
 PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket
 stack active; loadable modules active; EEVDF scheduler active on 4 CPUs;
+container core ready; per-process chroot and container rootfs seeding active;
 tracing ready, idling`, and idles
 in the per-CPU idle threads. The self-test build starts the BSP timer for the M3
 timer tests and the full per-CPU timer set when `sched.init` starts the
@@ -2211,6 +2285,24 @@ syscalls 0–63; a bit outside the current mask returns `-EPERM`, and a denied
 call returns `-EPERM` before dispatch. `capget(buffer)` (63) copies the
 caller's capability bitmap and returns `-EFAULT` for a null or unmapped
 pointer. Each call increments its counter in the syscall statistics.
+The two-word mask covers 0–63; the M17 calls 64 and 65 are outside it and
+dispatch normally, while numbers above 65 return `-ENOSYS`.
+
+`chroot(path)` (64) requires `UAPI_CAP_SYS_CHROOT`. It rejects a null path with
+`-EFAULT`, a relative path with `-EINVAL`, and a non-directory with
+`-ENOTDIR`; on success it resolves the directory below the caller's current
+anchor, takes a dentry reference, swaps it into the process, and releases the
+previous anchor. `container_rootfs(id, image, size)` (65) is callable by the
+container owner or by a caller with `UAPI_CAP_SYS_ADMIN` in the initial user
+namespace. The core rejects a null image or zero size with `-EINVAL` and an
+image above `UAPI_CONTAINER_ROOTFS_MAX` (65,536 bytes) with `-E2BIG`; the
+syscall layer rejects a null or invalid user pointer with `-EFAULT`, zero size
+with `-EINVAL`, and an oversized request with `-E2BIG` before copying. An
+unknown container returns `-ESRCH`, and a container whose root has already been
+seeded returns `-EEXIST`. The image is copied from the checked user-copy path
+before the VFS lock is taken, so a user fault cannot occur while the namespace
+is locked. Both calls have syscall statistics counters, and their failures are
+counted by the container denial counters where applicable.
 
 The container core in `kernel/container.c` owns a fixed eight-object pool of
 `struct container` objects protected by one spinlock, with monotonic IDs,
@@ -2232,6 +2324,17 @@ loopback, and an IPC namespace. The six namespaces come from the existing
 static namespace pools. `..` resolution clamps at the container root, so host
 paths cannot be reached by traversal.
 
+M17 adds `struct vfs_dentry *fs_root` to `struct user_process`. `fork`
+increments the dentry reference and copies the pointer, so parent and child
+share the same anchor; `chroot` replaces it; process teardown releases it.
+Entering a different container clears any inherited root, while re-entering the
+same container is idempotent and retains it. The anchor is process state, not
+part of the mount namespace, so it does not affect another process that shares
+the namespace. The container's own tmpfs root remains the namespace root; a
+chroot can only narrow the view below it. Container destruction drops the
+namespace and its mounts, but a process still attached keeps its container
+reference until exit.
+
 Limits are CPU ticks, resident 4 KiB user pages, regular-file I/O bytes, and
 attached PIDs; a zero field means unlimited. The 100 Hz scheduler tick charges
 the running task's container
@@ -2251,11 +2354,15 @@ kernel context holds every bit.
 `container_capable()` checks the current process bitmap when attached and
 grants the kernel context full access. Mounts backed by a block device require
 `UAPI_CAP_SYS_ADMIN` in the initial user namespace plus `UAPI_CAP_SYS_RAWIO`;
-containers may mount only tmpfs. The seccomp mask is two words stored per
+containers may mount only tmpfs. `chroot` requires
+`UAPI_CAP_SYS_CHROOT`, and container rootfs seeding requires the container
+owner or initial-namespace `UAPI_CAP_SYS_ADMIN`. The seccomp mask is two words
+stored per
 process (the low 32 bits of each 64-bit word cover syscalls 0–31 and 32–63),
 starts all ones, and can only be narrowed. Mask bits use syscall
 number 0–31 for word 0 and 32–63 for word 1; numbers above 63 are outside the
-mask and reach the normal `-ENOSYS` path.
+mask, so M17 calls 64 and 65 are not filtered and numbers above 65 follow the
+normal `-ENOSYS` path.
 
 ### Userland module and static arena
 
@@ -2266,9 +2373,10 @@ The userland is a separate build, not part of the kernel. `user/` contains
 checks), `m11test.c` (the M11 socket checks), `m13test.c` (the M13
 namespace/IPC checks), `m14test.c` (the M14 EEVDF scheduler checks),
 `m15test.c` (the M15 tracing checks), `m16test.c` (the M16 container checks),
+`m17test.c` (the M17 filesystem-view checks),
 `initramfs/` (the staged `/etc/motd`, `/bin/hello`, and `/mnt`),
 `include/userlib.h` (inline syscall wrappers), `user.lds`, and its own
-`Makefile`. The eight programs link at `0x400000` with their own `_start`. The
+`Makefile`. The nine programs link at `0x400000` with their own `_start`. The
 kernel and userland share `uapi/syscall.h` and `uapi/trace.h`; the kernel and
 modules share only `uapi/kmod.h`.
 
@@ -2276,15 +2384,16 @@ The top-level build produces `build/<kind>/user/init.elf`,
 `build/<kind>/user/m6test.elf`, `build/<kind>/user/m7test.elf`,
 `build/<kind>/user/m11test.elf`, `build/<kind>/user/m13test.elf`,
 `build/<kind>/user/m14test.elf`, `build/<kind>/user/m15test.elf`,
-`build/<kind>/user/m16test.elf`, and `build/<kind>/initramfs.cpio` from
+`build/<kind>/user/m16test.elf`, `build/<kind>/user/m17test.elf`, and
+`build/<kind>/initramfs.cpio` from
 `tools/make-initramfs.sh`. It also builds every `modules/*.c` into a
 `build/<kind>/modules/*.elf` ET_REL object. `tools/make-iso.sh` installs the
 user programs as `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`,
 `/boot/m11test.elf`, `/boot/m13test.elf`, `/boot/m14test.elf`,
-`/boot/m15test.elf`, and `/boot/m16test.elf`, the archive
+`/boot/m15test.elf`, `/boot/m16test.elf`, and `/boot/m17test.elf`, the archive
 as `/boot/initramfs.cpio`, and the five M12 modules as `/boot/m12sample.elf`,
 `/boot/m12fault.elf`, `/boot/m12undef.elf`, `/boot/m12badver.elf`, and
-`/boot/m12fail.elf`. `limine.conf` lists all fourteen module paths. The kernel
+`/boot/m12fail.elf`. `limine.conf` lists all fifteen module paths. The kernel
 command line deliberately stays `m4` because the
 frozen M2 `boot.snapshot` test asserts that exact string. The milestone is
 identified by the build banner and evidence, not by changing the tested command
@@ -2301,7 +2410,8 @@ change. `module_report()` prints the count and arena use. The boot order is
 `module_get(3)` initramfs, `module_get(4)` M11 test, `module_get(5..9)` the five
 M12 ET_REL modules in `limine.conf` order, `module_get(10)` the M13
 namespace/IPC test, `module_get(11)` the M14 EEVDF test, `module_get(12)`
-the M15 tracing test, and `module_get(13)` the M16 container test.
+the M15 tracing test, `module_get(13)` the M16 container test, and
+`module_get(14)` the M17 filesystem-view test.
 `kmod_loader_init()` initializes the separate
 loadable-module state, and `kmod_load_boot()` finds the kernel-owned copy by
 path. No userland bytes, module bytes, or user/module symbols are compiled into
@@ -2440,11 +2550,11 @@ cannot mistake the CPU for a nested exception.
 `user_process_wait()` spins with interrupts enabled until the thread is
 finished and the process completed, with a TSC deadline. The release path
 waits up to 30 seconds and panics unless init exits with status 0, prints
-`M16 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC
+`M17 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC
 namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER
 active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules
-active; EEVDF scheduler active on 4 CPUs; container core ready; tracing ready,
-idling`, and enters
+active; EEVDF scheduler active on 4 CPUs; container core ready; per-process
+chroot and container rootfs seeding active; tracing ready, idling`, and enters
 the idle loop. The
 self-test `user.init` uses the same wait, validates the syscall statistics,
 then destroys the process and unmaps its pages. The M6 `user.m6_program` test
@@ -2459,7 +2569,9 @@ launches module 11 as pid 10 and exercises `schedset`/`schedget`. The M15
 controls, reads, overwrite path, and fork/exit records. The M16
 `user.m16_program` test launches module 13 as pid 14, verifies the container
 API, private root, capabilities, seccomp, memory/I/O/PID limits, and the final
-CPU-quota termination at status 137. The M8, M9,
+CPU-quota termination at status 137. The M17 `user.m17_program` test launches
+module 14 as pid 18, verifies rootfs seeding and rooted operations, forks a
+child that inherits the chroot anchor, and exits 0. The M8, M9,
 M10, and M12 tests do not add a userland program; M12 loads separate ET_REL
 modules through the kernel loader instead.
 
@@ -2489,12 +2601,12 @@ address is resolved through the generated symbol table. The build uses
 3. The second link fills the reservation. Because the reservation size is
    fixed, no code or data address moves.
 
-The recorded M16 self-test table is at `0xffffffff80a65010`, size `0x40000`;
-`__kernel_end` is `0xffffffff80aa5010`. First-pass and final addresses match
+The recorded M17 self-test table is at `0xffffffff80a6a010`, size `0x40000`;
+`__kernel_end` is `0xffffffff80aaa010`. First-pass and final addresses match
 for `__kernel_start`, `__kernel_end`, `__ksymtab_start`, `__ksymtab_end`,
 `_start`, and `kmain`. `symbols_init()` validates ordering, names, and the
-terminator; lookup is a binary search. The table holds 1,977 runtime symbols in
-self-test/panic builds and 1,710 in release builds (3,958/3,958 and 3,424 total
+terminator; lookup is a binary search. The table holds 2,016 runtime symbols in
+self-test/panic builds and 1,735 in release builds (4,036/4,036 and 3,474 total
 `nm` symbols respectively). The exact M1 link values remain in the M1 evidence
 record.
 
@@ -2587,7 +2699,7 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/mm/swap.c` | ATA swap slots, header, bitmap, RAM fallback |
 | `kernel/mm/dma.c` | Coherent DMA region allocator and physical lookup |
 | `kernel/block.c` | Named block-device registry over ATA master/slave, RAM devices, and virtio-blk |
-| `kernel/vfs.c` | VFS objects, path/mount resolution, permissions, files, initramfs |
+| `kernel/vfs.c` | VFS objects, path/mount resolution, anchored roots and `..` clamping, permissions, files, initramfs/rootfs cpio unpack |
 | `kernel/fs/tmpfs.c` | tmpfs root/mount implementation |
 | `kernel/fs/kfs.c` | KFS format, inodes/directories, journal, replay, fsck |
 | `kernel/pci.c` | PCI enumeration, ECAM/legacy config access, BARs, PCIe slot hotplug, AER, MSI/MSI-X, driver binding |
@@ -2624,7 +2736,7 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/lib/string.c` | Freestanding memory/string routines |
 | `kernel/lib/printf.c` | Formatter |
 | `kernel/tests/ktest.c` | Test registration, reporting, exit |
-| `kernel/tests/selftests.c` | M0–M16 test order and panic injection hook |
+| `kernel/tests/selftests.c` | M0–M17 test order and panic injection hook |
 | `kernel/tests/m0_tests.c` | Thirteen M0 boot/library tests |
 | `kernel/tests/m1_tests.c` | Fifteen M1 CPU/exception/diagnostic tests |
 | `kernel/tests/m2_tests.c` | Nineteen PMM/paging/heap/slab tests |
@@ -2642,16 +2754,17 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/tests/m14_tests.c` | Eight EEVDF policy/order/attribute/fairness/weighted/latency/syscall/ring-3 tests |
 | `kernel/tests/m15_tests.c` | Ten tracing core/ring/control/scheduler/IRQ/syscall/module/overhead/syscall/ring-3 tests |
 | `kernel/tests/m16_tests.c` | Eight container core/lifecycle/isolation/limit/capability/seccomp/ABI/ring-3 tests |
-| `kernel/container.c` | Container pool, namespace composition, private tmpfs root, accounting, capabilities, seccomp |
+| `kernel/tests/m17_tests.c` | Six chroot/rootfs/rooted-operation/ABI/ring-3 tests |
+| `kernel/container.c` | Container pool, namespace composition, private tmpfs root, rootfs seeding, accounting, capabilities, seccomp |
 | `kernel/net/` | Packet buffers, checksums, Ethernet/ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, sockets, DHCP, DNS, and the device/route core |
 | `kernel/drivers/e1000.c` | Polled Intel 82540EM e1000 network driver |
-| `kernel/main.c` | Boot orchestration, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, loadable-module initialization, and M16 ordering |
+| `kernel/main.c` | Boot orchestration, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, loadable-module initialization, and M17 ordering |
 | `kernel/linker.lds` | High-half layout, program headers, `.ksymtab` reservation |
 | `tools/gen-symbols.py` | Two-pass runtime symbol table generator |
 | `tools/make-initramfs.sh` | Reproducible newc cpio initramfs builder |
-| `tools/make-iso.sh` | Installs the kernel and fourteen modules into the hybrid ISO |
+| `tools/make-iso.sh` | Installs the kernel and fifteen modules into the hybrid ISO |
 | `tools/m11-peer.py` | Host TCP/UDP echo and DNS peer for the M11 live tests |
-| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M16 module paths, input/hotplug/AER monitor injection, result-marker validation |
+| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M17 module paths, input/hotplug/AER monitor injection, result-marker validation |
 | `include/` | Kernel headers and freestanding C headers |
 | `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland |
 | `uapi/trace.h` | Shared tracing record/category/statistics/control ABI |
@@ -2668,13 +2781,14 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `user/m14test.c` | Ring-3 `schedset`/`schedget`, invalid-argument, tick, and fork-inheritance checks |
 | `user/m15test.c` | Ring-3 trace controls, bounded reads, overwrite, and fork/exit records |
 | `user/m16test.c` | Ring-3 container lifecycle, private root, capability, seccomp, limit, and workload checks |
+| `user/m17test.c` | Ring-3 rootfs seeding, chroot resolution, rooted operations, fork inheritance, and denial checks |
 | `user/initramfs/` | Staged `/etc/motd`, `/bin/hello`, and `/mnt` |
 | `user/include/userlib.h` | Inline user-side syscall wrappers |
 | `user/user.lds` | User image at `0x400000` with RX/RW segments |
 | `third_party/limine/limine.h` | Pinned 0BSD Limine protocol header |
 | `third_party/fonts/font8x8_basic.h` | Pinned public-domain 8×8 font |
 
-## Ownership boundary after M16
+## Ownership boundary after M17
 
 The kernel owns:
 
@@ -2697,7 +2811,8 @@ The kernel owns:
 - the static 2 MiB module arena and its kernel-owned copies of the Limine
   modules, including `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`,
   `/boot/initramfs.cpio`, `/boot/m11test.elf`, `/boot/m13test.elf`,
-  `/boot/m14test.elf`, `/boot/m15test.elf`, `/boot/m16test.elf`, and the five
+  `/boot/m14test.elf`, `/boot/m15test.elf`, `/boot/m16test.elf`,
+  `/boot/m17test.elf`, and the five
   `/boot/m12*.elf` module images;
 - the loadable-module region at `0xffffffffa0000000`, its eight slots and
   guard pages, the loader/export tables, per-module refcounts and statistics,
@@ -2706,7 +2821,7 @@ The kernel owns:
   hierarchies, VMA arrays, descriptor tables, COW/fork state, and
   `waitpid` lifecycle;
 - the ELF loader, eagerly loaded image pages, demand-paged stack, checked
-  user-copy helpers, syscall MSRs, and the 63-call table;
+  user-copy helpers, syscall MSRs, and the 65-call table;
 - the tracing facility: per-CPU 64-record rings, the global sequence counter,
   the trace lock and enable state, category/per-CPU statistics, and the
   tracepoint call sites;
@@ -2715,7 +2830,10 @@ The kernel owns:
   names, PID counters/maps and pending namespaces, mount namespace records,
   network namespace tags/loopbacks, and IPC namespace queue ownership;
 - the container pool, per-container namespace/private-root/capability state,
-  limit accounting and hit counters, seccomp masks, and the container syscalls;
+  limit accounting and hit counters, seccomp masks, rootfs seed state, and the
+  container syscalls;
+- the per-process chroot anchor, its dentry references, the rooted `_at`
+  resolution path, and the depth-clamped `..` handling;
 - the VFS pools, dentry cache, mount tree, path resolver, permission checks,
   and regular-file page caches;
 - the tmpfs root and mounts, initramfs parser, block-device registry, and the
@@ -2763,7 +2881,8 @@ through I/O APIC redirection entries programmed by `irq_route_gsi()`; the M9
 e1000 test uses GSI 21. `exec`, signals, multi-threaded processes, KPTI, SMP
 user execution, ACPI PCI hotplug, dynamic resource rebalancing, per-bridge
 `_PRT`, GSI sharing, interrupt affinity, streaming DMA/scatter-gather,
-and complete container isolation are later work. The VFS, tmpfs,
+bind mounts, overlays, `pivot_root`, and complete container isolation are later
+work. The VFS, tmpfs,
 initramfs, block layer, KFS, PCI core, bridge/resource allocator, ACPI `_PRT`
 router, PCIe hotplug/AER path, VT-d tables, driver core, virtio/display
 drivers, namespace registry, IPC queue table, module region, export table, and
@@ -2775,8 +2894,9 @@ balancing, migration, CPU affinity mask, real-time/deadline class, or sleep
 queues, and a maximum of 32 pinned threads. The static CPU limit is eight (four
 tested). Stage 6 is complete as of M10; Stage 7 is complete as of M11; M12
 completes the loadable-module milestone, M13 the namespace/SysV-queue
-milestone, M14 the EEVDF scheduler milestone, M15 the tracing milestone, and
-M16 the container-core milestone; Stage 8 is complete for the recorded scope,
-and Stage 9 is in progress pending an overlay/chroot filesystem view. Modules
+milestone, M14 the EEVDF scheduler milestone, M15 the tracing milestone, M16
+the container-core milestone, and M17 the filesystem-view milestone; Stage 8 is
+complete for the recorded scope, and Stage 9 is complete for the recorded
+container and filesystem-view scope. Modules
 execute in ring 0 and
 the guarded fault path is recovery, not isolation.

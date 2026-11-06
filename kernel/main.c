@@ -144,7 +144,7 @@ void kmain(void)
 {
     serial_init();
 
-    pr_info("kernel: M16 build %s (%s)", kernel_build_id(), kernel_build_date());
+    pr_info("kernel: M17 build %s (%s)", kernel_build_id(), kernel_build_date());
     pr_info("kernel: entered on the bootstrap processor");
 
     /*
@@ -361,7 +361,7 @@ void kmain(void)
         }
     }
     trace_report();
-    pr_info("kernel: M16 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on %u CPUs; container core ready; tracing ready, idling",
+    pr_info("kernel: M17 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on %u CPUs; container core ready; per-process chroot and container rootfs seeding active; tracing ready, idling",
             (unsigned int)percpu_online_count());
     sched_enter_idle();
 #endif

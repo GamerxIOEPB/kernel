@@ -35,6 +35,8 @@ struct container {
     uint64_t io_bytes_used;
     uint32_t pids;
     bool cpu_expired;
+    bool rootfs_ready;
+    bool rootfs_seeding;
     uint64_t cpu_limit_hits;
     uint64_t memory_limit_hits;
     uint64_t io_limit_hits;
@@ -56,6 +58,8 @@ struct container_stats {
     uint64_t io_limit_hits;
     uint64_t pid_limit_hits;
     uint64_t seccomp_denials;
+    uint64_t rootfs;
+    uint64_t rootfs_denials;
 };
 
 bool container_init(void);
@@ -72,6 +76,7 @@ long container_create(const char *name,
                       uint64_t caps, uint32_t *id_out);
 long container_enter(uint32_t id);
 long container_destroy(uint32_t id);
+long container_rootfs(uint32_t id, const void *image, size_t size);
 long container_set_limits(uint32_t id,
                           const struct uapi_container_limits *limits);
 long container_info(uint32_t id, struct uapi_container_info *info);

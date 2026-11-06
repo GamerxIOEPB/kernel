@@ -4,7 +4,7 @@
 # Usage: make-iso.sh <kernel.elf> <output.iso>
 # Environment: BUILD_DIR, USER_ELF, USER_M6_ELF, USER_M7_ELF, USER_M11_ELF,
 #              USER_M13_ELF, USER_M14_ELF, USER_M15_ELF, USER_M16_ELF,
-#              MODULE_ELVES, INITRAMFS, LIMINE, LIMINE_DIR
+#              USER_M17_ELF, MODULE_ELVES, INITRAMFS, LIMINE, LIMINE_DIR
 
 set -euo pipefail
 
@@ -24,6 +24,7 @@ user_m13_elf=${USER_M13_ELF:-$build_dir/user/m13test.elf}
 user_m14_elf=${USER_M14_ELF:-$build_dir/user/m14test.elf}
 user_m15_elf=${USER_M15_ELF:-$build_dir/user/m15test.elf}
 user_m16_elf=${USER_M16_ELF:-$build_dir/user/m16test.elf}
+user_m17_elf=${USER_M17_ELF:-$build_dir/user/m17test.elf}
 module_elves=${MODULE_ELVES:-"$build_dir/modules/m12sample.elf $build_dir/modules/m12fault.elf $build_dir/modules/m12undef.elf $build_dir/modules/m12badver.elf $build_dir/modules/m12fail.elf"}
 initramfs=${INITRAMFS:-$build_dir/initramfs.cpio}
 limine=${LIMINE:-limine}
@@ -33,7 +34,7 @@ read -r -a module_array <<< "$module_elves"
 
 for file in "$kernel" "$user_elf" "$user_m6_elf" "$user_m7_elf" \
             "$user_m11_elf" "$user_m13_elf" "$user_m14_elf" "$user_m15_elf" \
-            "$user_m16_elf" \
+            "$user_m16_elf" "$user_m17_elf" \
             "${module_array[@]}" \
             "$initramfs" limine.conf \
             "$limine_dir/limine-bios.sys" \
@@ -68,6 +69,7 @@ cp "$user_m13_elf" "$iso_root/boot/m13test.elf"
 cp "$user_m14_elf" "$iso_root/boot/m14test.elf"
 cp "$user_m15_elf" "$iso_root/boot/m15test.elf"
 cp "$user_m16_elf" "$iso_root/boot/m16test.elf"
+cp "$user_m17_elf" "$iso_root/boot/m17test.elf"
 for file in "${module_array[@]}"; do
     cp "$file" "$iso_root/boot/$(basename "$file")"
 done

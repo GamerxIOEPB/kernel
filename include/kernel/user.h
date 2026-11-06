@@ -13,6 +13,7 @@
 
 struct exception_frame;
 struct vfs_file;
+struct vfs_dentry;
 struct net_socket;
 struct container;
 
@@ -52,6 +53,12 @@ struct user_process {
     struct pid_namespace *pending_pid_ns;
     struct pid_mapping pid_map[NS_MAX_PID_DEPTH];
     uint32_t pid_map_count;
+
+    /*
+     * Pinned chroot root for this process, or NULL to use the mount-namespace
+     * root. Inherited across fork and released at process teardown.
+     */
+    struct vfs_dentry *fs_root;
 
     bool used;
     bool loaded;

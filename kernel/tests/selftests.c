@@ -18,6 +18,7 @@
 #include <kernel/m14_tests.h>
 #include <kernel/m15_tests.h>
 #include <kernel/m16_tests.h>
+#include <kernel/m17_tests.h>
 #include <kernel/trace.h>
 #include <kernel/tests.h>
 
@@ -236,6 +237,14 @@ void kernel_selftests_run(void)
     ktest_run("container.seccomp", m16_test_seccomp);
     ktest_run("syscall.m16_table", m16_test_syscall_table);
     ktest_run("user.m16_program", m16_test_user_program);
+
+    pr_info("selftest: starting M17 filesystem-view tests");
+    ktest_run("syscall.m17_table", m17_test_syscall_table);
+    ktest_run("container.rootfs", m17_test_container_rootfs);
+    ktest_run("container.rootfs_reject", m17_test_container_rootfs_reject);
+    ktest_run("vfs.chroot", m17_test_vfs_chroot);
+    ktest_run("vfs.chroot_ops", m17_test_vfs_chroot_ops);
+    ktest_run("user.m17_program", m17_test_user_program);
 
     trace_report();
 
