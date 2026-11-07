@@ -5,10 +5,12 @@
 #include <uapi/kmod.h>
 #include <uapi/syscall.h>
 
+#include <kernel/audit.h>
 #include <kernel/compiler.h>
 #include <kernel/cpu.h>
 #include <kernel/exceptions.h>
 #include <kernel/heap.h>
+#include <kernel/lockdown.h>
 #include <kernel/log.h>
 #include <kernel/mm.h>
 #include <kernel/module.h>
@@ -1170,6 +1172,11 @@ int kmod_load(const char *source, const void *data, size_t size,
     if (error != NULL) {
         *error = NULL;
     }
+    if (!lockdown_module_load_permitted()) {
+        (void)audit_emit(AUDIT_TYPE_MODULE_DENIED, -UAPI_EPERM, 0, size);
+        return kmod_error(error, "lockdown denies module loading",
+                          -UAPI_EPERM);
+    }
     if (!loader_initialized) {
         return kmod_error(error, "module loader is not initialized",
                           -UAPI_EINVAL);
@@ -1295,14 +1302,25 @@ int kmod_load(const char *source, const void *data, size_t size,
             (unsigned int)module->export_count);
     trace_record(UAPI_TRACE_CAT_KMOD, UAPI_TRACE_KMOD_LOAD,
                  module->page_count, image.relocation_count);
+    (void)audit_emit(AUDIT_TYPE_MODULE_LOAD, 0, module->page_count,
+                     image.relocation_count);
     spinlock_unlock_irqrestore(&loader_lock, flags);
     return 0;
 }
 
 int kmod_load_boot(const char *path, const char **error)
 {
-    const struct kernel_module *module = module_find(path);
+    const struct kernel_module *module;
 
+    if (error != NULL) {
+        *error = NULL;
+    }
+    if (!lockdown_module_load_permitted()) {
+        (void)audit_emit(AUDIT_TYPE_MODULE_DENIED, -UAPI_EPERM, 1, 0);
+        return kmod_error(error, "lockdown denies module loading",
+                          -UAPI_EPERM);
+    }
+    module = module_find(path);
     if (module == NULL) {
         return kmod_error(error, "boot module was not found", -UAPI_ENOENT);
     }

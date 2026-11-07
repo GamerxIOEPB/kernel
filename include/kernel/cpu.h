@@ -67,6 +67,14 @@ void cpu_detect(void);
 const struct cpu_info *cpu_get_info(void);
 struct cpuid_result cpu_cpuid(uint32_t leaf, uint32_t subleaf);
 void cpu_apply_controls(void);
+
+/* Serialize instruction fetch after modifying code through an alias. */
+static inline void cpu_serialize(void)
+{
+    struct cpuid_result result = cpu_cpuid(0, 0);
+
+    (void)result;
+}
 const struct cpu_controls *cpu_get_controls(void);
 void cpu_report(void);
 

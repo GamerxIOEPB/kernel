@@ -10,10 +10,11 @@
 **Stage 8: COMPLETE (M15) — loadable ET_REL modules, six namespace types and SysV-style message queues, a per-CPU EEVDF scheduler, and per-CPU overwrite-ring tracing**
 **Stage 9: COMPLETE (M17) — container lifecycle API, six-namespace composition, a private tmpfs mount root, per-process chroot, container rootfs seeding, a capability bitmap, CPU/memory/I/O/PID limits, and monotonic seccomp-style filtering**
 **Stage 10: COMPLETE (M18) — Intel VT-x/EPT detection and enablement, VMCS lifecycle, a four-level EPT, three 64-bit guest images, VM exits for HLT/EPT violation/VMCALL, guest isolation, and host resource reclamation**
-**Next: Stage 11 is a plan**
+**Stage 11: PARTIAL (M19) — live patching with atomic apply/rollback and safety checks, a 32-record audit ring, a monotonic lockdown policy, and hardening self-tests; KASLR, KPTI, CET, CFI, stack canaries, speculation mitigations, secure boot, and module signatures remain deferred**
+**Next: further Stage 11 hardening milestones**
 
-Last verified: 2026-11-06 (Asia/Kolkata); the M18 evidence builds are stamped
-2026-11-06 in UTC.
+Last verified: 2026-11-07 (Asia/Kolkata); the M19 evidence builds are stamped
+2026-11-07 in UTC.
 
 This is a living status document. A feature is listed as **complete** only
 when it is implemented in this tree and has executable evidence. A successful
@@ -29,7 +30,12 @@ for the recorded scope. M16 began Stage 9 with the container core, and M17
 completes Stage 9 for the recorded filesystem-view scope with per-process
 chroot and container rootfs seeding. M18 completes Stage 10 for the recorded
 Intel VT-x/EPT scope: VMX detection/enablement, a VMCS and EPT, and three tiny
-64-bit guests under QEMU KVM. Stage 11 is a plan, not an implemented feature.
+64-bit guests under QEMU KVM. M19 begins Stage 11 for the recorded
+live-patch/audit/lockdown/hardening-self-test scope: atomic five-byte entry
+patches with rollback and safety validation, a bounded kernel audit ring, a
+monotonic lockdown policy at two enforcement points, and self-tests over the
+existing image W^X/NX policy. Stage 11 remains **PARTIAL**; the deferred
+hardening items are listed explicitly and are not claimed.
 
 ## Current snapshot
 
@@ -49,6 +55,9 @@ Intel VT-x/EPT scope: VMX detection/enablement, a VMCS and EPT, and three tiny
 | Synchronization | Interrupt-safe spinlocks, atomics, TLB shootdown on page map/unmap/protect; VM lock and IRQ-safe VFS lock |
 | Scheduler | Per-CPU EEVDF run queues with weighted nice values, 1–100 ms slices, virtual deadlines, eligibility and wakeup clamping, deadline preemption, IRQ-exit preemption, pinned idle/boot/worker threads, and process-bound ring-3 threads with per-thread CR3 |
 | Virtualization | Intel VT-x/EPT with a 4 KiB VMXON/VMCS region, four-level EPT over eight guest pages, unrestricted 64-bit guests with identity guest paging, VM exits for HLT/EPT violation/VMCALL, and a 16-region per-run frame tracker; KVM-only, with a clean unsupported path under TCG |
+| Live patching | Four registered sites; a five-byte architectural NOP sled at a function entry is replaced by a relative `JMP` through the HHDM text alias, with AP quiescence, `cpuid` serialization, original-byte validation, and atomic apply/rollback |
+| Audit | 32-record overwrite ring with monotonic sequence numbers, TSC timestamps, event type/status/subject/detail fields, and wrap accounting; kernel API only |
+| Lockdown | Monotonic `NONE`/`INTEGRITY`/`CONFIDENTIALITY` policy; module loading denied at `INTEGRITY`, live-patch apply denied at `CONFIDENTIALITY`; downgrades return `-EPERM` |
 | Virtual memory | 64 VMAs/process, 16 processes, 16 cached files, 128 cache pages/file, 8,192 managed page descriptors; mmap window `0x1000000000`–`0x7000000000` |
 | Swap | ATA PIO primary-master device; 16 MiB harness image, 8-sector header, 4,095 4 KiB slots; 256-page static RAM fallback |
 | VFS | Static pools of 256 inodes, 512 dentries, 64 open files, 8 superblocks, and 32 mounts; absolute-path resolution, permissions, dentry cache, mount tree, per-process rooted resolution with a clamped `..`, and growable page-cache-backed regular files |
@@ -70,62 +79,62 @@ Intel VT-x/EPT scope: VMX detection/enablement, a VMCS and EPT, and three tiny
 | Heap and slab | 8 MiB first-fit heap at `0xffffc00000000000`; page-backed slab caches |
 | Module storage | Static 2 MiB kernel arena, up to 16 modules; fifteen modules copied before bootloader reclamation; not heap-backed |
 | Loadable modules | ET_REL loader with x86-64 relocations, `.kmod_info` metadata, five versioned kernel exports, load/unload/refcount lifecycle, eight 4 MiB slots at `0xffffffffa0000000`, per-section W^X, slot guard pages, and ring-0 fault recovery during guarded module calls |
-| Self-test build | `m18-dev`, `2026-11-06T16:42:51Z` |
-| Self-test kernel | `build/m18-dev/kernel.elf`, 13,571,344 bytes |
-| Self-test ISO | `build/m18-dev/kernel.iso`, 18,300,928 bytes |
-| User init ELF | `build/m18-dev/user/init.elf`, 20,312 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m6test ELF | `build/m18-dev/user/m6test.elf`, 40,544 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m7test ELF | `build/m18-dev/user/m7test.elf`, 40,376 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m11test ELF | `build/m18-dev/user/m11test.elf`, 46,104 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m13test ELF | `build/m18-dev/user/m13test.elf`, 51,104 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m14test ELF | `build/m18-dev/user/m14test.elf`, 29,792 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m15test ELF | `build/m18-dev/user/m15test.elf`, 28,416 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m16test ELF | `build/m18-dev/user/m16test.elf`, 60,104 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m17test ELF | `build/m18-dev/user/m17test.elf`, 65,480 bytes; `0x400000`, 2 PT_LOAD segments |
-| Initramfs | `build/m18-dev/initramfs.cpio`, 1,024 bytes; reproducible newc archive |
-| Panic-test build | `m18-dev`, `2026-11-06T16:45:29Z` |
-| Panic-test kernel | `build/m18-panic/kernel.elf`, 13,571,472 bytes |
-| Panic-test ISO | `build/m18-panic/kernel.iso`, 18,300,928 bytes |
-| Release build | `m18-dev`, `2026-11-06T16:45:46Z` |
-| Release kernel | `build/m18-release/kernel.elf`, 12,567,856 bytes |
-| Release ISO | `build/m18-release/kernel.iso`, 17,297,408 bytes |
-| In-kernel tests | 193 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18) |
-| Runtime symbols | 2,057 in self-test/panic builds; 1,769 in release builds (4,118/4,118/3,542 total `nm` symbols) |
+| Self-test build | `m19-dev`, `2026-11-07T06:14:15Z` |
+| Self-test kernel | `build/m19-dev/kernel.elf`, 13,659,912 bytes |
+| Self-test ISO | `build/m19-dev/kernel.iso`, 18,388,992 bytes |
+| User init ELF | `build/m19-dev/user/init.elf`, 20,312 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m6test ELF | `build/m19-dev/user/m6test.elf`, 40,544 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m7test ELF | `build/m19-dev/user/m7test.elf`, 40,376 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m11test ELF | `build/m19-dev/user/m11test.elf`, 46,104 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m13test ELF | `build/m19-dev/user/m13test.elf`, 51,104 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m14test ELF | `build/m19-dev/user/m14test.elf`, 29,792 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m15test ELF | `build/m19-dev/user/m15test.elf`, 28,416 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m16test ELF | `build/m19-dev/user/m16test.elf`, 60,104 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m17test ELF | `build/m19-dev/user/m17test.elf`, 65,480 bytes; `0x400000`, 2 PT_LOAD segments |
+| Initramfs | `build/m19-dev/initramfs.cpio`, 1,024 bytes; reproducible newc archive |
+| Panic-test build | `m19-dev`, `2026-11-07T06:23:26Z` |
+| Panic-test kernel | `build/m19-panic/kernel.elf`, 13,660,040 bytes |
+| Panic-test ISO | `build/m19-panic/kernel.iso`, 18,388,992 bytes |
+| Release build | `m19-dev`, `2026-11-07T06:24:40Z` |
+| Release kernel | `build/m19-release/kernel.elf`, 12,608,392 bytes |
+| Release ISO | `build/m19-release/kernel.iso`, 17,338,368 bytes |
+| In-kernel tests | 202 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19) |
+| Runtime symbols | 2,119 in self-test/panic builds; 1,810 in release builds (4,242/4,242/3,624 total `nm` symbols) |
 
 The self-test ELF and ISO hashes for the recorded matrix are:
 
 ```text
-ELF  a53be1f392e9619ab2bbfc5e68abdc4d097b97fcbdd2d0946cb0460b468109b1
-ISO  b0b180a7f10e8ea99118527d6842c9497a104762f05e86e7340fc505e13faf81
+ELF  173b3ea39fee58e0ce90132342071a899e455944873c15854ef1b75c5582999b
+ISO  4a93500e450b2b1f8005e73aaaefe37b85f6e8770a67bb32eb3b6c2ab1ec487e
 ```
 
 The separate userland artifacts are
 `b6c4722ef6d4627be5c2e5b29aac7b0fb0ad4ab1d4b88c16bc558b1046d95a02`
-(`build/m18-dev/user/init.elf`, 20,312 bytes),
+(`build/m19-dev/user/init.elf`, 20,312 bytes),
 `a135d0e8518987abaff3b5ef2da7f293218ffcc6332f728fbd6de5a9cd78b3f3`
-(`build/m18-dev/user/m6test.elf`, 40,544 bytes),
+(`build/m19-dev/user/m6test.elf`, 40,544 bytes),
 `391c6cf14bdede7a3f0ee981fd72e452fbb2aecba9aed575cf67717ef8e0e977`
-(`build/m18-dev/user/m7test.elf`, 40,376 bytes),
+(`build/m19-dev/user/m7test.elf`, 40,376 bytes),
 `2036d9655fb3438d21eb9afb6dfe854721c16d9d1e08a5885c43a201da93f209`
-(`build/m18-dev/user/m11test.elf`, 46,104 bytes),
+(`build/m19-dev/user/m11test.elf`, 46,104 bytes),
 `35aede9fa5a13bd12539e15c76015ebe487ee7fb09dae893cce21cd08995346a`
-(`build/m18-dev/user/m13test.elf`, 51,104 bytes),
+(`build/m19-dev/user/m13test.elf`, 51,104 bytes),
 `70d15394b737823700816036517bfaccda85b8f7874b6e78326218a141a783b6`
-(`build/m18-dev/user/m14test.elf`, 29,792 bytes),
+(`build/m19-dev/user/m14test.elf`, 29,792 bytes),
 `33e13d469c2cec495ae6bc39a36c2d6720bddadac941c0a873a993c80499033c`
-(`build/m18-dev/user/m15test.elf`, 28,416 bytes),
+(`build/m19-dev/user/m15test.elf`, 28,416 bytes),
 `25ca6160d50c1b8eb79a7458b492badc314370b2a289b453cf953614fc870820`
-(`build/m18-dev/user/m16test.elf`, 60,104 bytes),
+(`build/m19-dev/user/m16test.elf`, 60,104 bytes),
 `4d244553d4c2645d6d6d451b09d0bf7866788403d7247deecdd198cfa111e6a3`
-(`build/m18-dev/user/m17test.elf`, 65,480 bytes), and
+(`build/m19-dev/user/m17test.elf`, 65,480 bytes), and
 `d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6`
-(`build/m18-dev/initramfs.cpio`, 1,024 bytes). The recorded deliberate
+(`build/m19-dev/initramfs.cpio`, 1,024 bytes). The recorded deliberate
 panic build is
-`782278158e7eee3a65b36c2e8dc8af8d6a2db5ec15b97cd2007804e1175e42c0`
-(ELF) and `5b8db66c99fcb5392e342e9fbfc80fbfcad41532dab575da3240cfb26bd9891e`
+`c7b0deaf7bc0f76d5b93e2058d33c89d11e44bec8b85637afc0de59f1b75ff7e`
+(ELF) and `c85662e74cf4abc64f92b7b3b466de7d49a1dc6b3a7fc82d8af048581ba3147d`
 (ISO). The release build is
-`7b70017145e19ddead3ee0d7efd025dd203f2dbf1b5878b5408cd5283b60839f`
-(ELF) and `9c17c2cc9faf444ef389498e1723ebff73b7487008cb743a62ee00a52832c2cc`
+`c55302fa4df013c8c41f1b98d02254d86c43e90d14f6b73650317298821802d7`
+(ELF) and `084ad5ee57dcf5422ff9a2612e50f8101425241bdb413b9e33c90b7797312e98`
 (ISO). The five M12 module ELFs are unchanged:
 `788ad8bdc1b4581eb5dbc0d4199687109f98ffa3951c9b8578f770a4237ca8a6`
 (`m12sample.elf`, 3,336 bytes),
@@ -137,10 +146,10 @@ panic build is
 (`m12badver.elf`, 1,376 bytes), and
 `61d32e1f524d5517722021c66f6a78cae69408eef0222eba29c56231c29c86c9`
 (`m12fail.elf`, 1,384 bytes). See
-[`docs/evidence/stage1/m18-environment.txt`](docs/evidence/stage1/m18-environment.txt)
+[`docs/evidence/stage1/m19-environment.txt`](docs/evidence/stage1/m19-environment.txt)
 for sizes, section layout, log and peer hashes, the persistent virtio-blk image
-hash, the VMX/EPT design and guest ABI, toolchain details, and the full capture
-procedure.
+hash, the live-patch/audit/lockdown/hardening design, the retained VMX/EPT
+design and guest ABI, toolchain details, and the full capture procedure.
 
 `make` regenerates `build_info.o` and relinks on every invocation, so these
 hashes identify the recorded snapshot, not every future build. The four
@@ -155,20 +164,23 @@ requires exit 35 and the structured panic markers.
 
 | Firmware | Acceleration | Result | Evidence |
 | --- | --- | --- | --- |
-| BIOS | QEMU TCG | **PASS**, 193/193 | [`m18-bios-tcg.log`](docs/evidence/stage1/m18-bios-tcg.log) |
-| UEFI64 | QEMU TCG | **PASS**, 193/193 | [`m18-uefi-tcg.log`](docs/evidence/stage1/m18-uefi-tcg.log) |
-| BIOS | QEMU KVM | **PASS**, 193/193 | [`m18-bios-kvm.log`](docs/evidence/stage1/m18-bios-kvm.log) |
-| UEFI64 | QEMU KVM | **PASS**, 193/193 | [`m18-uefi-kvm.log`](docs/evidence/stage1/m18-uefi-kvm.log) |
-| BIOS | QEMU TCG | **PANIC PASS**, deliberate `#PF`, exit 35 | [`m18-panic-bios-tcg.log`](docs/evidence/stage1/m18-panic-bios-tcg.log) |
-| BIOS | QEMU TCG | **PERSIST**, release boot 1, virtio-blk `vda`, counter 1, fsck clean, timeout 124 expected | [`m18-release-boot1.log`](docs/evidence/stage1/m18-release-boot1.log) |
-| BIOS | QEMU TCG | **PERSIST**, release boot 2, same virtio-blk image, counter 2, fsck clean, timeout 124 expected | [`m18-release-boot2.log`](docs/evidence/stage1/m18-release-boot2.log) |
-| BIOS | QEMU TCG | **SCREENSHOT**, 1280×800 release framebuffer with `VMX/EPT virtualization initialized; tracing ready, idling` banner | [`m18-framebuffer.png`](docs/evidence/stage1/m18-framebuffer.png) |
+| BIOS | QEMU TCG | **PASS**, 202/202 | [`m19-bios-tcg.log`](docs/evidence/stage1/m19-bios-tcg.log) |
+| UEFI64 | QEMU TCG | **PASS**, 202/202 | [`m19-uefi-tcg.log`](docs/evidence/stage1/m19-uefi-tcg.log) |
+| BIOS | QEMU KVM | **PASS**, 202/202 | [`m19-bios-kvm.log`](docs/evidence/stage1/m19-bios-kvm.log) |
+| UEFI64 | QEMU KVM | **PASS**, 202/202 | [`m19-uefi-kvm.log`](docs/evidence/stage1/m19-uefi-kvm.log) |
+| BIOS | QEMU TCG | **PANIC PASS**, deliberate `#PF`, exit 35 | [`m19-panic-bios-tcg.log`](docs/evidence/stage1/m19-panic-bios-tcg.log) |
+| BIOS | QEMU TCG | **PERSIST**, release boot 1, virtio-blk `vda`, counter 1, fsck clean, timeout 124 expected | [`m19-release-boot1.log`](docs/evidence/stage1/m19-release-boot1.log) |
+| BIOS | QEMU TCG | **PERSIST**, release boot 2, same virtio-blk image, counter 2, fsck clean, timeout 124 expected | [`m19-release-boot2.log`](docs/evidence/stage1/m19-release-boot2.log) |
+| BIOS | QEMU TCG | **SCREENSHOT**, 1280×800 release framebuffer with `audit/lockdown policy active; live patching ready; tracing ready, idling` banner | [`m19-framebuffer.png`](docs/evidence/stage1/m19-framebuffer.png) |
 
-All four normal logs contain `M18 build m18-dev (2026-11-06T16:42:51Z)` and
-`[TEST] summary: 193 passed, 0 failed`. Every boot used QEMU `-smp 4`, and each
+All four normal logs contain `M19 build m19-dev (2026-11-07T06:14:15Z)` and
+`[TEST] summary: 202 passed, 0 failed`. Every boot used QEMU `-smp 4`, and each
 log reports `smp: detected=4 online=4`,
 `module: copied=15 capacity=16 arena=392352/2097152 bytes`,
 `kmod: loader ABI=1 export_version=1 exports=5 slots=8`,
+`audit: capacity=32 sequence=2 overwrites=0`,
+`lockdown: level=none transitions=0 denials=0`,
+`livepatch: sites=0 applied=0 capacity=4 text=0xffffffff80001000-0xffffffff8007af5a`,
 `sched: EEVDF initialized idle threads=4 threads=32 slice=20000000 ns
 nice0_weight=1024`, `ns: ready=1 created=6 destroyed=0 unshares=0 proxies=0/0`,
 `ns: initial user=1 uts=2 pid=3 mnt=4 net=5 ipc=6 hostname=kernel`,
@@ -226,54 +238,82 @@ VMCALL guest, error paths, and host frame reclamation. Both KVM logs report
 vmcs=4096` and `vmx: cr0 fixed=0x80000021/0xffffffff cr4
 fixed=0x2000/0x372fff`; both TCG logs report
 `vmx: unsupported cpuid=0 locked=0 vmxon=0 ept=0/4=0/wb=0 unrestricted=0
-hlt=0 efer=0/0` and exercise the clean `-ENODEV` path. The UEFI logs prefix
-the banner with ANSI positioning escapes from Limine/OVMF, but the build marker
-and summary are present.
+hlt=0 efer=0/0` and exercise the clean `-ENODEV` path. The M19 section adds
+nine live-patch/audit/lockdown/hardening tests: registration validation, an
+apply/rollback cycle over a five-byte entry sled, AP quiescence accounting,
+patch-site corruption rejection, the 32-record overwrite ring, monotonic
+lockdown transitions, the module and live-patch gates, and an image-wide
+W^X/NX/guard-page sweep with write and execute fault probes. The logs report
+`audit: capacity=32 sequence=2 overwrites=0`,
+`lockdown: level=none transitions=0 denials=0`, and
+`livepatch: sites=0 applied=0 capacity=4
+text=0xffffffff80001000-0xffffffff8007af5a` before the tests; the tests run
+last and leave the audit ring and policy populated only in the self-test
+process. The UEFI logs prefix the banner with ANSI positioning escapes from
+Limine/OVMF, but the build marker and summary are present.
 
-The deliberate panic build runs all 193 tests, then executes the real
-`panic_fault_leaf` read at `0xffffffffc0000000`; the log contains six M17
-filesystem-view and seven M18 virtualization `PASS` lines, 193 total `PASS`
-lines, no `FAIL`, the structured panic report, a trace resolving
-`panic_fault_leaf`, `m1_panic_injection`, `kernel_selftests_run`, `kmain`, and
-`_start.hang`, and QEMU exits 35. The panic is injected before the summary
-line, so this log has no `[TEST] summary` record.
+The deliberate panic build runs all 202 tests, then executes the real
+`panic_fault_leaf` read at `0xffffffffc0000000`; the log contains nine M19
+`PASS` lines, 202 total `PASS` lines, no `FAIL`, the structured panic report,
+a trace resolving `panic_fault_leaf`, `m1_panic_injection`,
+`kernel_selftests_run`, `kmain`, and `_start.hang`, and QEMU exits 35. The
+panic is injected before the summary line, so this log has no `[TEST] summary`
+record.
 
 The release build runs init as pid 1, mounts KFS on `/mnt`, formats the
 virtio-blk image on the first boot, increments `/mnt/persist`, loads
 `/boot/m12sample.elf` after networking, and prints
 `kfs: persistent counter=1`; a second boot of the same 16 MiB
-`build/m18-release/virtio-blk-bios-tcg.img` reads and increments the counter to
+`build/m19-release/virtio-blk-bios-tcg.img` reads and increments the counter to
 2. Both boots report `kfs: fsck errors=0 fixed=0` and are killed by the
 expected 120-second timeout (status 124). The release path prefers `vda` and
 falls back to `ata1` only when virtio-blk is absent. The container pool remains
 empty in release with `rootfs=0/0`, and tracing remains disabled by default,
 which reports only the forced boot marker (`trace: events=1`,
-`categories boot=1`) and then the
-`container core ready; per-process chroot and container rootfs seeding active;
-VMX/EPT virtualization initialized; tracing ready, idling` banner. The image
-after the second boot is 16,777,216 bytes with the same SHA-256 as the retained
-M12–M17 release images, because the release path performs the same KFS counter
-transaction. The framebuffer screenshot was captured from the release build at
-1280×800 with `-smp 4` through QEMU's HMP `screendump` command; its serial
-capture is
-[`m18-framebuffer-serial.log`](docs/evidence/stage1/m18-framebuffer-serial.log).
+`categories boot=1`). The release build stays at lockdown `NONE` with zero
+patch sites and reports
+`audit/lockdown policy active; live patching ready; tracing ready, idling`.
+The image after the second boot is 16,777,216 bytes with the same SHA-256 as
+the retained M12–M18 release images, because the release path performs the same
+KFS counter transaction. The framebuffer screenshot was captured from the
+release build at 1280×800 with `-smp 4` through QEMU's HMP `screendump`
+command; its serial capture is
+[`m19-framebuffer-serial.log`](docs/evidence/stage1/m19-framebuffer-serial.log).
 The framebuffer gate itself is satisfied independently by the in-kernel
 `fb.pixels`, `fb.console`, and `display.vga` tests.
 
-The M17 evidence remains unchanged and still records 186/186 in all four
-configurations from build `m17-dev (2026-11-06T06:50:24Z)`, including its
-panic, release, and screenshot runs. The M16 evidence remains unchanged and
-still records 180/180 in all four
-configurations from build `m16-dev (2026-11-05T10:09:30Z)`, including its
-panic, release, and screenshot runs. The M15 matrix remains 172/172 from
-`m15-dev (2026-11-04T16:58:44Z)`, the M14 matrix 162/162 from
-`m14-dev (2026-11-04T09:00:05Z)`, the M13 matrix 154/154, M12 145/145,
-M11 136/136, M10 122/122, M9 114/114, M8 108/108, M7 96/96, M6 82/82, M5
-72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13. None of the
-historical matrices is rewritten by M18; see
+The M18 evidence remains unchanged and still records 193/193 in all four
+configurations from build `m18-dev (2026-11-06T16:42:51Z)`, including its
+panic, release, and screenshot runs. The M17 evidence remains unchanged and
+still records 186/186 in all four configurations from build
+`m17-dev (2026-11-06T06:50:24Z)`, including its panic, release, and screenshot
+runs. The M16 matrix remains 180/180 from `m16-dev (2026-11-05T10:09:30Z)`,
+the M15 matrix 172/172 from `m15-dev (2026-11-04T16:58:44Z)`, the M14 matrix
+162/162 from `m14-dev (2026-11-04T09:00:05Z)`, the M13 matrix 154/154, M12
+145/145, M11 136/136, M10 122/122, M9 114/114, M8 108/108, M7 96/96, M6 82/82,
+M5 72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13. None of the
+historical matrices is rewritten by M19; see
 [`docs/evidence/stage1/README.md`](docs/evidence/stage1/README.md).
 
-### M18 gate
+### M19 gate
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Live-patch registration and safety validation | **PASS** | `livepatch.register`; NULL/empty names, non-text target/replacement, duplicate target, out-of-range ids, and NULL info are rejected; two sites register with the captured five-byte NOP sled and duplicate registration returns `-EEXIST` |
+| Atomic apply, rollback, and instruction redirect | **PASS** | `livepatch.activate`; `target_a(41)` changes 42 → 141 after apply, the replacement counter advances, the installed byte is `E9`, the text mapping stays RX, a second apply is `-EBUSY`, rollback restores the sled and the original result, and both audit records appear |
+| AP quiescence across patch writes | **PASS** | `livepatch.quiesce`; one apply plus one rollback produce exactly two quiesce calls and `2*(online-1)` quiesced CPUs on four CPUs, or zero peers when only the BSP is online |
+| Patch-site corruption rejection | **PASS** | `livepatch.safety`; a corrupted original sled makes apply return `-EIO` with no site applied, and a corrupted installed JMP makes rollback return `-EIO` while leaving the site applied until the byte is restored |
+| Audit ring ordering and overwrite accounting | **PASS** | `audit.ring`; capacity+8 records produce monotonic sequences, exact overwrite counters, rejection of overwritten and future sequences, retention of the newest 32 records, exact marker payloads, and NULL/zero read rejection |
+| Monotonic lockdown transitions | **PASS** | `lockdown.transitions`; NONE → INTEGRITY closes the module gate while the patch gate stays open, a same-level set is a silent no-op, downgrade is `-EPERM` with a denial record, and an out-of-range level is `-EINVAL` |
+| Module-load denial at INTEGRITY | **PASS** | `lockdown.module_gate`; `kmod_load_boot` and `kmod_load` return `-EPERM` with the exact "lockdown denies module loading" diagnostic, do not change load/active statistics, and emit `MODULE_DENIED` records |
+| Live-patch denial at CONFIDENTIALITY | **PASS** | `lockdown.livepatch_gate`; apply returns `-EPERM`, emits one `LIVEPATCH_DENIED` record, leaves the site unapplied, module loading stays denied, and downgrades/out-of-range levels are rejected without changing the level |
+| Image W^X/NX, guard pages, and CR0/SMEP/SMAP | **PASS** | `hardening.image_policy`; every image page has the expected permissions, all 38 known guard pages are unmapped, CR0.WP and NX/SMEP/SMAP are enabled, a text write raises a present/write/supervisor page fault, and a rodata execute raises a present/instruction fault |
+| Full matrix | **PASS** | 202/202 on BIOS/UEFI64 with TCG/KVM from one frozen self-test build |
+| Deliberate panic after all tests | **PASS** | [`m19-panic-bios-tcg.log`](docs/evidence/stage1/m19-panic-bios-tcg.log); 202 PASS lines, no FAIL, real `#PF`, resolved trace, exit 35 |
+| Persistent release boot | **PASS** | [`m19-release-boot1.log`](docs/evidence/stage1/m19-release-boot1.log) and [`m19-release-boot2.log`](docs/evidence/stage1/m19-release-boot2.log); same virtio-blk image reports `persistent counter=1` then `=2`, fsck clean, sample module loaded, lockdown `NONE`, zero patch sites |
+| Framebuffer output | **PASS** | [`m19-framebuffer.png`](docs/evidence/stage1/m19-framebuffer.png); 1280×800 release capture shows the KFS/audit/lockdown/livepatch startup, the ring-3 init output, the trace report, and `audit/lockdown policy active; live patching ready; tracing ready, idling` |
+
+### M18 gate (retained)
 
 | Gate item | Result | Evidence |
 | --- | --- | --- |
@@ -2464,6 +2504,82 @@ M18 adds no user or module object to `kernel.elf`; the syscall ABI remains at
 | 192 | `vmx.guest_errors` | Unknown guest kind and NULL result each return `-EINVAL`, leave `completed=false`, and do not enable VMX; unsupported hardware returns `-ENODEV` |
 | 193 | `vmx.guest_reclaim` | PMM free and allocated frame counts are unchanged across a successful guest run, proving the VMCS/EPT/guest frames are released and VMX is disabled |
 
+### M19: live patching, audit, lockdown, and hardening self-tests
+
+M19 begins Stage 11 for the recorded live-patch/audit/lockdown/hardening
+scope:
+
+- **Live-patch registry:** `include/kernel/livepatch.h` exposes
+  `LIVEPATCH_MAX_SITES = 4`, `LIVEPATCH_NAME_MAX = 32`, and
+  `LIVEPATCH_PATCH_SIZE = 5`. `livepatch_register()` validates the name,
+  the target and replacement text range, page straddling, displacement,
+  duplicate targets, and the current five bytes; it captures
+  `0f 1f 44 00 00` and emits `AUDIT_TYPE_LIVEPATCH_REGISTER`.
+  `livepatch_apply()` re-reads the site, quiesces every online peer through
+  `smp_call_async()`/`smp_call_wait()`, writes `E9 <rel32>` through the HHDM
+  alias of the target's physical page, serializes with `cpuid`, re-reads the
+  text mapping, and restores the original bytes on failure.
+  `livepatch_rollback()` verifies the installed JMP before restoring the
+  sled. One IRQ-safe spinlock serializes transitions; monotonic statistics
+  count registrations, applies, rollbacks, failures, denials, quiesce calls,
+  quiesced CPUs, registered sites, and applied sites. `livepatch_report()`
+  prints the site/applied counts, capacity, and text range.
+- **Audit ring:** `include/kernel/audit.h` defines a fixed
+  `AUDIT_RING_CAPACITY = 32` overwrite ring. Each record carries a monotonic
+  sequence, a timer-tick timestamp, and type/status/subject/detail fields.
+  `audit_init()` clears the ring, records the capacity, and emits a BOOT
+  record; `audit_emit()` is IRQ-safe and cannot allocate or fail;
+  `audit_read()` rejects sequence 0, future sequences, overwritten records,
+  slot mismatches, and NULL output; `audit_report()` prints capacity, the
+  latest sequence, and the overwrite count. Recorded types cover boot,
+  live-patch register/apply/rollback/denial, lockdown set/denial, module
+  load/denial, and self-test.
+- **Lockdown policy:** `include/kernel/lockdown.h` defines monotonic
+  `LOCKDOWN_NONE`, `LOCKDOWN_INTEGRITY`, and `LOCKDOWN_CONFIDENTIALITY`.
+  `lockdown_set()` accepts higher levels, treats a same-level set as a
+  silent no-op, rejects downgrades with `-EPERM` plus a denial record, and
+  rejects values above CONFIDENTIALITY with `-EINVAL`. The level uses
+  release/acquire atomics and never decreases. The module gate closes at
+  INTEGRITY; the live-patch gate closes at CONFIDENTIALITY. `kmod_load()`
+  and `kmod_load_boot()` audit denials and successful loads, and
+  `livepatch_apply()` audits its denial.
+- **Hardening self-test:** `hardening.image_policy` sweeps every 4 KiB page
+  of text, rodata, and data/bss for present/supervisor/writable/executable
+  bits, checks the 38 known guard pages (main stack, five per-CPU stacks for
+  each of eight CPUs, and 32 scheduler thread stacks), verifies CR0.WP and
+  NX/SMEP/SMAP, and uses the exception-probe machinery to prove that a text
+  write faults with present/write/supervisor and a rodata execute faults with
+  present/instruction. These mechanisms predate M19 and are revalidated, not
+  claimed as new.
+- **Integration:** `audit_init()`, `lockdown_init()`, and `livepatch_init()`
+  run in `kmain()` after timer initialization and before runtime module
+  loading. The nine M19 tests run after M18 and before `trace_report`, with
+  the two lockdown tests last because they raise the policy monotonically.
+  `kernel/tests/m19_livepatch_targets.asm` is linked only when
+  `SELFTEST=1`; release builds exclude the test code and targets.
+- **Tests:** nine M19 tests (numbers 194–202) cover registration, activation,
+  quiescence, corruption safety, the audit ring, lockdown transitions, the
+  two enforcement gates, and the image policy sweep.
+
+M19 adds no user or module object to `kernel.elf`; the syscall ABI remains at
+65 calls, the userland and module counts remain nine and five, the ISO keeps
+fifteen Limine modules, `VFS_MAX_MOUNTS` remains `32u`, and `limine.conf`
+keeps the frozen M2 command line `cmdline: m4`.
+
+### M19 test inventory
+
+| # | Test | What it establishes |
+| ---: | --- | --- |
+| 194 | `livepatch.register` | NULL/empty name, non-text target/replacement, duplicate target, out-of-range id, and NULL info rejection; two registered sites with the captured NOP sled; `-EEXIST` for a duplicate |
+| 195 | `livepatch.activate` | `target_a(41)=42`, apply, `target_a(41)=141`, replacement counter, installed `E9`, RX text mapping, apply counter and audit record, `-EBUSY` on second apply, rollback restores 42 and the sled, rollback audit record, second rollback rejected, and a repeat cycle |
+| 196 | `livepatch.quiesce` | Apply plus rollback produce two quiesce calls and `2*(online-1)` quiesced CPUs on SMP, or zero when only the BSP is online |
+| 197 | `livepatch.safety` | Corrupted original sled makes apply `-EIO` with no site applied and a failure audit record; applied-site JMP corruption makes rollback `-EIO` and leaves the site applied; restoring the byte allows a clean rollback |
+| 198 | `audit.ring` | Capacity+8 records, monotonic sequences, exact overwrite accounting including a partially filled ring, rejection of overwritten/future sequences, retention of the newest 32 records, exact marker payloads, and NULL/zero read rejection |
+| 199 | `lockdown.transitions` | NONE with both gates open, INTEGRITY closes the module gate while the patch gate stays open, transition counter and audit record advance, same-level set is a silent no-op, downgrade is `-EPERM` with a denial record, and out-of-range is `-EINVAL` |
+| 200 | `lockdown.module_gate` | At INTEGRITY, `kmod_load_boot` and `kmod_load` return `-EPERM` with the exact diagnostic, leave load/active statistics unchanged, and emit `MODULE_DENIED` records |
+| 201 | `lockdown.livepatch_gate` | At CONFIDENTIALITY, live-patch apply returns `-EPERM` with one `LIVEPATCH_DENIED` record and no applied site; module loading stays denied; downgrade and out-of-range levels are rejected without changing the level |
+| 202 | `hardening.image_policy` | Text/rodata/data/bss permissions, 38 guard pages, CR0.WP, NX/SMEP/SMAP, text-write fault with present/write/supervisor, and rodata-execute fault with present/instruction |
+
 ### M15: per-CPU tracing
 
 M15 delivers the tracing milestone and completes Stage 8:
@@ -2658,6 +2774,24 @@ features:
   position-independent images copied into GPA 0; they are not a general
   userspace or image-loading interface. VMX execution is claimed only under
   QEMU KVM with `-cpu host`; the TCG matrix records the unsupported path.
+- **Live patching, audit, lockdown, and hardening:** M19 is a partial Stage 11
+  milestone. Live patching supports four sites, a five-byte architectural
+  NOP-sled entry only, and a `rel32` replacement in kernel text; there is no
+  patch module, per-task/thread consistency protocol, `stop_machine`
+  semantics, unwinder/ORC metadata update, patch dependency/versioning, or
+  automatic rollback on a later fault. Only online CPUs are quiesced during
+  the write; offline CPUs are not patched. The audit log is a fixed 32-record
+  overwrite ring with a kernel API and fixed event types; there is no
+  userspace reader/syscall, persistent storage, filtering, rate limiting, or
+  syscall-wide auditing. Lockdown is in-kernel only with three levels, no boot
+  parameter or sysctl, and enforcement only at module load and live-patch
+  apply; there is no restriction of `/dev/mem`, kexec, debugfs, BPF, or user
+  namespaces because those features do not exist. Hardening in M19 is a
+  self-test over the existing W^X/NX, CR0.WP, SMEP, SMAP, and guard-page
+  mechanisms; it does not add KASLR, KPTI, CET/shadow stacks, CFI, compiler
+  stack canaries, speculation mitigations, secure/measured boot, module
+  signatures, W^X for user text beyond the existing loader checks, or a full
+  exploit-regression suite. None of those deferred items is claimed complete.
 - **DMA:** the coherent allocator has 32 static regions, allocates physically
   contiguous frames, caps each allocation at 1 MiB, and requires exact-size
   release. It can back restricted IOMMU domains, but it has no streaming DMA
@@ -2880,7 +3014,9 @@ modules, M13 delivers user, UTS, PID, mount, network, and IPC namespaces plus
 SysV-style message queues, M14 delivers the per-CPU EEVDF scheduler, and M15
 delivers per-CPU overwrite-ring tracing. M16 begins Stage 9 and M17 completes
 its recorded filesystem-view scope. M18 completes Stage 10 for the recorded
-Intel VT-x/EPT scope. Stage 11 is a plan, not an implemented feature.
+Intel VT-x/EPT scope. M19 begins Stage 11 with live patching, audit, lockdown,
+and hardening self-tests for the recorded scope; Stage 11 remains **PARTIAL**
+until the deferred hardening items are implemented and evidenced.
 
 | Stage | Scope | Status |
 | --- | --- | --- |
@@ -2912,7 +3048,8 @@ Intel VT-x/EPT scope. Stage 11 is a plan, not an implemented feature.
 | 9 | Containers | **COMPLETE** |
 | 10 M18 | Intel VT-x/EPT, VMCS lifecycle, three 64-bit guests, isolation, host reclamation | **COMPLETE** |
 | 10 | Virtualization (recorded Intel VT-x/EPT scope) | **COMPLETE** |
-| 11 | Live patching and hardening | **PLANNED** |
+| 11 M19 | Five-byte entry live patches with apply/rollback and safety checks, 32-record audit ring, monotonic lockdown policy, image hardening self-tests | **PARTIAL** |
+| 11 | KASLR, KPTI, CET/shadow stack, CFI, stack canaries, speculation mitigations, secure boot, module signatures, user-visible audit/lockdown, exploit-regression suite | **PLANNED** |
 
 ### Stage 1 M2: physical memory, page tables, heap
 
@@ -3376,18 +3513,41 @@ or passthrough.
 
 ### Stage 11: live patching and hardening
 
-Planned deliverables:
+M19 delivers the first Stage 11 portion for the recorded scope:
 
-- Live patching (for example an ftrace-based patch mechanism) with atomic
-  activation, rollback, and safety checks.
-- KASLR, W^X, guard pages, KPTI, SMEP/SMAP, CET/shadow-stack support where
-  available, CFI, stack canaries, speculation mitigations, secure boot, audit,
-  and lockdown policy.
-- A reproducible exploit-regression suite for the hardened kernel.
+- Live patching with registration, atomic apply, rollback, AP quiescence,
+  original/installed-byte validation, and audit records. The implementation
+  targets a five-byte architectural NOP sled at a function entry and is not
+  an ftrace-style general patch framework.
+- A fixed 32-record audit overwrite ring, a monotonic lockdown policy with
+  module-load and live-patch enforcement points, and an image-wide hardening
+  self-test over the existing W^X/NX, CR0.WP, SMEP, SMAP, and guard-page
+  mechanisms.
 
-Exit evidence: a patch activates without reboot and survives rollback tests;
-hardening self-tests pass; known exploit regressions are blocked; the
-hardening does not break the normal boot/test matrix.
+Exit evidence for M19: `livepatch.*`, `audit.ring`, `lockdown.*`, and
+`hardening.image_policy` pass in all four normal configurations; the
+deliberate panic, release-persistence, and framebuffer gates pass; and the
+normal matrix is unbroken at 202/202. M19 evidence uses the `m19-` prefix and
+leaves M0–M18 evidence byte-for-byte unchanged.
+
+Deferred and not claimed by M19:
+
+- KASLR, KPTI, CET/shadow-stack support, control-flow integrity, compiler
+  stack canaries, and speculation mitigations (IBRS/IBPB/STIBP/SSBD,
+  retpoline, MDS/TAA/L1TF).
+- Secure boot, measured boot, module signature verification, and a boot-time
+  lockdown parameter.
+- A user-visible audit or lockdown syscall, a persistent audit store,
+  filtering/rate limiting, and syscall-wide auditing.
+- Patch modules loaded from storage, per-task/thread live-patch consistency,
+  `stop_machine` semantics, unwinder metadata updates, patch
+  dependency/versioning, and automatic rollback on a later fault.
+- A reproducible exploit-regression suite; known exploit regressions are not
+  claimed to be blocked.
+
+Stage 11 therefore remains **PARTIAL**. The existing NX, W^X, SMEP, SMAP,
+CR0.WP, and guard-page mechanisms predate M19 and are revalidated by the new
+test, not claimed as new hardening.
 
 ## Status rules
 
@@ -3403,10 +3563,10 @@ hardening does not break the normal boot/test matrix.
    evidence.
 5. A new milestone must update this file, the test inventory, the evidence
    README, and the artifact/environment record in the same change.
-6. M0, M1, and M2 evidence is retained byte-for-byte. M3–M18 evidence use the
+6. M0, M1, and M2 evidence is retained byte-for-byte. M3–M19 evidence use the
    `m3-`, `m4-`, `m5-`, `m6-`, `m7-`, `m8-`, `m9-`, `m10-`, `m11-`, `m12-`,
-   `m13-`, `m14-`, `m15-`, `m16-`, `m17-`, and `m18-` prefixes, and future
-   milestones must use their own prefix, so historical matrices remain
+   `m13-`, `m14-`, `m15-`, `m16-`, `m17-`, `m18-`, and `m19-` prefixes, and
+   future milestones must use their own prefix, so historical matrices remain
    distinguishable. No earlier prefixed file may be overwritten.
 7. A milestone may complete only part of a stage. M3 completed Stage 2's
    interrupt and timekeeping portion; M4 completed its SMP and scheduler
@@ -3424,33 +3584,37 @@ hardening does not break the normal boot/test matrix.
    8 is **COMPLETE**. M16 begins Stage 9 with the container core and M17
    completes it with the chroot/container-rootfs filesystem view, so Stage 9 is
    **COMPLETE** for the recorded scope. M18 completes Stage 10 for the recorded
-   Intel VT-x/EPT scope, so Stage 10 is **COMPLETE** for that scope.
+   Intel VT-x/EPT scope, so Stage 10 is **COMPLETE** for that scope. M19
+   delivers the Stage 11 live-patch/audit/lockdown/hardening-self-test portion;
+   Stage 11 remains **PARTIAL** until the deferred hardening items are
+   implemented and evidenced.
 
 ## Reproduce
 
 Build the self-test kernel and ISO once:
 
 ```bash
-make -j4 BUILD_DIR=build/m18-dev SELFTEST=1 all iso
+make -j4 BUILD_DIR=build/m19-dev SELFTEST=1 all iso
 ```
 
 That command also builds the separate userland at
-`build/m18-dev/user/init.elf`, `build/m18-dev/user/m6test.elf`,
-`build/m18-dev/user/m7test.elf`, `build/m18-dev/user/m11test.elf`,
-`build/m18-dev/user/m13test.elf`, `build/m18-dev/user/m14test.elf`,
-`build/m18-dev/user/m15test.elf`, `build/m18-dev/user/m16test.elf`, and
-`build/m18-dev/user/m17test.elf`, plus
-`build/m18-dev/initramfs.cpio`, and installs them in the ISO as
+`build/m19-dev/user/init.elf`, `build/m19-dev/user/m6test.elf`,
+`build/m19-dev/user/m7test.elf`, `build/m19-dev/user/m11test.elf`,
+`build/m19-dev/user/m13test.elf`, `build/m19-dev/user/m14test.elf`,
+`build/m19-dev/user/m15test.elf`, `build/m19-dev/user/m16test.elf`, and
+`build/m19-dev/user/m17test.elf`, plus
+`build/m19-dev/initramfs.cpio`, and installs them in the ISO as
 `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`,
 `/boot/m13test.elf`, `/boot/m14test.elf`, `/boot/m15test.elf`,
 `/boot/m16test.elf`, `/boot/m17test.elf`, and
 `/boot/initramfs.cpio`; no user object is linked into the kernel. It also
-builds the five ET_REL modules under `build/m18-dev/modules/` from
+builds the five ET_REL modules under `build/m19-dev/modules/` from
 `modules/*.c` and installs them as `/boot/m12sample.elf`,
 `/boot/m12fault.elf`, `/boot/m12undef.elf`, `/boot/m12badver.elf`, and
-`/boot/m12fail.elf`; no module object is linked into the kernel. M18 adds no
-user or module artifact: the M18 virtualization tests run entirely in the
-kernel, and the ISO still contains fifteen Limine modules.
+`/boot/m12fail.elf`; no module object is linked into the kernel. M19 adds no
+user or module artifact: the M19 live-patch/audit/lockdown/hardening tests
+run entirely in the kernel, its two patch targets are self-test-only kernel
+text, and the ISO still contains fifteen Limine modules.
 
 Run the four configurations directly so they share one link. The harness
 defaults to QEMU `-smp 4`; `SMP_CPUS` overrides it. Each run creates a fresh
@@ -3467,18 +3631,19 @@ a hotplug `e1000` at `02:00.0`, an `e1000e` at `00:08.0`, and
 primary-slave KFS image if one does not exist and reuses that image on later
 runs. M12 adds the five module ELFs to the ISO; M13 adds `m13test.elf`, M14 adds
 `m14test.elf`, M15 adds `m15test.elf`, M16 adds `m16test.elf`, and M17 adds
-`m17test.elf`, for fifteen modules. M18 adds no Limine module: its seven
-virtualization tests run entirely in the kernel. The module, namespace,
-scheduler, tracing, container, filesystem-view, and virtualization tests use the
-Limine modules already installed and need no new harness injection. The monitor
+`m17test.elf`, for fifteen modules. M18 added no Limine module, and M19 also
+adds none: its nine live-patch/audit/lockdown/hardening tests run entirely in
+the kernel. The module, namespace, scheduler, tracing, container,
+filesystem-view, virtualization, and M19 tests use the Limine modules already
+installed and need no new harness injection. The monitor
 watcher injects `sendkey a`, removes and re-adds the hotplug device, and injects
 the AER errors at the kernel's request points:
 
 ```bash
-BUILD_DIR=build/m18-dev TIMEOUT=300 tools/test-qemu.sh bios tcg
-BUILD_DIR=build/m18-dev TIMEOUT=300 tools/test-qemu.sh uefi tcg
-BUILD_DIR=build/m18-dev TIMEOUT=300 tools/test-qemu.sh bios kvm
-BUILD_DIR=build/m18-dev TIMEOUT=300 tools/test-qemu.sh uefi kvm
+BUILD_DIR=build/m19-dev TIMEOUT=300 tools/test-qemu.sh bios tcg
+BUILD_DIR=build/m19-dev TIMEOUT=900 tools/test-qemu.sh uefi tcg
+BUILD_DIR=build/m19-dev TIMEOUT=300 tools/test-qemu.sh bios kvm
+BUILD_DIR=build/m19-dev TIMEOUT=300 tools/test-qemu.sh uefi kvm
 ```
 
 QEMU KVM uses `-cpu host` and exposes VMX/EPT, so the M18 tests launch all three
@@ -3486,7 +3651,8 @@ guests and assert exit reasons 12, 48, and 18. QEMU TCG uses `-cpu max`, which
 does not expose VMX; the same tests assert the clean unsupported path, where
 detection reports unsupported, enable returns `-ENODEV` without touching CR4,
 and every guest run returns `-ENODEV`. The TCG result is a supported negative
-configuration, not a skipped test.
+configuration, not a skipped test. The UEFI/TCG run needs the larger timeout
+in the recorded environment.
 
 `make test` and `make test-kvm` are convenience targets. Separate `make`
 invocations rebuild `build_info.o` and change the link timestamp, so use one
@@ -3495,38 +3661,41 @@ build plus direct harness commands when the evidence must share a build ID.
 Deliberate panic:
 
 ```bash
-make -j4 BUILD_DIR=build/m18-panic PANIC_TEST=1 all iso
-BUILD_DIR=build/m18-panic TIMEOUT=240 tools/test-qemu.sh bios tcg panic
+make -j4 BUILD_DIR=build/m19-panic PANIC_TEST=1 all iso
+BUILD_DIR=build/m19-panic TIMEOUT=600 tools/test-qemu.sh bios tcg panic
 ```
 
 Release persistence (same virtio-blk image across two boots):
 
 ```bash
-make -j4 BUILD_DIR=build/m18-release SELFTEST=0 all iso
-rm -f build/m18-release/virtio-blk-bios-tcg.img \
-      build/m18-release/kfs-bios-tcg.img
-BUILD_DIR=build/m18-release TIMEOUT=120 \
+make -j4 BUILD_DIR=build/m19-release SELFTEST=0 all iso
+rm -f build/m19-release/virtio-blk-bios-tcg.img \
+      build/m19-release/kfs-bios-tcg.img
+BUILD_DIR=build/m19-release TIMEOUT=120 \
     tools/test-qemu.sh bios tcg release
-BUILD_DIR=build/m18-release TIMEOUT=120 \
+BUILD_DIR=build/m19-release TIMEOUT=120 \
     tools/test-qemu.sh bios tcg release
 ```
 
 The release run is intentionally killed after 120 seconds; status 124 is the
-expected result after the M18 idle banner. Boot 1 must print
+expected result after the M19 idle banner. Boot 1 must print
 `kfs: persistent storage device=vda` and `kfs: persistent counter=1`; boot 2
 must print `kfs: persistent counter=2` from the same
-`build/m18-release/virtio-blk-bios-tcg.img`. Both boots should report
+`build/m19-release/virtio-blk-bios-tcg.img`. Both boots should report
 `kfs: fsck errors=0 fixed=0`, the fifteen-module snapshot, the loader report,
 the `kmod: loaded "m12sample"` line, the namespace/IPC initialization lines,
 the EEVDF startup line, the trace report with only `boot=1`, the
-`container: ready ... rootfs=0/0` line, the `vmx:` capability line, the PCI
-bridge/resource report, the IOMMU/hotplug/AER lines, the e1000 and net stack
-lines, the VFS report, and `user: pid=1 ... exited status=0`. The release
-path falls back to `ata1` only when virtio-blk is absent. The M18 framebuffer
-screenshot procedure, including the HMP `screendump` call, is documented in
-[`docs/evidence/stage1/m18-environment.txt`](docs/evidence/stage1/m18-environment.txt).
-The M17, M16, M15, M14, M13, M12, M11, M10, M7, M6, M5, M4, M3, M2, and M1
-capture procedures remain in
+`container: ready ... rootfs=0/0` line, the `vmx:` capability line, the
+`audit: capacity=32 ...`, `lockdown: level=none ...`, and
+`livepatch: sites=0 ...` lines, the PCI bridge/resource report, the
+IOMMU/hotplug/AER lines, the e1000 and net stack lines, the VFS report, and
+`user: pid=1 ... exited status=0`. The release path falls back to `ata1` only
+when virtio-blk is absent. The M19 framebuffer screenshot procedure, including
+the HMP `screendump` call, is documented in
+[`docs/evidence/stage1/m19-environment.txt`](docs/evidence/stage1/m19-environment.txt).
+The M18, M17, M16, M15, M14, M13, M12, M11, M10, M7, M6, M5, M4, M3, M2, and
+M1 capture procedures remain in
+[`docs/evidence/stage1/m18-environment.txt`](docs/evidence/stage1/m18-environment.txt),
 [`docs/evidence/stage1/m17-environment.txt`](docs/evidence/stage1/m17-environment.txt),
 [`docs/evidence/stage1/m16-environment.txt`](docs/evidence/stage1/m16-environment.txt),
 [`docs/evidence/stage1/m15-environment.txt`](docs/evidence/stage1/m15-environment.txt),

@@ -78,6 +78,14 @@ static void sched_schedule(bool preempted);
 static struct thread threads[SCHED_MAX_THREADS];
 static struct sched_stack thread_stacks[SCHED_MAX_THREADS];
 static struct sched_cpu_state cpu_states[KERNEL_MAX_CPUS];
+
+uint64_t sched_stack_guard(uint32_t index)
+{
+    if (index >= SCHED_MAX_THREADS) {
+        return 0;
+    }
+    return (uint64_t)(uintptr_t)thread_stacks[index].guard;
+}
 static struct sched_stats statistics;
 static struct spinlock sched_lock = SPINLOCK_INITIALIZER;
 static bool sched_initialized;

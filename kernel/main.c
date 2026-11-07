@@ -1,5 +1,6 @@
 #include <kernel/acpi.h>
 #include <kernel/apic.h>
+#include <kernel/audit.h>
 #include <kernel/block.h>
 #include <kernel/boot.h>
 #include <kernel/build_info.h>
@@ -18,6 +19,8 @@
 #include <kernel/irq.h>
 #include <kernel/iommu.h>
 #include <kernel/ipc.h>
+#include <kernel/livepatch.h>
+#include <kernel/lockdown.h>
 #include <kernel/log.h>
 #include <kernel/main.h>
 #include <kernel/module.h>
@@ -145,7 +148,7 @@ void kmain(void)
 {
     serial_init();
 
-    pr_info("kernel: M18 build %s (%s)", kernel_build_id(), kernel_build_date());
+    pr_info("kernel: M19 build %s (%s)", kernel_build_id(), kernel_build_date());
     pr_info("kernel: entered on the bootstrap processor");
 
     /*
@@ -298,6 +301,17 @@ void kmain(void)
     timer_report();
 
     /*
+     * Audit, lockdown, and live patching are initialized before any runtime
+     * module load so policy denials and successful loads share one sequence.
+     */
+    audit_init();
+    lockdown_init();
+    livepatch_init();
+    audit_report();
+    lockdown_report();
+    livepatch_report();
+
+    /*
      * Bring up DMA and interrupt remapping before any PCI driver programs an
      * MSI/MSI-X vector. A missing DMAR table is not fatal: devices then use
      * physical DMA addresses and legacy MSI messages.
@@ -367,7 +381,7 @@ void kmain(void)
         }
     }
     trace_report();
-    pr_info("kernel: M18 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on %u CPUs; container core ready; per-process chroot and container rootfs seeding active; VMX/EPT virtualization initialized; tracing ready, idling",
+    pr_info("kernel: M19 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on %u CPUs; container core ready; per-process chroot and container rootfs seeding active; VMX/EPT virtualization initialized; audit/lockdown policy active; live patching ready; tracing ready, idling",
             (unsigned int)percpu_online_count());
     sched_enter_idle();
 #endif

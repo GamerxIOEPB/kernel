@@ -70,6 +70,7 @@ int sched_create_user(const char *name, void (*entry)(void *), void *argument,
 void sched_release_thread(int id);
 bool sched_thread_finished(int id);
 bool sched_thread_started(int id);
+uint64_t sched_stack_guard(uint32_t index);
 void sched_yield(void);
 void sched_exit(void) __attribute__((noreturn));
 void sched_enter_idle(void) __attribute__((noreturn));

@@ -20,6 +20,7 @@
 #include <kernel/m16_tests.h>
 #include <kernel/m17_tests.h>
 #include <kernel/m18_tests.h>
+#include <kernel/m19_tests.h>
 #include <kernel/trace.h>
 #include <kernel/tests.h>
 
@@ -255,6 +256,17 @@ void kernel_selftests_run(void)
     ktest_run("vmx.guest_vmcall", m18_test_vmx_guest_vmcall);
     ktest_run("vmx.guest_errors", m18_test_vmx_guest_errors);
     ktest_run("vmx.guest_reclaim", m18_test_vmx_guest_reclaim);
+
+    pr_info("selftest: starting M19 live-patching and hardening tests");
+    ktest_run("livepatch.register", m19_test_livepatch_register);
+    ktest_run("livepatch.activate", m19_test_livepatch_activate);
+    ktest_run("livepatch.quiesce", m19_test_livepatch_quiesce);
+    ktest_run("livepatch.safety", m19_test_livepatch_safety);
+    ktest_run("audit.ring", m19_test_audit_ring);
+    ktest_run("lockdown.transitions", m19_test_lockdown_transitions);
+    ktest_run("lockdown.module_gate", m19_test_lockdown_module_gate);
+    ktest_run("lockdown.livepatch_gate", m19_test_lockdown_livepatch_gate);
+    ktest_run("hardening.image_policy", m19_test_hardening_image_policy);
 
     trace_report();
 

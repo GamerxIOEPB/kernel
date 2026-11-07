@@ -282,8 +282,23 @@ if [[ "$expect" == "release" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M18 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M19 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] audit: capacity=' "$log"; then
+        echo "FAIL: audit ring marker missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] lockdown: level=none' "$log"; then
+        echo "FAIL: lockdown policy marker missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] livepatch: sites=0' "$log"; then
+        echo "FAIL: live-patch readiness marker missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
@@ -368,7 +383,7 @@ if [[ "$expect" == "release" ]]; then
         exit 1
     fi
     echo "PASS: $mode/$accel release idle"
-    grep -E '^\[INFO\] (kernel|vfs|kfs|user|smp|pci|driver|display|virtio)|^init:|^m7test:' "$log" \
+    grep -E '^\[INFO\] (kernel|vfs|kfs|user|smp|pci|driver|display|virtio|audit|lockdown|livepatch|vmx)|^init:|^m7test:' "$log" \
         | tail -n 40 || true
     exit 0
 fi

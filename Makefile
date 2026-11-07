@@ -82,9 +82,10 @@ LDFLAGS := $(LDFLAGS_COMMON) -Map $(BUILD_DIR)/kernel.map
 ASMFLAGS := -f elf64 -g -F dwarf
 
 BASE_C_SOURCES   := $(sort $(shell find kernel -type f -name '*.c' ! -path 'kernel/tests/*'))
-BASE_ASM_SOURCES := $(sort $(shell find kernel -type f -name '*.asm'))
+BASE_ASM_SOURCES := $(sort $(shell find kernel -type f -name '*.asm' ! -path 'kernel/tests/*'))
 ifeq ($(SELFTEST),1)
 BASE_C_SOURCES += $(sort $(shell find kernel/tests -type f -name '*.c'))
+BASE_ASM_SOURCES += $(sort $(shell find kernel/tests -type f -name '*.asm'))
 endif
 
 BASE_OBJECTS := $(patsubst %.c,$(BUILD_DIR)/%.o,$(BASE_C_SOURCES)) \
