@@ -5,7 +5,7 @@
 # Environment: BUILD_DIR, USER_ELF, USER_M6_ELF, USER_M7_ELF, USER_M11_ELF,
 #              USER_M13_ELF, USER_M14_ELF, USER_M15_ELF, USER_M16_ELF,
 #              USER_M17_ELF, USER_M20_ELF, MODULE_ELVES, INITRAMFS, LIMINE,
-#              LIMINE_DIR
+#              LIMINE_DIR, LIMINE_CONF
 
 set -euo pipefail
 
@@ -31,6 +31,7 @@ module_elves=${MODULE_ELVES:-"$build_dir/modules/m12sample.elf $build_dir/module
 initramfs=${INITRAMFS:-$build_dir/initramfs.cpio}
 limine=${LIMINE:-limine}
 limine_dir=${LIMINE_DIR:-/usr/share/limine}
+limine_conf=${LIMINE_CONF:-limine.conf}
 iso_root="$build_dir/iso_root"
 read -r -a module_array <<< "$module_elves"
 
@@ -38,7 +39,7 @@ for file in "$kernel" "$user_elf" "$user_m6_elf" "$user_m7_elf" \
             "$user_m11_elf" "$user_m13_elf" "$user_m14_elf" \
             "$user_m15_elf" "$user_m16_elf" "$user_m17_elf" \
             "$user_m20_elf" "${module_array[@]}" \
-            "$initramfs" limine.conf \
+            "$initramfs" "$limine_conf" \
             "$limine_dir/limine-bios.sys" \
             "$limine_dir/limine-bios-cd.bin" \
             "$limine_dir/limine-uefi-cd.bin" \
@@ -77,7 +78,7 @@ for file in "${module_array[@]}"; do
     cp "$file" "$iso_root/boot/$(basename "$file")"
 done
 cp "$initramfs" "$iso_root/boot/initramfs.cpio"
-cp limine.conf "$iso_root/boot/limine/limine.conf"
+cp "$limine_conf" "$iso_root/boot/limine/limine.conf"
 cp "$limine_dir/limine-bios.sys" "$iso_root/boot/limine/limine-bios.sys"
 cp "$limine_dir/limine-bios-cd.bin" "$iso_root/boot/limine/limine-bios-cd.bin"
 cp "$limine_dir/limine-uefi-cd.bin" "$iso_root/boot/limine/limine-uefi-cd.bin"

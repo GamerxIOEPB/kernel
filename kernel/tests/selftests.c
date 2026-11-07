@@ -22,6 +22,7 @@
 #include <kernel/m18_tests.h>
 #include <kernel/m19_tests.h>
 #include <kernel/m20_tests.h>
+#include <kernel/m21_tests.h>
 #include <kernel/trace.h>
 #include <kernel/tests.h>
 
@@ -275,6 +276,12 @@ void kernel_selftests_run(void)
     ktest_run("lockdown.api", m20_test_lockdown_api);
     ktest_run("syscall.m20_table", m20_test_syscall_table);
     ktest_run("user.m20_program", m20_test_user_program);
+
+    pr_info("selftest: starting M21 boot-lockdown and audit-persistence tests");
+    ktest_run("lockdown.boot_policy", m21_test_lockdown_boot_policy);
+    ktest_run("audit.persist", m21_test_audit_persist);
+    ktest_run("syscall.m21_table", m21_test_syscall_table);
+    ktest_run("user.m21_program", m21_test_user_program);
 
     trace_report();
 

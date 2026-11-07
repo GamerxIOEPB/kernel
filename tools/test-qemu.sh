@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Boot the hybrid ISO in QEMU and validate the kernel self-test result.
 #
-# Usage: test-qemu.sh <bios|uefi> <tcg|kvm> [normal|panic|release]
+# Usage: test-qemu.sh <bios|uefi> <tcg|kvm> [normal|panic|release|lockdown]
 # Environment:
 #   BUILD_DIR   build kind directory (default: build/selftest)
 #   ISO         ISO path (default: $BUILD_DIR/kernel.iso)
@@ -27,7 +27,7 @@
 set -euo pipefail
 
 if [[ $# -lt 2 || $# -gt 3 ]]; then
-    echo "usage: $0 <bios|uefi> <tcg|kvm> [normal|panic]" >&2
+    echo "usage: $0 <bios|uefi> <tcg|kvm> [normal|panic|release|lockdown]" >&2
     exit 2
 fi
 
@@ -86,7 +86,9 @@ case "$expect" in
     normal) log_suffix="" ;;
     panic) log_suffix="-panic" ;;
     release) log_suffix="-release" ;;
-    *) echo "error: expectation must be normal, panic, or release" >&2; exit 2 ;;
+    lockdown) log_suffix="-lockdown" ;;
+    *) echo "error: expectation must be normal, panic, release, or lockdown" >&2
+       exit 2 ;;
 esac
 monitor_socket=$build_dir/logs/monitor-${mode}-${accel}${log_suffix}.sock
 
@@ -105,8 +107,12 @@ rm -f "$swap_image"
 truncate -s "$swap_size" "$swap_image"
 
 # The KFS image is deliberately persistent. Release evidence boots the same
-# image twice and expects the on-disk counter to advance.
+# image twice and expects the on-disk counter to advance. The boot-lockdown
+# gate starts from a blank image so its audit log is deterministic.
 mkdir -p "$(dirname "$kfs_image")"
+if [[ "$expect" == "lockdown" ]]; then
+    rm -f "$kfs_image"
+fi
 if [[ ! -f "$kfs_image" ]]; then
     truncate -s "$kfs_size" "$kfs_image"
 fi
@@ -282,18 +288,23 @@ if [[ "$expect" == "release" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M20 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M21 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] syscall: ABI=1..69 count=69 ' "$log"; then
+    if ! grep -q '^\[INFO\] syscall: ABI=1..70 count=70 ' "$log"; then
         echo "FAIL: release syscall ABI marker missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
     if ! grep -q '^\[INFO\] audit: capacity=' "$log"; then
         echo "FAIL: audit ring marker missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] audit: persist path=/mnt/audit.log boot=' "$log"; then
+        echo "FAIL: persistent audit marker missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
@@ -393,7 +404,7 @@ if [[ "$expect" == "release" ]]; then
     exit 0
 fi
 
-if [[ $rc -eq 124 ]]; then
+if [[ $rc -eq 124 && "$expect" != "lockdown" ]]; then
     echo "FAIL: QEMU timed out after ${timeout_seconds}s; log: $log" >&2
     tail -n 100 "$log" >&2 || true
     exit 1
@@ -447,6 +458,58 @@ if [[ "$expect" == "panic" ]]; then
     exit 0
 fi
 
+if [[ "$expect" == "lockdown" ]]; then
+    if [[ $rc -ne 124 ]]; then
+        echo "FAIL: lockdown boot exited $rc instead of idling; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] kernel: M21 boot complete' "$log"; then
+        echo "FAIL: lockdown idle banner missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] syscall: ABI=1..70 count=70 ' "$log"; then
+        echo "FAIL: lockdown syscall ABI marker missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] lockdown: level=integrity transitions=1 denials=0 boot=integrity' "$log"; then
+        echo "FAIL: boot lockdown policy not applied; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q 'lockdown denies module loading' "$log"; then
+        echo "FAIL: lockdown did not deny module loading; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if grep -q '^\[INFO\] kmod: loaded "m12sample"' "$log"; then
+        echo "FAIL: module loaded despite boot lockdown; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] audit: persist path=/mnt/audit.log boot=1 records=' "$log"; then
+        echo "FAIL: persistent audit log missing on lockdown boot; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] kfs: persistent counter=1' "$log"; then
+        echo "FAIL: lockdown KFS image was not blank; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if grep -q '^\[TEST\].*FAIL' "$log"; then
+        echo "FAIL: lockdown log contains a failed test marker; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    echo "PASS: $mode/$accel boot lockdown"
+    grep -E '^\[INFO\] (kernel|kmod|audit|lockdown|kfs)|^\[WARN\] kmod' "$log" \
+        | tail -n 20 || true
+    exit 0
+fi
+
 if [[ $rc -eq 35 ]]; then
     echo "FAIL: kernel reported a self-test failure (QEMU exit 35); log: $log" >&2
     tail -n 100 "$log" >&2 || true
@@ -488,7 +551,11 @@ for marker in \
     '^\[INFO\] m11: socket exhaustion ' \
     '^\[INFO\] m11: syscall ABI extended ' \
     '^\[INFO\] m11: ring-3 socket program ' \
-    '^\[INFO\] m20: ring-3 audit/lockdown workload '; do
+    '^\[INFO\] m20: ring-3 audit/lockdown workload ' \
+    '^\[INFO\] m21: boot lockdown policy parser verified ' \
+    '^\[INFO\] m21: persistent audit log boot=' \
+    '^\[INFO\] m21: syscall audit_sync validated ' \
+    '^\[INFO\] m21: ring-3 audit-sync privilege probe '; do
     if ! grep -q "$marker" "$log"; then
         echo "FAIL: evidence marker missing: $marker; log: $log" >&2
         tail -n 100 "$log" >&2 || true

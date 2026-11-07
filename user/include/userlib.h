@@ -81,6 +81,11 @@ static inline long user_audit_read(uint64_t sequence,
                          (long)(uintptr_t)record, 0, 0, 0, 0);
 }
 
+static inline long user_audit_sync(void)
+{
+    return user_syscall6(UAPI_SYS_AUDIT_SYNC, 0, 0, 0, 0, 0, 0);
+}
+
 static inline long user_lockdown_get(void)
 {
     return user_syscall6(UAPI_SYS_LOCKDOWN_GET, 0, 0, 0, 0, 0, 0);

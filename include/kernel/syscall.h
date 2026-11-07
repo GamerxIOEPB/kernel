@@ -106,6 +106,7 @@ struct syscall_stats {
     uint64_t audit_infos;
     uint64_t audit_reads;
     uint64_t audit_denials;
+    uint64_t audit_syncs;
     uint64_t lockdown_gets;
     uint64_t lockdown_sets;
     uint64_t lockdown_denials;

@@ -23,6 +23,7 @@ NM       ?= nm
 XORRISO  ?= xorriso
 LIMINE   ?= limine
 LIMINE_DIR ?= /usr/share/limine
+LIMINE_CONF ?= limine.conf
 
 SELFTEST ?= 1
 PANIC_TEST ?= 0
@@ -176,7 +177,7 @@ iso: $(ISO)
 $(ISO): $(KERNEL) $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) \
         $(USER_M11_ELF) $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) \
         $(USER_M16_ELF) $(USER_M17_ELF) $(USER_M20_ELF) $(MODULE_ELVES) \
-        $(INITRAMFS) limine.conf tools/make-iso.sh
+        $(INITRAMFS) $(LIMINE_CONF) tools/make-iso.sh
 	BUILD_DIR=$(BUILD_DIR) USER_ELF=$(abspath $(USER_ELF)) \
 	    USER_M6_ELF=$(abspath $(USER_M6_ELF)) \
 	    USER_M7_ELF=$(abspath $(USER_M7_ELF)) \
@@ -189,7 +190,8 @@ $(ISO): $(KERNEL) $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) \
 	    USER_M20_ELF=$(abspath $(USER_M20_ELF)) \
 	    MODULE_ELVES="$(abspath $(MODULE_ELVES))" \
 	    INITRAMFS=$(abspath $(INITRAMFS)) LIMINE=$(LIMINE) \
-	    LIMINE_DIR=$(LIMINE_DIR) tools/make-iso.sh $(KERNEL) $@
+	    LIMINE_DIR=$(LIMINE_DIR) LIMINE_CONF=$(abspath $(LIMINE_CONF)) \
+	    tools/make-iso.sh $(KERNEL) $@
 
 test: test-bios test-uefi
 

@@ -11,6 +11,7 @@
  * when the requested sequence has already been overwritten.
  */
 #define AUDIT_RING_CAPACITY 32u
+#define AUDIT_PERSIST_PATH_MAX 128u
 
 enum audit_event_type {
     AUDIT_TYPE_BOOT = 1u,
@@ -21,9 +22,38 @@ enum audit_event_type {
     AUDIT_TYPE_LOCKDOWN_SET = 20u,
     AUDIT_TYPE_LOCKDOWN_DENIED = 21u,
     AUDIT_TYPE_LOCKDOWN_PRIVILEGE = 22u,
+    AUDIT_TYPE_LOCKDOWN_BOOT = 23u,
     AUDIT_TYPE_MODULE_LOAD = 30u,
     AUDIT_TYPE_MODULE_DENIED = 31u,
     AUDIT_TYPE_SELFTEST = 100u,
+};
+
+/*
+ * Persistent audit log layout. The log is an append-only file of fixed-size
+ * entries behind a single header. The boot id distinguishes records written
+ * by successive boots so sequence-number reuse is unambiguous.
+ */
+#define AUDIT_LOG_MAGIC 0x4B41554449543130ull /* "KAUDIT10" */
+#define AUDIT_LOG_VERSION 1u
+#define AUDIT_LOG_MAX_RECORDS 65536u
+
+struct audit_log_header {
+    uint64_t magic;
+    uint32_t version;
+    uint32_t entry_size;
+    uint64_t boot_id;
+    uint64_t records;
+    uint64_t reserved;
+};
+
+struct audit_log_entry {
+    uint64_t boot_id;
+    uint64_t sequence;
+    uint64_t timestamp;
+    uint32_t type;
+    int32_t status;
+    uint64_t subject;
+    uint64_t detail;
 };
 
 struct audit_record {
@@ -49,8 +79,22 @@ struct audit_info {
     uint64_t overwrites;
 };
 
+struct audit_persist_stats {
+    uint64_t syncs;
+    uint64_t records;
+    uint64_t boot_id;
+    uint64_t errors;
+    uint64_t dropped;
+    uint64_t last_sequence;
+};
+
 void audit_init(void);
 void audit_report(void);
+void audit_persist_reset(void);
+int audit_persist_set_path(const char *path);
+int audit_persist_sync(void);
+const struct audit_persist_stats *audit_persist_get_stats(void);
+void audit_persist_report(void);
 
 uint64_t audit_emit(uint32_t type, int32_t status, uint64_t subject,
                     uint64_t detail);

@@ -1,4 +1,4 @@
-# Architecture — Stage 11, M20
+# Architecture — Stage 11, M21
 
 ## Scope
 
@@ -248,22 +248,42 @@ Five kernel tests (203–207) cover the snapshot, record reads, the lockdown API
 and privilege gate, the 69-call table plus seccomp boundary, and the ring-3
 program.
 
-M19/M20 still **do not** deliver the rest of Stage 11. There is no KASLR, KPTI,
-CET/shadow stack, control-flow integrity, compiler stack canary, speculation
-mitigation (IBRS/IBPB/STIBP/SSBD, retpoline, MDS/TAA/L1TF), secure/measured
-boot, or module-signature verification. Live patching is not an ftrace-style
-general patch framework: it has no patch module, instruction relocation,
-per-task/thread consistency protocol, `stop_machine` semantics, unwinder/ORC
-metadata update, patch dependency/versioning, or automatic rollback on a later
-fault, and only online CPUs are quiesced. The audit log has user-visible
-snapshot/read syscalls but no persistent storage, streaming/polling, filtering,
-rate limiting, sequence subscription, separate audit capability, or
-syscall-wide coverage. Lockdown has a public getter and a privileged setter but
-no boot parameter, sysctl, or file interface, and is enforced only at module
-load and live-patch apply. The seccomp filter remains two 32-bit words; M20
-fails closed above 63 but adds no argument filtering or wider mask. Hardening
-is a self-test over mechanisms that predate M19, not new hardening, and there
-is no reproducible exploit-regression suite.
+M21 delivers the boot-lockdown and persistent-audit portion. `lockdown_parse_boot()`
+scans the kernel command line for whitespace-separated `lockdown=` tokens
+(`none`/`integrity`/`confidentiality`, numeric `0`/`1`/`2`) and returns the
+maximum requested level without touching policy; an unrecognized value returns
+`-EINVAL`. `lockdown_apply_boot()` runs once after `lockdown_init()` and before
+`kmod_load_boot()`, applies the level through the monotonic setter, and emits
+`AUDIT_TYPE_LOCKDOWN_BOOT` (23) with the requested level and previous level.
+`audit_persist_sync()` appends the retained ring to `/mnt/audit.log` through
+the VFS as a 40-byte `KAUDIT10` header plus 48-byte entries, advances a per-boot
+id read from the previous header, tracks sync/record/error/dropped/last
+counters, and calls `vfs_fsync`; a failed sync leaves the durable header and
+retry point unchanged. `UAPI_SYS_AUDIT_SYNC` (70) exposes the flush under the
+initial user namespace plus `CAP_SYS_ADMIN`, and the seccomp fail-closed rule
+covers 70 unchanged. The existing `m20test.elf` gains an `audit_sync` denial
+probe. Four kernel tests (208–211) cover boot parsing/application, persistence,
+the 70-call table plus sync/seccomp, and the extended ring-3 program.
+
+M19/M20/M21 still **do not** deliver the rest of Stage 11. There is no KASLR,
+KPTI, CET/shadow stack, control-flow integrity, compiler stack canary,
+speculation mitigation (IBRS/IBPB/STIBP/SSBD, retpoline, MDS/TAA/L1TF),
+secure/measured boot, or module-signature verification. Live patching is not an
+ftrace-style general patch framework: it has no patch module, instruction
+relocation, per-task/thread consistency protocol, `stop_machine` semantics,
+unwinder/ORC metadata update, patch dependency/versioning, or automatic
+rollback on a later fault, and only online CPUs are quiesced. The audit ring
+has user-visible snapshot/read syscalls and a persistent append-only file, but
+no streaming/polling, filtering, rate limiting, rotation/truncation/retention,
+sequence subscription, separate audit capability, or syscall-wide coverage;
+the effective file capacity is the VFS per-file limit. Lockdown has a public
+getter, a privileged setter, and a boot command-line parameter applied once,
+but no sysctl/file interface, runtime re-parse, signed policy, or per-container
+policy, and is enforced only at module load and live-patch apply. The seccomp
+filter remains two 32-bit words; M20/M21 fail closed above 63 but add no
+argument filtering or wider mask. Hardening is a self-test over mechanisms
+that predate M19, not new hardening, and there is no reproducible
+exploit-regression suite.
 
 M15 still **does not** implement a general-purpose tracing framework. Rings are
 fixed 64-record per-CPU arrays; sequence numbers are global but a snapshot is
@@ -288,7 +308,7 @@ capabilities, and no user-namespace capability translation. Seccomp is a
 two-word allow mask with no argument filtering, instruction interpreter,
 per-thread divergence, or return-value rewriting; numbers at or above 64 are
 outside the two-word mask and fail closed when a filter is active, while
-numbers above `UAPI_SYSCALL_MAX` (69) return `-ENOSYS`.
+numbers above `UAPI_SYSCALL_MAX` (70) return `-ENOSYS`.
 Container objects, limits, and masks are not persisted
 across reboot. Namespace objects
 come from static pools (64 registry entries, 16 proxies, 12 non-initial objects
@@ -358,12 +378,13 @@ passing the M18 gate delivers Intel VT-x/EPT detection, lifecycle, three guest
 exits, host reclamation, and the recorded matrix; Stage 9 remains complete for
 its recorded scope, and Stage 10 is complete for the recorded Intel VT-x/EPT
 scope. M19 begins Stage 11 with the recorded live-patch/audit/lockdown/
-hardening-self-test scope, and M20 adds the user-visible audit/lockdown ABI and
-fail-closed seccomp boundary; KASLR, KPTI, CET/shadow stacks, CFI, stack
-canaries, speculation mitigations, secure/measured boot, module signatures,
-persistent audit storage, boot-time lockdown, patch modules, and an
-exploit-regression suite remain deferred, so Stage 11 is **partial**. The
-kernel and system are still not general-purpose or Linux-compatible.
+hardening-self-test scope, M20 adds the user-visible audit/lockdown ABI and
+fail-closed seccomp boundary, and M21 adds the boot-time lockdown parameter and
+persistent audit storage. KASLR, KPTI, CET/shadow stacks, CFI, stack canaries,
+speculation mitigations, secure/measured boot, module signatures, audit
+rotation/streaming, patch modules, and an exploit-regression suite remain
+deferred, so Stage 11 is **partial**. The kernel and system are still not
+general-purpose or Linux-compatible.
 
 ## Boot path
 
@@ -382,7 +403,7 @@ BIOS or UEFI firmware
                           +-- entry.asm: cli, cld, switch to the kernel stack
                           +-- kmain:
                                 serial_init
-                                print the M20 build banner
+                                print the M21 build banner
                                 validate Limine base revision 6
                                 boot_snapshot (copy and detach Limine data)
                                 symbols_init (generated .ksymtab)
@@ -408,7 +429,9 @@ BIOS or UEFI firmware
                                 acpi_init + acpi_report
                                 apic_init + apic_report
                                 timer_init + timer_report
-                                audit_init/lockdown_init/livepatch_init + reports
+                                audit_init/lockdown_init
+                                lockdown_apply_boot(boot command line)
+                                livepatch_init + reports
                                 iommu_init + iommu_report (DMAR/VT-d, optional)
                                 smp_init (MP validation, AP startup)
                                 pmm_reclaim_bootloader
@@ -422,6 +445,7 @@ BIOS or UEFI firmware
                                      mkdir /mnt
                                      kfs_is_formatted/format + fsck
                                      mount vda (ata1 fallback) + counter fsync
+                                     audit_persist_sync + audit_persist_report
                                      sched_init (EEVDF) + sched_start
                                      + sched_start_all_cpus
                                      + interrupts_enable
@@ -471,28 +495,28 @@ immediately. The menu is still available by holding a key during boot.
 ## Linker and runtime layout
 
 The kernel is a non-PIE ELF64 executable linked in the topmost 2 GiB, as
-required by the Limine protocol. The recorded M20 self-test build has this
+required by the Limine protocol. The recorded M21 self-test build has this
 layout:
 
 | Virtual address | Section | Size | Permissions | Purpose |
 | --- | --- | ---: | --- | --- |
 | `0xffffffff80000000` | `.limine_requests` | `0x370` | RW | Base revision, markers, twelve requests |
-| `0xffffffff80001000` | `.text` | `0x7b88a` | RX | Entry, CPU, memory, interrupt, SMP, EEVDF and scheduler, tracing, audit/lockdown/livepatch, containers, VM, VFS/filesystem, namespaces/IPC, PCI bridge/resource/ACPI routing, PCIe hotplug/AER, VT-d, driver/virtio, networking, module loader, user/syscall code, VMX/EPT, tests |
-| `0xffffffff8007d000` | `.rodata` | `0x24a0c` | R | Strings, tables, constant data |
-| `0xffffffff800a2000` | `.data` | `0x45c` | RW | Initialized writable state |
-| `0xffffffff800a3000` | `.bss` | `0x9d2010` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, VFS/tmpfs/KFS pools, chroot anchors, namespace/IPC pools, container objects/namespaces, EEVDF run queues/entities, tracing rings, audit ring, live-patch registry, lockdown state, PCI bridge/resource/ACPI-route/DMA/driver state, IOMMU tables/domains/IRT/QI, network state, module arena and loader state, VMX state, per-CPU state, stacks, GDT/IDT/TSS |
-| `0xffffffff80a75010` | `.ksymtab` | `0x40000` | RW | Fixed-size runtime symbol table |
-| `0xffffffff80ab5010` | `__kernel_end` | — | — | End of the loaded image |
+| `0xffffffff80001000` | `.text` | `0x7e62a` | RX | Entry, CPU, memory, interrupt, SMP, EEVDF and scheduler, tracing, audit/lockdown/livepatch, boot lockdown parser, persistent audit sync, containers, VM, VFS/filesystem, namespaces/IPC, PCI bridge/resource/ACPI routing, PCIe hotplug/AER, VT-d, driver/virtio, networking, module loader, user/syscall code, VMX/EPT, tests |
+| `0xffffffff80080000` | `.rodata` | `0x2606c` | R | Strings, tables, constant data |
+| `0xffffffff800a7000` | `.data` | `0x4dc` | RW | Initialized writable state |
+| `0xffffffff800a8000` | `.bss` | `0x9d2010` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, VFS/tmpfs/KFS pools, chroot anchors, namespace/IPC pools, container objects/namespaces, EEVDF run queues/entities, tracing rings, audit ring and persistent-log state, live-patch registry, lockdown state, PCI bridge/resource/ACPI-route/DMA/driver state, IOMMU tables/domains/IRT/QI, network state, module arena and loader state, VMX state, per-CPU state, stacks, GDT/IDT/TSS |
+| `0xffffffff80a7a010` | `.ksymtab` | `0x40000` | RW | Fixed-size runtime symbol table |
+| `0xffffffff80aba010` | `__kernel_end` | — | — | End of the loaded image |
 
 `__kernel_start` is exactly `0xffffffff80000000`; the recorded self-test entry
-point is `0xffffffff8007bb30` (`_start`). The physical load address is chosen
+point is `0xffffffff8007e8d0` (`_start`). The physical load address is chosen
 by Limine. Release builds omit the test objects, so their section sizes and
 addresses differ; the fixed `.ksymtab` reservation and layout rules are the
 same.
 
 The linker script defines `__bss_start` at `__data_end`
-(`0xffffffff800a245c`), while the `.bss` output section begins at the next
-4 KiB boundary, `0xffffffff800a3000`. The 0xba4-byte gap is inside the RW
+(`0xffffffff800a74dc`), while the `.bss` output section begins at the next
+4 KiB boundary, `0xffffffff800a8000`. The 0xb24-byte gap is inside the RW
 segment and is covered by the zero-filled BSS mapping. The four program headers
 separate the request block (writable because Limine stores response pointers
 there), executable text, read-only data, and writable data/BSS. `.bss` is
@@ -1816,10 +1840,16 @@ M20 extends it to 69 entries:
 66 audit_info      67 audit_read    68 lockdown_get   69 lockdown_set
 ```
 
-`syscall_count()` returns `UAPI_SYSCALL_MAX` (69); call 70 is invalid and
-returns `-ENOSYS`, and the M13, M14, M15, M16, and M17 maximums remain frozen
-at `msgctl` (52), `schedget` (54), `traceread` (56), `capget` (63), and
-`container_rootfs` (65) for the older table tests. The
+M21 extends it to 70 entries:
+
+```text
+70 audit_sync
+```
+
+`syscall_count()` returns `UAPI_SYSCALL_MAX` (70); call 71 is invalid and
+returns `-ENOSYS`, and the M13, M14, M15, M16, M17, and M20 maximums remain
+frozen at `msgctl` (52), `schedget` (54), `traceread` (56), `capget` (63),
+`container_rootfs` (65), and `lockdown_set` (69) for the older table tests. The
 syscall layer stores the current process's namespace
 proxy with the process, resolves credentials through the user namespace, and
 counts each new operation in `struct ns_stats` and `struct ipc_stats`.
@@ -1975,8 +2005,21 @@ the overwrite count. Event types cover boot, live-patch register/apply/rollback/
 denial, lockdown set/denial/privilege, module load/denial, and self-test. M20
 adds the `audit_info`/`audit_read` syscalls, which require the initial user
 namespace plus `CAP_SYS_ADMIN` and copy through the checked user path. A reader
-that falls behind by 32 records observes gaps as 0 results; there is no
-persistence, filtering, rate limiting, streaming, or syscall-wide auditing.
+that falls behind by 32 records observes gaps as 0 results. M21 adds an
+append-only persistent log at `/mnt/audit.log`: a 40-byte little-endian header
+(`KAUDIT10` magic, version 1, entry size 48, per-boot id, record count,
+reserved) followed by 48-byte entries (boot id, sequence, timestamp, type,
+status, subject, detail). `audit_persist_sync()` validates or initializes the
+header, advances the boot id from the previous header, appends only records
+newer than the last successful sync, rewrites the header, and calls
+`vfs_fsync`. The sync is idempotent; overwritten ring records advance
+`dropped`; a failure advances `errors` and leaves the durable header and
+`last_sequence` unchanged so a later sync retries. The format bound is 65,536
+records, but the effective capacity is the 524,288-byte VFS per-file limit
+(about 10,921 entries); a full file returns `-EIO`. There is no rotation,
+truncation, retention policy, filtering, rate limiting, streaming, or
+syscall-wide auditing. `UAPI_SYS_AUDIT_SYNC` (70) exposes the flush under the
+initial user namespace plus `CAP_SYS_ADMIN`.
 
 `kernel/lockdown.c` and `include/kernel/lockdown.h` implement a monotonic
 policy: `LOCKDOWN_NONE` < `LOCKDOWN_INTEGRITY` < `LOCKDOWN_CONFIDENTIALITY`.
@@ -1989,12 +2032,19 @@ live-patch apply is denied at CONFIDENTIALITY and emits `LIVEPATCH_DENIED`.
 Successful module loads and patch transitions are also audited. M20 adds the
 public `lockdown_get` syscall and the initial-namespace/`CAP_SYS_ADMIN`
 `lockdown_set` syscall; rejected privileged writes emit
-`AUDIT_TYPE_LOCKDOWN_PRIVILEGE`. The policy still has no boot parameter,
-sysctl, or file interface, and no enforcement points beyond module load and
-patch apply. `container_syscall_allowed()` now treats syscall numbers at or
-above 64 as denied when a seccomp filter is active, so the M20 ABI additions
-cannot bypass the two-word mask; an unfiltered process still reaches every
-call, and the install interface is unchanged.
+`AUDIT_TYPE_LOCKDOWN_PRIVILEGE`. M21 adds `lockdown_parse_boot()` and
+`lockdown_apply_boot()`: the command line is scanned for
+whitespace-separated `lockdown=none|integrity|confidentiality` (or `0|1|2`)
+tokens, the maximum valid request wins, invalid values return `-EINVAL`
+without touching policy, and the single application happens after
+`lockdown_init()` and before `kmod_load_boot()`. A successful application
+emits `AUDIT_TYPE_LOCKDOWN_BOOT` (23); a downgrade is rejected with `-EPERM`.
+The policy still has no sysctl or file interface, no runtime re-parse, no
+signed policy, and no enforcement points beyond module load and patch apply.
+`container_syscall_allowed()` now treats syscall numbers at or
+above 64 as denied when a seccomp filter is active, so the M20 and M21 ABI
+additions cannot bypass the two-word mask; an unfiltered process still reaches
+every call, and the install interface is unchanged.
 
 Hardening in M19 is a self-test over mechanisms that predate it. The
 `hardening.image_policy` test sweeps every 4 KiB image page and requires text to
@@ -2271,13 +2321,14 @@ periodic bit, and marks the timer started. M5–M14 inherit the per-CPU timer
 startup through `timer_start_ap()`. The release build starts the BSP timer,
 adopts the BSP boot context, starts every AP timer as the AP enters the
 scheduler, executes `sti`, starts the separate ring-3 init process, waits for
-it to exit with status 0, prints `M20 boot complete; ring-3 init exited
+it to exit with status 0, prints `M21 boot complete; ring-3 init exited
 status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active;
 PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket
 stack active; loadable modules active; EEVDF scheduler active on 4 CPUs;
 container core ready; per-process chroot and container rootfs seeding active;
 VMX/EPT virtualization initialized; audit/lockdown policy active; user-visible
-audit/lockdown ABI active; live patching
+audit/lockdown ABI active; boot lockdown parameters and persistent audit log
+active; live patching
 ready; tracing ready, idling`, and idles
 in the per-CPU idle threads. The self-test build starts the BSP timer for the M3
 timer tests and the full per-CPU timer set when `sched.init` starts the
@@ -2528,9 +2579,9 @@ syscalls 0–63; a bit outside the current mask returns `-EPERM`, and a denied
 call returns `-EPERM` before dispatch. `capget(buffer)` (63) copies the
 caller's capability bitmap and returns `-EFAULT` for a null or unmapped
 pointer. Each call increments its counter in the syscall statistics.
-The two-word mask covers 0–63. Once a filter is installed, calls 64–69 fail
+The two-word mask covers 0–63. Once a filter is installed, calls 64–70 fail
 closed because they are outside the mask; with no filter active they dispatch
-normally. Numbers above `UAPI_SYSCALL_MAX` (69) return `-ENOSYS`.
+normally. Numbers above `UAPI_SYSCALL_MAX` (70) return `-ENOSYS`.
 
 `chroot(path)` (64) requires `UAPI_CAP_SYS_CHROOT`. It rejects a null path with
 `-EFAULT`, a relative path with `-EINVAL`, and a non-directory with
@@ -2605,9 +2656,9 @@ stored per
 process (the low 32 bits of each 64-bit word cover syscalls 0–31 and 32–63),
 starts all ones, and can only be narrowed. Mask bits use syscall
 number 0–31 for word 0 and 32–63 for word 1; numbers at or above 64 are
-outside the mask, so when a filter is active the M17 and M20 calls 64–69 fail
-closed, and with no filter installed they dispatch normally. Numbers above
-`UAPI_SYSCALL_MAX` (69) follow the normal `-ENOSYS` path.
+outside the mask, so when a filter is active the M17, M20, and M21 calls 64–70
+fail closed, and with no filter installed they dispatch normally. Numbers above
+`UAPI_SYSCALL_MAX` (70) follow the normal `-ENOSYS` path.
 
 ### Userland module and static arena
 
@@ -2620,8 +2671,9 @@ namespace/IPC checks), `m14test.c` (the M14 EEVDF scheduler checks),
 `m15test.c` (the M15 tracing checks), `m16test.c` (the M16 container checks),
 `m17test.c` (the M17 filesystem-view checks),
 `initramfs/` (the staged `/etc/motd`, `/bin/hello`, and `/mnt`),
+`m20test.c` (the M20/M21 audit/lockdown and audit-sync checks),
 `include/userlib.h` (inline syscall wrappers), `user.lds`, and its own
-`Makefile`. The nine programs link at `0x400000` with their own `_start`. The
+`Makefile`. The ten programs link at `0x400000` with their own `_start`. The
 kernel and userland share `uapi/syscall.h` and `uapi/trace.h`; the kernel and
 modules share only `uapi/kmod.h`.
 
@@ -2630,15 +2682,16 @@ The top-level build produces `build/<kind>/user/init.elf`,
 `build/<kind>/user/m11test.elf`, `build/<kind>/user/m13test.elf`,
 `build/<kind>/user/m14test.elf`, `build/<kind>/user/m15test.elf`,
 `build/<kind>/user/m16test.elf`, `build/<kind>/user/m17test.elf`, and
-`build/<kind>/initramfs.cpio` from
+`build/<kind>/user/m20test.elf`, plus `build/<kind>/initramfs.cpio` from
 `tools/make-initramfs.sh`. It also builds every `modules/*.c` into a
 `build/<kind>/modules/*.elf` ET_REL object. `tools/make-iso.sh` installs the
 user programs as `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`,
 `/boot/m11test.elf`, `/boot/m13test.elf`, `/boot/m14test.elf`,
-`/boot/m15test.elf`, `/boot/m16test.elf`, and `/boot/m17test.elf`, the archive
-as `/boot/initramfs.cpio`, and the five M12 modules as `/boot/m12sample.elf`,
+`/boot/m15test.elf`, `/boot/m16test.elf`, `/boot/m17test.elf`, and
+`/boot/m20test.elf`, the archive as `/boot/initramfs.cpio`, and the five M12
+modules as `/boot/m12sample.elf`,
 `/boot/m12fault.elf`, `/boot/m12undef.elf`, `/boot/m12badver.elf`, and
-`/boot/m12fail.elf`. `limine.conf` lists all fifteen module paths. The kernel
+`/boot/m12fail.elf`. `limine.conf` lists all sixteen module paths. The kernel
 command line deliberately stays `m4` because the
 frozen M2 `boot.snapshot` test asserts that exact string. The milestone is
 identified by the build banner and evidence, not by changing the tested command
@@ -2795,12 +2848,13 @@ cannot mistake the CPU for a nested exception.
 `user_process_wait()` spins with interrupts enabled until the thread is
 finished and the process completed, with a TSC deadline. The release path
 waits up to 30 seconds and panics unless init exits with status 0, prints
-`M20 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC
+`M21 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC
 namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER
 active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules
 active; EEVDF scheduler active on 4 CPUs; container core ready; per-process
 chroot and container rootfs seeding active; VMX/EPT virtualization initialized;
-audit/lockdown policy active; user-visible audit/lockdown ABI active; live
+audit/lockdown policy active; user-visible audit/lockdown ABI active; boot
+lockdown parameters and persistent audit log active; live
 patching ready; tracing ready, idling`, and
 enters
 the idle loop. The
@@ -2822,7 +2876,10 @@ module 14 as pid 18, verifies rootfs seeding and rooted operations, forks a
 child that inherits the chroot anchor, and exits 0. The M20 `user.m20_program`
 test launches module 15 as pid 21, verifies the audit snapshot/read window, the
 lockdown get/set/downgrade/invalid paths, and a new-user-namespace privilege
-denial, and exits 0. The M8, M9,
+denial, and exits 0. The M21 `user.m21_program` test relaunches the same module
+as pid 23, requires exit 0, and checks that the audit-sync counter advanced and
+that the new-user-namespace `audit_sync` probe advanced the audit-denial
+counter. The M8, M9,
 M10, and M12 tests do not add a userland program; M12 loads separate ET_REL
 modules through the kernel loader instead.
 
@@ -2852,12 +2909,12 @@ address is resolved through the generated symbol table. The build uses
 3. The second link fills the reservation. Because the reservation size is
    fixed, no code or data address moves.
 
-The recorded M20 self-test table is at `0xffffffff80a75010`, size `0x40000`;
-`__kernel_end` is `0xffffffff80ab5010`. First-pass and final addresses match
+The recorded M21 self-test table is at `0xffffffff80a7a010`, size `0x40000`;
+`__kernel_end` is `0xffffffff80aba010`. First-pass and final addresses match
 for `__kernel_start`, `__kernel_end`, `__ksymtab_start`, `__ksymtab_end`,
 `_start`, and `kmain`. `symbols_init()` validates ordering, names, and the
-terminator; lookup is a binary search. The table holds 2,129 runtime symbols in
-self-test/panic builds and 1,815 in release builds (4,262/4,262 and 3,634 total
+terminator; lookup is a binary search. The table holds 2,153 runtime symbols in
+self-test/panic builds and 1,832 in release builds (4,310/4,310 and 3,668 total
 `nm` symbols respectively). The exact M1 link values remain in the M1 evidence
 record.
 
@@ -2973,8 +3030,8 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/sched.c` | Per-CPU EEVDF run queues, threads, context switch, preemption, inspection |
 | `kernel/eevdf.c` | EEVDF policy: nice weights, vruntime, eligibility, deadlines, pick |
 | `kernel/trace.c` | Per-CPU overwrite rings, tracepoints, stats, control/read API |
-| `kernel/audit.c` | Fixed 32-record overwrite audit ring, sequence/wrap accounting, validated reads |
-| `kernel/lockdown.c` | Monotonic lockdown levels, module and live-patch enforcement gates, stats |
+| `kernel/audit.c` | Fixed 32-record overwrite audit ring, sequence/wrap accounting, validated reads, append-only persistent log and sync |
+| `kernel/lockdown.c` | Monotonic lockdown levels, boot-parameter parsing/application, module and live-patch enforcement gates, stats |
 | `kernel/livepatch.c` | Five-byte entry live-patch registry, validated apply/rollback, AP quiescence, stats |
 | `kernel/module.c` | Limine module snapshot into a static 2 MiB arena |
 | `kernel/module_loader.c` | ET_REL parse/layout/relocations, export table, slots, W^X, lifecycle, fault recovery |
@@ -2992,7 +3049,7 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/lib/string.c` | Freestanding memory/string routines |
 | `kernel/lib/printf.c` | Formatter |
 | `kernel/tests/ktest.c` | Test registration, reporting, exit |
-| `kernel/tests/selftests.c` | M0–M20 test order and panic injection hook |
+| `kernel/tests/selftests.c` | M0–M21 test order and panic injection hook |
 | `kernel/tests/m0_tests.c` | Thirteen M0 boot/library tests |
 | `kernel/tests/m1_tests.c` | Fifteen M1 CPU/exception/diagnostic tests |
 | `kernel/tests/m2_tests.c` | Nineteen PMM/paging/heap/slab tests |
@@ -3018,13 +3075,13 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/container.c` | Container pool, namespace composition, private tmpfs root, rootfs seeding, accounting, capabilities, seccomp |
 | `kernel/net/` | Packet buffers, checksums, Ethernet/ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, sockets, DHCP, DNS, and the device/route core |
 | `kernel/drivers/e1000.c` | Polled Intel 82540EM e1000 network driver |
-| `kernel/main.c` | Boot orchestration, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, virtualization initialization, audit/lockdown/live-patch initialization, loadable-module initialization, and M20 ordering |
+| `kernel/main.c` | Boot orchestration, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, virtualization initialization, audit/lockdown/live-patch initialization, boot lockdown application, persistent audit sync, loadable-module initialization, and M21 ordering |
 | `kernel/linker.lds` | High-half layout, program headers, `.ksymtab` reservation |
 | `tools/gen-symbols.py` | Two-pass runtime symbol table generator |
 | `tools/make-initramfs.sh` | Reproducible newc cpio initramfs builder |
 | `tools/make-iso.sh` | Installs the kernel and sixteen modules into the hybrid ISO |
 | `tools/m11-peer.py` | Host TCP/UDP echo and DNS peer for the M11 live tests |
-| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M20 module paths, VMX capability checks, audit/lockdown/livepatch release markers, input/hotplug/AER monitor injection, result-marker validation |
+| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M20 module paths, VMX capability checks, audit/lockdown/livepatch release markers, persistent-audit and boot-lockdown gates, input/hotplug/AER monitor injection, result-marker validation |
 | `include/` | Kernel headers and freestanding C headers |
 | `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland |
 | `uapi/trace.h` | Shared tracing record/category/statistics/control ABI |
@@ -3042,14 +3099,14 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `user/m15test.c` | Ring-3 trace controls, bounded reads, overwrite, and fork/exit records |
 | `user/m16test.c` | Ring-3 container lifecycle, private root, capability, seccomp, limit, and workload checks |
 | `user/m17test.c` | Ring-3 rootfs seeding, chroot resolution, rooted operations, fork inheritance, and denial checks |
-| `user/m20test.c` | Ring-3 audit snapshot/read, lockdown get/set/downgrade/invalid, and new-user-namespace privilege checks |
+| `user/m20test.c` | Ring-3 audit snapshot/read, lockdown get/set/downgrade/invalid, new-user-namespace privilege checks, and the M21 `audit_sync` denial probe |
 | `user/initramfs/` | Staged `/etc/motd`, `/bin/hello`, and `/mnt` |
 | `user/include/userlib.h` | Inline user-side syscall wrappers |
 | `user/user.lds` | User image at `0x400000` with RX/RW segments |
 | `third_party/limine/limine.h` | Pinned 0BSD Limine protocol header |
 | `third_party/fonts/font8x8_basic.h` | Pinned public-domain 8×8 font |
 
-## Ownership boundary after M20
+## Ownership boundary after M21
 
 The kernel owns:
 
@@ -3151,10 +3208,10 @@ e1000 test uses GSI 21. `exec`, signals, multi-threaded processes, KPTI, SMP
 user execution, ACPI PCI hotplug, dynamic resource rebalancing, per-bridge
 `_PRT`, GSI sharing, interrupt affinity, streaming DMA/scatter-gather,
 bind mounts, overlays, `pivot_root`, and complete container isolation are later
-work. The M19/M20 security controls are likewise scoped: KASLR, KPTI,
+work. The M19/M20/M21 security controls are likewise scoped: KASLR, KPTI,
 CET/shadow stacks, CFI, compiler stack canaries, speculation mitigations,
-secure/measured boot, module signatures, a boot-time lockdown parameter,
-persistent/streaming audit storage, syscall-wide auditing, wider seccomp masks,
+secure/measured boot, module signatures, signed boot policy,
+audit rotation/streaming, syscall-wide auditing, wider seccomp masks,
 patch modules,
 per-task live-patch consistency, `stop_machine` semantics, unwinder metadata
 updates, automatic rollback on a later fault, and an exploit-regression suite
@@ -3176,9 +3233,10 @@ the container-core milestone, and M17 the filesystem-view milestone; Stage 8 is
 complete for the recorded scope, and Stage 9 is complete for the recorded
 container and filesystem-view scope. M18 completes Stage 10 for the recorded
 Intel VT-x/EPT scope. M19 begins Stage 11 with live patching, audit, lockdown,
-and hardening self-tests for the recorded scope, and M20 adds the user-visible
-audit/lockdown ABI and fail-closed seccomp boundary; Stage 11 remains
-**partial** until the deferred hardening items are implemented and evidenced.
+and hardening self-tests for the recorded scope, M20 adds the user-visible
+audit/lockdown ABI and fail-closed seccomp boundary, and M21 adds the boot-time
+lockdown parameter and persistent audit storage; Stage 11 remains **partial**
+until the deferred hardening items are implemented and evidenced.
 Modules
 execute in ring 0 and
 the guarded fault path is recovery, not isolation.

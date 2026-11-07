@@ -19,6 +19,16 @@ enum lockdown_level {
 void lockdown_init(void);
 void lockdown_report(void);
 
+/*
+ * Boot policy parsing is side-effect free. A valid "lockdown=<level>" token
+ * sets *present and *level to the highest level named by any token; zero
+ * returns mean the command line was syntactically valid. lockdown_apply_boot
+ * applies the requested level monotonically and audits the boot decision.
+ */
+int lockdown_parse_boot(const char *cmdline, enum lockdown_level *level,
+                        bool *present);
+int lockdown_apply_boot(const char *cmdline);
+
 enum lockdown_level lockdown_get(void);
 int lockdown_set(enum lockdown_level level);
 

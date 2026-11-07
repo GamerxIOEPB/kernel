@@ -103,7 +103,10 @@
 #define UAPI_SYS_LOCKDOWN_GET      68u
 #define UAPI_SYS_LOCKDOWN_SET      69u
 
-#define UAPI_SYSCALL_MAX UAPI_SYS_LOCKDOWN_SET
+/* M21 persistent audit log control. */
+#define UAPI_SYS_AUDIT_SYNC        70u
+
+#define UAPI_SYSCALL_MAX UAPI_SYS_AUDIT_SYNC
 
 /* Frozen ABI prefixes. Historical milestone tests check these exact bounds. */
 #define UAPI_SYSCALL_M5_MAX UAPI_SYS_GETTID
@@ -117,6 +120,7 @@
 #define UAPI_SYSCALL_M16_MAX UAPI_SYS_CAPGET
 #define UAPI_SYSCALL_M17_MAX UAPI_SYS_CONTAINER_ROOTFS
 #define UAPI_SYSCALL_M20_MAX UAPI_SYS_LOCKDOWN_SET
+#define UAPI_SYSCALL_M21_MAX UAPI_SYS_AUDIT_SYNC
 
 /* M16 container ABI. Zero limits mean unlimited. */
 #define UAPI_CONTAINER_NAME_MAX 32u
@@ -174,6 +178,7 @@ struct uapi_container_info {
 #define UAPI_AUDIT_TYPE_LOCKDOWN_SET       20u
 #define UAPI_AUDIT_TYPE_LOCKDOWN_DENIED    21u
 #define UAPI_AUDIT_TYPE_LOCKDOWN_PRIVILEGE 22u
+#define UAPI_AUDIT_TYPE_LOCKDOWN_BOOT      23u
 #define UAPI_AUDIT_TYPE_MODULE_LOAD        30u
 #define UAPI_AUDIT_TYPE_MODULE_DENIED      31u
 #define UAPI_AUDIT_TYPE_SELFTEST          100u

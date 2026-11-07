@@ -140,6 +140,9 @@ int user_main(long argc, char **argv)
         if (user_lockdown_set((unsigned int)level) != -UAPI_EPERM) {
             user_exit(105);
         }
+        if (user_audit_sync() != -UAPI_EPERM) {
+            user_exit(106);
+        }
         user_exit(0);
     }
     m20_check(child > 0, "fork privilege probe");

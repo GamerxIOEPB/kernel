@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M20)
+# Stage 1 evidence (M0–M21)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -10,7 +10,8 @@ use the `m10-` prefix, M11 files use the `m11-` prefix, M12 files use the
 `m12-` prefix, M13 files use the `m13-` prefix, M14 files use the `m14-`
 prefix, M15 files use the `m15-` prefix, M16 files use the `m16-` prefix, M17
 files use the `m17-` prefix, M18 files use the `m18-` prefix, M19 files use
-the `m19-` prefix, and M20 files use the `m20-` prefix.
+the `m19-` prefix, M20 files use the `m20-` prefix, and M21 files use the
+`m21-` prefix.
 
 ## M0 (unchanged)
 
@@ -2409,6 +2410,321 @@ All four M14 normal runs passed; the ring-3 scheduler program ran in every
 configuration. M14 completes the EEVDF-scheduler portion of Stage 8. Tracing
 remains the final Stage 8 milestone.
 
+## M21
+
+M21 is the third Stage 11 milestone. It delivers the two items M20 explicitly
+deferred: a boot-time lockdown parameter and persistent audit storage. The four
+positive M21 logs share one frozen self-test build,
+`m21-dev (2026-11-07T17:20:40Z)`. No `make` invocation was run between the four
+boots and the hash capture. Every boot used QEMU `-smp 4`, the ATA swap and KFS
+images, a fresh 16 MiB virtio-blk image, the M9/M10/M11 device topology, and the
+same sixteen Limine modules as M20: the ten userland/archive modules, the five
+M12 ET_REL modules, and `m20test.elf`. M21 adds no Limine module and no harness
+injection; the copied-module arena is still exactly full
+(`module: copied=16 capacity=16 arena=423888/2097152 bytes`) and the capacity
+remains 16. The only ring-3 change is an `audit_sync` denial probe appended to
+the existing `m20test` program. KVM used
+`-M q35,kernel-irqchip=split -accel kvm -cpu host`; TCG used
+`-M q35 -accel tcg,thread=single -cpu max`. BIOS/TCG, BIOS/KVM, and UEFI/KVM
+used `TIMEOUT=300`; UEFI/TCG used `TIMEOUT=900` because firmware plus TCG is
+slow.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m21-bios-tcg.log` | BIOS | QEMU TCG | 211 passed, 0 failed, exit PASS | `9611d62fe34c59c06b9be46d54df24ffaa132818e3d62dad450af520294f0682` |
+| `m21-uefi-tcg.log` | UEFI64 | QEMU TCG | 211 passed, 0 failed, exit PASS | `d8e8b7bea8e9010430bdfbe3f91090bfc93506affb2707ac396ff50d2f6b88d6` |
+| `m21-bios-kvm.log` | BIOS | QEMU KVM | 211 passed, 0 failed, exit PASS | `6a32c255a1a660d3561f1d9ed7581be04a7e17277e9304a8a737601f5a00d1ec` |
+| `m21-uefi-kvm.log` | UEFI64 | QEMU KVM | 211 passed, 0 failed, exit PASS | `2f4dc6714663e95ef4b1dedf0ca939fa20a6c61827e22f5c4f2adbc9326181c5` |
+
+The M21 gate is covered by tests 208–211:
+
+- `lockdown.boot_policy`: NULL command-line/level/present pointers return
+  `-EINVAL`. `m4`, `lockdown=integrity`, `lockdown=confidentiality`,
+  `lockdown=none`, and `lockdown=2` parse; surrounding whitespace is accepted;
+  two tokens take the maximum in either order; `xlockdown=integrity` and a bare
+  `lockdown` are ignored; `lockdown=bogus`, `lockdown=`, and `lockdown=3`
+  return `-EINVAL`. Parsing changes neither level, transitions, nor denials.
+  Applying the current level succeeds without a transition and emits
+  `LOCKDOWN_BOOT` with the requested level as subject and the previous level
+  as detail; an invalid token leaves the audit sequence unchanged; when above
+  NONE, a downgrade returns `-EPERM` with an unchanged level, one more denial,
+  and a `LOCKDOWN_DENIED` record.
+- `audit.persist`: selects `vda`, `ata1`, then `ram1`; formats KFS, creates
+  `/m21`, mounts it, resets stats, and selects `/m21/audit.log`; rejects NULL
+  and empty paths; the first sync appends exactly the retained window with
+  `dropped = oldest-1`, `syncs=1`, `boot_id=1`, `errors=0`, and
+  `last_sequence=latest`; verifies the header magic/version/entry size/boot
+  id/record count and the exact `40 + records*48` size; the final on-disk entry
+  equals the newest ring record field for field; a second sync is idempotent; a
+  missing nested path returns `-ENOENT` and advances errors while leaving
+  records and `last_sequence` unchanged; the restored path appends the pending
+  marker once; unmount/remount re-reads the header and final entry; `/m21` is
+  removed and the default path restored.
+- `syscall.m21_table`: pins `AUDIT_SYNC` to 70, `UAPI_SYSCALL_M21_MAX` and
+  `UAPI_SYSCALL_MAX` to 70, and requires `UAPI_SYSCALL_MAX >
+  UAPI_SYSCALL_M20_MAX`; checks table validity, the exact `audit_sync` name,
+  and that 71 is invalid, nameless, and `-ENOSYS` with exact call/unknown
+  counters; redirects persistence to `/m21-sync.log`, emits a marker, invokes
+  the handler from kernel context, requires 0, verifies `audit_syncs` advanced,
+  and checks the on-disk header/record count and file size; unlinks the file and
+  restores the default path; an all-ones two-word seccomp mask allows
+  `AUDIT_SYNC` before installation and denies it after.
+- `user.m21_program`: module 15 is `/boot/m20test.elf`; `module_find()`
+  resolves it; it loads at `/m21test`, runs as pid 23, waits up to 90 seconds,
+  and exits 0; the audit-sync counter advances and the ring-3
+  new-user-namespace child's `audit_sync` denial advances the audit-denial
+  counter (`syncs=3 denials=6`).
+
+Recorded M21 diagnostics:
+
+```text
+[INFO] kernel: M21 build m21-dev (2026-11-07T17:20:40Z)
+[INFO] symbols: 2153 runtime symbols
+[INFO] module: copied=16 capacity=16 arena=423888/2097152 bytes
+[INFO] syscall: ABI=1..70 count=70 entry=0xffffffff8007f420
+[INFO] audit: capacity=32 sequence=2 overwrites=0
+[INFO] lockdown: level=none transitions=0 denials=0 boot=default
+[INFO] livepatch: sites=0 applied=0 capacity=4 text=0xffffffff80001000-0xffffffff8007f62a
+[INFO] selftest: starting M21 boot-lockdown and audit-persistence tests
+[TEST] lockdown.boot_policy ... PASS
+[TEST] audit.persist ... PASS
+[TEST] syscall.m21_table ... PASS
+[TEST] user.m21_program ... PASS
+m21: boot lockdown policy parser verified level=confidentiality boot=confidentiality transitions=2 denials=5
+m21: persistent audit log boot=1 records=34 syncs=4 errors=1 dropped=54 last=88
+m21: syscall audit_sync validated call=70 records=32 sequence=89
+m21: ring-3 audit-sync privilege probe pid=23 exit=0 syncs=3 denials=6
+[TEST] summary: 211 passed, 0 failed
+```
+
+The KVM logs also report the supported `vmx:` line and execute the three
+virtualization guests; the TCG logs report the unsupported VMX line and
+exercise the clean `-ENODEV` path. Each normal log contains 212
+`[TEST] ... PASS` lines (211 tests plus `[TEST] exit: PASS`) and no FAIL lines.
+M21 adds no device, no monitor command, no user program, and no Limine module.
+The M19 tests leave the lockdown policy at CONFIDENTIALITY in the self-test
+process, so the M21 boot-policy test observes that level and exercises an
+idempotent re-application and a denied downgrade without weakening the M19
+gates. The release build never runs them and stays at `level=none boot=default`.
+
+### M21 deliberate panic
+
+The panic build `m21-dev (2026-11-07T17:24:38Z)` runs all 211 tests, then arms
+the deliberate unmapped read at `0xffffffffc0000000`. It is a BIOS/TCG run.
+The log has 211 `[TEST] ... PASS` lines, no FAIL, a real vector-14 page fault
+with `cr2=0xffffffffc0000000`, and a trace resolving
+`panic_fault_leaf -> m1_panic_injection -> kernel_selftests_run -> kmain ->
+_start.hang`. QEMU exits 35; the panic is injected before the summary, so this
+log has no `[TEST] summary` line. The panic occurs after the four M21 tests,
+with lockdown at CONFIDENTIALITY. Evidence:
+[`m21-panic-bios-tcg.log`](m21-panic-bios-tcg.log), 43,943 bytes, SHA-256
+`91390d491f2bc8aca80185f47aeaa8db139ef4b7e06fa826b026052da2d9eed1`.
+
+### M21 release persistence and audit log
+
+The release build `m21-dev (2026-11-07T17:25:38Z)` was booted twice with the
+same 16 MiB virtio-blk image (`build/m21-release/virtio-blk-bios-tcg.img`).
+Boot 1 formats the image, reports `kfs: persistent counter=1`, and leaves a
+clean fsck (`free_blocks=4051 free_inodes=255`). Boot 2 reports
+`kfs: persistent counter=2` with a clean fsck (`free_blocks=4049
+free_inodes=253`). Both reach `M21 boot complete` and are killed by the
+expected 90-second timeout. The release path initializes the audit ring,
+applies the boot lockdown parameter (default `none`), initializes persistent
+audit storage, initializes live patching with zero sites, initializes the
+container pool empty, loads `/boot/m12sample.elf`, syncs the retained audit ring
+to `/mnt/audit.log`, and publishes the 70-call ABI:
+
+```text
+[INFO] module: copied=16 capacity=16 arena=423888/2097152 bytes
+[INFO] syscall: ABI=1..70 count=70 entry=0xffffffff80049230
+[INFO] audit: capacity=32 sequence=2 overwrites=0
+[INFO] lockdown: level=none transitions=0 denials=0 boot=default
+[INFO] livepatch: sites=0 applied=0 capacity=4 text=0xffffffff80001000-0xffffffff8004941c
+[INFO] container: ready objects=8 created=0 destroyed=0 enters=0 denials=0/0/0 rootfs=0/0
+[INFO] vmx: unsupported cpuid=0 locked=0 vmxon=0 ept=0/4=0/wb=0 unrestricted=0 hlt=0 efer=0/0
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=23 exports=7
+[INFO] audit: persist path=/mnt/audit.log boot=1 records=3 syncs=1 errors=0 dropped=0 last=3
+[INFO] kfs: persistent counter=1
+[INFO] kernel: M21 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on 4 CPUs; container core ready; per-process chroot and container rootfs seeding active; VMX/EPT virtualization initialized; audit/lockdown policy active; user-visible audit/lockdown ABI active; boot lockdown parameters and persistent audit log active; live patching ready; tracing ready, idling
+```
+
+Boot 2's persisted lines are `audit: persist path=/mnt/audit.log boot=2
+records=3 syncs=1 errors=0 dropped=0 last=3` and
+`kfs: persistent counter=2`. Evidence:
+[`m21-release-boot1.log`](m21-release-boot1.log), 20,168 bytes, SHA-256
+`7c47013f9d8685c4c20bdb1c58b16b4c2a4c5c23f92b95b313e4942fcaf2943e`, and
+[`m21-release-boot2.log`](m21-release-boot2.log), 20,127 bytes, SHA-256
+`1c48537bba2228c4f6bfdfc817199fe50440db686cd6424518b6f1037ca482e2`.
+The persisted image is 16,777,216 bytes with SHA-256
+`9c66774fe6b1ee4ed02b445459cc69718f96be6c7685cadbee031950bbafb54c`. The
+on-disk audit log is 328 bytes (40-byte header plus six 48-byte entries) with
+boot ids 1 and 2 and the three BOOT/LOCKDOWN_SET/MODULE_LOAD records per boot.
+[`m21-audit-image.txt`](m21-audit-image.txt) is the direct parse of the file.
+
+### M21 boot-lockdown gate
+
+The dedicated gate uses the same frozen release ELF and a generated alternate
+Limine configuration; the repository `limine.conf` remains `cmdline: m4`.
+
+```bash
+sed 's/^    cmdline: m4$/    cmdline: m4 lockdown=integrity/' \
+    limine.conf > /tmp/opencode/m21-limine-lockdown.conf
+BUILD_DIR=build/m21-release \
+    LIMINE_CONF=/tmp/opencode/m21-limine-lockdown.conf \
+    tools/make-iso.sh build/m21-release/kernel.elf \
+    build/m21-release/kernel-lockdown.iso
+rm -f build/m21-release/virtio-blk-lockdown.img
+BUILD_DIR=build/m21-release ISO=build/m21-release/kernel-lockdown.iso \
+    VIRTIO_BLK_IMAGE=build/m21-release/virtio-blk-lockdown.img \
+    TIMEOUT=90 tools/test-qemu.sh bios tcg lockdown
+```
+
+The harness requires the idle exit (124), the M21 banner, the 70-call ABI,
+`lockdown: level=integrity transitions=1 denials=0 boot=integrity`, the
+module-load denial message, the absence of `kmod: loaded "m12sample"`,
+`audit: persist path=/mnt/audit.log boot=1 records=`, a fresh-KFS
+`persistent counter=1`, and no failed-test marker. Observed:
+
+```text
+[INFO] lockdown: level=integrity transitions=1 denials=0 boot=integrity
+[WARN] kmod: sample module load failed: lockdown denies module loading
+[INFO] audit: persist path=/mnt/audit.log boot=1 records=5 syncs=1 errors=0 dropped=0 last=5
+[INFO] kfs: persistent counter=1
+[INFO] kernel: M21 boot complete; ... boot lockdown parameters and persistent audit log active; ... idling
+```
+
+The five records are BOOT, the initial LOCKDOWN_SET, the upward LOCKDOWN_SET,
+LOCKDOWN_BOOT, and MODULE_DENIED; the denied module never reaches the loader.
+The parsed 280-byte audit file (40-byte header plus five entries, types
+1/20/20/23/31, status −1 for the denial) is in
+[`m21-audit-image.txt`](m21-audit-image.txt). Evidence:
+[`m21-lockdown.log`](m21-lockdown.log), 19,865 bytes, SHA-256
+`ad1c382317cdad4b50dc34eb86014a56e19a33ba55db47398c436d671a35fbd7`; the
+generated config
+[`m21-limine-lockdown.conf`](m21-limine-lockdown.conf), 1,169 bytes, SHA-256
+`14888ad01d3cae0ce5c94a1c1c3ac0e5529017df7a4a857ffe95234ec7b56344`; the
+lockdown ISO SHA-256
+`fb2d0661e2f25565a3f158b3350beb2249873dfc18d84f8db6a5cd260f93beae`; and the
+fresh lockdown image SHA-256
+`a87706232b93e20537c358750b98362f113341e3dab52442f43baf751eef84db`. The
+extracted normal ISO reports `cmdline: m4`; the extracted lockdown ISO reports
+`cmdline: m4 lockdown=integrity`.
+
+### M21 framebuffer screenshot
+
+`m21-framebuffer.png` is a 1280×800 screenshot captured from the release build
+with QEMU's HMP `screendump` command on a fresh virtio-blk image. The visible
+screen shows the build banner, the audit/lockdown/livepatch startup lines,
+`audit: persist path=/mnt/audit.log boot=1 records=3`, the container state with
+`rootfs=0/0`, the KFS counter, the ring-3 `init:` output, the trace report, and
+the M21 idle banner ending in `boot lockdown parameters and persistent audit log
+active; live patching ready; tracing ready, idling`. SHA-256:
+`9429e9980002ee026185b5e8a002604f8966ea79388105ac2dcd2648de0c5ab5`. The
+matching serial capture is `m21-framebuffer-serial.log`, 20,168 bytes, SHA-256
+`917bbe4914a0b67683ac8396cbeea38513ab0a9e1e059d4541dafde0708a7b51`; it
+contains build `17:25:38Z`, `module: copied=16`, the security startup lines,
+`audit: persist path=/mnt/audit.log boot=1 records=3`, KFS
+`persistent counter=1`, and the complete idle banner. The PNG was checked
+non-black before acceptance (`ffmpeg` signalstats: YMIN=16, YAVG=56.6861,
+YMAX=235).
+
+The framebuffer gate is satisfied independently by the in-kernel `fb.pixels`,
+`fb.console`, and `display.vga` readback tests in all four self-test
+configurations. The screenshot is supplementary visual evidence. It is a
+BIOS/TCG release boot, so VMX execution evidence is the KVM self-test matrix.
+
+### M21 environment and artifacts
+
+[`m21-environment.txt`](m21-environment.txt) records:
+
+- the boot lockdown token grammar, maximum-wins rule, one-shot application,
+  `boot=` reporting, and `LOCKDOWN_BOOT`/`LOCKDOWN_DENIED` audit behavior;
+- the 40-byte `KAUDIT10` v1 header, 48-byte entry layout, per-boot id,
+  append/idempotence/error-retry semantics, and the 65,536-record format bound
+  versus the effective 524,288-byte VFS file cap;
+- the `audit_sync` syscall, initial-namespace/`CAP_SYS_ADMIN` gate, and
+  fail-closed seccomp rule for call 70;
+- the four M21 tests and the extended ring-3 `m20test` probe;
+- final artifact sizes and hashes for the self-test, panic, and release builds,
+  the ten userland ELFs, the initramfs, the five M12 module ELFs, and both
+  persisted virtio-blk images;
+- the 2,153/2,153/1,832 runtime symbol counts and 4,310/4,310/3,668 total `nm`
+  symbol counts;
+- kernel entry points, section sizes, the 262,144-byte `.ksymtab`, and the
+  release layout;
+- the log, peer, screenshot, and panic hashes;
+- toolchain versions, host asset hashes, and the exact build, boot, panic,
+  persistence, lockdown-gate, screenshot, and separation procedures;
+- the scope limits and the explicit list of deferred Stage 11 items.
+
+Recorded M21 artifacts:
+
+```text
+self-test  ELF 13,763,232 bytes  cc36db848488eed7682c0b82e958266a4f745a6b505adad3cdc89323b6c24993
+           ISO 18,526,208 bytes  5f5d722052baf06c0f05caa4910ed0135918f0de9053fc7bef91fcf94d70551d
+panic      ELF 13,763,352 bytes  4c4070178d1b5de5cafac2e92af6f5e570016576575811eadc263ca559ae7d68
+           ISO 18,526,208 bytes  cbba53b4ed8d72854623447680a2310738c138c3ba16d07a3c5a99ee78f2be5d
+release    ELF 12,635,496 bytes  cc0b3661195a43f399411571ce634fa8017c787e227fa0037bb57d33e63c986a
+           ISO 17,397,760 bytes  11c075fdaeea56b7ad44a2fdecd8151f9d2d9705720ed83c41ea756545411fb4
+lockdown   ISO 17,397,760 bytes  fb2d0661e2f25565a3f158b3350beb2249873dfc18d84f8db6a5cd260f93beae
+init       ELF     20,312 bytes  1da70b05234f3d09914eaba94ddf7301982eda698d5810dd2bfcb012e2ed7825
+m6test     ELF     40,552 bytes  e63191d3185adaad72078a7214a09f1ef20297b82bb3dd45a22bcbf8c734c578
+m7test     ELF     40,384 bytes  5d98c95927c10034c349f3d3d705363dfe1d01e8e1ea75938152d2309135f204
+m11test    ELF     46,136 bytes  925cb8ebcc9682b9431a6bd45db433bc600837a03d2190f53ccad901a6890ef1
+m13test    ELF     51,112 bytes  d4d25f115d87a8a906a7f09e42634b9c37d287d4280bbbe7a211ce07951eda40
+m14test    ELF     29,808 bytes  814eaf353d2ab59613397253b9f7f72675dcaeb0aac316661f166720096f3b72
+m15test    ELF     28,416 bytes  87defc20a1f463f26513f9b48d57d9110d680735405e84b4f720a645daecce8f
+m16test    ELF     60,112 bytes  b9818341c06adf62d7979e32a5e007816847aafcea062e32458569d5eaac666b
+m17test    ELF     65,472 bytes  bf53ca94275bd08bc8f1eb9804a3353055965fc893cad5920924e6947ddc32d6
+m20test    ELF     31,472 bytes  f4fac630f70c70d241eb07b71e2bfc0bd089293cfc83f7f0df91af6cf7f4bdf7
+initramfs  CPIO     1,024 bytes  d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6
+m12sample  ELF      3,336 bytes  788ad8bdc1b4581eb5dbc0d4199687109f98ffa3951c9b8578f770a4237ca8a6
+m12fault   ELF      1,400 bytes  07b1ffa74d798198e646b7dfabad2399c12a62c4ba8e476051e7b961ac21a9c5
+m12undef   ELF      1,528 bytes  24e9f7bbf63ad435202dd21da38048f138c5300858ae472cf75006550374650e
+m12badver  ELF      1,376 bytes  cfad9674962ce55634c8608cdb48f854e3b417648fd046eb50f46084f476ab35
+m12fail    ELF      1,384 bytes  61d32e1f524d5517722021c66f6a78cae69408eef0222eba29c56231c29c86c9
+virtio-blk image   16,777,216 bytes  9c66774fe6b1ee4ed02b445459cc69718f96be6c7685cadbee031950bbafb54c
+lockdown image     16,777,216 bytes  a87706232b93e20537c358750b98362f113341e3dab52442f43baf751eef84db
+```
+
+The kernel links no user object, user symbol, module object, or module symbol.
+`nm build/m21-dev/kernel.elf` resolves only the five module export hosts
+(`kmod_print`, `kmod_alloc`, `kmod_free`, `kmod_ticks`, `kmod_syscalls`) and
+none of the user or module test symbols; `grep -a 'm20: ring-3 audit/lockdown
+checks passed'` on the kernel ELF finds no user-program marker bytes, and
+`m20test.elf` exists only as a Limine module. The kernel test functions
+`m20_test_*`/`m21_test_*` are kernel text, not user or module code. `limine.conf`
+still carries `cmdline: m4` and sixteen `module_path` entries; the ISO `/boot`
+directory contains `init.elf`, `m6test.elf`, `m7test.elf`, `initramfs.cpio`,
+`m11test.elf`, the five M12 module ELFs, `m13test.elf`, `m14test.elf`,
+`m15test.elf`, `m16test.elf`, `m17test.elf`, and `m20test.elf` in that order.
+The syscall ABI is 70 calls and `VFS_MAX_MOUNTS` remains `32u`.
+
+Peer logs:
+
+| Log | Firmware | Acceleration | SHA-256 |
+| --- | --- | --- | --- |
+| `m21-peer-bios-tcg.log` | BIOS | QEMU TCG | `b261c267d79c8b2b81e767cadf3688f0164dc6f04a34e76fbe0435c4d920cde0` |
+| `m21-peer-uefi-tcg.log` | UEFI64 | QEMU TCG | `674e78a55fd225c972a28b748d467631037a87016ad4051bf3bb287c15cd423b` |
+| `m21-peer-bios-kvm.log` | BIOS | QEMU KVM | `be811039c190974e002fa05bcd1926e3c77561073ec407203fb847ba34c687b4` |
+| `m21-peer-uefi-kvm.log` | UEFI64 | QEMU KVM | `8be4163ba4d5f92751b4a02842d66e91b360db3bea02a80d9a2151d6fa6da8f8` |
+
+M21 is the third Stage 11 milestone and adds the recorded boot-time lockdown
+parameter and persistent audit log: the matrix, deliberate panic, two-boot
+release persistence, on-disk audit parse, dedicated lockdown gate, framebuffer
+capture, ABI at 70 calls, `VFS_MAX_MOUNTS` at 32, separation checks, and
+evidence record all pass. Stage 11 remains **PARTIAL**. The frozen M0–M20
+evidence files were not overwritten; only new `m21-` files were added.
+Deferred and not claimed: KASLR, KPTI, CET/shadow stacks, CFI, compiler stack
+canaries, speculation mitigations, secure/measured boot, module signatures,
+audit streaming/filtering/rate limiting/rotation, a separate audit capability,
+per-container audit scoping, a wider or argument-filtering seccomp mask, patch
+modules, per-task live-patch consistency/`stop_machine` semantics, unwinder
+metadata updates, automatic rollback on a later fault, and an
+exploit-regression suite. The existing NX/W^X/SMEP/SMAP/CR0.WP/guard-page
+mechanisms and the M19/M20 live-patch/audit/lockdown limits predate M21 and are
+revalidated, not claimed as new.
+
 ## M20
 
 The four positive M20 logs share one frozen self-test build,
@@ -3821,14 +4137,15 @@ new `m15-` files were added.
 - Kernel build timestamps in each log identify the link that produced it.
   Because `build_info.o` is rebuilt on every `make`, later rebuilds will have a
   different timestamp and hash even with identical sources.
-- M0 logs and `environment.txt` are retained byte-for-byte; M1–M17 records are
+- M0 logs and `environment.txt` are retained byte-for-byte; M1–M21 records are
   additive and use the `m1-`, `m2-`, `m3-`, `m4-`, `m5-`, `m6-`, `m7-`,
-  `m8-`, `m9-`, `m10-`, `m11-`, `m12-`, `m13-`, `m14-`, `m15-`, `m16-`, and
-  `m17-` prefixes. Earlier logs were not rewritten.
+  `m8-`, `m9-`, `m10-`, `m11-`, `m12-`, `m13-`, `m14-`, `m15-`, `m16-`,
+  `m17-`, `m18-`, `m19-`, `m20-`, and `m21-` prefixes. Earlier logs were not
+  rewritten.
 - Console output is serialized by a global spinlock from M4 onward, so
   diagnostics from different CPUs are not character-interleaved. AP startup
   and report ordering can still vary between boots.
 
-The full matrix, M16 gate, and limitations are summarized in
+The full matrix, M21 gate, and limitations are summarized in
 [`../../../KERNEL_STATUS.md`](../../../KERNEL_STATUS.md). Test procedures are in
 [`../../TESTING.md`](../../TESTING.md).
