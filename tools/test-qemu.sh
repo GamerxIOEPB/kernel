@@ -282,8 +282,13 @@ if [[ "$expect" == "release" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M17 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M18 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] vmx: ' "$log"; then
+        echo "FAIL: virtualization marker missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi

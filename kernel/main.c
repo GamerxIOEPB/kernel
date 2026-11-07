@@ -38,6 +38,7 @@
 #include <kernel/tests.h>
 #include <kernel/timer.h>
 #include <kernel/trace.h>
+#include <kernel/vmx.h>
 #include <kernel/vfs.h>
 #include <kernel/user.h>
 #include <kernel/vm.h>
@@ -144,7 +145,7 @@ void kmain(void)
 {
     serial_init();
 
-    pr_info("kernel: M17 build %s (%s)", kernel_build_id(), kernel_build_date());
+    pr_info("kernel: M18 build %s (%s)", kernel_build_id(), kernel_build_date());
     pr_info("kernel: entered on the bootstrap processor");
 
     /*
@@ -327,6 +328,11 @@ void kmain(void)
             (unsigned long long)reclaimed);
     pmm_report();
 
+    if (!vmx_init()) {
+        kpanic("VMX capability detection failed");
+    }
+    vmx_report();
+
 #if CONFIG_SELFTEST
     pr_info("selftest: starting self-tests");
     kernel_selftests_run();
@@ -361,7 +367,7 @@ void kmain(void)
         }
     }
     trace_report();
-    pr_info("kernel: M17 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on %u CPUs; container core ready; per-process chroot and container rootfs seeding active; tracing ready, idling",
+    pr_info("kernel: M18 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on %u CPUs; container core ready; per-process chroot and container rootfs seeding active; VMX/EPT virtualization initialized; tracing ready, idling",
             (unsigned int)percpu_online_count());
     sched_enter_idle();
 #endif

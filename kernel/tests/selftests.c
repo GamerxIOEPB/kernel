@@ -19,6 +19,7 @@
 #include <kernel/m15_tests.h>
 #include <kernel/m16_tests.h>
 #include <kernel/m17_tests.h>
+#include <kernel/m18_tests.h>
 #include <kernel/trace.h>
 #include <kernel/tests.h>
 
@@ -245,6 +246,15 @@ void kernel_selftests_run(void)
     ktest_run("vfs.chroot", m17_test_vfs_chroot);
     ktest_run("vfs.chroot_ops", m17_test_vfs_chroot_ops);
     ktest_run("user.m17_program", m17_test_user_program);
+
+    pr_info("selftest: starting M18 virtualization tests");
+    ktest_run("vmx.detect", m18_test_vmx_detect);
+    ktest_run("vmx.enable", m18_test_vmx_enable);
+    ktest_run("vmx.guest_hlt", m18_test_vmx_guest_hlt);
+    ktest_run("vmx.guest_ept", m18_test_vmx_guest_ept);
+    ktest_run("vmx.guest_vmcall", m18_test_vmx_guest_vmcall);
+    ktest_run("vmx.guest_errors", m18_test_vmx_guest_errors);
+    ktest_run("vmx.guest_reclaim", m18_test_vmx_guest_reclaim);
 
     trace_report();
 

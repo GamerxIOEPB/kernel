@@ -9,9 +9,10 @@
 **Stage 7: COMPLETE (M11) — Ethernet, ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, socket API, packet buffers and checksums, loopback, virtio-net and e1000, DHCP/DNS clients, routing, defensive parsing, and stress**
 **Stage 8: COMPLETE (M15) — loadable ET_REL modules, six namespace types and SysV-style message queues, a per-CPU EEVDF scheduler, and per-CPU overwrite-ring tracing**
 **Stage 9: COMPLETE (M17) — container lifecycle API, six-namespace composition, a private tmpfs mount root, per-process chroot, container rootfs seeding, a capability bitmap, CPU/memory/I/O/PID limits, and monotonic seccomp-style filtering**
-**Next: Stages 10–11 are plans**
+**Stage 10: COMPLETE (M18) — Intel VT-x/EPT detection and enablement, VMCS lifecycle, a four-level EPT, three 64-bit guest images, VM exits for HLT/EPT violation/VMCALL, guest isolation, and host resource reclamation**
+**Next: Stage 11 is a plan**
 
-Last verified: 2026-11-06 (Asia/Kolkata); the M17 evidence builds are stamped
+Last verified: 2026-11-06 (Asia/Kolkata); the M18 evidence builds are stamped
 2026-11-06 in UTC.
 
 This is a living status document. A feature is listed as **complete** only
@@ -26,14 +27,15 @@ loadable-module portion, M13 the namespace/SysV-queue portion, M14 the EEVDF
 scheduler portion, and M15 the tracing portion of Stage 8. Stage 8 is complete
 for the recorded scope. M16 began Stage 9 with the container core, and M17
 completes Stage 9 for the recorded filesystem-view scope with per-process
-chroot and container rootfs seeding. Stages 10–11 are plans, not implemented
-features.
+chroot and container rootfs seeding. M18 completes Stage 10 for the recorded
+Intel VT-x/EPT scope: VMX detection/enablement, a VMCS and EPT, and three tiny
+64-bit guests under QEMU KVM. Stage 11 is a plan, not an implemented feature.
 
 ## Current snapshot
 
 | Item | Value |
 | --- | --- |
-| Architecture | x86-64, 4-level paging; per-process PML4s with a shared kernel high half; 4 CPUs tested, 8-CPU static limit; xAPIC with one I/O APIC |
+| Architecture | x86-64, 4-level paging; per-process PML4s with a shared kernel high half; 4 CPUs tested, 8-CPU static limit; xAPIC with one I/O APIC; Intel VMX/EPT with three 64-bit guests under QEMU KVM |
 | Bootloader | Limine 12.9.6, Limine boot protocol base revision 6, Limine MP request with x2APIC disabled, Limine module request in `limine.conf` order: `init.elf`, `m6test.elf`, `m7test.elf`, `initramfs.cpio`, `m11test.elf`, the five M12 module ELFs, `m13test.elf`, `m14test.elf`, `m15test.elf`, `m16test.elf`, and `m17test.elf` |
 | Firmware | x86 BIOS and UEFI64 |
 | CPU mode | Long mode, ring 0 and ring 3; each process has its own PML4, and the scheduler switches CR3 per thread |
@@ -46,6 +48,7 @@ features.
 | IPIs | Reschedule `0xE0`, TLB `0xE1`, call `0xE2`, ping `0xE3`; ICR serialized by a spinlock |
 | Synchronization | Interrupt-safe spinlocks, atomics, TLB shootdown on page map/unmap/protect; VM lock and IRQ-safe VFS lock |
 | Scheduler | Per-CPU EEVDF run queues with weighted nice values, 1–100 ms slices, virtual deadlines, eligibility and wakeup clamping, deadline preemption, IRQ-exit preemption, pinned idle/boot/worker threads, and process-bound ring-3 threads with per-thread CR3 |
+| Virtualization | Intel VT-x/EPT with a 4 KiB VMXON/VMCS region, four-level EPT over eight guest pages, unrestricted 64-bit guests with identity guest paging, VM exits for HLT/EPT violation/VMCALL, and a 16-region per-run frame tracker; KVM-only, with a clean unsupported path under TCG |
 | Virtual memory | 64 VMAs/process, 16 processes, 16 cached files, 128 cache pages/file, 8,192 managed page descriptors; mmap window `0x1000000000`–`0x7000000000` |
 | Swap | ATA PIO primary-master device; 16 MiB harness image, 8-sector header, 4,095 4 KiB slots; 256-page static RAM fallback |
 | VFS | Static pools of 256 inodes, 512 dentries, 64 open files, 8 superblocks, and 32 mounts; absolute-path resolution, permissions, dentry cache, mount tree, per-process rooted resolution with a clamped `..`, and growable page-cache-backed regular files |
@@ -67,62 +70,62 @@ features.
 | Heap and slab | 8 MiB first-fit heap at `0xffffc00000000000`; page-backed slab caches |
 | Module storage | Static 2 MiB kernel arena, up to 16 modules; fifteen modules copied before bootloader reclamation; not heap-backed |
 | Loadable modules | ET_REL loader with x86-64 relocations, `.kmod_info` metadata, five versioned kernel exports, load/unload/refcount lifecycle, eight 4 MiB slots at `0xffffffffa0000000`, per-section W^X, slot guard pages, and ring-0 fault recovery during guarded module calls |
-| Self-test build | `m17-dev`, `2026-11-06T06:50:24Z` |
-| Self-test kernel | `build/m17-dev/kernel.elf`, 13,494,680 bytes |
-| Self-test ISO | `build/m17-dev/kernel.iso`, 18,225,152 bytes |
-| User init ELF | `build/m17-dev/user/init.elf`, 20,312 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m6test ELF | `build/m17-dev/user/m6test.elf`, 40,544 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m7test ELF | `build/m17-dev/user/m7test.elf`, 40,376 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m11test ELF | `build/m17-dev/user/m11test.elf`, 46,104 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m13test ELF | `build/m17-dev/user/m13test.elf`, 51,104 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m14test ELF | `build/m17-dev/user/m14test.elf`, 29,792 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m15test ELF | `build/m17-dev/user/m15test.elf`, 28,416 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m16test ELF | `build/m17-dev/user/m16test.elf`, 60,104 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m17test ELF | `build/m17-dev/user/m17test.elf`, 65,480 bytes; `0x400000`, 2 PT_LOAD segments |
-| Initramfs | `build/m17-dev/initramfs.cpio`, 1,024 bytes; reproducible newc archive |
-| Panic-test build | `m17-dev`, `2026-11-06T06:52:36Z` |
-| Panic-test kernel | `build/m17-panic/kernel.elf`, 13,494,800 bytes |
-| Panic-test ISO | `build/m17-panic/kernel.iso`, 18,225,152 bytes |
-| Release build | `m17-dev`, `2026-11-06T06:53:14Z` |
-| Release kernel | `build/m17-release/kernel.elf`, 12,511,672 bytes |
-| Release ISO | `build/m17-release/kernel.iso`, 17,242,112 bytes |
-| In-kernel tests | 186 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17) |
-| Runtime symbols | 2,016 in self-test/panic builds; 1,735 in release builds (4,036/4,036/3,474 total `nm` symbols) |
+| Self-test build | `m18-dev`, `2026-11-06T16:42:51Z` |
+| Self-test kernel | `build/m18-dev/kernel.elf`, 13,571,344 bytes |
+| Self-test ISO | `build/m18-dev/kernel.iso`, 18,300,928 bytes |
+| User init ELF | `build/m18-dev/user/init.elf`, 20,312 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m6test ELF | `build/m18-dev/user/m6test.elf`, 40,544 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m7test ELF | `build/m18-dev/user/m7test.elf`, 40,376 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m11test ELF | `build/m18-dev/user/m11test.elf`, 46,104 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m13test ELF | `build/m18-dev/user/m13test.elf`, 51,104 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m14test ELF | `build/m18-dev/user/m14test.elf`, 29,792 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m15test ELF | `build/m18-dev/user/m15test.elf`, 28,416 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m16test ELF | `build/m18-dev/user/m16test.elf`, 60,104 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m17test ELF | `build/m18-dev/user/m17test.elf`, 65,480 bytes; `0x400000`, 2 PT_LOAD segments |
+| Initramfs | `build/m18-dev/initramfs.cpio`, 1,024 bytes; reproducible newc archive |
+| Panic-test build | `m18-dev`, `2026-11-06T16:45:29Z` |
+| Panic-test kernel | `build/m18-panic/kernel.elf`, 13,571,472 bytes |
+| Panic-test ISO | `build/m18-panic/kernel.iso`, 18,300,928 bytes |
+| Release build | `m18-dev`, `2026-11-06T16:45:46Z` |
+| Release kernel | `build/m18-release/kernel.elf`, 12,567,856 bytes |
+| Release ISO | `build/m18-release/kernel.iso`, 17,297,408 bytes |
+| In-kernel tests | 193 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18) |
+| Runtime symbols | 2,057 in self-test/panic builds; 1,769 in release builds (4,118/4,118/3,542 total `nm` symbols) |
 
 The self-test ELF and ISO hashes for the recorded matrix are:
 
 ```text
-ELF  55d1ec1bbb5ed6eac05a6ea3eeee25f6421a25fa2c8a56deb78b6baf28d3b37e
-ISO  f1df0e95f8f24d3542b3bdddb074b7e93b27f81cbfac3221185caa32c27823c7
+ELF  a53be1f392e9619ab2bbfc5e68abdc4d097b97fcbdd2d0946cb0460b468109b1
+ISO  b0b180a7f10e8ea99118527d6842c9497a104762f05e86e7340fc505e13faf81
 ```
 
 The separate userland artifacts are
 `b6c4722ef6d4627be5c2e5b29aac7b0fb0ad4ab1d4b88c16bc558b1046d95a02`
-(`build/m17-dev/user/init.elf`, 20,312 bytes),
+(`build/m18-dev/user/init.elf`, 20,312 bytes),
 `a135d0e8518987abaff3b5ef2da7f293218ffcc6332f728fbd6de5a9cd78b3f3`
-(`build/m17-dev/user/m6test.elf`, 40,544 bytes),
+(`build/m18-dev/user/m6test.elf`, 40,544 bytes),
 `391c6cf14bdede7a3f0ee981fd72e452fbb2aecba9aed575cf67717ef8e0e977`
-(`build/m17-dev/user/m7test.elf`, 40,376 bytes),
+(`build/m18-dev/user/m7test.elf`, 40,376 bytes),
 `2036d9655fb3438d21eb9afb6dfe854721c16d9d1e08a5885c43a201da93f209`
-(`build/m17-dev/user/m11test.elf`, 46,104 bytes),
+(`build/m18-dev/user/m11test.elf`, 46,104 bytes),
 `35aede9fa5a13bd12539e15c76015ebe487ee7fb09dae893cce21cd08995346a`
-(`build/m17-dev/user/m13test.elf`, 51,104 bytes),
+(`build/m18-dev/user/m13test.elf`, 51,104 bytes),
 `70d15394b737823700816036517bfaccda85b8f7874b6e78326218a141a783b6`
-(`build/m17-dev/user/m14test.elf`, 29,792 bytes),
+(`build/m18-dev/user/m14test.elf`, 29,792 bytes),
 `33e13d469c2cec495ae6bc39a36c2d6720bddadac941c0a873a993c80499033c`
-(`build/m17-dev/user/m15test.elf`, 28,416 bytes),
+(`build/m18-dev/user/m15test.elf`, 28,416 bytes),
 `25ca6160d50c1b8eb79a7458b492badc314370b2a289b453cf953614fc870820`
-(`build/m17-dev/user/m16test.elf`, 60,104 bytes),
+(`build/m18-dev/user/m16test.elf`, 60,104 bytes),
 `4d244553d4c2645d6d6d451b09d0bf7866788403d7247deecdd198cfa111e6a3`
-(`build/m17-dev/user/m17test.elf`, 65,480 bytes), and
+(`build/m18-dev/user/m17test.elf`, 65,480 bytes), and
 `d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6`
-(`build/m17-dev/initramfs.cpio`, 1,024 bytes). The recorded deliberate
+(`build/m18-dev/initramfs.cpio`, 1,024 bytes). The recorded deliberate
 panic build is
-`74157948a6550f8ae682e3127c342d3042ed6e868d37b2662cecd69770ca61e5`
-(ELF) and `4d0c9f8664a9b1543e46669f32e5a5aa426cef3c2af81670bd6a058c4c9c7499`
+`782278158e7eee3a65b36c2e8dc8af8d6a2db5ec15b97cd2007804e1175e42c0`
+(ELF) and `5b8db66c99fcb5392e342e9fbfc80fbfcad41532dab575da3240cfb26bd9891e`
 (ISO). The release build is
-`ef10a6e4e8320c9aca29e59676213ab7d83373820c09baf4553c1d3c473ea44a`
-(ELF) and `fd06dfa73de5070fd617a7f7ede79fe13885acd738d68f1c7e5d3faa1cfff27f`
+`7b70017145e19ddead3ee0d7efd025dd203f2dbf1b5878b5408cd5283b60839f`
+(ELF) and `9c17c2cc9faf444ef389498e1723ebff73b7487008cb743a62ee00a52832c2cc`
 (ISO). The five M12 module ELFs are unchanged:
 `788ad8bdc1b4581eb5dbc0d4199687109f98ffa3951c9b8578f770a4237ca8a6`
 (`m12sample.elf`, 3,336 bytes),
@@ -134,9 +137,9 @@ panic build is
 (`m12badver.elf`, 1,376 bytes), and
 `61d32e1f524d5517722021c66f6a78cae69408eef0222eba29c56231c29c86c9`
 (`m12fail.elf`, 1,384 bytes). See
-[`docs/evidence/stage1/m17-environment.txt`](docs/evidence/stage1/m17-environment.txt)
+[`docs/evidence/stage1/m18-environment.txt`](docs/evidence/stage1/m18-environment.txt)
 for sizes, section layout, log and peer hashes, the persistent virtio-blk image
-hash, the chroot/rootfs design and ABI, toolchain details, and the full capture
+hash, the VMX/EPT design and guest ABI, toolchain details, and the full capture
 procedure.
 
 `make` regenerates `build_info.o` and relinks on every invocation, so these
@@ -152,17 +155,17 @@ requires exit 35 and the structured panic markers.
 
 | Firmware | Acceleration | Result | Evidence |
 | --- | --- | --- | --- |
-| BIOS | QEMU TCG | **PASS**, 186/186 | [`m17-bios-tcg.log`](docs/evidence/stage1/m17-bios-tcg.log) |
-| UEFI64 | QEMU TCG | **PASS**, 186/186 | [`m17-uefi-tcg.log`](docs/evidence/stage1/m17-uefi-tcg.log) |
-| BIOS | QEMU KVM | **PASS**, 186/186 | [`m17-bios-kvm.log`](docs/evidence/stage1/m17-bios-kvm.log) |
-| UEFI64 | QEMU KVM | **PASS**, 186/186 | [`m17-uefi-kvm.log`](docs/evidence/stage1/m17-uefi-kvm.log) |
-| BIOS | QEMU TCG | **PANIC PASS**, deliberate `#PF`, exit 35 | [`m17-panic-bios-tcg.log`](docs/evidence/stage1/m17-panic-bios-tcg.log) |
-| BIOS | QEMU TCG | **PERSIST**, release boot 1, virtio-blk `vda`, counter 1, fsck clean, timeout 124 expected | [`m17-release-boot1.log`](docs/evidence/stage1/m17-release-boot1.log) |
-| BIOS | QEMU TCG | **PERSIST**, release boot 2, same virtio-blk image, counter 2, fsck clean, timeout 124 expected | [`m17-release-boot2.log`](docs/evidence/stage1/m17-release-boot2.log) |
-| BIOS | QEMU TCG | **SCREENSHOT**, 1280×800 release framebuffer with `per-process chroot and container rootfs seeding active; tracing ready, idling` banner | [`m17-framebuffer.png`](docs/evidence/stage1/m17-framebuffer.png) |
+| BIOS | QEMU TCG | **PASS**, 193/193 | [`m18-bios-tcg.log`](docs/evidence/stage1/m18-bios-tcg.log) |
+| UEFI64 | QEMU TCG | **PASS**, 193/193 | [`m18-uefi-tcg.log`](docs/evidence/stage1/m18-uefi-tcg.log) |
+| BIOS | QEMU KVM | **PASS**, 193/193 | [`m18-bios-kvm.log`](docs/evidence/stage1/m18-bios-kvm.log) |
+| UEFI64 | QEMU KVM | **PASS**, 193/193 | [`m18-uefi-kvm.log`](docs/evidence/stage1/m18-uefi-kvm.log) |
+| BIOS | QEMU TCG | **PANIC PASS**, deliberate `#PF`, exit 35 | [`m18-panic-bios-tcg.log`](docs/evidence/stage1/m18-panic-bios-tcg.log) |
+| BIOS | QEMU TCG | **PERSIST**, release boot 1, virtio-blk `vda`, counter 1, fsck clean, timeout 124 expected | [`m18-release-boot1.log`](docs/evidence/stage1/m18-release-boot1.log) |
+| BIOS | QEMU TCG | **PERSIST**, release boot 2, same virtio-blk image, counter 2, fsck clean, timeout 124 expected | [`m18-release-boot2.log`](docs/evidence/stage1/m18-release-boot2.log) |
+| BIOS | QEMU TCG | **SCREENSHOT**, 1280×800 release framebuffer with `VMX/EPT virtualization initialized; tracing ready, idling` banner | [`m18-framebuffer.png`](docs/evidence/stage1/m18-framebuffer.png) |
 
-All four normal logs contain `M17 build m17-dev (2026-11-06T06:50:24Z)` and
-`[TEST] summary: 186 passed, 0 failed`. Every boot used QEMU `-smp 4`, and each
+All four normal logs contain `M18 build m18-dev (2026-11-06T16:42:51Z)` and
+`[TEST] summary: 193 passed, 0 failed`. Every boot used QEMU `-smp 4`, and each
 log reports `smp: detected=4 online=4`,
 `module: copied=15 capacity=16 arena=392352/2097152 bytes`,
 `kmod: loader ABI=1 export_version=1 exports=5 slots=8`,
@@ -215,23 +218,31 @@ operations across tmpfs mounts, and the ring-3 `m17test.elf` workload that runs
 as pid 18 and exits 0. The logs report
 `m17: syscall ABI extended to 65 calls` and
 `m17: ring-3 filesystem-view workload pid=18 exit=0 chroots=9 rootfs=3
-denials=6`. The UEFI logs prefix the banner with ANSI
-positioning escapes from Limine/OVMF, but the build marker and summary are
-present.
+denials=6`. The M18 section adds seven virtualization tests: VT-x/EPT
+capability detection, VMX enable/disable with CR0/CR4 fixed-bit adjustment, a
+64-bit HLT guest, an EPT-isolation guest that faults on an unmapped GPA, a
+VMCALL guest, error paths, and host frame reclamation. Both KVM logs report
+`vmx: supported revision=0x11e57ed0 ept=1 unrestricted=1 hlt=1 efer=1/1
+vmcs=4096` and `vmx: cr0 fixed=0x80000021/0xffffffff cr4
+fixed=0x2000/0x372fff`; both TCG logs report
+`vmx: unsupported cpuid=0 locked=0 vmxon=0 ept=0/4=0/wb=0 unrestricted=0
+hlt=0 efer=0/0` and exercise the clean `-ENODEV` path. The UEFI logs prefix
+the banner with ANSI positioning escapes from Limine/OVMF, but the build marker
+and summary are present.
 
-The deliberate panic build runs all 186 tests, then executes the real
+The deliberate panic build runs all 193 tests, then executes the real
 `panic_fault_leaf` read at `0xffffffffc0000000`; the log contains six M17
-filesystem-view `PASS` lines, 186 total `PASS` lines, no `FAIL`, the structured
-panic report, a trace resolving `panic_fault_leaf`, `m1_panic_injection`,
-`kernel_selftests_run`, `kmain`, and `_start.hang`, and QEMU exits 35. The
-panic is injected before the summary line, so this log has no
-`[TEST] summary` record.
+filesystem-view and seven M18 virtualization `PASS` lines, 193 total `PASS`
+lines, no `FAIL`, the structured panic report, a trace resolving
+`panic_fault_leaf`, `m1_panic_injection`, `kernel_selftests_run`, `kmain`, and
+`_start.hang`, and QEMU exits 35. The panic is injected before the summary
+line, so this log has no `[TEST] summary` record.
 
 The release build runs init as pid 1, mounts KFS on `/mnt`, formats the
 virtio-blk image on the first boot, increments `/mnt/persist`, loads
 `/boot/m12sample.elf` after networking, and prints
 `kfs: persistent counter=1`; a second boot of the same 16 MiB
-`build/m17-release/virtio-blk-bios-tcg.img` reads and increments the counter to
+`build/m18-release/virtio-blk-bios-tcg.img` reads and increments the counter to
 2. Both boots report `kfs: fsck errors=0 fixed=0` and are killed by the
 expected 120-second timeout (status 124). The release path prefers `vda` and
 falls back to `ata1` only when virtio-blk is absent. The container pool remains
@@ -239,26 +250,46 @@ empty in release with `rootfs=0/0`, and tracing remains disabled by default,
 which reports only the forced boot marker (`trace: events=1`,
 `categories boot=1`) and then the
 `container core ready; per-process chroot and container rootfs seeding active;
-tracing ready, idling` banner. The image after the
-second boot is 16,777,216 bytes with SHA-256
-`90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff`.
-The framebuffer screenshot was captured from the release build at 1280×800 with
-`-smp 4` through QEMU's HMP `screendump` command; its serial capture is
-[`m17-framebuffer-serial.log`](docs/evidence/stage1/m17-framebuffer-serial.log).
+VMX/EPT virtualization initialized; tracing ready, idling` banner. The image
+after the second boot is 16,777,216 bytes with the same SHA-256 as the retained
+M12–M17 release images, because the release path performs the same KFS counter
+transaction. The framebuffer screenshot was captured from the release build at
+1280×800 with `-smp 4` through QEMU's HMP `screendump` command; its serial
+capture is
+[`m18-framebuffer-serial.log`](docs/evidence/stage1/m18-framebuffer-serial.log).
 The framebuffer gate itself is satisfied independently by the in-kernel
 `fb.pixels`, `fb.console`, and `display.vga` tests.
 
-The M16 evidence remains unchanged and still records 180/180 in all four
+The M17 evidence remains unchanged and still records 186/186 in all four
+configurations from build `m17-dev (2026-11-06T06:50:24Z)`, including its
+panic, release, and screenshot runs. The M16 evidence remains unchanged and
+still records 180/180 in all four
 configurations from build `m16-dev (2026-11-05T10:09:30Z)`, including its
 panic, release, and screenshot runs. The M15 matrix remains 172/172 from
 `m15-dev (2026-11-04T16:58:44Z)`, the M14 matrix 162/162 from
 `m14-dev (2026-11-04T09:00:05Z)`, the M13 matrix 154/154, M12 145/145,
 M11 136/136, M10 122/122, M9 114/114, M8 108/108, M7 96/96, M6 82/82, M5
 72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13. None of the
-historical matrices is rewritten by M17; see
+historical matrices is rewritten by M18; see
 [`docs/evidence/stage1/README.md`](docs/evidence/stage1/README.md).
 
-### M17 gate
+### M18 gate
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| VT-x/EPT detection | **PASS** | `vmx.detect`; CPUID VMX bit, locked FEATURE_CONTROL, VMXON-outside-SMX, nonzero VMCS revision, 4-level EPT and WB capabilities, unrestricted guest, HLT exiting, and `vmx_available()` consistency with the full supported predicate, which includes EPT and EFER load controls; the CR0/CR4 fixed-mask values are reported by `vmx_report()` and applied successfully by enable/guest entry; TCG reports unsupported and leaves VMX disabled |
+| VMX enable/disable lifecycle | **PASS** | `vmx.enable`; CR4.VMXE set, VMXON succeeds with a 4 KiB region, idempotent enable, VMXON/VMXOFF counters, VMXOFF release, and CR4 restoration; unsupported hardware returns `-ENODEV` with CR4 unchanged |
+| 64-bit HLT guest | **PASS** | `vmx.guest_hlt`; VMLAUNCH enters a long-mode guest, HLT exits with reason 12, no instruction error, marker version 1, and launch/exit/HLT counters advance |
+| EPT isolation | **PASS** | `vmx.guest_ept`; the guest reads linear `0x100000`, guest paging translates it to the same GPA, the EPT leaves that GPA unmapped, and the exit reports reason 48, qualification bit 0 set, read-not-write, and GPA `0x100000` with marker version 2 |
+| VMCALL guest | **PASS** | `vmx.guest_vmcall`; the guest executes VMCALL, exits with reason 18, no instruction error, marker version 3, and the VMCALL counter advances |
+| Error paths | **PASS** | `vmx.guest_errors`; an unknown guest kind and a NULL result return `-EINVAL`, leave `completed` false, and do not leave VMX enabled; unsupported hardware returns `-ENODEV` |
+| Host resource reclamation | **PASS** | `vmx.guest_reclaim`; PMM free and allocated frame counts are identical before and after a guest run, the per-run 16-region tracker releases every VMCS/EPT/guest frame, and VMX is disabled afterwards |
+| Full matrix | **PASS** | 193/193 on BIOS/UEFI64 with TCG/KVM from one frozen self-test build; the TCG runs exercise the unsupported path and both KVM runs execute all three guests |
+| Deliberate panic after all tests | **PASS** | [`m18-panic-bios-tcg.log`](docs/evidence/stage1/m18-panic-bios-tcg.log); 193 PASS lines, no FAIL, real `#PF`, resolved trace, exit 35 |
+| Persistent release boot | **PASS** | [`m18-release-boot1.log`](docs/evidence/stage1/m18-release-boot1.log) and [`m18-release-boot2.log`](docs/evidence/stage1/m18-release-boot2.log); same virtio-blk image reports `persistent counter=1` then `=2`, fsck clean, sample module loaded, empty container pool |
+| Framebuffer output | **PASS** | [`m18-framebuffer.png`](docs/evidence/stage1/m18-framebuffer.png); 1280×800 release capture shows the module/KFS/scheduler output and `VMX/EPT virtualization initialized; tracing ready, idling` banner |
+
+### M17 gate (retained)
 
 | Gate item | Result | Evidence |
 | --- | --- | --- |
@@ -2357,6 +2388,82 @@ The filesystem-view code adds no user or module object to `kernel.elf`.
 | 185 | `vfs.chroot_ops` | Rooted mkdir/create/write/stat/chmod/rename/truncate/unlink/rmdir and tmpfs mount/write/umount, `..` clamped at a mounted anchor, and host view restored after release |
 | 186 | `user.m17_program` | Module 14 `/boot/m17test.elf` loads at `/m17test`, runs as pid 18, exits 0, advances chroot/rootfs/container counters, records denials, and leaves no container behind |
 
+### M18: Intel VT-x, EPT, and minimal 64-bit guests
+
+M18 completes Stage 10 for the recorded Intel VT-x/EPT scope:
+
+- **Detection and enablement:** `vmx_init()` reads CPUID leaf 1 for the VMX
+  bit, `IA32_FEATURE_CONTROL` for the lock and VMXON-outside-SMX bits, and
+  `IA32_VMX_BASIC` for the 32-bit VMCS revision. It caches the CR0/CR4 fixed
+  masks, the primary/secondary control capabilities, the EPT/VPID
+  capabilities, and the entry/exit EFER-load capabilities. Support requires
+  locked VMXON, 4-level EPT, write-back EPT memory, unrestricted guest, HLT
+  exiting, and both EFER load controls. `vmx_enable()` adjusts CR0 and CR4
+  through the fixed masks, sets CR4.VMXE, allocates and zeroes a 4 KiB
+  VMXON/VMCS region with the revision in its first dword, and executes VMXON.
+  `vmx_disable()` executes VMXOFF, frees the region, and restores the saved
+  CR0/CR4. Both operations are idempotent and counted.
+- **VMCS and controls:** each guest run allocates 13 tracked frames: a VMCS,
+  four EPT tables, four guest page tables, a guest code page, a guest stack
+  page, and two spare guest data pages. The VMCS is VMclear/VMptrlded, then
+  programmed with zero pin-based controls; HLT exiting plus the secondary
+  controls; EPT and unrestricted guest; 64-bit host address space and
+  EFER-load on exit; IA-32e guest and EFER-load on entry. The guest has
+  identity segments, protected/long-mode CR0 (`0x80000011` adjusted through
+  the fixed masks), CR4.PAE, `EFER=0x500` (LME|LMA), RIP 0, RSP `0x1FF0`,
+  and RFLAGS 2. Host state records the current kernel CR0/CR3/CR4, GDTR/IDTR,
+  TSS, syscall MSRs, FS/GS bases, and EFER; ES/DS are published as the
+  kernel data selector and FS/GS selectors as zero so a syscall's RPL-3
+  selectors cannot fail VM entry.
+- **EPT and guest paging:** the EPT is a four-level hierarchy with
+  write-back, 4-level-walk flags (`VMX_EPTP_FLAGS`) and eight identity 4 KiB
+  leaves with read/write/execute permissions. Guest page tables at GPAs
+  `0x2000`–`0x5000` identity-map guest linear 0 and `0x1000`, and map
+  `0x100000` to the same GPA; the EPT deliberately omits `0x100000`, so the
+  isolation guest takes a translation fault instead of reaching host memory.
+  Guest code and stack live at GPAs 0 and `0x1000`.
+- **Guests and launch path:** `kernel/arch/x86_64/vmx_guest.asm` contains
+  three position-independent images copied into the guest code page: an HLT
+  guest, an EPT-violation guest that reads linear `0x100000`, and a VMCALL
+  guest. Each writes marker `0x4d31384d` at offset `0x110` and a 1/2/3
+  version at `0x114`. The trampoline saves the launch context, clears CF,
+  executes VMLAUNCH, and returns; C distinguishes a real exit (nonzero exit
+  reason), VMfailValid (VM-instruction error), and VMfailInvalid (CF). HLT,
+  EPT-violation, and VMCALL exits are counted by named reason (`12`, `48`,
+  `18`).
+- **Lifecycle and reclamation:** interrupts are disabled across the
+  VM-entry/exit traversal and the caller's interrupt state is restored. Every
+  run releases its VMCS/EPT/guest frames through a 16-entry tracker on every
+  success and error path; VMX is disabled again unless the caller had already
+  enabled it. `vmx_run_guest()` rejects an unknown kind or NULL result with
+  `-EINVAL`, requires an initialized supported CPU, and rejects re-entry with
+  `-EBUSY`.
+- **Scope and portability:** M18 is Intel VT-x only. QEMU TCG's `-cpu max`
+  does not expose VMX, so those boots report the unsupported capability set
+  and all guest tests assert the clean `-ENODEV` path; the QEMU KVM runs use
+  `-cpu host` and execute all three guests. There is no AMD-V/NPT backend, no
+  vCPU scheduling or migration, no nested VMX, no VMCS shadowing, and no
+  device model or guest OS boot.
+- **Tests:** seven M18 tests (numbers 187–193) cover detection, the
+  enable/disable lifecycle, the three guest exits, error paths, and frame
+  reclamation.
+
+M18 adds no user or module object to `kernel.elf`; the syscall ABI remains at
+65 calls, the userland and module counts remain nine and five, and
+`limine.conf` keeps the frozen M2 command line `cmdline: m4`.
+
+### M18 test inventory
+
+| # | Test | What it establishes |
+| ---: | --- | --- |
+| 187 | `vmx.detect` | CPUID VMX bit, locked FEATURE_CONTROL, VMXON-outside-SMX, nonzero VMCS revision, 4-level EPT and WB capabilities, unrestricted guest, HLT exiting, `vmx_available()` consistency with the full supported predicate (including EPT and EFER load controls), and disabled state; unsupported hardware reports a clean capability set |
+| 188 | `vmx.enable` | `-ENODEV` without changing CR4 when unsupported; otherwise CR4.VMXE set, VMXON succeeds, idempotent enable, launch/VMXON counters, disable via VMXOFF, VMXOFF counter, and CR4 restored when the kernel did not already own VMXE |
+| 189 | `vmx.guest_hlt` | A long-mode guest reaches HLT, exits with reason 12, no instruction error, marker version 1, and advance launch/exit/HLT counters; unsupported hardware returns `-ENODEV` and stays disabled |
+| 190 | `vmx.guest_ept` | The guest reads linear `0x100000`; paging identity-translates it to an EPT-unmapped GPA; exit reason 48, qualification bit 0 set (read) and bit 2 clear (not write), GPA `0x100000`, marker version 2, and the EPT counter advances |
+| 191 | `vmx.guest_vmcall` | The guest executes VMCALL; exit reason 18, no instruction error, marker version 3, and the VMCALL counter advances |
+| 192 | `vmx.guest_errors` | Unknown guest kind and NULL result each return `-EINVAL`, leave `completed=false`, and do not enable VMX; unsupported hardware returns `-ENODEV` |
+| 193 | `vmx.guest_reclaim` | PMM free and allocated frame counts are unchanged across a successful guest run, proving the VMCS/EPT/guest frames are released and VMX is disabled |
+
 ### M15: per-CPU tracing
 
 M15 delivers the tracing milestone and completes Stage 8:
@@ -2540,6 +2647,17 @@ features:
   and IRTEs use xAPIC destination mode without source-ID validation. IOMMU
   faults are polled and the hardware fault interrupt is masked. There is no
   IOMMU hotplug or domain teardown while devices remain attached.
+- **Virtualization:** M18 implements the Intel VT-x/EPT path only; there is no
+  AMD-V/NPT backend. It supports one vCPU at a time on the calling CPU, one
+  guest at a time (guarded by `run_busy`), and a single VMCS. There is no vCPU
+  scheduling, migration, nested VMX, VMCS shadowing, posted interrupts, APIC
+  virtualization, VMX-preemption timer, MSR bitmap, I/O bitmap, EPT accessed/
+  dirty tracking, or EPT large pages. The EPT maps exactly eight 4 KiB guest
+  pages, guest paging is identity-mapped, and there is no device model, guest
+  firmware, guest OS boot, or passthrough. The three guests are fixed
+  position-independent images copied into GPA 0; they are not a general
+  userspace or image-loading interface. VMX execution is claimed only under
+  QEMU KVM with `-cpu host`; the TCG matrix records the unsupported path.
 - **DMA:** the coherent allocator has 32 static regions, allocates physically
   contiguous frames, caps each allocation at 1 MiB, and requires exact-size
   release. It can back restricted IOMMU domains, but it has no streaming DMA
@@ -2760,8 +2878,9 @@ checksums, loopback, virtio-net and e1000, DHCP/DNS clients, routing,
 defensive parsing, and stress. Stage 8 is complete: M12 delivers loadable
 modules, M13 delivers user, UTS, PID, mount, network, and IPC namespaces plus
 SysV-style message queues, M14 delivers the per-CPU EEVDF scheduler, and M15
-delivers per-CPU overwrite-ring tracing. Stages 9–11 are plans, not implemented
-features.
+delivers per-CPU overwrite-ring tracing. M16 begins Stage 9 and M17 completes
+its recorded filesystem-view scope. M18 completes Stage 10 for the recorded
+Intel VT-x/EPT scope. Stage 11 is a plan, not an implemented feature.
 
 | Stage | Scope | Status |
 | --- | --- | --- |
@@ -2788,8 +2907,11 @@ features.
 | 8 M14 | Per-CPU EEVDF, weighted nice values, slices, virtual deadlines, eligibility/wakeup clamping, inspection, `schedset`/`schedget` | **COMPLETE** |
 | 8 M15 | Per-CPU 64-record overwrite rings, monotonic sequence, TSC timestamps, scheduler/IRQ/syscall/module/user tracepoints, stats, `tracectl`/`traceread` | **COMPLETE** |
 | 8 | Modules, namespaces, EEVDF, tracing | **COMPLETE** |
-| 9 | Containers | **PLANNED** |
-| 10 | Virtualization | **PLANNED** |
+| 9 M16 | Container lifecycle, six-namespace composition, private root, capabilities, CPU/memory/I/O/PID limits, seccomp | **COMPLETE** |
+| 9 M17 | Per-process chroot, rooted path operations, container rootfs seeding | **COMPLETE** |
+| 9 | Containers | **COMPLETE** |
+| 10 M18 | Intel VT-x/EPT, VMCS lifecycle, three 64-bit guests, isolation, host reclamation | **COMPLETE** |
+| 10 | Virtualization (recorded Intel VT-x/EPT scope) | **COMPLETE** |
 | 11 | Live patching and hardening | **PLANNED** |
 
 ### Stage 1 M2: physical memory, page tables, heap
@@ -3220,17 +3342,37 @@ inheritance, rooted path operations, and denial paths. Stage 9 is complete for
 the recorded scope. It is not an overlay or layered-image runtime and does not
 provide `pivot_root`, bind mounts, whiteouts, or an OCI runtime.
 
-### Stage 10: virtualization
+### Stage 10: virtualization (M18; complete for the recorded Intel VT-x/EPT scope)
 
-Planned deliverables:
+M18 delivers:
 
-- Intel VT-x/AMD-V detection and enablement, VMCS/VMCB management, EPT/NPT,
-  vCPU scheduling, VM exits, and a small device model.
-- Guest boot, isolation between guests and the host, and passthrough where
-  hardware supports it.
+- Intel VT-x/EPT detection and enablement. VMXON requires CR0/CR4 fixed-bit
+  adjustment; unsupported hardware reports its capability set and returns
+  `-ENODEV` without modifying either control register.
+- A 4 KiB VMCS with the CPU's revision, VMclear/VMptrld, the required
+  pin-based/primary/secondary/exit/entry controls, full guest and host state,
+  and IA-32e entry with EFER loading.
+- A four-level write-back EPT over eight identity 4 KiB guest pages, plus
+  identity guest page tables. The guest linear `0x100000` mapping is
+  intentionally absent from the EPT and produces the isolation exit.
+- Three tiny 64-bit guests launched by VMLAUNCH: HLT (exit 12), EPT
+  violation (exit 48, read qualification, GPA `0x100000`), and VMCALL (exit
+  18). The assembly trampoline distinguishes VMfailValid (VM-instruction
+  error), VMfailInvalid (CF), and a real exit.
+- Per-run frame tracking and release of the VMCS, EPT tables, guest page
+  tables, code, stack, and spare pages; VMX is disabled and CR0/CR4 restored
+  after each run unless the caller already owned VMX. PMM free/allocated
+  counts are unchanged across a run.
+- Seven tests (187–193) and four-configuration evidence. VMX executes under
+  KVM with `-cpu host`; TCG exposes no VMX and tests the clean unsupported
+  path.
 
-Exit evidence: a minimal guest boots, VM exits are handled correctly, guest
-isolation is tested, and host resources are reclaimed on guest exit.
+Exit evidence: three minimal guests enter and exit correctly, the EPT guest
+cannot reach an unmapped GPA, host frames are reclaimed, and the full matrix,
+panic, release-persistence, and framebuffer gates pass. This completes Stage
+10 for the recorded Intel VT-x/EPT scope. It does not include AMD-V/NPT, a
+device model, guest firmware/OS boot, vCPU scheduling, nested virtualization,
+or passthrough.
 
 ### Stage 11: live patching and hardening
 
@@ -3261,11 +3403,11 @@ hardening does not break the normal boot/test matrix.
    evidence.
 5. A new milestone must update this file, the test inventory, the evidence
    README, and the artifact/environment record in the same change.
-6. M0, M1, and M2 evidence is retained byte-for-byte. M3–M16 evidence use the
+6. M0, M1, and M2 evidence is retained byte-for-byte. M3–M18 evidence use the
    `m3-`, `m4-`, `m5-`, `m6-`, `m7-`, `m8-`, `m9-`, `m10-`, `m11-`, `m12-`,
-   `m13-`, `m14-`, `m15-`, and `m16-` prefixes, and future milestones must use
-   their own prefix, so historical matrices remain distinguishable. No earlier
-   prefixed file may be overwritten.
+   `m13-`, `m14-`, `m15-`, `m16-`, `m17-`, and `m18-` prefixes, and future
+   milestones must use their own prefix, so historical matrices remain
+   distinguishable. No earlier prefixed file may be overwritten.
 7. A milestone may complete only part of a stage. M3 completed Stage 2's
    interrupt and timekeeping portion; M4 completed its SMP and scheduler
    portion, so Stage 2 is **COMPLETE**. M5 completes Stage 3, so Stage 3 is
@@ -3281,31 +3423,34 @@ hardening does not break the normal boot/test matrix.
    EEVDF scheduler milestone, and M15 the Stage 8 tracing milestone, so Stage
    8 is **COMPLETE**. M16 begins Stage 9 with the container core and M17
    completes it with the chroot/container-rootfs filesystem view, so Stage 9 is
-   **COMPLETE** for the recorded scope.
+   **COMPLETE** for the recorded scope. M18 completes Stage 10 for the recorded
+   Intel VT-x/EPT scope, so Stage 10 is **COMPLETE** for that scope.
 
 ## Reproduce
 
 Build the self-test kernel and ISO once:
 
 ```bash
-make -j4 BUILD_DIR=build/m17-dev SELFTEST=1 all iso
+make -j4 BUILD_DIR=build/m18-dev SELFTEST=1 all iso
 ```
 
 That command also builds the separate userland at
-`build/m17-dev/user/init.elf`, `build/m17-dev/user/m6test.elf`,
-`build/m17-dev/user/m7test.elf`, `build/m17-dev/user/m11test.elf`,
-`build/m17-dev/user/m13test.elf`, `build/m17-dev/user/m14test.elf`,
-`build/m17-dev/user/m15test.elf`, `build/m17-dev/user/m16test.elf`, and
-`build/m17-dev/user/m17test.elf`, plus
-`build/m17-dev/initramfs.cpio`, and installs them in the ISO as
+`build/m18-dev/user/init.elf`, `build/m18-dev/user/m6test.elf`,
+`build/m18-dev/user/m7test.elf`, `build/m18-dev/user/m11test.elf`,
+`build/m18-dev/user/m13test.elf`, `build/m18-dev/user/m14test.elf`,
+`build/m18-dev/user/m15test.elf`, `build/m18-dev/user/m16test.elf`, and
+`build/m18-dev/user/m17test.elf`, plus
+`build/m18-dev/initramfs.cpio`, and installs them in the ISO as
 `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`,
 `/boot/m13test.elf`, `/boot/m14test.elf`, `/boot/m15test.elf`,
-`/boot/m16test.elf`, `/boot/m17test.elf`, and `/boot/initramfs.cpio`; no user
-object is linked into the kernel. It also builds the five ET_REL modules under
-`build/m17-dev/modules/` from `modules/*.c` and installs them as
-`/boot/m12sample.elf`, `/boot/m12fault.elf`, `/boot/m12undef.elf`,
-`/boot/m12badver.elf`, and `/boot/m12fail.elf`; no module object is linked into
-the kernel.
+`/boot/m16test.elf`, `/boot/m17test.elf`, and
+`/boot/initramfs.cpio`; no user object is linked into the kernel. It also
+builds the five ET_REL modules under `build/m18-dev/modules/` from
+`modules/*.c` and installs them as `/boot/m12sample.elf`,
+`/boot/m12fault.elf`, `/boot/m12undef.elf`, `/boot/m12badver.elf`, and
+`/boot/m12fail.elf`; no module object is linked into the kernel. M18 adds no
+user or module artifact: the M18 virtualization tests run entirely in the
+kernel, and the ISO still contains fifteen Limine modules.
 
 Run the four configurations directly so they share one link. The harness
 defaults to QEMU `-smp 4`; `SMP_CPUS` overrides it. Each run creates a fresh
@@ -3322,18 +3467,26 @@ a hotplug `e1000` at `02:00.0`, an `e1000e` at `00:08.0`, and
 primary-slave KFS image if one does not exist and reuses that image on later
 runs. M12 adds the five module ELFs to the ISO; M13 adds `m13test.elf`, M14 adds
 `m14test.elf`, M15 adds `m15test.elf`, M16 adds `m16test.elf`, and M17 adds
-`m17test.elf`, for fifteen modules. The module, namespace, scheduler, tracing,
-container, and filesystem-view tests use the
+`m17test.elf`, for fifteen modules. M18 adds no Limine module: its seven
+virtualization tests run entirely in the kernel. The module, namespace,
+scheduler, tracing, container, filesystem-view, and virtualization tests use the
 Limine modules already installed and need no new harness injection. The monitor
 watcher injects `sendkey a`, removes and re-adds the hotplug device, and injects
 the AER errors at the kernel's request points:
 
 ```bash
-BUILD_DIR=build/m17-dev TIMEOUT=300 tools/test-qemu.sh bios tcg
-BUILD_DIR=build/m17-dev TIMEOUT=300 tools/test-qemu.sh uefi tcg
-BUILD_DIR=build/m17-dev TIMEOUT=300 tools/test-qemu.sh bios kvm
-BUILD_DIR=build/m17-dev TIMEOUT=300 tools/test-qemu.sh uefi kvm
+BUILD_DIR=build/m18-dev TIMEOUT=300 tools/test-qemu.sh bios tcg
+BUILD_DIR=build/m18-dev TIMEOUT=300 tools/test-qemu.sh uefi tcg
+BUILD_DIR=build/m18-dev TIMEOUT=300 tools/test-qemu.sh bios kvm
+BUILD_DIR=build/m18-dev TIMEOUT=300 tools/test-qemu.sh uefi kvm
 ```
+
+QEMU KVM uses `-cpu host` and exposes VMX/EPT, so the M18 tests launch all three
+guests and assert exit reasons 12, 48, and 18. QEMU TCG uses `-cpu max`, which
+does not expose VMX; the same tests assert the clean unsupported path, where
+detection reports unsupported, enable returns `-ENODEV` without touching CR4,
+and every guest run returns `-ENODEV`. The TCG result is a supported negative
+configuration, not a skipped test.
 
 `make test` and `make test-kvm` are convenience targets. Separate `make`
 invocations rebuild `build_info.o` and change the link timestamp, so use one
@@ -3342,38 +3495,39 @@ build plus direct harness commands when the evidence must share a build ID.
 Deliberate panic:
 
 ```bash
-make -j4 BUILD_DIR=build/m17-panic PANIC_TEST=1 all iso
-BUILD_DIR=build/m17-panic TIMEOUT=240 tools/test-qemu.sh bios tcg panic
+make -j4 BUILD_DIR=build/m18-panic PANIC_TEST=1 all iso
+BUILD_DIR=build/m18-panic TIMEOUT=240 tools/test-qemu.sh bios tcg panic
 ```
 
 Release persistence (same virtio-blk image across two boots):
 
 ```bash
-make -j4 BUILD_DIR=build/m17-release SELFTEST=0 all iso
-rm -f build/m17-release/virtio-blk-bios-tcg.img \
-      build/m17-release/kfs-bios-tcg.img
-BUILD_DIR=build/m17-release TIMEOUT=120 \
+make -j4 BUILD_DIR=build/m18-release SELFTEST=0 all iso
+rm -f build/m18-release/virtio-blk-bios-tcg.img \
+      build/m18-release/kfs-bios-tcg.img
+BUILD_DIR=build/m18-release TIMEOUT=120 \
     tools/test-qemu.sh bios tcg release
-BUILD_DIR=build/m17-release TIMEOUT=120 \
+BUILD_DIR=build/m18-release TIMEOUT=120 \
     tools/test-qemu.sh bios tcg release
 ```
 
 The release run is intentionally killed after 120 seconds; status 124 is the
-expected result after the M17 idle banner. Boot 1 must print
+expected result after the M18 idle banner. Boot 1 must print
 `kfs: persistent storage device=vda` and `kfs: persistent counter=1`; boot 2
 must print `kfs: persistent counter=2` from the same
-`build/m17-release/virtio-blk-bios-tcg.img`. Both boots should report
+`build/m18-release/virtio-blk-bios-tcg.img`. Both boots should report
 `kfs: fsck errors=0 fixed=0`, the fifteen-module snapshot, the loader report,
 the `kmod: loaded "m12sample"` line, the namespace/IPC initialization lines,
 the EEVDF startup line, the trace report with only `boot=1`, the
-`container: ready ... rootfs=0/0` line, the PCI bridge/resource report, the
-IOMMU/hotplug/AER lines, the e1000 and net stack lines, the VFS report, and
-`user: pid=1 ... exited status=0`. The release path falls back to `ata1` only
-when virtio-blk is absent. The M17 framebuffer screenshot procedure, including
-the HMP `screendump` call, is documented in
-[`docs/evidence/stage1/m17-environment.txt`](docs/evidence/stage1/m17-environment.txt).
-The M16, M15, M14, M13, M12, M11, M10, M7, M6, M5, M4, M3, M2, and M1 capture
-procedures remain in
+`container: ready ... rootfs=0/0` line, the `vmx:` capability line, the PCI
+bridge/resource report, the IOMMU/hotplug/AER lines, the e1000 and net stack
+lines, the VFS report, and `user: pid=1 ... exited status=0`. The release
+path falls back to `ata1` only when virtio-blk is absent. The M18 framebuffer
+screenshot procedure, including the HMP `screendump` call, is documented in
+[`docs/evidence/stage1/m18-environment.txt`](docs/evidence/stage1/m18-environment.txt).
+The M17, M16, M15, M14, M13, M12, M11, M10, M7, M6, M5, M4, M3, M2, and M1
+capture procedures remain in
+[`docs/evidence/stage1/m17-environment.txt`](docs/evidence/stage1/m17-environment.txt),
 [`docs/evidence/stage1/m16-environment.txt`](docs/evidence/stage1/m16-environment.txt),
 [`docs/evidence/stage1/m15-environment.txt`](docs/evidence/stage1/m15-environment.txt),
 [`docs/evidence/stage1/m14-environment.txt`](docs/evidence/stage1/m14-environment.txt),

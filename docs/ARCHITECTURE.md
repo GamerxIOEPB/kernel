@@ -1,4 +1,4 @@
-# Architecture — Stage 9, M17
+# Architecture — Stage 10, M18
 
 ## Scope
 
@@ -186,6 +186,28 @@ The separate userland now builds `init.elf`, `m6test.elf`, `m7test.elf`,
 `m17test.elf` plus `initramfs.cpio`; all ten are Limine modules (with the five
 ET_REL modules, fifteen modules total), and none is linked into the kernel.
 
+M18 completes Stage 10 for the recorded Intel VT-x/EPT scope. `vmx_init()` in
+`kernel/arch/x86_64/vmx.c` detects VMX through CPUID leaf 1, `IA32_FEATURE_CONTROL`,
+`IA32_VMX_BASIC`, the CR0/CR4 fixed masks, the primary/secondary controls, the
+EPT capability MSR, and the entry/exit controls. A supported CPU is reported
+with its VMCS revision, EPT/unrestricted-guest/HLT-exiting/EFER capabilities,
+and fixed-mask values. `vmx_enable()` saves CR0/CR4, applies the fixed masks,
+sets CR4.VMXE, installs a zeroed 4 KiB VMXON/VMCS region with the CPU's
+revision, and executes VMXON; `vmx_disable()` executes VMXOFF, releases the
+frame, and restores CR0/CR4. Each `vmx_run_guest()` allocates a VMCS and a
+four-level write-back EPT with eight identity 4 KiB leaves, identity guest page
+tables, guest code/stack/spare pages, fills the required controls and full
+guest/host state, and launches through the `vmx_launch()` trampoline in
+`kernel/arch/x86_64/vmx_guest.asm`. The trampoline writes host RSP/RIP, clears
+CF before VMLAUNCH, and C classifies VMfailValid, VMfailInvalid, and a real VM
+exit. The three position-independent 64-bit guests perform HLT, an EPT
+violation on the intentionally unmapped guest physical `0x100000`, and VMCALL,
+yielding exit reasons 12, 48, and 18. A 16-entry tracker releases every frame
+on success and error paths, VMX is disabled unless the caller already owned it,
+and CR0/CR4 are restored. Seven kernel-only tests (187–193) exercise detection,
+the enable/disable lifecycle, the three guests, error paths, and PMM-neutral
+reclamation; M18 adds no syscall, userland program, or Limine module.
+
 M15 still **does not** implement a general-purpose tracing framework. Rings are
 fixed 64-record per-CPU arrays; sequence numbers are global but a snapshot is
 not an atomic cut across CPUs. There is no persistence across reboot, dynamic
@@ -263,11 +285,21 @@ objects, tmpfs to an eight-instance pool (the root plus additional mounts) with
 polling PIO. Swap is polling PIO on the ATA primary master. The allocator
 covers only physical memory below 4 GiB, the PCI MMIO window is fixed at
 128 MiB, the DMA allocator has 32 static regions and a 1 MiB per-allocation
-limit, and the heap does not grow. Those boundaries are part of the M17 result:
-passing the M17 gate delivers the Stage 9 container core and the recorded
-filesystem view, Stage 8 remains complete for its recorded scope, and Stage 9 is
-complete for that scope; the kernel and system are still not general-purpose or
-Linux-compatible.
+limit, and the heap does not grow. M18 virtualization is Intel VMX only: there
+is no AMD-V/NPT backend, one vCPU and one VMCS at a time, no vCPU scheduling or
+migration, no nested VMX or VMCS shadowing, no posted interrupts or APIC
+virtualization, no VMX-preemption timer, no MSR or I/O bitmaps, no EPT
+accessed/dirty tracking, and no EPT large pages. The EPT maps exactly eight
+4 KiB guest pages and guest paging is identity-mapped. There is no device
+model, guest firmware/OS boot, passthrough, or general guest-image loader; the
+three fixed guests are copied into guest physical page 0. VMX execution is
+claimed only under QEMU KVM with `-cpu host`; QEMU TCG hides VMX, so the TCG
+matrix records the clean unsupported path. Those boundaries are part of the
+M18 result:
+passing the M18 gate delivers Intel VT-x/EPT detection, lifecycle, three guest
+exits, host reclamation, and the recorded matrix; Stage 9 remains complete for
+its recorded scope, and Stage 10 is complete for the recorded Intel VT-x/EPT
+scope. The kernel and system are still not general-purpose or Linux-compatible.
 
 ## Boot path
 
@@ -286,7 +318,7 @@ BIOS or UEFI firmware
                           +-- entry.asm: cli, cld, switch to the kernel stack
                           +-- kmain:
                                 serial_init
-                                print the M17 build banner
+                                print the M18 build banner
                                 validate Limine base revision 6
                                 boot_snapshot (copy and detach Limine data)
                                 symbols_init (generated .ksymtab)
@@ -374,18 +406,18 @@ immediately. The menu is still available by holding a key during boot.
 ## Linker and runtime layout
 
 The kernel is a non-PIE ELF64 executable linked in the topmost 2 GiB, as
-required by the Limine protocol. The recorded M17 self-test build has this
+required by the Limine protocol. The recorded M18 self-test build has this
 layout:
 
 | Virtual address | Section | Size | Permissions | Purpose |
 | --- | --- | ---: | --- | --- |
 | `0xffffffff80000000` | `.limine_requests` | `0x370` | RW | Base revision, markers, twelve requests |
-| `0xffffffff80001000` | `.text` | `0x73664` | RX | Entry, CPU, memory, interrupt, SMP, EEVDF and scheduler, tracing, containers, VM, VFS/filesystem, namespaces/IPC, PCI bridge/resource/ACPI routing, PCIe hotplug/AER, VT-d, driver/virtio, networking, module loader, user/syscall code, tests |
-| `0xffffffff80075000` | `.rodata` | `0x21bac` | R | Strings, tables, constant data |
-| `0xffffffff80097000` | `.data` | `0x454` | RW | Initialized writable state |
-| `0xffffffff80098000` | `.bss` | `0x9d2010` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, VFS/tmpfs/KFS pools, chroot anchors, namespace/IPC pools, container objects/namespaces, EEVDF run queues/entities, tracing rings, PCI bridge/resource/ACPI-route/DMA/driver state, IOMMU tables/domains/IRT/QI, network state, module arena and loader state, per-CPU state, stacks, GDT/IDT/TSS |
-| `0xffffffff80a6a010` | `.ksymtab` | `0x40000` | RW | Fixed-size runtime symbol table |
-| `0xffffffff80aaa010` | `__kernel_end` | — | — | End of the loaded image |
+| `0xffffffff80001000` | `.text` | `0x762bc` | RX | Entry, CPU, memory, interrupt, SMP, EEVDF and scheduler, tracing, containers, VM, VFS/filesystem, namespaces/IPC, PCI bridge/resource/ACPI routing, PCIe hotplug/AER, VT-d, driver/virtio, networking, module loader, user/syscall code, VMX/EPT, tests |
+| `0xffffffff80078000` | `.rodata` | `0x2256c` | R | Strings, tables, constant data |
+| `0xffffffff8009b000` | `.data` | `0x454` | RW | Initialized writable state |
+| `0xffffffff8009c000` | `.bss` | `0x9d2010` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, VFS/tmpfs/KFS pools, chroot anchors, namespace/IPC pools, container objects/namespaces, EEVDF run queues/entities, tracing rings, PCI bridge/resource/ACPI-route/DMA/driver state, IOMMU tables/domains/IRT/QI, network state, module arena and loader state, VMX state, per-CPU state, stacks, GDT/IDT/TSS |
+| `0xffffffff80a6e010` | `.ksymtab` | `0x40000` | RW | Fixed-size runtime symbol table |
+| `0xffffffff80aae010` | `__kernel_end` | — | — | End of the loaded image |
 
 `__kernel_start` is exactly `0xffffffff80000000`; the recorded self-test entry
 point is `0xffffffff800739f0` (`_start`). The physical load address is chosen
@@ -1766,6 +1798,74 @@ a file through the private tree, chroots into directories (including a
 subdirectory), verifies that a forked child inherits the same anchor, checks
 denial paths, and exits 0.
 
+## Virtualization
+
+`kernel/arch/x86_64/vmx.c` implements the M18 Intel VT-x backend and
+`include/kernel/vmx.h` publishes the capability, statistics, guest-kind, and
+exit-reason API. Detection reads CPUID leaf 1 ECX bit 5, the locked and
+VMXON-outside-SMX bits of `IA32_FEATURE_CONTROL`, the VMCS revision in the low
+31 bits of `IA32_VMX_BASIC`, the CR0/CR4 fixed masks, the primary and secondary
+capability MSRs, the EPT capability MSR, and the entry/exit capability MSRs.
+The supported predicate requires locked VMXON outside SMX, 4-level EPT with
+write-back memory, unrestricted guest, HLT exiting, and EFER load on entry and
+exit. The published `struct vmx_capabilities` records the revision, the
+capability bits used by the tests, and the raw EPT capability value; the fixed
+masks are cached in the backend. Unsupported hardware leaves a clean zeroed
+capability set and `vmx_available()` false.
+
+`vmx_enable()` saves the caller's CR0 and CR4, applies the fixed-bit masks,
+sets CR4.VMXE, allocates and zeroes one 4 KiB frame, writes the VMCS revision at
+offset 0, and executes VMXON with the frame's physical address. It is
+idempotent while enabled. `vmx_disable()` executes VMXOFF, frees the frame,
+clears the execution state, and restores the saved CR0/CR4; it is idempotent
+while disabled. Unsupported hardware leaves both control registers untouched.
+`vmx_enabled()` reports the cached state, and the statistics block counts
+VMXON/VMXOFF, launches, exits, HLT exits, EPT violations, VMCALL exits, and
+instruction failures.
+
+Each `vmx_run_guest()` is a self-contained ownership transaction. A 16-entry
+tracker allocates 13 zeroed 4 KiB frames: the VMCS, four EPT tables, four guest
+page tables, guest code, guest stack, and two spare pages. The VMCS is loaded
+with VMclear/VMptrld, the CPU's revision, and the required controls: HLT exiting
+and activate-secondary for primary, EPT and unrestricted guest for secondary,
+64-bit host address space and load-EFER for exit, and IA-32e guest and
+load-EFER for entry. The exception bitmap, MSR load/store lists, and I/O
+bitmap are zero. Guest state uses flat identity selectors, a busy 64-bit TSS
+descriptor for TR, CR0/CR4 adjusted through the fixed masks, CR3 pointing at
+the guest PML4, EFER `LME|LMA`, RIP 0, RSP `0x1FF0`, and RFLAGS 2. Host state
+captures the current CR0/CR3/CR4, GDTR/IDTR, TR, syscall MSRs, FS/GS bases, and
+EFER; ES/DS are forced to the kernel data selector and FS/GS selectors to 0 so
+a syscall entry's ring-3 selectors cannot fail VM entry. The trampoline writes
+host RSP and the after-launch RIP, clears CF, executes VMLAUNCH, and records the
+exit reason, qualification, guest physical address, instruction error, and
+post-launch RFLAGS. C distinguishes VMfailValid, VMfailInvalid, and a real
+exit, and interrupts remain disabled across the traversal until the caller's
+original state is restored.
+
+Guest paging identity-maps linear `0x0000`, `0x1000`, and `0x100000` through
+the guest page tables at guest physical `0x2000`–`0x5000`. The EPT is a
+four-level write-back hierarchy with EPTP flags `0x1e` and eight identity 4 KiB
+leaves with read/write/execute permissions over guest physical
+`0x0000`–`0x7fff`; guest physical `0x100000` is deliberately absent. The three
+guests live in `kernel/arch/x86_64/vmx_guest.asm` as position-independent
+copies installed at guest physical page 0. They write marker `0x4d31384d` and a
+version at `0x110`/`0x114`, then execute HLT (exit 12), read linear `0x100000`
+(EPT violation, exit 48, qualification bit 0 set, bit 2 clear), or VMCALL
+(exit 18). Unknown guest kinds and NULL results return `-EINVAL`; unsupported
+hardware returns `-ENODEV`; re-entry while a run is active returns `-EBUSY`;
+VM-instruction failure returns `-EIO`; and frame exhaustion returns `-ENOMEM`.
+
+Every run releases every tracked frame on success and failure and disables VMX
+unless the caller had already enabled it, restoring the saved CR0/CR4. The
+`vmx.guest_reclaim` test proves that the PMM free and allocated frame counts
+are unchanged across a run. The backend is single-vCPU, single-VMCS, and
+single-guest: there is no vCPU scheduling or migration, nested VMX, VMCS
+shadowing, posted interrupts, APIC virtualization, VMX-preemption timer, MSR or
+I/O bitmap, EPT accessed/dirty tracking, EPT large page, device model, guest
+firmware/OS boot, or passthrough. VMX execution is claimed only under QEMU KVM
+with `-cpu host`; QEMU TCG does not expose VMX, so the TCG matrix exercises the
+detection and `-ENODEV` paths rather than guest entry.
+
 ## Subsystems
 
 ### Serial and logging
@@ -2030,12 +2130,12 @@ periodic bit, and marks the timer started. M5–M14 inherit the per-CPU timer
 startup through `timer_start_ap()`. The release build starts the BSP timer,
 adopts the BSP boot context, starts every AP timer as the AP enters the
 scheduler, executes `sti`, starts the separate ring-3 init process, waits for
-it to exit with status 0, prints `M17 boot complete; ring-3 init exited
+it to exit with status 0, prints `M18 boot complete; ring-3 init exited
 status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active;
 PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket
 stack active; loadable modules active; EEVDF scheduler active on 4 CPUs;
 container core ready; per-process chroot and container rootfs seeding active;
-tracing ready, idling`, and idles
+VMX/EPT virtualization initialized; tracing ready, idling`, and idles
 in the per-CPU idle threads. The self-test build starts the BSP timer for the M3
 timer tests and the full per-CPU timer set when `sched.init` starts the
 scheduler; interrupts are disabled again around tests that do not need them.
@@ -2550,11 +2650,12 @@ cannot mistake the CPU for a nested exception.
 `user_process_wait()` spins with interrupts enabled until the thread is
 finished and the process completed, with a TSC deadline. The release path
 waits up to 30 seconds and panics unless init exits with status 0, prints
-`M17 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC
+`M18 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC
 namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER
 active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules
 active; EEVDF scheduler active on 4 CPUs; container core ready; per-process
-chroot and container rootfs seeding active; tracing ready, idling`, and enters
+chroot and container rootfs seeding active; VMX/EPT virtualization initialized;
+tracing ready, idling`, and enters
 the idle loop. The
 self-test `user.init` uses the same wait, validates the syscall statistics,
 then destroys the process and unmaps its pages. The M6 `user.m6_program` test
@@ -2601,12 +2702,12 @@ address is resolved through the generated symbol table. The build uses
 3. The second link fills the reservation. Because the reservation size is
    fixed, no code or data address moves.
 
-The recorded M17 self-test table is at `0xffffffff80a6a010`, size `0x40000`;
-`__kernel_end` is `0xffffffff80aaa010`. First-pass and final addresses match
+The recorded M18 self-test table is at `0xffffffff80a6e010`, size `0x40000`;
+`__kernel_end` is `0xffffffff80aae010`. First-pass and final addresses match
 for `__kernel_start`, `__kernel_end`, `__ksymtab_start`, `__ksymtab_end`,
 `_start`, and `kmain`. `symbols_init()` validates ordering, names, and the
-terminator; lookup is a binary search. The table holds 2,016 runtime symbols in
-self-test/panic builds and 1,735 in release builds (4,036/4,036 and 3,474 total
+terminator; lookup is a binary search. The table holds 2,057 runtime symbols in
+self-test/panic builds and 1,769 in release builds (4,118/4,118 and 3,542 total
 `nm` symbols respectively). The exact M1 link values remain in the M1 evidence
 record.
 
@@ -2691,6 +2792,8 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/arch/x86_64/apic.c` | MMIO window, LAPIC, I/O APIC, HPET, IPI send |
 | `kernel/arch/x86_64/timer.c` | LAPIC timer calibration, per-CPU 100 Hz tick, monotonic clock |
 | `kernel/arch/x86_64/paging.c` | Kernel and per-process PML4s, HHDM/image maps, root walk/map/protect/unmap, TLB shootdown |
+| `kernel/arch/x86_64/vmx.c` | Intel VMX/EPT detection, VMXON/VMXOFF, VMCS/EPT setup, guest launch, frame reclamation |
+| `kernel/arch/x86_64/vmx_guest.asm` | VMX launch trampoline and three tiny 64-bit guest images |
 | `kernel/arch/x86_64/qemu_exit.c` | `isa-debug-exit` protocol |
 | `kernel/mm/pmm.c` | Physical frame allocator, reservations, reclamation |
 | `kernel/mm/heap.c` | Fixed 8 MiB first-fit heap |
@@ -2736,7 +2839,7 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/lib/string.c` | Freestanding memory/string routines |
 | `kernel/lib/printf.c` | Formatter |
 | `kernel/tests/ktest.c` | Test registration, reporting, exit |
-| `kernel/tests/selftests.c` | M0–M17 test order and panic injection hook |
+| `kernel/tests/selftests.c` | M0–M18 test order and panic injection hook |
 | `kernel/tests/m0_tests.c` | Thirteen M0 boot/library tests |
 | `kernel/tests/m1_tests.c` | Fifteen M1 CPU/exception/diagnostic tests |
 | `kernel/tests/m2_tests.c` | Nineteen PMM/paging/heap/slab tests |
@@ -2755,16 +2858,17 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/tests/m15_tests.c` | Ten tracing core/ring/control/scheduler/IRQ/syscall/module/overhead/syscall/ring-3 tests |
 | `kernel/tests/m16_tests.c` | Eight container core/lifecycle/isolation/limit/capability/seccomp/ABI/ring-3 tests |
 | `kernel/tests/m17_tests.c` | Six chroot/rootfs/rooted-operation/ABI/ring-3 tests |
+| `kernel/tests/m18_tests.c` | Seven VMX detection/lifecycle/HLT/EPT/VMCALL/error/reclamation tests |
 | `kernel/container.c` | Container pool, namespace composition, private tmpfs root, rootfs seeding, accounting, capabilities, seccomp |
 | `kernel/net/` | Packet buffers, checksums, Ethernet/ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, sockets, DHCP, DNS, and the device/route core |
 | `kernel/drivers/e1000.c` | Polled Intel 82540EM e1000 network driver |
-| `kernel/main.c` | Boot orchestration, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, loadable-module initialization, and M17 ordering |
+| `kernel/main.c` | Boot orchestration, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, virtualization initialization, loadable-module initialization, and M18 ordering |
 | `kernel/linker.lds` | High-half layout, program headers, `.ksymtab` reservation |
 | `tools/gen-symbols.py` | Two-pass runtime symbol table generator |
 | `tools/make-initramfs.sh` | Reproducible newc cpio initramfs builder |
 | `tools/make-iso.sh` | Installs the kernel and fifteen modules into the hybrid ISO |
 | `tools/m11-peer.py` | Host TCP/UDP echo and DNS peer for the M11 live tests |
-| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M17 module paths, input/hotplug/AER monitor injection, result-marker validation |
+| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M18 module paths, VMX capability checks, input/hotplug/AER monitor injection, result-marker validation |
 | `include/` | Kernel headers and freestanding C headers |
 | `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland |
 | `uapi/trace.h` | Shared tracing record/category/statistics/control ABI |
@@ -2788,7 +2892,7 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `third_party/limine/limine.h` | Pinned 0BSD Limine protocol header |
 | `third_party/fonts/font8x8_basic.h` | Pinned public-domain 8×8 font |
 
-## Ownership boundary after M17
+## Ownership boundary after M18
 
 The kernel owns:
 
@@ -2796,6 +2900,10 @@ The kernel owns:
   and IST stack with its guard page;
 - the live per-CPU GDT/TSS sets and the shared IDT;
 - the CPU control bits it explicitly enables on every CPU;
+- the VMX capability snapshot, the VMXON frame and CR4.VMXE state, each run's
+  16-entry frame tracker with its VMCS/EPT/guest frames, the VMX exit
+  statistics, and the CR0/CR4 restoration rules, including leaving VMX enabled
+  only when the caller already owned it;
 - the PIC remap/mask state, each CPU's LAPIC, one I/O APIC with its
   redirection entries, and the initialized HPET;
 - the fixed LAPIC/I/O APIC/HPET MMIO window, the VT-d register window, and the
@@ -2885,8 +2993,9 @@ bind mounts, overlays, `pivot_root`, and complete container isolation are later
 work. The VFS, tmpfs,
 initramfs, block layer, KFS, PCI core, bridge/resource allocator, ACPI `_PRT`
 router, PCIe hotplug/AER path, VT-d tables, driver core, virtio/display
-drivers, namespace registry, IPC queue table, module region, export table, and
-loader state are owned by the kernel, but their limits are those listed above.
+drivers, namespace registry, IPC queue table, module region, export table,
+loader state, and VMX/EPT state are owned by the kernel, but their limits are
+those listed above.
 The heap, PMM, slab, and DMA allocators are not concurrency-safe, and no
 interrupt handler allocates; the VM, VFS, namespace, IPC, and module-loader
 paths have their own IRQ-safe locks. The EEVDF scheduler has no load
@@ -2897,6 +3006,7 @@ completes the loadable-module milestone, M13 the namespace/SysV-queue
 milestone, M14 the EEVDF scheduler milestone, M15 the tracing milestone, M16
 the container-core milestone, and M17 the filesystem-view milestone; Stage 8 is
 complete for the recorded scope, and Stage 9 is complete for the recorded
-container and filesystem-view scope. Modules
+container and filesystem-view scope. M18 completes Stage 10 for the recorded
+Intel VT-x/EPT scope. Modules
 execute in ring 0 and
 the guarded fault path is recovery, not isolation.
