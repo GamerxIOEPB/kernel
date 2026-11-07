@@ -103,6 +103,12 @@ struct syscall_stats {
     uint64_t capgets;
     uint64_t chroots;
     uint64_t container_rootfs;
+    uint64_t audit_infos;
+    uint64_t audit_reads;
+    uint64_t audit_denials;
+    uint64_t lockdown_gets;
+    uint64_t lockdown_sets;
+    uint64_t lockdown_denials;
 };
 
 bool syscall_init(void);

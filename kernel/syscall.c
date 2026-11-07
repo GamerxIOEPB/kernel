@@ -4,6 +4,7 @@
 
 #include <uapi/syscall.h>
 
+#include <kernel/audit.h>
 #include <kernel/block.h>
 #include <kernel/boot.h>
 #include <kernel/compiler.h>
@@ -13,6 +14,7 @@
 #include <kernel/gdt.h>
 #include <kernel/heap.h>
 #include <kernel/ipc.h>
+#include <kernel/lockdown.h>
 #include <kernel/log.h>
 #include <kernel/mm.h>
 #include <kernel/net.h>
@@ -47,6 +49,17 @@ static struct syscall_stats statistics;
 static struct syscall_frame *active_frames[KERNEL_MAX_CPUS];
 static struct uapi_trace_record
     trace_read_buffer[UAPI_TRACE_MAX_CPUS][UAPI_TRACE_MAX_READ];
+
+/*
+ * Global audit and lockdown state is owned by the initial user namespace.
+ * Kernel context has no process, so container_capable_for(NULL, ...) is true
+ * and ns_current_user() reports the initial namespace.
+ */
+static bool syscall_initial_admin(void)
+{
+    return ns_current_user() == user_ns_initial() &&
+           container_capable(UAPI_CAP_SYS_ADMIN);
+}
 
 static bool syscall_copy_string(char *destination, size_t size,
                                 uint64_t source)
@@ -2311,6 +2324,114 @@ static long syscall_container_rootfs(uint64_t id, uint64_t image,
     return result;
 }
 
+static long syscall_audit_info(uint64_t address, uint64_t arg2,
+                               uint64_t arg3, uint64_t arg4,
+                               uint64_t arg5, uint64_t arg6)
+{
+    struct uapi_audit_info info;
+    struct audit_info snapshot;
+
+    (void)arg2;
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.audit_infos++;
+
+    if (!syscall_initial_admin()) {
+        statistics.audit_denials++;
+        return -UAPI_EPERM;
+    }
+    if (address == 0 ||
+        !user_range_valid(address, sizeof(info), true)) {
+        return -UAPI_EFAULT;
+    }
+
+    audit_get_info(&snapshot);
+    info.capacity = snapshot.capacity;
+    info.latest = snapshot.latest;
+    info.oldest = snapshot.oldest;
+    info.overwrites = snapshot.overwrites;
+    if (!copy_to_user((void *)(uintptr_t)address, &info, sizeof(info))) {
+        return -UAPI_EFAULT;
+    }
+    return 0;
+}
+
+static long syscall_audit_read(uint64_t sequence, uint64_t address,
+                               uint64_t arg3, uint64_t arg4,
+                               uint64_t arg5, uint64_t arg6)
+{
+    struct uapi_audit_record output;
+    struct audit_record record;
+
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.audit_reads++;
+
+    if (!syscall_initial_admin()) {
+        statistics.audit_denials++;
+        return -UAPI_EPERM;
+    }
+    if (address == 0 ||
+        !user_range_valid(address, sizeof(output), true)) {
+        return -UAPI_EFAULT;
+    }
+    if (!audit_read(sequence, &record)) {
+        return 0;
+    }
+
+    output.sequence = record.sequence;
+    output.timestamp = record.timestamp;
+    output.type = record.type;
+    output.status = record.status;
+    output.subject = record.subject;
+    output.detail = record.detail;
+    if (!copy_to_user((void *)(uintptr_t)address, &output, sizeof(output))) {
+        return -UAPI_EFAULT;
+    }
+    return 1;
+}
+
+static long syscall_lockdown_get(uint64_t arg1, uint64_t arg2,
+                                 uint64_t arg3, uint64_t arg4,
+                                 uint64_t arg5, uint64_t arg6)
+{
+    (void)arg1;
+    (void)arg2;
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.lockdown_gets++;
+    return (long)lockdown_get();
+}
+
+static long syscall_lockdown_set(uint64_t level, uint64_t arg2,
+                                 uint64_t arg3, uint64_t arg4,
+                                 uint64_t arg5, uint64_t arg6)
+{
+    (void)arg2;
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.lockdown_sets++;
+
+    if (!syscall_initial_admin()) {
+        statistics.lockdown_denials++;
+        (void)audit_emit(AUDIT_TYPE_LOCKDOWN_PRIVILEGE, -UAPI_EPERM, level,
+                         (uint64_t)lockdown_get());
+        return -UAPI_EPERM;
+    }
+    if (level > UAPI_LOCKDOWN_MAX) {
+        return -UAPI_EINVAL;
+    }
+    return lockdown_set((enum lockdown_level)level);
+}
+
 static const struct syscall_entry syscall_table[UAPI_SYSCALL_MAX + 1u] = {
     [UAPI_SYS_WRITE] = {"write", syscall_write},
     [UAPI_SYS_EXIT] = {"exit", syscall_exit},
@@ -2381,6 +2502,10 @@ static const struct syscall_entry syscall_table[UAPI_SYSCALL_MAX + 1u] = {
     [UAPI_SYS_CHROOT] = {"chroot", syscall_chroot},
     [UAPI_SYS_CONTAINER_ROOTFS] = {"container_rootfs",
                                    syscall_container_rootfs},
+    [UAPI_SYS_AUDIT_INFO] = {"audit_info", syscall_audit_info},
+    [UAPI_SYS_AUDIT_READ] = {"audit_read", syscall_audit_read},
+    [UAPI_SYS_LOCKDOWN_GET] = {"lockdown_get", syscall_lockdown_get},
+    [UAPI_SYS_LOCKDOWN_SET] = {"lockdown_set", syscall_lockdown_set},
 };
 
 static syscall_handler_t syscall_handler(uint64_t number)

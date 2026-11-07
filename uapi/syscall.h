@@ -97,7 +97,13 @@
 #define UAPI_SYS_CHROOT            64u
 #define UAPI_SYS_CONTAINER_ROOTFS  65u
 
-#define UAPI_SYSCALL_MAX UAPI_SYS_CONTAINER_ROOTFS
+/* M20 user-visible audit and lockdown controls. */
+#define UAPI_SYS_AUDIT_INFO        66u
+#define UAPI_SYS_AUDIT_READ        67u
+#define UAPI_SYS_LOCKDOWN_GET      68u
+#define UAPI_SYS_LOCKDOWN_SET      69u
+
+#define UAPI_SYSCALL_MAX UAPI_SYS_LOCKDOWN_SET
 
 /* Frozen ABI prefixes. Historical milestone tests check these exact bounds. */
 #define UAPI_SYSCALL_M5_MAX UAPI_SYS_GETTID
@@ -110,6 +116,7 @@
 #define UAPI_SYSCALL_M15_MAX UAPI_SYS_TRACEREAD
 #define UAPI_SYSCALL_M16_MAX UAPI_SYS_CAPGET
 #define UAPI_SYSCALL_M17_MAX UAPI_SYS_CONTAINER_ROOTFS
+#define UAPI_SYSCALL_M20_MAX UAPI_SYS_LOCKDOWN_SET
 
 /* M16 container ABI. Zero limits mean unlimited. */
 #define UAPI_CONTAINER_NAME_MAX 32u
@@ -154,6 +161,42 @@ struct uapi_container_info {
     uint64_t seccomp_denials;
     uint64_t ns_ids[UAPI_CONTAINER_NS_COUNT];
     char name[UAPI_CONTAINER_NAME_MAX];
+};
+
+/* M20 user-visible audit and lockdown ABI. */
+#define UAPI_AUDIT_RING_CAPACITY 32u
+
+#define UAPI_AUDIT_TYPE_BOOT                1u
+#define UAPI_AUDIT_TYPE_LIVEPATCH_REGISTER 10u
+#define UAPI_AUDIT_TYPE_LIVEPATCH_APPLY    11u
+#define UAPI_AUDIT_TYPE_LIVEPATCH_ROLLBACK 12u
+#define UAPI_AUDIT_TYPE_LIVEPATCH_DENIED   13u
+#define UAPI_AUDIT_TYPE_LOCKDOWN_SET       20u
+#define UAPI_AUDIT_TYPE_LOCKDOWN_DENIED    21u
+#define UAPI_AUDIT_TYPE_LOCKDOWN_PRIVILEGE 22u
+#define UAPI_AUDIT_TYPE_MODULE_LOAD        30u
+#define UAPI_AUDIT_TYPE_MODULE_DENIED      31u
+#define UAPI_AUDIT_TYPE_SELFTEST          100u
+
+#define UAPI_LOCKDOWN_NONE            0u
+#define UAPI_LOCKDOWN_INTEGRITY       1u
+#define UAPI_LOCKDOWN_CONFIDENTIALITY 2u
+#define UAPI_LOCKDOWN_MAX UAPI_LOCKDOWN_CONFIDENTIALITY
+
+struct uapi_audit_info {
+    uint64_t capacity;
+    uint64_t latest;
+    uint64_t oldest;
+    uint64_t overwrites;
+};
+
+struct uapi_audit_record {
+    uint64_t sequence;
+    uint64_t timestamp;
+    uint32_t type;
+    int32_t status;
+    uint64_t subject;
+    uint64_t detail;
 };
 
 /*

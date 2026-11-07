@@ -21,6 +21,7 @@
 #include <kernel/m17_tests.h>
 #include <kernel/m18_tests.h>
 #include <kernel/m19_tests.h>
+#include <kernel/m20_tests.h>
 #include <kernel/trace.h>
 #include <kernel/tests.h>
 
@@ -267,6 +268,13 @@ void kernel_selftests_run(void)
     ktest_run("lockdown.module_gate", m19_test_lockdown_module_gate);
     ktest_run("lockdown.livepatch_gate", m19_test_lockdown_livepatch_gate);
     ktest_run("hardening.image_policy", m19_test_hardening_image_policy);
+
+    pr_info("selftest: starting M20 user-visible audit/lockdown tests");
+    ktest_run("audit.snapshot", m20_test_audit_snapshot);
+    ktest_run("audit.read", m20_test_audit_read);
+    ktest_run("lockdown.api", m20_test_lockdown_api);
+    ktest_run("syscall.m20_table", m20_test_syscall_table);
+    ktest_run("user.m20_program", m20_test_user_program);
 
     trace_report();
 

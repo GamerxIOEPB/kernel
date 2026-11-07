@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M19)
+# Stage 1 evidence (M0–M20)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -9,8 +9,8 @@ prefix, M8 files use the `m8-` prefix, M9 files use the `m9-` prefix, M10 files
 use the `m10-` prefix, M11 files use the `m11-` prefix, M12 files use the
 `m12-` prefix, M13 files use the `m13-` prefix, M14 files use the `m14-`
 prefix, M15 files use the `m15-` prefix, M16 files use the `m16-` prefix, M17
-files use the `m17-` prefix, M18 files use the `m18-` prefix, and M19 files use
-the `m19-` prefix.
+files use the `m17-` prefix, M18 files use the `m18-` prefix, M19 files use
+the `m19-` prefix, and M20 files use the `m20-` prefix.
 
 ## M0 (unchanged)
 
@@ -2408,6 +2408,245 @@ virtio-blk image   16,777,216 bytes  90e654bd93033e348116bbb8b091e6dba69c6d4840d
 All four M14 normal runs passed; the ring-3 scheduler program ran in every
 configuration. M14 completes the EEVDF-scheduler portion of Stage 8. Tracing
 remains the final Stage 8 milestone.
+
+## M20
+
+The four positive M20 logs share one frozen self-test build,
+`m20-dev (2026-11-07T08:21:42Z)`. No `make` invocation was run between the four
+boots and the hash capture. Every boot used QEMU `-smp 4`, the ATA swap and KFS
+images, a fresh 16 MiB virtio-blk image, the M9/M10/M11 device topology, and the
+sixteen Limine modules: the ten userland/archive modules, the five M12 ET_REL
+modules, and `m20test.elf`. M20 adds the sixteenth module, so the kernel
+snapshot reports `module: copied=16 capacity=16 arena=423584/2097152 bytes`
+and exactly fills the copied-module arena; the module capacity remains 16. KVM
+used `-M q35,kernel-irqchip=split -accel kvm -cpu host`; TCG used
+`-M q35 -accel tcg,thread=single -cpu max`. BIOS/TCG, BIOS/KVM, and UEFI/KVM
+used `TIMEOUT=300`; UEFI/TCG used `TIMEOUT=900` because firmware plus TCG is
+slow.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m20-bios-tcg.log` | BIOS | QEMU TCG | 207 passed, 0 failed, exit PASS | `c310087585ac72e2642c8962d6d778cf3a8b411c16a7411b37ca73c9d903dc94` |
+| `m20-uefi-tcg.log` | UEFI64 | QEMU TCG | 207 passed, 0 failed, exit PASS | `b1140d15cc2ad580baa752474896f3f67db2c943232aba5903971ec1348e72d1` |
+| `m20-bios-kvm.log` | BIOS | QEMU KVM | 207 passed, 0 failed, exit PASS | `12b9710352836221038e175baeafa714116271b08911566094873b4ed95ebe98` |
+| `m20-uefi-kvm.log` | UEFI64 | QEMU KVM | 207 passed, 0 failed, exit PASS | `586c34d06617b6ee32ee884fe17c8d763fe72acfca7dc53105a8fa13edee1d6f` |
+
+The M20 gate is covered by tests 203–207:
+
+- `audit.snapshot`: `UAPI_AUDIT_RING_CAPACITY` equals the 32-record kernel
+  capacity. The snapshot's capacity, latest, overwrites, and oldest agree with
+  the ring; an emitted self-test record advances latest by one, advances
+  overwrites exactly when the pre-emit ring was full, recomputes oldest, and
+  keeps the retained window at or below capacity.
+- `audit.read`: sequence 0, a future sequence, and NULL output are rejected. An
+  emitted marker with status −7 returns every field exactly; `oldest-1` is
+  rejected after a wrap; every retained sequence reads back in order and the
+  window length is exact and at most 32.
+- `lockdown.api`: get matches the kernel level and advances its counter. An
+  equal set succeeds with no transition; when above NONE, a downgrade returns
+  `-EPERM` with the level unchanged, the denial counter advanced, and a
+  `LOCKDOWN_DENIED` record carrying the requested and current levels;
+  `MAX+1` and `UINT64_MAX` return `-EINVAL`; kernel-address and NULL info/read
+  copies return `-EFAULT` without moving the denial counters.
+- `syscall.m20_table`: pins calls 66–69, `UAPI_SYSCALL_M20_MAX`, and
+  `UAPI_SYSCALL_MAX` to 69; the table is contiguous and all four names resolve
+  exactly; call 70 is invalid, nameless, and `-ENOSYS`; an all-ones two-word
+  seccomp filter now denies `AUDIT_INFO` and `LOCKDOWN_GET`.
+- `user.m20_program`: Limine module 15 is `/boot/m20test.elf`; it loads at
+  `/m20test`, runs as pid 21, and exits 0. The audit-info/read, audit-denial,
+  lockdown-get/set, and lockdown-denial counters advance; the ring-3 program
+  itself checks the snapshot/read window, set/downgrade/invalid paths, and
+  new-user-namespace denials.
+
+Recorded M20 diagnostics:
+
+```text
+[INFO] kernel: M20 build m20-dev (2026-11-07T08:21:42Z)
+[INFO] symbols: 2129 runtime symbols
+[INFO] module: copied=16 capacity=16 arena=423584/2097152 bytes
+[INFO] syscall: ABI=1..69 count=69 entry=0xffffffff8007c680
+[INFO] audit: capacity=32 sequence=2 overwrites=0
+[INFO] lockdown: level=none transitions=0 denials=0
+[INFO] livepatch: sites=0 applied=0 capacity=4 text=0xffffffff80001000-0xffffffff8007c88a
+[INFO] selftest: starting M20 user-visible audit/lockdown tests
+[TEST] audit.snapshot ... PASS
+[TEST] audit.read ... PASS
+[TEST] lockdown.api ... PASS
+[TEST] syscall.m20_table ... PASS
+[TEST] user.m20_program ... PASS
+m20: ring-3 audit/lockdown checks passed
+[INFO] m20: ring-3 audit/lockdown workload pid=21 exit=0 infos=8 reads=46 denials=1
+[TEST] summary: 207 passed, 0 failed
+```
+
+The KVM logs also report the supported `vmx:` line and execute the three
+virtualization guests; the TCG logs report the unsupported VMX line and
+exercise the clean `-ENODEV` path. Each normal log contains 208
+`[TEST] ... PASS` lines (207 tests plus `[TEST] exit: PASS`) and no FAIL lines.
+M20 adds the tenth ring-3 program and sixteenth Limine module but no new
+device or monitor command. The M19 tests leave the lockdown policy at
+CONFIDENTIALITY in the self-test process, so the M20 tests observe level 2 and
+exercise the idempotent set, denied downgrade, invalid level, and
+new-user-namespace privilege denial without weakening the M19 gates. The
+release build never runs them and stays at `level=none`.
+
+### M20 deliberate panic
+
+The panic build `m20-dev (2026-11-07T08:24:06Z)` runs all 207 tests, then arms
+the deliberate unmapped read at `0xffffffffc0000000`. It is a BIOS/TCG run.
+The log has 207 `[TEST] ... PASS` lines, no FAIL, a real vector-14 page fault
+with `cr2=0xffffffffc0000000`, and a trace resolving
+`panic_fault_leaf -> m1_panic_injection -> kernel_selftests_run -> kmain ->
+_start.hang`. QEMU exits 35; the panic is injected before the summary, so this
+log has no `[TEST] summary` line. The panic occurs after the five M20 tests,
+with lockdown at CONFIDENTIALITY. Evidence:
+[`m20-panic-bios-tcg.log`](m20-panic-bios-tcg.log), 42,890 bytes, SHA-256
+`406eb573c003c2c362e700b5ad45ab186a6fa5232ecd6e56364c3d5d3161cbd8`.
+
+### M20 release persistence
+
+The release build `m20-dev (2026-11-07T08:25:28Z)` was booted twice with the
+same 16 MiB virtio-blk image (`build/m20-release/virtio-blk-bios-tcg.img`).
+Boot 1 formats the image, reports `kfs: persistent counter=1`, and leaves a
+clean fsck (`free_blocks=4051 free_inodes=255`). Boot 2 reports
+`kfs: persistent counter=2` with a clean fsck (`free_blocks=4050
+free_inodes=254`). Both reach `M20 boot complete` and are killed by the
+expected 90-second timeout. The release path initializes the audit ring, keeps
+lockdown at `none`, initializes live patching with zero sites, initializes the
+container pool empty, loads `/boot/m12sample.elf`, and publishes the 69-call
+ABI:
+
+```text
+[INFO] module: copied=16 capacity=16 arena=423584/2097152 bytes
+[INFO] syscall: ABI=1..69 count=69 entry=0xffffffff80048730
+[INFO] audit: capacity=32 sequence=2 overwrites=0
+[INFO] lockdown: level=none transitions=0 denials=0
+[INFO] livepatch: sites=0 applied=0 capacity=4 text=0xffffffff80001000-0xffffffff8004891c
+[INFO] container: ready objects=8 created=0 destroyed=0 enters=0 denials=0/0/0 rootfs=0/0
+[INFO] vmx: unsupported cpuid=0 locked=0 vmxon=0 ept=0/4=0/wb=0 unrestricted=0 hlt=0 efer=0/0
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=23 exports=7
+[INFO] kfs: persistent counter=1
+[INFO] kernel: M20 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on 4 CPUs; container core ready; per-process chroot and container rootfs seeding active; VMX/EPT virtualization initialized; audit/lockdown policy active; user-visible audit/lockdown ABI active; live patching ready; tracing ready, idling
+```
+
+Evidence: [`m20-release-boot1.log`](m20-release-boot1.log), 20,002 bytes,
+SHA-256
+`010fde1259dd21ddfecccd6517b2b09631a70f3453c24e2f05d1ce37fd28ad3f`, and
+[`m20-release-boot2.log`](m20-release-boot2.log), 19,961 bytes, SHA-256
+`99e944febb036c78cc978e07d4a5be82961f7250127dbcf696b15ad578d5f095`.
+Boot 2's counter line is `kfs: persistent counter=2`. The persisted image is
+16,777,216 bytes with SHA-256
+`90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff`, unchanged
+from M12–M19 as expected because the release path performs the same KFS counter
+transaction and does not persist audit, lockdown, or live-patch state.
+
+### M20 framebuffer screenshot
+
+`m20-framebuffer.png` is a 1280×800 screenshot captured from the release build
+with QEMU's HMP `screendump` command on a fresh virtio-blk image. The visible
+screen shows the build banner, the audit/lockdown/livepatch startup lines, the
+container state with `rootfs=0/0`, the KFS counter, the ring-3 `init:` output,
+the trace report, and the M20 idle banner ending in
+`audit/lockdown policy active; user-visible audit/lockdown ABI active; live
+patching ready; tracing ready, idling`. SHA-256:
+`7b22e686529e4df9cd5069edfddc39b1a1ac8f4698389ba381753205f2fc1038`. The
+matching serial capture is `m20-framebuffer-serial.log`, 20,002 bytes, SHA-256
+`ef466671db5b74d2f031a6e57c8c87bebde545ffbb2dd74f5a03c058d3c332dc`; it
+contains build `08:25:28Z`, `module: copied=16`, the three security startup
+lines, KFS `persistent counter=1`, and the complete idle banner. The PNG was
+checked non-black before capture acceptance (`ffmpeg` signalstats: YMIN=16,
+YAVG=57.7238, YMAX=235).
+
+The framebuffer gate is satisfied independently by the in-kernel `fb.pixels`,
+`fb.console`, and `display.vga` readback tests in all four self-test
+configurations. The screenshot is supplementary visual evidence. It is a
+BIOS/TCG release boot, so VMX execution evidence is the KVM self-test matrix.
+
+### M20 environment and artifacts
+
+[`m20-environment.txt`](m20-environment.txt) records:
+
+- the four-syscall user-visible audit/lockdown ABI, record layout, event types,
+  lockdown levels, privilege model, and fail-closed seccomp rule;
+- the audit snapshot/read semantics, lockdown get/set monotonicity, and
+  `LOCKDOWN_PRIVILEGE` auditing;
+- the five M20 tests and the ring-3 `m20test` workload;
+- final artifact sizes and hashes for the self-test, panic, and release builds,
+  the ten userland ELFs, the initramfs, the five M12 module ELFs, and the
+  persisted virtio-blk image;
+- the 2,129/2,129/1,815 runtime symbol counts and 4,262/4,262/3,634 total `nm`
+  symbol counts;
+- kernel entry points, section sizes, the 262,144-byte `.ksymtab`, and the
+  release layout;
+- the log, peer, screenshot, and panic hashes;
+- toolchain versions, host asset hashes, and the exact build, boot, panic,
+  persistence, screenshot, and separation procedures;
+- the scope limits and the explicit list of deferred Stage 11 items.
+
+Recorded M20 artifacts:
+
+```text
+self-test  ELF 13,697,408 bytes  0f713053778bfd5c9a21f53fdf4eb6334d3b90557b970dc57ed176e6dbf79a8d
+           ISO 18,460,672 bytes  59fa20d81efdd4b7aaf564f335ac1873794497762008af0c4d99e0c54fabbca2
+panic      ELF 13,697,528 bytes  6c23c1f3745c693060ed37b5c35fa5974b6a87cb8347c5b60b4b7123fc34aa5b
+           ISO 18,460,672 bytes  85bc42bcc1d50e25ec2f6ada80b3efaf5f0ee4f1a21deae666e5c0ec11f8713f
+release    ELF 12,614,016 bytes  362573577f5cc120052a094712134f8efbbb03b39f3fe1430869a3807555bb30
+           ISO 17,377,280 bytes  4b9b41bbbbb8c93d1386531db760fdce341a31d466c5ddd5366d49498766a8e4
+init       ELF     20,312 bytes  3681d2d1028141bb17fb8d7496bebe6956658a470cb13f81903e4be5a2b81a69
+m6test     ELF     40,552 bytes  93c4578ca00f71bed0113cbfc05b7d4d3f87399f2a74c662c40811e0e3e14123
+m7test     ELF     40,384 bytes  71fee8ee7ac442112b2b39bc91afa1983c07f73c22e4d0c61ea9f69252bd7fa3
+m11test    ELF     46,128 bytes  c29b690c1f95486b3e74f164af1e018626eac25d3741b758610393ba00fef45f
+m13test    ELF     51,112 bytes  33e18dbc125ecc4466a9e6a65271ac99d7f9bb6daf65e7ea1c9278c49d8f68c3
+m14test    ELF     29,816 bytes  c69e53731fcb04db8a40f8df68145f5493ea7fb91cee03681332ccee26eb2b92
+m15test    ELF     28,416 bytes  7f1e1f994012f0a2fe74bf95788d3c5c7af0937f4df41934a88803c9db4f9beb
+m16test    ELF     60,112 bytes  d0b78236f6ea44d7a9c1c541a24bdcd9e786b633503271cb07a7218887ef14ec
+m17test    ELF     65,480 bytes  5b563f1a16a748ee2498f68dde67ae87c49058a49016888438523228ee8fb033
+m20test    ELF     31,144 bytes  ac2ff5efe42f15b8715fa3b8ddec1c878fa13fbd629441c228dac58859bf4397
+initramfs  CPIO     1,024 bytes  d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6
+m12sample  ELF      3,336 bytes  788ad8bdc1b4581eb5dbc0d4199687109f98ffa3951c9b8578f770a4237ca8a6
+m12fault   ELF      1,400 bytes  07b1ffa74d798198e646b7dfabad2399c12a62c4ba8e476051e7b961ac21a9c5
+m12undef   ELF      1,528 bytes  24e9f7bbf63ad435202dd21da38048f138c5300858ae472cf75006550374650e
+m12badver  ELF      1,376 bytes  cfad9674962ce55634c8608cdb48f854e3b417648fd046eb50f46084f476ab35
+m12fail    ELF      1,384 bytes  61d32e1f524d5517722021c66f6a78cae69408eef0222eba29c56231c29c86c9
+virtio-blk image   16,777,216 bytes  90e654bd93033e348116bbb8b091e6dba69c6d4840dc4956be57d4c07e116bff
+```
+
+The kernel links no user object, user symbol, module object, or module symbol.
+`nm build/m20-dev/kernel.elf` resolves only the five module export hosts
+(`kmod_print`, `kmod_alloc`, `kmod_free`, `kmod_ticks`, `kmod_syscalls`) and
+none of the user or module test symbols; `grep -a 'm20: ring-3
+audit/lockdown checks passed'` on the kernel ELF finds no user-program marker
+bytes, and `m20test.elf` exists only as a Limine module. The kernel test
+functions `m20_test_*` are kernel text, not user or module code. `limine.conf`
+still carries `cmdline: m4` and sixteen `module_path` entries; the ISO `/boot`
+directory contains `init.elf`, `m6test.elf`, `m7test.elf`, `initramfs.cpio`,
+`m11test.elf`, the five M12 module ELFs, `m13test.elf`, `m14test.elf`,
+`m15test.elf`, `m16test.elf`, `m17test.elf`, and `m20test.elf` in that order.
+The syscall ABI is 69 calls and `VFS_MAX_MOUNTS` remains `32u`.
+
+Peer logs:
+
+| Log | Firmware | Acceleration | SHA-256 |
+| --- | --- | --- | --- |
+| `m20-peer-bios-tcg.log` | BIOS | QEMU TCG | `c0274d6d63b0873c38752d5fb7a95c7aa23c94b12c36fdec39ca18d2a3840f9e` |
+| `m20-peer-uefi-tcg.log` | UEFI64 | QEMU TCG | `435cf57d9a7b8e8419b5afb36d02e5b39a2f200c8530cbc65e651bf519c7f330` |
+| `m20-peer-bios-kvm.log` | BIOS | QEMU KVM | `42eb5ab7f2f415f7a88a6d21dfff88b71984f9392099405945f94f9e4b53d165` |
+| `m20-peer-uefi-kvm.log` | UEFI64 | QEMU KVM | `6b8a4ff49306d452f6c0af1f952880473f1aeef09ed38f66ab36a75b6bfc2c54` |
+
+M20 is the second Stage 11 milestone and adds the recorded user-visible
+audit/lockdown ABI and fail-closed seccomp boundary: the matrix, deliberate
+panic, two-boot release persistence, framebuffer capture, ABI at 69 calls,
+`VFS_MAX_MOUNTS` at 32, separation checks, and evidence record all pass. Stage
+11 remains **PARTIAL**. The frozen M0–M19 evidence files were not overwritten;
+only new `m20-` files were added. Deferred and not claimed: KASLR, KPTI,
+CET/shadow stacks, CFI, compiler stack canaries, speculation mitigations,
+secure/measured boot, module signatures, persistent/streaming audit storage,
+boot-time lockdown parameters, a wider or argument-filtering seccomp mask,
+patch modules, per-task live-patch consistency/`stop_machine` semantics,
+unwinder metadata updates, automatic rollback on a later fault, and an
+exploit-regression suite. The existing NX/W^X/SMEP/SMAP/CR0.WP/guard-page
+mechanisms and the M19 live-patch/audit/lockdown limits predate M20 and are
+revalidated, not claimed as new.
 
 ## M19
 

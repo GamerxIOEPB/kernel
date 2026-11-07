@@ -100,6 +100,26 @@ bool audit_read(uint64_t sequence, struct audit_record *record)
     return true;
 }
 
+void audit_get_info(struct audit_info *info)
+{
+    uint64_t flags;
+    uint64_t latest;
+
+    if (info == NULL) {
+        return;
+    }
+
+    flags = spinlock_lock_irqsave(&audit_lock);
+    latest = stats.emitted;
+    info->capacity = AUDIT_RING_CAPACITY;
+    info->latest = latest;
+    info->oldest = latest == 0 ? 0 :
+                   (latest > AUDIT_RING_CAPACITY ?
+                    latest - AUDIT_RING_CAPACITY + 1u : 1u);
+    info->overwrites = stats.overwrites;
+    spinlock_unlock_irqrestore(&audit_lock, flags);
+}
+
 const struct audit_stats *audit_get_stats(void)
 {
     return &stats;

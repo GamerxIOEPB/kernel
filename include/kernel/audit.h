@@ -20,6 +20,7 @@ enum audit_event_type {
     AUDIT_TYPE_LIVEPATCH_DENIED = 13u,
     AUDIT_TYPE_LOCKDOWN_SET = 20u,
     AUDIT_TYPE_LOCKDOWN_DENIED = 21u,
+    AUDIT_TYPE_LOCKDOWN_PRIVILEGE = 22u,
     AUDIT_TYPE_MODULE_LOAD = 30u,
     AUDIT_TYPE_MODULE_DENIED = 31u,
     AUDIT_TYPE_SELFTEST = 100u,
@@ -41,6 +42,13 @@ struct audit_stats {
     uint64_t overwrites;
 };
 
+struct audit_info {
+    uint64_t capacity;
+    uint64_t latest;
+    uint64_t oldest;
+    uint64_t overwrites;
+};
+
 void audit_init(void);
 void audit_report(void);
 
@@ -50,5 +58,6 @@ uint64_t audit_sequence(void);
 uint32_t audit_capacity(void);
 bool audit_read(uint64_t sequence, struct audit_record *record);
 const struct audit_stats *audit_get_stats(void);
+void audit_get_info(struct audit_info *info);
 
 #endif /* KERNEL_AUDIT_H */

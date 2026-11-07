@@ -68,6 +68,29 @@ static inline long user_traceread(struct uapi_trace_record *records,
                          (long)capacity, 0, 0, 0, 0);
 }
 
+static inline long user_audit_info(struct uapi_audit_info *info)
+{
+    return user_syscall6(UAPI_SYS_AUDIT_INFO, (long)(uintptr_t)info, 0, 0, 0,
+                         0, 0);
+}
+
+static inline long user_audit_read(uint64_t sequence,
+                                   struct uapi_audit_record *record)
+{
+    return user_syscall6(UAPI_SYS_AUDIT_READ, (long)sequence,
+                         (long)(uintptr_t)record, 0, 0, 0, 0);
+}
+
+static inline long user_lockdown_get(void)
+{
+    return user_syscall6(UAPI_SYS_LOCKDOWN_GET, 0, 0, 0, 0, 0, 0);
+}
+
+static inline long user_lockdown_set(unsigned int level)
+{
+    return user_syscall6(UAPI_SYS_LOCKDOWN_SET, (long)level, 0, 0, 0, 0, 0);
+}
+
 static inline void *user_mmap(void *address, size_t length, int prot,
                               int flags, int fd, long offset)
 {

@@ -932,13 +932,25 @@ bool container_syscall_allowed(struct user_process *process, uint64_t number)
     uint32_t bit;
     uint64_t flags;
 
-    if (process == NULL || number >= UAPI_CONTAINER_SECCOMP_WORDS * 32u) {
+    if (process == NULL) {
         return true;
     }
-    word = (uint32_t)number / 32u;
-    bit = (uint32_t)number % 32u;
-    if ((process->seccomp_allow[word] & (1ull << bit)) != 0) {
-        return true;
+    /*
+     * The two-word filter covers syscall numbers 0-63. Once a filter is
+     * installed, numbers outside that range fail closed rather than bypassing
+     * the mask. This keeps later ABI additions (M20 starts at 66) inside the
+     * containment boundary.
+     */
+    if (number >= UAPI_CONTAINER_SECCOMP_WORDS * 32u) {
+        if (!process->seccomp_active) {
+            return true;
+        }
+    } else {
+        word = (uint32_t)number / 32u;
+        bit = (uint32_t)number % 32u;
+        if ((process->seccomp_allow[word] & (1ull << bit)) != 0) {
+            return true;
+        }
     }
     flags = spinlock_lock_irqsave(&container_lock);
     statistics.seccomp_denials++;

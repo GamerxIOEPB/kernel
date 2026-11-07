@@ -282,8 +282,13 @@ if [[ "$expect" == "release" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M19 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M20 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] syscall: ABI=1..69 count=69 ' "$log"; then
+        echo "FAIL: release syscall ABI marker missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
@@ -482,7 +487,8 @@ for marker in \
     '^\[INFO\] m11: host-forwarded tcp/udp ' \
     '^\[INFO\] m11: socket exhaustion ' \
     '^\[INFO\] m11: syscall ABI extended ' \
-    '^\[INFO\] m11: ring-3 socket program '; do
+    '^\[INFO\] m11: ring-3 socket program ' \
+    '^\[INFO\] m20: ring-3 audit/lockdown workload '; do
     if ! grep -q "$marker" "$log"; then
         echo "FAIL: evidence marker missing: $marker; log: $log" >&2
         tail -n 100 "$log" >&2 || true
