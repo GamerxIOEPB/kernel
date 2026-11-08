@@ -9,8 +9,12 @@
 #define CONFIG_PANIC_TEST 0
 #endif
 
+#ifndef CONFIG_CANARY_TEST
+#define CONFIG_CANARY_TEST 0
+#endif
+
 #ifndef KERNEL_BUILD_ID
-#define KERNEL_BUILD_ID "m22-dev"
+#define KERNEL_BUILD_ID "m23-dev"
 #endif
 
 #ifndef KERNEL_BUILD_DATE

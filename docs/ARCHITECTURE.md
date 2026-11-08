@@ -1,4 +1,4 @@
-# Architecture — Stage 11, M22
+# Architecture — Stage 11, M23
 
 ## Scope
 
@@ -294,8 +294,40 @@ truncation remains in `kfs_truncate()`. Four kernel tests (212–215) cover
 rotation/retirement, the streaming reader, the 71-call table plus stream/seccomp,
 and the extended ring-3 program.
 
-M19–M22 still **do not** deliver the rest of Stage 11. There is no KASLR,
-KPTI, CET/shadow stack, control-flow integrity, compiler stack canary,
+M23 delivers the compiler stack-canary portion. Kernel and module objects now
+build with `-fstack-protector-strong -mstack-protector-guard=global
+-mstack-protector-guard-symbol=__stack_chk_guard`; the compiler emits a load
+and check of the named global in functions with qualifying local stack
+objects. `kernel/stack_protector.c` defines the real `uintptr_t
+__stack_chk_guard` and installs it once from `stack_protector_init()`, called
+as the first statement of `kmain()` before serial output and every other
+subsystem. Initialization is one-shot, tries up to ten RDRAND samples when
+CPUID leaf 1 advertises the instruction, and otherwise mixes the TSC with the
+addresses of a stack local and the guard plus a fixed constant. A splitmix64-
+style finalizer produces the value; the low byte is cleared, an all-zero
+result is replaced by `0x9e3779b97f4a7c00`, and the guard is published with a
+release store. It is never rotated. A mismatch calls `__stack_chk_fail`, which
+increments an atomic failure count, captures the failure-path return address
+(the call site inside `__stack_chk_fail`), and calls
+`stack_protector_fail()`/`kpanic` with
+`stack canary corrupted (return=... failures=...)`; there is no recovery,
+logging-only mode, task kill, or retry. The initialization, RDRAND, and failure
+helpers are marked `KERNEL_NO_STACK_PROTECTOR` so they cannot recursively
+depend on a guard that is not yet valid or is known to be corrupted.
+`stack_protector_report()` prints `stack: canary armed source=rdrand
+low-byte=zero failures=0`. The module export table gains `__stack_chk_guard`
+and `__stack_chk_fail` at version 1, so an instrumented ET_REL module can
+resolve both; the loader therefore reports `exports=7`. The five recorded
+sample modules contain no function that the heuristic instruments and no
+canary relocation, so M23 claims resolvability, not an exercised module
+canary. Two tests (216–217) verify the guard and check function and scan the
+safe probe for a direct `call rel32` to `__stack_chk_fail`; a separate
+`PANIC_TEST=1 CANARY_TEST=1` build performs a 40-byte overflow into a 32-byte
+array so the 8-byte canary slot is corrupted while the saved frame pointer and
+return address remain intact, and requires the fail-closed panic.
+
+M19–M23 still **do not** deliver the rest of Stage 11. There is no KASLR,
+KPTI, CET/shadow stack, control-flow integrity,
 speculation mitigation (IBRS/IBPB/STIBP/SSBD, retpoline, MDS/TAA/L1TF),
 secure/measured boot, or module-signature verification. Live patching is not an
 ftrace-style general patch framework: it has no patch module, instruction
@@ -316,10 +348,17 @@ limit. Lockdown has a public
 getter, a privileged setter, and a boot command-line parameter applied once,
 but no sysctl/file interface, runtime re-parse, signed policy, or per-container
 policy, and is enforced only at module load and live-patch apply. The seccomp
-filter remains two 32-bit words; M20–M22 fail closed above 63 but add no
-argument filtering or wider mask. Hardening is a self-test over mechanisms
-that predate M19, not new hardening, and there is no reproducible
-exploit-regression suite.
+filter remains two 32-bit words; M20–M23 fail closed above 63 but add no
+argument filtering or wider mask. The stack canary is one global 64-bit guard,
+initialized once on the BSP and never rotated; `-fstack-protector-strong` is a
+heuristic, userland is compiled separately and is not covered, assembly entry
+and exit paths are not instrumented, and the probe verifies one
+compiler-generated check rather than the whole image. There is no per-CPU or
+per-task guard, stack-clash protection, shadow stack, SafeStack split,
+return-address authentication, RDRAND-failure fault injection, or exercised
+module-canary corruption. A canary failure is always fatal. Hardening is a
+self-test over mechanisms that predate M19, not new hardening, and there is no
+reproducible exploit-regression suite.
 
 M15 still **does not** implement a general-purpose tracing framework. Rings are
 fixed 64-record per-CPU arrays; sequence numbers are global but a snapshot is
@@ -416,8 +455,9 @@ its recorded scope, and Stage 10 is complete for the recorded Intel VT-x/EPT
 scope. M19 begins Stage 11 with the recorded live-patch/audit/lockdown/
 hardening-self-test scope, M20 adds the user-visible audit/lockdown ABI and
 fail-closed seccomp boundary, M21 adds the boot-time lockdown parameter and
-persistent audit storage, and M22 adds bounded rotation/retention and streaming
-retrieval. KASLR, KPTI, CET/shadow stacks, CFI, stack canaries,
+persistent audit storage, M22 adds bounded rotation/retention and streaming
+retrieval, and M23 adds global compiler stack canaries for kernel and module
+objects. KASLR, KPTI, CET/shadow stacks, CFI,
 speculation mitigations, secure/measured boot, module signatures, time-based or
 configurable rotation, compressed/remote audit sinks, patch modules, and an
 exploit-regression suite remain
@@ -441,7 +481,7 @@ BIOS or UEFI firmware
                           +-- entry.asm: cli, cld, switch to the kernel stack
                           +-- kmain:
                                 serial_init
-                                print the M22 build banner
+                                print the M23 build banner
                                 validate Limine base revision 6
                                 boot_snapshot (copy and detach Limine data)
                                 symbols_init (generated .ksymtab)
@@ -533,21 +573,21 @@ immediately. The menu is still available by holding a key during boot.
 ## Linker and runtime layout
 
 The kernel is a non-PIE ELF64 executable linked in the topmost 2 GiB, as
-required by the Limine protocol. The recorded M22 self-test build has this
+required by the Limine protocol. The recorded M23 self-test build has this
 layout:
 
 | Virtual address | Section | Size | Permissions | Purpose |
 | --- | --- | ---: | --- | --- |
 | `0xffffffff80000000` | `.limine_requests` | `0x370` | RW | Base revision, markers, twelve requests |
-| `0xffffffff80001000` | `.text` | `0x81bca` | RX | Entry, CPU, memory, interrupt, SMP, EEVDF and scheduler, tracing, audit/lockdown/livepatch, boot lockdown parser, persistent audit sync/rotation/streaming, containers, VM, VFS/filesystem, namespaces/IPC, PCI bridge/resource/ACPI routing, PCIe hotplug/AER, VT-d, driver/virtio, networking, module loader, user/syscall code, VMX/EPT, tests |
-| `0xffffffff80080000` | `.rodata` | `0x2606c` | R | Strings, tables, constant data |
-| `0xffffffff800a7000` | `.data` | `0x4dc` | RW | Initialized writable state |
-| `0xffffffff800a8000` | `.bss` | `0x9d2010` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, VFS/tmpfs/KFS pools, chroot anchors, namespace/IPC pools, container objects/namespaces, EEVDF run queues/entities, tracing rings, audit ring and persistent-log state, live-patch registry, lockdown state, PCI bridge/resource/ACPI-route/DMA/driver state, IOMMU tables/domains/IRT/QI, network state, module arena and loader state, VMX state, per-CPU state, stacks, GDT/IDT/TSS |
-| `0xffffffff80a7a010` | `.ksymtab` | `0x40000` | RW | Fixed-size runtime symbol table |
-| `0xffffffff80aba010` | `__kernel_end` | — | — | End of the loaded image |
+| `0xffffffff80001000` | `.text` | `0x8653a` | RX | Entry, CPU, memory, interrupt, SMP, EEVDF and scheduler, tracing, audit/lockdown/livepatch, boot lockdown parser, persistent audit sync/rotation/streaming, stack protector guard/failure path, containers, VM, VFS/filesystem, namespaces/IPC, PCI bridge/resource/ACPI routing, PCIe hotplug/AER, VT-d, driver/virtio, networking, module loader, user/syscall code, VMX/EPT, tests |
+| `0xffffffff80088000` | `.rodata` | `0x276ac` | R | Strings, tables, constant data |
+| `0xffffffff800b0000` | `.data` | `0x4e4` | RW | Initialized writable state, including `__stack_chk_guard` |
+| `0xffffffff800b1000` | `.bss` | `0x9d2010` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, VFS/tmpfs/KFS pools, chroot anchors, namespace/IPC pools, container objects/namespaces, EEVDF run queues/entities, tracing rings, audit ring and persistent-log state, live-patch registry, lockdown state, PCI bridge/resource/ACPI-route/DMA/driver state, IOMMU tables/domains/IRT/QI, network state, module arena and loader state, VMX state, per-CPU state, stacks, GDT/IDT/TSS |
+| `0xffffffff80a83010` | `.ksymtab` | `0x40000` | RW | Fixed-size runtime symbol table |
+| `0xffffffff80ac3010` | `__kernel_end` | — | — | End of the loaded image |
 
 `__kernel_start` is exactly `0xffffffff80000000`; the recorded self-test entry
-point is `0xffffffff8007e8d0` (`_start`). The physical load address is chosen
+point is `0xffffffff800867e0` (`_start`). The physical load address is chosen
 by Limine. Release builds omit the test objects, so their section sizes and
 addresses differ; the fixed `.ksymtab` reservation and layout rules are the
 same.
@@ -1898,7 +1938,8 @@ M22 extends it to 71 entries:
 71 audit_stream
 ```
 
-`syscall_count()` returns `UAPI_SYSCALL_MAX` (71); call 72 is invalid and
+M23 adds no syscall, so the table remains 71 entries. `syscall_count()` returns
+`UAPI_SYSCALL_MAX` (71); call 72 is invalid and
 returns `-ENOSYS`, and the M13, M14, M15, M16, M17, M20, and M21 maximums remain
 frozen at `msgctl` (52), `schedget` (54), `traceread` (56), `capget` (63),
 `container_rootfs` (65), `lockdown_set` (69), and `audit_sync` (70) for the
@@ -2122,7 +2163,7 @@ emits `AUDIT_TYPE_LOCKDOWN_BOOT` (23); a downgrade is rejected with `-EPERM`.
 The policy still has no sysctl or file interface, no runtime re-parse, no
 signed policy, and no enforcement points beyond module load and patch apply.
 `container_syscall_allowed()` now treats syscall numbers at or
-above 64 as denied when a seccomp filter is active, so the M20–M22 ABI
+above 64 as denied when a seccomp filter is active, so the M20–M23 ABI
 additions cannot bypass the two-word mask; an unfiltered process still reaches
 every call, and the install interface is unchanged.
 
@@ -2133,9 +2174,12 @@ be present/supervisor/RW/NX. It checks the 38 known guard pages (the 64 KiB
 main stack, five stacks for each of eight CPUs, and 32 scheduler thread stacks)
 are unmapped, verifies CR0.WP and NX/SMEP/SMAP, and uses the exception-probe
 machinery to prove that a text write faults with present/write/supervisor and a
-rodata execute faults with present/instruction. It does not add KASLR, KPTI,
-CET/shadow stacks, CFI, compiler stack canaries, speculation mitigations,
-secure/measured boot, module signatures, or an exploit-regression suite.
+rodata execute faults with present/instruction. M23 adds a separate global
+compiler stack guard; this M19 self-test still does
+not cover KASLR, KPTI, CET/shadow stacks, CFI, per-CPU/per-task or rotated
+canaries, userland instrumentation, stack-clash protection, speculation
+mitigations, secure/measured boot, module signatures, or an exploit-regression
+suite.
 
 ## Subsystems
 
@@ -2401,15 +2445,15 @@ periodic bit, and marks the timer started. M5–M14 inherit the per-CPU timer
 startup through `timer_start_ap()`. The release build starts the BSP timer,
 adopts the BSP boot context, starts every AP timer as the AP enters the
 scheduler, executes `sti`, starts the separate ring-3 init process, waits for
-it to exit with status 0, prints `M22 boot complete; ring-3 init exited
+it to exit with status 0, prints `M23 boot complete; ring-3 init exited
 status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active;
 PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket
 stack active; loadable modules active; EEVDF scheduler active on 4 CPUs;
 container core ready; per-process chroot and container rootfs seeding active;
 VMX/EPT virtualization initialized; audit/lockdown policy active; user-visible
 audit/lockdown ABI active; boot lockdown parameters and persistent audit log
-active; log rotation and streaming active; live patching
-ready; tracing ready, idling`, and idles
+active; log rotation and streaming active; compiler stack canaries active; live
+patching ready; tracing ready, idling`, and idles
 in the per-CPU idle threads. The self-test build starts the BSP timer for the M3
 timer tests and the full per-CPU timer set when `sched.init` starts the
 scheduler; interrupts are disabled again around tests that do not need them.
@@ -2736,7 +2780,7 @@ stored per
 process (the low 32 bits of each 64-bit word cover syscalls 0–31 and 32–63),
 starts all ones, and can only be narrowed. Mask bits use syscall
 number 0–31 for word 0 and 32–63 for word 1; numbers at or above 64 are
-outside the mask, so when a filter is active the M17 and M20–M22 calls 64–71
+outside the mask, so when a filter is active the M17 and M20–M23 calls 64–71
 fail closed, and with no filter installed they dispatch normally. Numbers above
 `UAPI_SYSCALL_MAX` (71) follow the normal `-ENOSYS` path.
 
@@ -2751,7 +2795,7 @@ namespace/IPC checks), `m14test.c` (the M14 EEVDF scheduler checks),
 `m15test.c` (the M15 tracing checks), `m16test.c` (the M16 container checks),
 `m17test.c` (the M17 filesystem-view checks),
 `initramfs/` (the staged `/etc/motd`, `/bin/hello`, and `/mnt`),
-`m20test.c` (the M20–M22 audit/lockdown, audit-sync, and audit-stream checks),
+`m20test.c` (the M20–M23 audit/lockdown, audit-sync, and audit-stream checks),
 `include/userlib.h` (inline syscall wrappers), `user.lds`, and its own
 `Makefile`. The ten programs link at `0x400000` with their own `_start`. The
 kernel and userland share `uapi/syscall.h` and `uapi/trace.h`; the kernel and
@@ -2928,14 +2972,14 @@ cannot mistake the CPU for a nested exception.
 `user_process_wait()` spins with interrupts enabled until the thread is
 finished and the process completed, with a TSC deadline. The release path
 waits up to 30 seconds and panics unless init exits with status 0, prints
-`M22 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC
+`M23 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC
 namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER
 active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules
 active; EEVDF scheduler active on 4 CPUs; container core ready; per-process
 chroot and container rootfs seeding active; VMX/EPT virtualization initialized;
 audit/lockdown policy active; user-visible audit/lockdown ABI active; boot
 lockdown parameters and persistent audit log active; log rotation and streaming
-active; live
+active; compiler stack canaries active; live
 patching ready; tracing ready, idling`, and
 enters
 the idle loop. The
@@ -2964,9 +3008,11 @@ counter. The M22 `user.m22_program` test relaunches it again as pid 25 after
 mounting a fresh KFS at `/m22u` and replaying a `LOCKDOWN_SET` record plus an
 M22 marker; it requires exit 0, probes `audit_stream` with NULL, index 0, and
 `UINT64_MAX` from the parent, and requires `-EPERM` from the
-`CLONE_NEWUSER` child while the stream and denial counters advance. The M8, M9,
-M10, and M12 tests do not add a userland program; M12 loads separate ET_REL
-modules through the kernel loader instead.
+`CLONE_NEWUSER` child while the stream and denial counters advance. M23 adds
+no user program; its two tests run in kernel context, and the deliberate canary
+overflow runs in the separate canary build. The M8, M9, M10, and M12 tests do
+not add a userland program; M12 loads separate ET_REL modules through the
+kernel loader instead.
 
 ### Panic reports, unwinder, and symbols
 
@@ -2994,13 +3040,13 @@ address is resolved through the generated symbol table. The build uses
 3. The second link fills the reservation. Because the reservation size is
    fixed, no code or data address moves.
 
-The recorded M22 self-test table is at `0xffffffff80a7e010`, size `0x40000`;
-`__kernel_end` is `0xffffffff80abe010`. First-pass and final addresses match
+The recorded M23 self-test table is at `0xffffffff80a83010`, size `0x40000`;
+`__kernel_end` is `0xffffffff80ac3010`. First-pass and final addresses match
 for `__kernel_start`, `__kernel_end`, `__ksymtab_start`, `__ksymtab_end`,
 `_start`, and `kmain`. `symbols_init()` validates ordering, names, and the
-terminator; lookup is a binary search. The table holds 2,165 runtime symbols in
-self-test/panic builds and 1,836 in release builds (4,334/4,334 and 3,676 total
-`nm` symbols respectively). The exact M1 link values remain in the M1 evidence
+terminator; lookup is a binary search. The table holds 2,183 runtime symbols in
+self-test/panic/canary builds and 1,849 in release builds (4,370/4,370/4,370
+and 3,702 total `nm` symbols respectively). The exact M1 link values remain in the M1 evidence
 record.
 
 The unwinder is frame-pointer-only and covers only the main kernel stack. It
@@ -3051,8 +3097,10 @@ The build uses GCC in freestanding mode with:
   stack;
 - `-mno-sse -mno-mmx -mno-80387`, so the kernel does not depend on FPU state
   that Limine does not define;
-- `-fno-pic -fno-pie -fno-stack-protector`, no runtime relocation or stack
-  canary machinery;
+- `-fno-pic -fno-pie`, no runtime relocation; `-fstack-protector-strong
+  -mstack-protector-guard=global
+  -mstack-protector-guard-symbol=__stack_chk_guard` instruments qualifying
+  kernel and module functions against the one global guard;
 - `-fno-asynchronous-unwind-tables -fno-unwind-tables`, no unwinder tables;
 - `-fno-optimize-sibling-calls`, so test call frames remain visible to the
   frame-pointer unwinder;
@@ -3134,7 +3182,7 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/lib/string.c` | Freestanding memory/string routines |
 | `kernel/lib/printf.c` | Formatter |
 | `kernel/tests/ktest.c` | Test registration, reporting, exit |
-| `kernel/tests/selftests.c` | M0–M22 test order and panic injection hook |
+| `kernel/tests/selftests.c` | M0–M23 test order and panic injection hook |
 | `kernel/tests/m0_tests.c` | Thirteen M0 boot/library tests |
 | `kernel/tests/m1_tests.c` | Fifteen M1 CPU/exception/diagnostic tests |
 | `kernel/tests/m2_tests.c` | Nineteen PMM/paging/heap/slab tests |
@@ -3158,17 +3206,19 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/tests/m20_tests.c` | Five user-visible audit snapshot/read, lockdown API, syscall-table/seccomp, and ring-3 tests |
 | `kernel/tests/m21_tests.c` | Four boot-lockdown policy, persistent-audit, sync syscall-table/seccomp, and ring-3 tests |
 | `kernel/tests/m22_tests.c` | Four audit rotation/retention, streaming-reader, stream syscall-table/seccomp, and ring-3 tests |
+| `kernel/tests/m23_tests.c` | Two compiler stack-canary guard/instrumentation tests plus the canary-only overflow probe |
+| `kernel/stack_protector.c` | Global `__stack_chk_guard`, RDRAND/TSC initialization, check API, and fail-closed `__stack_chk_fail` |
 | `kernel/tests/m19_livepatch_targets.asm` | Self-test-only five-byte NOP-sled patch targets; excluded from release builds |
 | `kernel/container.c` | Container pool, namespace composition, private tmpfs root, rootfs seeding, accounting, capabilities, seccomp |
 | `kernel/net/` | Packet buffers, checksums, Ethernet/ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, sockets, DHCP, DNS, and the device/route core |
 | `kernel/drivers/e1000.c` | Polled Intel 82540EM e1000 network driver |
-| `kernel/main.c` | Boot orchestration, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, virtualization initialization, audit/lockdown/live-patch initialization, boot lockdown application, persistent audit sync/rotation/streaming, loadable-module initialization, and M22 ordering |
+| `kernel/main.c` | Boot orchestration, first-statement stack-guard initialization, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, virtualization initialization, audit/lockdown/live-patch initialization, boot lockdown application, persistent audit sync/rotation/streaming, loadable-module initialization, and M23 ordering |
 | `kernel/linker.lds` | High-half layout, program headers, `.ksymtab` reservation |
 | `tools/gen-symbols.py` | Two-pass runtime symbol table generator |
 | `tools/make-initramfs.sh` | Reproducible newc cpio initramfs builder |
 | `tools/make-iso.sh` | Installs the kernel and sixteen modules into the hybrid ISO |
 | `tools/m11-peer.py` | Host TCP/UDP echo and DNS peer for the M11 live tests |
-| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M22 module paths, VMX capability checks, audit/lockdown/livepatch release markers, persistent-audit, rotation/streaming, and boot-lockdown gates, input/hotplug/AER monitor injection, result-marker validation |
+| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M23 module paths, VMX capability checks, audit/lockdown/livepatch/canary release markers, persistent-audit, rotation/streaming, canary, and boot-lockdown gates, input/hotplug/AER monitor injection, result-marker validation |
 | `include/` | Kernel headers and freestanding C headers |
 | `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland |
 | `uapi/trace.h` | Shared tracing record/category/statistics/control ABI |
@@ -3193,7 +3243,7 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `third_party/limine/limine.h` | Pinned 0BSD Limine protocol header |
 | `third_party/fonts/font8x8_basic.h` | Pinned public-domain 8×8 font |
 
-## Ownership boundary after M22
+## Ownership boundary after M23
 
 The kernel owns:
 
@@ -3297,8 +3347,9 @@ e1000 test uses GSI 21. `exec`, signals, multi-threaded processes, KPTI, SMP
 user execution, ACPI PCI hotplug, dynamic resource rebalancing, per-bridge
 `_PRT`, GSI sharing, interrupt affinity, streaming DMA/scatter-gather,
 bind mounts, overlays, `pivot_root`, and complete container isolation are later
-work. The M19–M22 security controls are likewise scoped: KASLR, KPTI,
-CET/shadow stacks, CFI, compiler stack canaries, speculation mitigations,
+work. The M19–M23 security controls are likewise scoped: KASLR, KPTI,
+CET/shadow stacks, CFI, per-CPU/per-task or rotated canaries, userland
+instrumentation, stack-clash protection, speculation mitigations,
 secure/measured boot, module signatures, signed boot policy,
 time-based or configurable audit rotation, compressed/remote audit sinks,
 integrity chaining or signatures, secure deletion, partial-rotation repair,
@@ -3326,8 +3377,9 @@ container and filesystem-view scope. M18 completes Stage 10 for the recorded
 Intel VT-x/EPT scope. M19 begins Stage 11 with live patching, audit, lockdown,
 and hardening self-tests for the recorded scope, M20 adds the user-visible
 audit/lockdown ABI and fail-closed seccomp boundary, M21 adds the boot-time
-lockdown parameter and persistent audit storage, and M22 adds bounded
-rotation/retention and streaming retrieval; Stage 11 remains **partial**
+lockdown parameter and persistent audit storage, M22 adds bounded
+rotation/retention and streaming retrieval, and M23 adds the global compiler
+stack-canary scope; Stage 11 remains **partial**
 until the deferred hardening items are implemented and evidenced.
 Modules
 execute in ring 0 and

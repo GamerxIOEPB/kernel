@@ -27,8 +27,13 @@ LIMINE_CONF ?= limine.conf
 
 SELFTEST ?= 1
 PANIC_TEST ?= 0
+CANARY_TEST ?= 0
 ifeq ($(PANIC_TEST),1)
+ifeq ($(CANARY_TEST),1)
+KERNEL_BUILD_KIND := canary-test
+else
 KERNEL_BUILD_KIND := panic-test
+endif
 else
 KERNEL_BUILD_KIND := $(if $(filter 1,$(SELFTEST)),selftest,release)
 endif
@@ -63,7 +68,10 @@ INITRAMFS_SOURCES := $(shell find $(INITRAMFS_STAGE) -type f | sort) \
 
 CFLAGS := \
     -std=gnu17 -O2 -g \
-    -ffreestanding -fno-stack-protector -fno-pic -fno-pie \
+    -ffreestanding -fstack-protector-strong \
+    -mstack-protector-guard=global \
+    -mstack-protector-guard-symbol=__stack_chk_guard \
+    -fno-pic -fno-pie \
     -fno-omit-frame-pointer -fno-asynchronous-unwind-tables -fno-unwind-tables \
     -fno-optimize-sibling-calls \
     -fcf-protection=none \
@@ -72,7 +80,8 @@ CFLAGS := \
     -Wstrict-prototypes -Wold-style-definition -Wvla -Wpointer-arith \
     -Wwrite-strings -Wshadow -Wundef \
     -I. -Iinclude -Ithird_party -Ithird_party/limine \
-    -DCONFIG_SELFTEST=$(SELFTEST) -DCONFIG_PANIC_TEST=$(PANIC_TEST)
+    -DCONFIG_SELFTEST=$(SELFTEST) -DCONFIG_PANIC_TEST=$(PANIC_TEST) \
+    -DCONFIG_CANARY_TEST=$(CANARY_TEST)
 
 LDFLAGS_COMMON := \
     -m elf_x86_64 -nostdlib -static -no-pie \
@@ -101,7 +110,7 @@ DEPS          := $(BASE_OBJECTS:.o=.d)
 
 .PHONY: all user iso test test-bios test-uefi test-kvm test-bios-kvm \
         test-uefi-kvm test-panic test-panic-run test-panic-kvm inspect \
-        clean FORCE
+        test-canary test-canary-run clean FORCE
 
 all: $(KERNEL) $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
      $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
@@ -220,6 +229,12 @@ test-panic-kvm:
 
 test-panic-kvm-run: $(ISO)
 	BUILD_DIR=$(BUILD_DIR) ISO=$(ISO) tools/test-qemu.sh bios kvm panic
+
+test-canary:
+	$(MAKE) PANIC_TEST=1 CANARY_TEST=1 test-canary-run
+
+test-canary-run: $(ISO)
+	BUILD_DIR=$(BUILD_DIR) ISO=$(ISO) tools/test-qemu.sh bios tcg canary
 
 inspect: $(KERNEL)
 	@echo "== ELF header =="

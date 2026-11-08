@@ -27,7 +27,7 @@
 set -euo pipefail
 
 if [[ $# -lt 2 || $# -gt 3 ]]; then
-    echo "usage: $0 <bios|uefi> <tcg|kvm> [normal|panic|release|lockdown]" >&2
+    echo "usage: $0 <bios|uefi> <tcg|kvm> [normal|panic|canary|release|lockdown]" >&2
     exit 2
 fi
 
@@ -85,9 +85,10 @@ esac
 case "$expect" in
     normal) log_suffix="" ;;
     panic) log_suffix="-panic" ;;
+    canary) log_suffix="-canary" ;;
     release) log_suffix="-release" ;;
     lockdown) log_suffix="-lockdown" ;;
-    *) echo "error: expectation must be normal, panic, release, or lockdown" >&2
+    *) echo "error: expectation must be normal, panic, canary, release, or lockdown" >&2
        exit 2 ;;
 esac
 monitor_socket=$build_dir/logs/monitor-${mode}-${accel}${log_suffix}.sock
@@ -288,8 +289,13 @@ if [[ "$expect" == "release" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M22 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M23 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] stack: canary armed source=' "$log"; then
+        echo "FAIL: release stack-canary marker missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
@@ -410,6 +416,60 @@ if [[ $rc -eq 124 && "$expect" != "lockdown" ]]; then
     exit 1
 fi
 
+if [[ "$expect" == "canary" ]]; then
+    if [[ $rc -ne 35 ]]; then
+        echo "FAIL: expected QEMU exit 35 for the stack-canary panic, got $rc; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] \[TEST\] panic.canary ... ARMED' "$log"; then
+        echo "FAIL: canary panic probe marker missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[TEST\] stack.canary ... PASS' "$log" ||
+       ! grep -q '^\[TEST\] stack.instrumentation ... PASS' "$log"; then
+        echo "FAIL: stack-canary tests did not pass before the probe; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] stack: canary armed source=' "$log"; then
+        echo "FAIL: stack-canary initialization marker missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\*\*\* KERNEL PANIC \*\*\*' "$log"; then
+        echo "FAIL: kernel panic banner missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^detail: stack canary corrupted ' "$log"; then
+        echo "FAIL: stack-canary panic reason missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[TRACE\]' "$log"; then
+        echo "FAIL: canary panic stack trace missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q 'm23_canary_overflow_probe' "$log"; then
+        echo "FAIL: canary panic trace did not resolve the overflow probe; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if grep -q '^\[TEST\].*FAIL' "$log"; then
+        echo "FAIL: a self-test failed before the canary probe; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+
+    echo "PASS: $mode/$accel deliberate stack-canary panic"
+    grep -E '^\[TEST\]|^detail:|^\[TRACE\]|^\*\*\* KERNEL PANIC' "$log" \
+        | tail -n 30 || true
+    exit 0
+fi
+
 if [[ "$expect" == "panic" ]]; then
     if [[ $rc -ne 35 ]]; then
         echo "FAIL: expected QEMU exit 35 for the deliberate panic, got $rc; log: $log" >&2
@@ -464,8 +524,13 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M22 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M23 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] stack: canary armed source=' "$log"; then
+        echo "FAIL: lockdown stack-canary marker missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
@@ -559,7 +624,9 @@ for marker in \
     '^\[INFO\] m22: audit log rotation verified ' \
     '^\[INFO\] m22: audit stream verified ' \
     '^\[INFO\] m22: syscall audit_stream validated ' \
-    '^\[INFO\] m22: ring-3 audit-stream privilege probe '; do
+    '^\[INFO\] m22: ring-3 audit-stream privilege probe ' \
+    '^\[INFO\] m23: stack canary verified ' \
+    '^\[INFO\] m23: stack canary instrumentation verified '; do
     if ! grep -q "$marker" "$log"; then
         echo "FAIL: evidence marker missing: $marker; log: $log" >&2
         tail -n 100 "$log" >&2 || true

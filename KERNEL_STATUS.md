@@ -10,10 +10,10 @@
 **Stage 8: COMPLETE (M15) — loadable ET_REL modules, six namespace types and SysV-style message queues, a per-CPU EEVDF scheduler, and per-CPU overwrite-ring tracing**
 **Stage 9: COMPLETE (M17) — container lifecycle API, six-namespace composition, a private tmpfs mount root, per-process chroot, container rootfs seeding, a capability bitmap, CPU/memory/I/O/PID limits, and monotonic seccomp-style filtering**
 **Stage 10: COMPLETE (M18) — Intel VT-x/EPT detection and enablement, VMCS lifecycle, a four-level EPT, three 64-bit guest images, VM exits for HLT/EPT violation/VMCALL, guest isolation, and host resource reclamation**
-**Stage 11: PARTIAL (M22) — live patching with atomic apply/rollback and safety checks, a 32-record audit ring, a monotonic lockdown policy with a boot-time parameter, persistent audit storage with bounded rotation/retention and streaming retrieval, hardening self-tests, a user-visible audit/lockdown syscall ABI with privileged sync/stream, and a fail-closed seccomp boundary above syscall 63; KASLR, KPTI, CET, CFI, stack canaries, speculation mitigations, secure boot, and module signatures remain deferred**
+**Stage 11: PARTIAL (M23) — live patching with atomic apply/rollback and safety checks, a 32-record audit ring, a monotonic lockdown policy with a boot-time parameter, persistent audit storage with bounded rotation/retention and streaming retrieval, hardening self-tests, a user-visible audit/lockdown syscall ABI with privileged sync/stream, compiler stack canaries with a global fail-closed guard for kernel and module builds, and a fail-closed seccomp boundary above syscall 63; KASLR, KPTI, CET, CFI, speculation mitigations, secure boot, and module signatures remain deferred**
 **Next: further Stage 11 hardening milestones**
 
-Last verified: 2026-11-08 (Asia/Kolkata); the M22 evidence builds are stamped
+Last verified: 2026-11-08 (Asia/Kolkata); the M23 evidence builds are stamped
 2026-11-08 in UTC.
 
 This is a living status document. A feature is listed as **complete** only
@@ -47,8 +47,12 @@ flushes the retained ring to that log. M22 is the fourth Stage 11 portion for
 the recorded audit-rotation and streaming scope: the persistent log rotates
 before exceeding 16 KiB and retains three older generations, boot-id discovery
 scans the active file and all generations, and a privileged `audit_stream`
-syscall walks the retained chain oldest-first. Stage 11 remains **PARTIAL**;
-the deferred hardening items are listed explicitly and are not claimed.
+syscall walks the retained chain oldest-first. M23 is the fifth Stage 11
+portion for the recorded compiler stack-canary scope: the kernel and modules
+build with `-fstack-protector-strong` against one global guard installed
+before any instrumented return, and a corrupted canary routes to a fail-closed
+panic. Stage 11 remains **PARTIAL**; the deferred hardening items are listed
+explicitly and are not claimed.
 
 ## Current snapshot
 
@@ -71,6 +75,7 @@ the deferred hardening items are listed explicitly and are not claimed.
 | Live patching | Four registered sites; a five-byte architectural NOP sled at a function entry is replaced by a relative `JMP` through the HHDM text alias, with AP quiescence, `cpuid` serialization, original-byte validation, and atomic apply/rollback |
 | Audit | 32-record overwrite ring with monotonic sequence numbers, TSC timestamps, event type/status/subject/detail fields, and wrap accounting; user-visible snapshot/read syscalls gated by the initial user namespace plus `CAP_SYS_ADMIN`; privilege-denial records; append-only KFS audit log at `/mnt/audit.log` with a 40-byte `KAUDIT10` header, 48-byte entries, per-boot ids, and privileged `audit_sync` flush; 16 KiB rotation threshold with three retained `.1`–`.3` generations, a retirement counter, boot-id discovery across all retained files, and a privileged `audit_stream` reader over the retained chain |
 | Lockdown | Monotonic `NONE`/`INTEGRITY`/`CONFIDENTIALITY` policy; module loading denied at `INTEGRITY`, live-patch apply denied at `CONFIDENTIALITY`; downgrades return `-EPERM`; public level query and initial-namespace `CAP_SYS_ADMIN` setter; boot-time `lockdown=none\|integrity\|confidentiality` (or `0\|1\|2`) command-line parameter applied before module loading |
+| Stack protection | Kernel and module objects build with `-fstack-protector-strong` and `-mstack-protector-guard=global`; one global 64-bit `__stack_chk_guard` is installed once at the top of `kmain()` from RDRAND or a TSC/address fallback, its low byte is zero, and it is never rotated; a mismatch calls `__stack_chk_fail`, which panics with the failing return address and failure count; both runtime symbols are module exports |
 | Virtual memory | 64 VMAs/process, 16 processes, 16 cached files, 128 cache pages/file, 8,192 managed page descriptors; mmap window `0x1000000000`–`0x7000000000` |
 | Swap | ATA PIO primary-master device; 16 MiB harness image, 8-sector header, 4,095 4 KiB slots; 256-page static RAM fallback |
 | VFS | Static pools of 256 inodes, 512 dentries, 64 open files, 8 superblocks, and 32 mounts; absolute-path resolution, permissions, dentry cache, mount tree, per-process rooted resolution with a clamped `..`, and growable page-cache-backed regular files |
@@ -91,69 +96,75 @@ the deferred hardening items are listed explicitly and are not claimed.
 | Page tables | Per-process PML4 with user half zeroed and kernel half shared; HHDM `0..4 GiB` as 2 MiB RW/NX pages; W^X kernel image; fixed APIC/HPET and PCI BAR MMIO windows; U/S propagated through user page-table levels |
 | Heap and slab | 8 MiB first-fit heap at `0xffffc00000000000`; page-backed slab caches |
 | Module storage | Static 2 MiB kernel arena, up to 16 modules; sixteen modules copied before bootloader reclamation (the copied-module arena is exactly full); not heap-backed |
-| Loadable modules | ET_REL loader with x86-64 relocations, `.kmod_info` metadata, five versioned kernel exports, load/unload/refcount lifecycle, eight 4 MiB slots at `0xffffffffa0000000`, per-section W^X, slot guard pages, and ring-0 fault recovery during guarded module calls |
-| Self-test build | `m22-dev`, `2026-11-08T08:43:20Z` |
-| Self-test kernel | `build/m22-dev/kernel.elf`, 13,825,896 bytes |
-| Self-test ISO | `build/m22-dev/kernel.iso`, 18,589,696 bytes |
-| User init ELF | `build/m22-dev/user/init.elf`, 20,312 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m6test ELF | `build/m22-dev/user/m6test.elf`, 40,560 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m7test ELF | `build/m22-dev/user/m7test.elf`, 40,392 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m11test ELF | `build/m22-dev/user/m11test.elf`, 46,136 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m13test ELF | `build/m22-dev/user/m13test.elf`, 51,112 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m14test ELF | `build/m22-dev/user/m14test.elf`, 29,808 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m15test ELF | `build/m22-dev/user/m15test.elf`, 28,416 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m16test ELF | `build/m22-dev/user/m16test.elf`, 60,112 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m17test ELF | `build/m22-dev/user/m17test.elf`, 65,480 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m20test ELF | `build/m22-dev/user/m20test.elf`, 34,288 bytes; `0x400000`, 2 PT_LOAD segments; includes the M21 audit-sync and M22 audit-stream probes |
-| Initramfs | `build/m22-dev/initramfs.cpio`, 1,024 bytes; reproducible newc archive |
-| Panic-test build | `m22-dev`, `2026-11-08T08:50:17Z` |
-| Panic-test kernel | `build/m22-panic/kernel.elf`, 13,826,024 bytes |
-| Panic-test ISO | `build/m22-panic/kernel.iso`, 18,589,696 bytes |
-| Release build | `m22-dev`, `2026-11-08T08:52:09Z` |
-| Release kernel | `build/m22-release/kernel.elf`, 12,644,208 bytes |
-| Release ISO | `build/m22-release/kernel.iso`, 17,408,000 bytes |
-| In-kernel tests | 215 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19 + 5 M20 + 4 M21 + 4 M22) |
-| Runtime symbols | 2,165 in self-test/panic builds; 1,836 in release builds (4,334/4,334/3,676 total `nm` symbols) |
+| Loadable modules | ET_REL loader with x86-64 relocations, `.kmod_info` metadata, seven versioned kernel exports, load/unload/refcount lifecycle, eight 4 MiB slots at `0xffffffffa0000000`, per-section W^X, slot guard pages, and ring-0 fault recovery during guarded module calls |
+| Self-test build | `m23-dev`, `2026-11-08T09:43:32Z` |
+| Self-test kernel | `build/m23-dev/kernel.elf`, 13,842,176 bytes |
+| Self-test ISO | `build/m23-dev/kernel.iso`, 18,606,080 bytes |
+| User init ELF | `build/m23-dev/user/init.elf`, 20,312 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m6test ELF | `build/m23-dev/user/m6test.elf`, 40,560 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m7test ELF | `build/m23-dev/user/m7test.elf`, 40,392 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m11test ELF | `build/m23-dev/user/m11test.elf`, 46,136 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m13test ELF | `build/m23-dev/user/m13test.elf`, 51,112 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m14test ELF | `build/m23-dev/user/m14test.elf`, 29,808 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m15test ELF | `build/m23-dev/user/m15test.elf`, 28,416 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m16test ELF | `build/m23-dev/user/m16test.elf`, 60,112 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m17test ELF | `build/m23-dev/user/m17test.elf`, 65,480 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m20test ELF | `build/m23-dev/user/m20test.elf`, 34,288 bytes; `0x400000`, 2 PT_LOAD segments; includes the M21 audit-sync and M22 audit-stream probes |
+| Initramfs | `build/m23-dev/initramfs.cpio`, 1,024 bytes; reproducible newc archive |
+| Panic-test build | `m23-dev`, `2026-11-08T09:50:23Z` |
+| Panic-test kernel | `build/m23-panic/kernel.elf`, 13,842,304 bytes |
+| Panic-test ISO | `build/m23-panic/kernel.iso`, 18,606,080 bytes |
+| Canary-test build | `m23-dev`, `2026-11-08T09:52:39Z` |
+| Canary-test kernel | `build/m23-canary/kernel.elf`, 13,842,304 bytes |
+| Canary-test ISO | `build/m23-canary/kernel.iso`, 18,606,080 bytes |
+| Release build | `m23-dev`, `2026-11-08T15:11:21Z` |
+| Release kernel | `build/m23-release/kernel.elf`, 12,662,680 bytes |
+| Release ISO | `build/m23-release/kernel.iso`, 17,426,432 bytes |
+| In-kernel tests | 217 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19 + 5 M20 + 4 M21 + 4 M22 + 2 M23) |
+| Runtime symbols | 2,183 in self-test/panic/canary builds; 1,849 in release builds (4,370/4,370/4,370/3,702 total `nm` symbols) |
 
 The self-test ELF and ISO hashes for the recorded matrix are:
 
 ```text
-ELF  770c42e22ce791d1a26ae0f83d6c6c595be6579f111dde93844526d75fc4c879
-ISO  8068c99eb7fc4ef72fec3dd6d5c4e3f4682b054a6e2ab39b9db1501de2f6c790
+ELF  c91bf8543e37c757e02a594a47f1f1795b2c5d73aa19eb8d73fd37e7f562b2e8
+ISO  26bac4180a6504f46a121a902a6f01535c246ea9f081aea9c38bcc2a8341af6d
 ```
 
 The separate userland artifacts are
 `9f883e9589b115cc1ae0470b7fcc2f062c10cb88fed5a395d277b38c72c2b123`
-(`build/m22-dev/user/init.elf`, 20,312 bytes),
+(`build/m23-dev/user/init.elf`, 20,312 bytes),
 `c014907cd3248d28ec7de60ffed11454f2b55c8b61e682a76c85499e26cae939`
-(`build/m22-dev/user/m6test.elf`, 40,560 bytes),
+(`build/m23-dev/user/m6test.elf`, 40,560 bytes),
 `e3e3e73b75ed9178c560db0896f6bb06fd8f3543e7f406f16c656d07bd57c45a`
-(`build/m22-dev/user/m7test.elf`, 40,392 bytes),
+(`build/m23-dev/user/m7test.elf`, 40,392 bytes),
 `29f1148d80f5618df2fc947cda88d30d3349782014b5fca68db43f76cc1da54d`
-(`build/m22-dev/user/m11test.elf`, 46,136 bytes),
+(`build/m23-dev/user/m11test.elf`, 46,136 bytes),
 `a5c98d4233893c3b5e25b6c86b2cadc5fddf4264bc7fada0e3543f7bdeb50bb0`
-(`build/m22-dev/user/m13test.elf`, 51,112 bytes),
+(`build/m23-dev/user/m13test.elf`, 51,112 bytes),
 `5735abdc18e46825afe184e6c6fe481a33b92f6c2a446a9a0275edb199588240`
-(`build/m22-dev/user/m14test.elf`, 29,808 bytes),
+(`build/m23-dev/user/m14test.elf`, 29,808 bytes),
 `95f8fc121d8e4d1ea53e452956f9a5815b568a71e17b84646a1dd50149a5baca`
-(`build/m22-dev/user/m15test.elf`, 28,416 bytes),
+(`build/m23-dev/user/m15test.elf`, 28,416 bytes),
 `511ed51299ebade9c064a12878e59880a241134d6e9b1ad1c36f412407658b1a`
-(`build/m22-dev/user/m16test.elf`, 60,112 bytes),
+(`build/m23-dev/user/m16test.elf`, 60,112 bytes),
 `aef21d9d9f37bc4ea56f9aed914729960ce623823db36b0a97cf0bdc183ac205`
-(`build/m22-dev/user/m17test.elf`, 65,480 bytes),
+(`build/m23-dev/user/m17test.elf`, 65,480 bytes),
 `6a1714691129002745e4106c09dacb5b3f1b9762ed887a704a6ee8fde5e24320`
-(`build/m22-dev/user/m20test.elf`, 34,288 bytes), and
+(`build/m23-dev/user/m20test.elf`, 34,288 bytes), and
 `d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6`
-(`build/m22-dev/initramfs.cpio`, 1,024 bytes). The recorded deliberate
-panic build is
-`bbe32be9b7ab8a6d05ec4a4d724cf11bae3068a14849eb6de2d95e22b23a8446`
-(ELF) and `4d1881c8b272fa2330936f68a206d09793e8aa5472c55a85c30e27a6a51f1e92`
+(`build/m23-dev/initramfs.cpio`, 1,024 bytes). The recorded deliberate
+page-fault panic build is
+`917ff7327c0e4d3383226d7a4ab78fb6fa969ee428e6c3e11bd8f66dce39bc6c`
+(ELF) and `61d92360c38cb022f3ef131dfafd4c836840f72bd576a788ded8a0f96ad86784`
+(ISO). The canary panic build is
+`09e078ab7a1ae130f0967f83e4619f76269a33f6d7b9e0aac4dc69cba04f559e`
+(ELF) and `d1aeae80c04550702ed6caf79e7dc178c4927130e73644276e9c712375a62f1c`
 (ISO). The release build is
-`9f7a93b18156ec58998e281e78be8b41259ddf94eeca0fe1e7f9d7cbde8ce86b`
-(ELF) and `e4147dccb82063ceb8181b7779127665bc9f88842e2bae3346309a1667adad6c`
+`c9304b718fb0ce405b0b5e9242092c69218eef0131f38c5874e52ff4086571f7`
+(ELF) and `c6941767357241350936b884698175f6ebd6dbd6e49b29e394faf5751ea76bd5`
 (ISO), with the dedicated boot-lockdown ISO
-`3b059ddc66b05165dc9053b63ad6d88004c78b7a29c90d2814a4d920fda2ee66`
-(`build/m22-release/kernel-lockdown.iso`, 17,408,000 bytes). The five M12
+`dcef6e6cbb7ef3a348f937006c35dbbf539d00579d3ae5c7fe36444f8aa40a7c`
+(`build/m23-release/kernel-lockdown.iso`, 17,426,432 bytes). The five M12
 module ELFs are unchanged:
 `788ad8bdc1b4581eb5dbc0d4199687109f98ffa3951c9b8578f770a4237ca8a6`
 (`m12sample.elf`, 3,336 bytes),
@@ -165,12 +176,11 @@ module ELFs are unchanged:
 (`m12badver.elf`, 1,376 bytes), and
 `61d32e1f524d5517722021c66f6a78cae69408eef0222eba29c56231c29c86c9`
 (`m12fail.elf`, 1,384 bytes). See
-[`docs/evidence/stage1/m22-environment.txt`](docs/evidence/stage1/m22-environment.txt)
+[`docs/evidence/stage1/m23-environment.txt`](docs/evidence/stage1/m23-environment.txt)
 for sizes, section layout, log and peer hashes, the persistent virtio-blk image
-hash, the audit rotation/retention and streaming design, the privileged stream
-ABI, the persistent audit format/sync, the boot-lockdown parameter, the
-retained live-patch/audit/lockdown/hardening and VMX/EPT design, toolchain
-details, and the full capture procedure.
+hash, the compiler stack-canary design and guard initialization, the module
+canary exports, the retained audit rotation/retention and streaming design, the
+boot-lockdown parameter, toolchain details, and the full capture procedure.
 
 `make` regenerates `build_info.o` and relinks on every invocation, so these
 hashes identify the recorded snapshot, not every future build. The four
@@ -185,24 +195,26 @@ requires exit 35 and the structured panic markers.
 
 | Firmware | Acceleration | Result | Evidence |
 | --- | --- | --- | --- |
-| BIOS | QEMU TCG | **PASS**, 215/215 | [`m22-bios-tcg.log`](docs/evidence/stage1/m22-bios-tcg.log) |
-| UEFI64 | QEMU TCG | **PASS**, 215/215 | [`m22-uefi-tcg.log`](docs/evidence/stage1/m22-uefi-tcg.log) |
-| BIOS | QEMU KVM | **PASS**, 215/215 | [`m22-bios-kvm.log`](docs/evidence/stage1/m22-bios-kvm.log) |
-| UEFI64 | QEMU KVM | **PASS**, 215/215 | [`m22-uefi-kvm.log`](docs/evidence/stage1/m22-uefi-kvm.log) |
-| BIOS | QEMU TCG | **PANIC PASS**, deliberate `#PF`, exit 35 | [`m22-panic-bios-tcg.log`](docs/evidence/stage1/m22-panic-bios-tcg.log) |
-| BIOS | QEMU TCG | **PERSIST**, release boot 1, virtio-blk `vda`, counter 1, audit boot 1, fsck clean, timeout 124 expected | [`m22-release-boot1.log`](docs/evidence/stage1/m22-release-boot1.log) |
-| BIOS | QEMU TCG | **PERSIST**, release boot 2, same virtio-blk image, counter 2, audit boot 2, fsck clean, timeout 124 expected | [`m22-release-boot2.log`](docs/evidence/stage1/m22-release-boot2.log) |
-| BIOS | QEMU TCG | **LOCKDOWN PASS**, generated `cmdline: m4 lockdown=integrity`, module load denied, audit boot 1 records 5, timeout 124 expected | [`m22-lockdown.log`](docs/evidence/stage1/m22-lockdown.log) |
-| BIOS | QEMU TCG | **SCREENSHOT**, 1280×800 release framebuffer with `boot lockdown parameters and persistent audit log active; log rotation and streaming active; live patching ready; tracing ready, idling` banner | [`m22-framebuffer.png`](docs/evidence/stage1/m22-framebuffer.png) |
+| BIOS | QEMU TCG | **PASS**, 217/217 | [`m23-bios-tcg.log`](docs/evidence/stage1/m23-bios-tcg.log) |
+| UEFI64 | QEMU TCG | **PASS**, 217/217 | [`m23-uefi-tcg.log`](docs/evidence/stage1/m23-uefi-tcg.log) |
+| BIOS | QEMU KVM | **PASS**, 217/217 | [`m23-bios-kvm.log`](docs/evidence/stage1/m23-bios-kvm.log) |
+| UEFI64 | QEMU KVM | **PASS**, 217/217 | [`m23-uefi-kvm.log`](docs/evidence/stage1/m23-uefi-kvm.log) |
+| BIOS | QEMU TCG | **PANIC PASS**, deliberate `#PF`, exit 35 | [`m23-panic-bios-tcg.log`](docs/evidence/stage1/m23-panic-bios-tcg.log) |
+| BIOS | QEMU TCG | **CANARY PASS**, deliberate stack-canary corruption, exit 35 | [`m23-canary-bios-tcg.log`](docs/evidence/stage1/m23-canary-bios-tcg.log) |
+| BIOS | QEMU TCG | **PERSIST**, release boot 1, virtio-blk `vda`, counter 1, audit boot 1, fsck clean, timeout 124 expected | [`m23-release-boot1.log`](docs/evidence/stage1/m23-release-boot1.log) |
+| BIOS | QEMU TCG | **PERSIST**, release boot 2, same virtio-blk image, counter 2, audit boot 2, fsck clean, timeout 124 expected | [`m23-release-boot2.log`](docs/evidence/stage1/m23-release-boot2.log) |
+| BIOS | QEMU TCG | **LOCKDOWN PASS**, generated `cmdline: m4 lockdown=integrity`, module load denied, audit boot 1 records 5, timeout 124 expected | [`m23-lockdown.log`](docs/evidence/stage1/m23-lockdown.log) |
+| BIOS | QEMU TCG | **SCREENSHOT**, 1280×800 release framebuffer with `log rotation and streaming active; compiler stack canaries active; live patching ready; tracing ready, idling` banner | [`m23-framebuffer.png`](docs/evidence/stage1/m23-framebuffer.png) |
 
-All four normal logs contain `M22 build m22-dev (2026-11-08T08:43:20Z)` and
-`[TEST] summary: 215 passed, 0 failed`. Every boot used QEMU `-smp 4`, and each
+All four normal logs contain `M23 build m23-dev (2026-11-08T09:43:32Z)` and
+`[TEST] summary: 217 passed, 0 failed`. Every boot used QEMU `-smp 4`, and each
 log reports `smp: detected=4 online=4`,
 `module: copied=16 capacity=16 arena=426736/2097152 bytes`,
-`kmod: loader ABI=1 export_version=1 exports=5 slots=8`,
+`kmod: loader ABI=1 export_version=1 exports=7 slots=8`,
 `audit: capacity=32 sequence=2 overwrites=0`,
 `lockdown: level=none transitions=0 denials=0 boot=default`,
-`livepatch: sites=0 applied=0 capacity=4 text=0xffffffff80001000-0xffffffff80082bca`,
+`stack: canary armed source=rdrand low-byte=zero failures=0`,
+`livepatch: sites=0 applied=0 capacity=4 text=0xffffffff80001000-0xffffffff8008753a`,
 `sched: EEVDF initialized idle threads=4 threads=32 slice=20000000 ns
 nice0_weight=1024`, `ns: ready=1 created=6 destroyed=0 unshares=0 proxies=0/0`,
 `ns: initial user=1 uts=2 pid=3 mnt=4 net=5 ipc=6 hostname=kernel`,
@@ -296,27 +308,40 @@ syncs=40`, `m22: audit stream verified records=32 boot=2 rotations=1 files=2
 syncs=9`, `m22: syscall audit_stream validated call=71 records=32
 sequence=1703`, and `m22: ring-3 audit-stream privilege probe pid=25 exit=0
 streams=13 denials=12`.
+The M23 section adds two compiler stack-canary tests: a global guard check with
+a safe instrumented stack-array probe, and a machine-code scan proving that the
+probe has a direct call to `__stack_chk_fail`. The M23 diagnostics report
+`m23: stack canary verified guard=armed low-byte=0 source=rdrand probe=ok` and
+`m23: stack canary instrumentation verified probe=0xffffffff8006f620
+fail=0xffffffff8003d8d0`.
 The ring-3 workload still prints
 `m20: ring-3 audit/lockdown checks passed` and the kernel reports
 `m20: ring-3 audit/lockdown workload pid=21 exit=0 infos=8 reads=46
 denials=1`. The UEFI logs prefix the banner with ANSI positioning escapes from
 Limine/OVMF, but the build marker and summary are present.
 
-The deliberate panic build runs all 215 tests, then executes the real
-`panic_fault_leaf` read at `0xffffffffc0000000`; the log contains four M22
-`PASS` lines, 215 total `PASS` lines, no `FAIL`, the structured panic report,
-a trace resolving `panic_fault_leaf`, `m1_panic_injection`,
+The deliberate page-fault panic build runs all 217 tests, then executes the
+real `panic_fault_leaf` read at `0xffffffffc0000000`; the log contains the two
+M23 `PASS` lines, 217 total test `PASS` lines, no `FAIL`, the structured panic
+report, a trace resolving `panic_fault_leaf`, `m1_panic_injection`,
 `kernel_selftests_run`, `kmain`, and `_start.hang`, and QEMU exits 35. The
 panic is injected before the summary line, so this log has no `[TEST] summary`
-record.
+record. The separate canary panic build runs the same 217 tests, then the
+deliberate 40-byte overflow into a 32-byte probe array; it prints the canary
+marker, panics with `detail: stack canary corrupted
+(return=0xffffffff8003d8d9 failures=1)`, resolves
+`stack_protector_fail` → `__stack_chk_fail` →
+`m23_canary_overflow_probe.constprop.0` → `m23_canary_panic_probe` →
+`kernel_selftests_run` → `kmain` → `_start.hang`, and exits 35.
 
 The release build runs init as pid 1, mounts KFS on `/mnt`, formats the
 virtio-blk image on the first boot, increments `/mnt/persist`, syncs the audit
 log, loads `/boot/m12sample.elf` after networking, and prints
+`stack: canary armed source=rdrand low-byte=zero failures=0`,
 `kfs: persistent counter=1` and
 `audit: persist path=/mnt/audit.log boot=1 records=3 syncs=1 errors=0 dropped=0
 last=3 rotations=0 retired=0`; a second boot of the
-same 16 MiB `build/m22-release/virtio-blk-bios-tcg.img` reads the prior audit
+same 16 MiB `build/m23-release/virtio-blk-bios-tcg.img` reads the prior audit
 header and increments the counter to 2, reporting `boot=2 records=3`. Both
 boots report `kfs: fsck errors=0 fixed=0` and are killed by the expected
 90-second timeout (status 124). The release path prefers `vda` and falls back
@@ -326,13 +351,14 @@ reports only the forced boot marker (`trace: events=1`, `categories boot=1`).
 The release build stays at lockdown `NONE` with zero patch sites and reports
 `audit/lockdown policy active; user-visible audit/lockdown ABI active; boot
 lockdown parameters and persistent audit log active; log rotation and
-streaming active; live patching ready; tracing ready, idling`.
+streaming active; compiler stack canaries active; live patching ready; tracing
+ready, idling`.
 The image after the second boot is 16,777,216 bytes; the parsed 328-byte audit
 file is recorded in
-[`m22-audit-image.txt`](docs/evidence/stage1/m22-audit-image.txt). The release
+[`m23-audit-image.txt`](docs/evidence/stage1/m23-audit-image.txt). The release
 path writes three records per boot and rotates nothing, so both the release
-and lockdown images are byte-identical to their recorded M21 counterparts; the
-M22 release logs and the new rotation/streaming fields are the M22-specific
+and lockdown images are byte-identical to their recorded M21/M22 counterparts;
+the M23 release logs, stack-canary marker, and banner are the M23-specific
 evidence. The dedicated boot-lockdown ISO uses a generated alternate Limine
 configuration (`cmdline: m4 lockdown=integrity`), applies `INTEGRITY` before
 module loading, denies the sample module with the exact diagnostic, and
@@ -340,13 +366,16 @@ persists five records (`boot=1 records=5`); the repository `limine.conf`
 remains `cmdline: m4`. The framebuffer screenshot was captured from the
 release build at 1280×800 with `-smp 4` through QEMU's HMP `screendump`
 command; its serial capture is
-[`m22-framebuffer-serial.log`](docs/evidence/stage1/m22-framebuffer-serial.log).
+[`m23-framebuffer-serial.log`](docs/evidence/stage1/m23-framebuffer-serial.log).
 The framebuffer gate itself is satisfied independently by the in-kernel
 `fb.pixels`, `fb.console`, and `display.vga` tests.
 
-The M21 evidence remains unchanged and still records 211/211 in all four
-configurations from build `m21-dev (2026-11-07T17:20:40Z)`, including its
-panic, release, lockdown, and screenshot runs. The M20 evidence remains
+The M22 evidence remains unchanged and still records 215/215 in all four
+configurations from build `m22-dev (2026-11-08T08:43:20Z)`, including its
+panic, release, lockdown, and screenshot runs. The M21 evidence remains
+unchanged and still records 211/211 in all four configurations from build
+`m21-dev (2026-11-07T17:20:40Z)`, including its panic, release, lockdown, and
+screenshot runs. The M20 evidence remains
 unchanged and still records 207/207 in all four
 configurations from build `m20-dev (2026-11-07T08:21:42Z)`, including its
 panic, release, and screenshot runs. The M19 evidence remains unchanged and
@@ -361,8 +390,22 @@ the M16 matrix 180/180 from `m16-dev (2026-11-05T10:09:30Z)`, the M15 matrix
 `m14-dev (2026-11-04T09:00:05Z)`, the M13 matrix 154/154, M12 145/145, M11
 136/136, M10 122/122, M9 114/114, M8 108/108, M7 96/96, M6 82/82, M5 72/72,
 M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13. None of the historical
-matrices is rewritten by M22; see
+matrices is rewritten by M23; see
 [`docs/evidence/stage1/README.md`](docs/evidence/stage1/README.md).
+
+### M23 gate
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Global stack-canary installation | **PASS** | `stack.canary`; the guard is ready, nonzero, low-byte zero, and equal to `__stack_chk_guard`; the check accepts the live value and rejects it XOR 1; the source is exactly `rdrand` or `tsc`; a second init is a no-op; the safe 32-byte probe returns the expected value with the guard and failure count unchanged (`source=rdrand probe=ok`) |
+| Compiler instrumentation of a canary-protected function | **PASS** | `stack.instrumentation`; the probe and `__stack_chk_fail` addresses are nonzero and distinct, and a direct `call rel32` to `__stack_chk_fail` is found in the probe's machine code; the probe returns the expected value with the guard and failure count unchanged (`probe=0xffffffff8006f620 fail=0xffffffff8003d8d0`) |
+| Fail-closed corruption path | **PASS** | [`m23-canary-bios-tcg.log`](docs/evidence/stage1/m23-canary-bios-tcg.log); the deliberate 40-byte overflow into a 32-byte array trips the compiler check, prints `detail: stack canary corrupted (return=0xffffffff8003d8d9 failures=1)`, resolves the full trace through `__stack_chk_fail`, and exits 35 after all 217 tests pass |
+| Module canary symbol resolution | **PASS** | `kmod: loader ABI=1 export_version=1 exports=7 slots=8` in every matrix log and in release/lockdown; `__stack_chk_guard` and `__stack_chk_fail` are exported with version 1; the five sampled module ELFs are unchanged and contain no canary relocation, so this establishes resolvability, not a module overflow |
+| Full matrix | **PASS** | 217/217 on BIOS/UEFI64 with TCG/KVM from one frozen self-test build |
+| Deliberate page-fault panic after all tests | **PASS** | [`m23-panic-bios-tcg.log`](docs/evidence/stage1/m23-panic-bios-tcg.log); 217 PASS lines, no FAIL, real `#PF` at `cr2=0xffffffffc0000000`, resolved trace, exit 35 |
+| Persistent release boot and audit file | **PASS** | [`m23-release-boot1.log`](docs/evidence/stage1/m23-release-boot1.log) and [`m23-release-boot2.log`](docs/evidence/stage1/m23-release-boot2.log); same virtio-blk image reports counter 1/2 and audit boot 1/2, fsck clean, sample module loaded, lockdown `NONE`, zero patch sites, `stack: canary armed source=rdrand low-byte=zero failures=0`; [`m23-audit-image.txt`](docs/evidence/stage1/m23-audit-image.txt) parses the 328-byte log with six entries spanning both boot ids |
+| Boot lockdown gate | **PASS** | [`m23-lockdown.log`](docs/evidence/stage1/m23-lockdown.log); generated `cmdline: m4 lockdown=integrity`, `lockdown: level=integrity transitions=1 denials=0 boot=integrity`, module-load denial, no `kmod: loaded "m12sample"`, five persisted records, stack canary armed; [`m23-limine-lockdown.conf`](docs/evidence/stage1/m23-limine-lockdown.conf) records the alternate config and [`m23-audit-image.txt`](docs/evidence/stage1/m23-audit-image.txt) parses its 280-byte log (types 1/20/20/23/31, denial status −1) |
+| Framebuffer output | **PASS** | [`m23-framebuffer.png`](docs/evidence/stage1/m23-framebuffer.png); 1280×800 release capture shows the stack-canary startup line, the KFS/audit/lockdown/livepatch startup, the ring-3 init output, the trace report, and `log rotation and streaming active; compiler stack canaries active; live patching ready; tracing ready, idling` |
 
 ### M22 gate
 
@@ -2888,6 +2931,59 @@ generated alternate configuration; its 1,157-byte config is retained as
 | 214 | `syscall.m22_table` | Pins `AUDIT_STREAM` and both M22 maxima to 71 and requires the maximum to exceed `UAPI_SYSCALL_M21_MAX`; the table is contiguous, the name resolves, and 72 is invalid/nameless/`-ENOSYS` with exact counters; a NULL output returns `-EFAULT` and advances `audit_streams`; `/m22-sync.log` receives a marker whose header, size, and streamed fields are verified; an all-ones two-word filter allows the call before installation and denies it after |
 | 215 | `user.m22_program` | Module 15 `/boot/m20test.elf` resolves through `module_find()`; a fresh KFS at `/m22u` receives a replayed `LOCKDOWN_SET` plus an M22 marker and a sync; the reused program loads at `/m22test`, runs as pid 25, and exits 0; the parent probes NULL/index 0/`UINT64_MAX`, the `CLONE_NEWUSER` child requires `-EPERM` (exit 107 on failure), and `audit_streams`/`audit_denials` advance (`streams=13 denials=12`) |
 
+### M23: compiler stack canaries
+
+M23 is the fifth Stage 11 portion for the recorded compiler stack-canary
+scope. It replaces the previous `-fno-stack-protector` policy with:
+
+- **Compiler instrumentation:** kernel and module objects build with
+  `-fstack-protector-strong -mstack-protector-guard=global
+  -mstack-protector-guard-symbol=__stack_chk_guard`. The compiler instruments
+  functions with qualifying local stack objects and emits a check against the
+  named global before returning. Assembly entry stubs, functions without
+  qualifying locals, and helpers marked `KERNEL_NO_STACK_PROTECTOR` are not
+  instrumented.
+- **Global guard:** `kernel/stack_protector.c` defines the real
+  `uintptr_t __stack_chk_guard`. `stack_protector_init()` runs as the first
+  statement of `kmain()`, before serial output and every other subsystem. It
+  is one-shot, uses up to ten RDRAND samples when CPUID advertises the
+  instruction, falls back to a TSC/stack-address/guard-address mix otherwise,
+  finalizes with a splitmix64-style mix, clears the low byte, substitutes a
+  fixed nonzero value if the result is zero, and publishes the guard with a
+  release store. It is never rotated.
+- **Fail-closed corruption path:** a mismatch calls `__stack_chk_fail`, which
+  increments an atomic failure counter, captures the failure-path return
+  address (the call site inside `__stack_chk_fail`), and calls
+  `stack_protector_fail()`/`kpanic` with
+  `stack canary corrupted (return=... failures=...)`. There is no recovery,
+  task kill, logging-only mode, or retry.
+- **Module exports:** `kernel_exports[]` now publishes `__stack_chk_guard` and
+  `__stack_chk_fail` at version 1 in addition to the five `kmod_*` symbols, so
+  an instrumented ET_REL module can resolve both. The loader reports
+  `exports=7`; the arena remains exactly full at `copied=16 capacity=16`.
+- **Diagnostics and tests:** `stack_protector_report()` prints
+  `stack: canary armed source=rdrand low-byte=zero failures=0` after the build
+  banner. Two tests (216–217) verify the global guard and check function, and
+  scan the safe probe's machine code for a direct `call rel32` to
+  `__stack_chk_fail`. A separate `PANIC_TEST=1 CANARY_TEST=1` build adds the
+  deliberate 40-byte overflow into a 32-byte array and is accepted only by the
+  harness `canary` expectation; no boot command-line token is added.
+
+M23 adds no Limine module, no new user program, and no syscall. The ABI stays
+at 71 calls, `VFS_MAX_MOUNTS` stays `32u`, and the repository `limine.conf`
+keeps `cmdline: m4` with sixteen `module_path` entries. The dedicated
+boot-lockdown gate uses a generated 1,143-byte alternate configuration
+retained as `docs/evidence/stage1/m23-limine-lockdown.conf`. The sample module
+ELFs are unchanged and contain no canary relocation; the exports establish
+resolvability, not a module canary failure.
+
+### M23 test inventory
+
+| # | Test | What it establishes |
+| ---: | --- | --- |
+| 216 | `stack.canary` | Requires the guard to be ready, nonzero, and low-byte zero; the getter and the global symbol agree; `stack_protector_check()` accepts the live value and rejects `value ^ 1`; the failure count is zero and the source is exactly `rdrand` or `tsc`; a second init leaves the guard unchanged; the instrumented 32-byte probe with count 32 returns `0xb4` and leaves the guard and failure count unchanged |
+| 217 | `stack.instrumentation` | Requires the safe probe and `__stack_chk_fail` addresses to be nonzero and distinct; scans the first 256 bytes of the probe for a direct `call rel32` targeting `__stack_chk_fail`, proving the compiler emitted the check in that function; calls the probe again and requires the expected result with the guard and failure count unchanged |
+
 ### M15: per-CPU tracing
 
 M15 delivers the tracing milestone and completes Stage 8:
@@ -3890,6 +3986,21 @@ M22 adds the recorded audit-rotation and streaming portion:
   guard. The KFS partial-write path no longer truncates the tail, so the
   header rewrite after appending is safe.
 
+M23 adds the recorded compiler stack-canary portion:
+
+- Kernel and module objects build with `-fstack-protector-strong` and a
+  global-symbol guard; one 64-bit `__stack_chk_guard` is installed as the
+  first statement of `kmain()` from RDRAND or a TSC/address fallback, with a
+  zero low byte, and is never rotated.
+- A corrupted canary calls `__stack_chk_fail` and panics fail-closed with the
+  failing return address and failure count. `__stack_chk_guard` and
+  `__stack_chk_fail` are module exports (loader `exports=7`), so instrumented
+  modules can resolve them.
+- The M23 tests verify the guard and a compiler-emitted check; a separate
+  deliberate-overflow build proves the panic path end to end without adding a
+  boot parameter. The sample modules contain no instrumented function, so no
+  module canary is claimed as exercised.
+
 Exit evidence for M19: `livepatch.*`, `audit.ring`, `lockdown.*`, and
 `hardening.image_policy` pass in all four normal configurations; the
 deliberate panic, release-persistence, and framebuffer gates pass; and the
@@ -3916,11 +4027,17 @@ boot ids 1/2, the dedicated boot-lockdown gate, and the framebuffer captures
 pass; and the normal matrix is unbroken at 215/215. M22 evidence uses the
 `m22-` prefix and leaves M0–M21 evidence byte-for-byte unchanged.
 
-Deferred and not claimed by M19–M22:
+Exit evidence for M23: `stack.canary` and `stack.instrumentation` pass in all
+four normal configurations; the deliberate page-fault panic, the deliberate
+stack-canary corruption panic, two-boot release persistence with audit boot
+ids 1/2, the dedicated boot-lockdown gate, and the framebuffer capture pass;
+and the normal matrix is unbroken at 217/217. M23 evidence uses the `m23-`
+prefix and leaves M0–M22 evidence byte-for-byte unchanged.
 
-- KASLR, KPTI, CET/shadow-stack support, control-flow integrity, compiler
-  stack canaries, and speculation mitigations (IBRS/IBPB/STIBP/SSBD,
-  retpoline, MDS/TAA/L1TF).
+Deferred and not claimed by M19–M23:
+
+- KASLR, KPTI, CET/shadow-stack support, control-flow integrity, and
+  speculation mitigations (IBRS/IBPB/STIBP/SSBD, retpoline, MDS/TAA/L1TF).
 - Secure boot, measured boot, signed boot policy, and module signature
   verification.
 - Configurable audit-rotation size or generation count, time-based rotation,
@@ -3942,6 +4059,13 @@ Deferred and not claimed by M19–M22:
   dependency/versioning, and automatic rollback on a later fault.
 - A reproducible exploit-regression suite; known exploit regressions are not
   claimed to be blocked.
+- Stack-canary coverage beyond the global compiler guard: per-CPU, per-task,
+  or rotated guards; userland instrumentation; stack-clash protection; shadow
+  stacks; SafeStack; return-address authentication; exhaustive
+  whole-image disassembly proof; RDRAND-failure fault injection; and an
+  exercised module-canary corruption. `-fstack-protector-strong` is a
+  heuristic, and the sample modules contain no instrumented function. A
+  canary failure is always fatal, with no recovery or task-level handling.
 
 Stage 11 therefore remains **PARTIAL**. The existing NX, W^X, SMEP, SMAP,
 CR0.WP, and guard-page mechanisms predate M19 and are revalidated by the new
@@ -3961,12 +4085,12 @@ test, not claimed as new hardening.
    evidence.
 5. A new milestone must update this file, the test inventory, the evidence
    README, and the artifact/environment record in the same change.
-6. M0, M1, and M2 evidence is retained byte-for-byte. M3–M22 evidence use the
+6. M0, M1, and M2 evidence is retained byte-for-byte. M3–M23 evidence use the
    `m3-`, `m4-`, `m5-`, `m6-`, `m7-`, `m8-`, `m9-`, `m10-`, `m11-`, `m12-`,
-   `m13-`, `m14-`, `m15-`, `m16-`, `m17-`, `m18-`, `m19-`, `m20-`, `m21-`, and
-   `m22-` prefixes, and future milestones must use their own prefix, so
-   historical matrices remain distinguishable. No earlier prefixed file may be
-   overwritten.
+   `m13-`, `m14-`, `m15-`, `m16-`, `m17-`, `m18-`, `m19-`, `m20-`, `m21-`,
+   `m22-`, and `m23-` prefixes, and future milestones must use their own
+   prefix, so historical matrices remain distinguishable. No earlier prefixed
+   file may be overwritten.
 7. A milestone may complete only part of a stage. M3 completed Stage 2's
    interrupt and timekeeping portion; M4 completed its SMP and scheduler
    portion, so Stage 2 is **COMPLETE**. M5 completes Stage 3, so Stage 3 is
@@ -3986,37 +4110,38 @@ test, not claimed as new hardening.
    Intel VT-x/EPT scope, so Stage 10 is **COMPLETE** for that scope. M19
    delivers the Stage 11 live-patch/audit/lockdown/hardening-self-test portion,
    M20 the user-visible audit/lockdown and seccomp-boundary portion, M21
-   the boot-time lockdown and persistent-audit portion, and M22 the
-   audit-rotation and streaming portion; Stage 11 remains
-   **PARTIAL** until the deferred hardening items are implemented and
-   evidenced.
+   the boot-time lockdown and persistent-audit portion, M22 the
+   audit-rotation and streaming portion, and M23 the compiler stack-canary
+   portion; Stage 11 remains **PARTIAL** until the deferred hardening items
+   are implemented and evidenced.
 
 ## Reproduce
 
 Build the self-test kernel and ISO once:
 
 ```bash
-make -j4 BUILD_DIR=build/m22-dev SELFTEST=1 all iso
+make -j4 BUILD_DIR=build/m23-dev SELFTEST=1 all iso
 ```
 
 That command also builds the separate userland at
-`build/m22-dev/user/init.elf`, `build/m22-dev/user/m6test.elf`,
-`build/m22-dev/user/m7test.elf`, `build/m22-dev/user/m11test.elf`,
-`build/m22-dev/user/m13test.elf`, `build/m22-dev/user/m14test.elf`,
-`build/m22-dev/user/m15test.elf`, `build/m22-dev/user/m16test.elf`,
-`build/m22-dev/user/m17test.elf`, and `build/m22-dev/user/m20test.elf`, plus
-`build/m22-dev/initramfs.cpio`, and installs them in the ISO as
+`build/m23-dev/user/init.elf`, `build/m23-dev/user/m6test.elf`,
+`build/m23-dev/user/m7test.elf`, `build/m23-dev/user/m11test.elf`,
+`build/m23-dev/user/m13test.elf`, `build/m23-dev/user/m14test.elf`,
+`build/m23-dev/user/m15test.elf`, `build/m23-dev/user/m16test.elf`,
+`build/m23-dev/user/m17test.elf`, and `build/m23-dev/user/m20test.elf`, plus
+`build/m23-dev/initramfs.cpio`, and installs them in the ISO as
 `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`,
 `/boot/m13test.elf`, `/boot/m14test.elf`, `/boot/m15test.elf`,
 `/boot/m16test.elf`, `/boot/m17test.elf`, `/boot/m20test.elf`, and
 `/boot/initramfs.cpio`; no user object is linked into the kernel. It also
-builds the five ET_REL modules under `build/m22-dev/modules/` from
+builds the five ET_REL modules under `build/m23-dev/modules/` from
 `modules/*.c` and installs them as `/boot/m12sample.elf`,
 `/boot/m12fault.elf`, `/boot/m12undef.elf`, `/boot/m12badver.elf`, and
 `/boot/m12fail.elf`; no module object is linked into the kernel. M20 adds the
 separate `m20test.elf` user program as Limine module 15; the ISO now contains
 sixteen Limine modules and the copied-module arena is exactly full. M21 and
 M22 add no Limine module and no new user program; both extend `m20test.elf`.
+M23 adds neither as well.
 
 Run the four configurations directly so they share one link. The harness
 defaults to QEMU `-smp 4`; `SMP_CPUS` overrides it. Each run creates a fresh
@@ -4034,18 +4159,18 @@ primary-slave KFS image if one does not exist and reuses that image on later
 runs. M12 adds the five module ELFs to the ISO; M13 adds `m13test.elf`, M14 adds
 `m14test.elf`, M15 adds `m15test.elf`, M16 adds `m16test.elf`, M17 adds
 `m17test.elf`, and M20 adds `m20test.elf`, for sixteen modules. M18 and M19
-added no Limine module; M21 and M22 add none either. The module, namespace,
-scheduler, tracing, container, filesystem-view, virtualization, M19, M20, M21,
-and M22 tests use the Limine modules already installed and need no new harness
-injection. The monitor
+added no Limine module; M21, M22, and M23 add none either. The module,
+namespace, scheduler, tracing, container, filesystem-view, virtualization,
+M19, M20, M21, M22, and M23 tests use the Limine modules already installed and
+need no new harness injection. The monitor
 watcher injects `sendkey a`, removes and re-adds the hotplug device, and injects
 the AER errors at the kernel's request points:
 
 ```bash
-BUILD_DIR=build/m22-dev TIMEOUT=300 tools/test-qemu.sh bios tcg
-BUILD_DIR=build/m22-dev TIMEOUT=900 tools/test-qemu.sh uefi tcg
-BUILD_DIR=build/m22-dev TIMEOUT=300 tools/test-qemu.sh bios kvm
-BUILD_DIR=build/m22-dev TIMEOUT=300 tools/test-qemu.sh uefi kvm
+BUILD_DIR=build/m23-dev TIMEOUT=300 tools/test-qemu.sh bios tcg
+BUILD_DIR=build/m23-dev TIMEOUT=900 tools/test-qemu.sh uefi tcg
+BUILD_DIR=build/m23-dev TIMEOUT=300 tools/test-qemu.sh bios kvm
+BUILD_DIR=build/m23-dev TIMEOUT=300 tools/test-qemu.sh uefi kvm
 ```
 
 QEMU KVM uses `-cpu host` and exposes VMX/EPT, so the M18 tests launch all three
@@ -4063,34 +4188,49 @@ build plus direct harness commands when the evidence must share a build ID.
 Deliberate panic:
 
 ```bash
-make -j4 BUILD_DIR=build/m22-panic PANIC_TEST=1 all iso
-BUILD_DIR=build/m22-panic TIMEOUT=300 tools/test-qemu.sh bios tcg panic
+make -j4 BUILD_DIR=build/m23-panic PANIC_TEST=1 all iso
+BUILD_DIR=build/m23-panic TIMEOUT=900 tools/test-qemu.sh bios tcg panic
+
+Deliberate stack-canary corruption (separate build and harness expectation):
+
+```bash
+make -j4 BUILD_DIR=build/m23-canary PANIC_TEST=1 CANARY_TEST=1 all iso
+BUILD_DIR=build/m23-canary TIMEOUT=900 tools/test-qemu.sh bios tcg canary
+```
+
+The canary build runs all 217 tests, then the overflow helper writes 40 bytes
+into a 32-byte array and trips the compiler check. The harness accepts only
+QEMU exit 35, 217 test PASS lines, no FAIL, the `[TEST] panic.canary ...
+ARMED` marker, `detail: stack canary corrupted (return=... failures=1)`, and
+the resolved trace through `stack_protector_fail`, `__stack_chk_fail`, and
+`m23_canary_overflow_probe`.
 ```
 
 Release persistence (same virtio-blk image across two boots):
 
 ```bash
-make -j4 BUILD_DIR=build/m22-release SELFTEST=0 all iso
-rm -f build/m22-release/virtio-blk-bios-tcg.img \
-      build/m22-release/kfs-bios-tcg.img
-BUILD_DIR=build/m22-release TIMEOUT=90 \
+make -j4 BUILD_DIR=build/m23-release SELFTEST=0 all iso
+rm -f build/m23-release/virtio-blk-bios-tcg.img \
+      build/m23-release/kfs-bios-tcg.img
+BUILD_DIR=build/m23-release TIMEOUT=90 \
     tools/test-qemu.sh bios tcg release
-BUILD_DIR=build/m22-release TIMEOUT=90 \
+BUILD_DIR=build/m23-release TIMEOUT=90 \
     tools/test-qemu.sh bios tcg release
 ```
 
 The release run is intentionally killed after 90 seconds; status 124 is the
-expected result after the M22 idle banner. Boot 1 must print
+expected result after the M23 idle banner. Boot 1 must print
 `kfs: persistent storage device=vda`, `kfs: persistent counter=1`, and
 `audit: persist path=/mnt/audit.log boot=1 records=3 syncs=1 errors=0 dropped=0
 last=3 rotations=0 retired=0`; boot 2 must print
 `kfs: persistent counter=2` and `boot=2 records=3` from the same
-`build/m22-release/virtio-blk-bios-tcg.img`. Both boots should report
+`build/m23-release/virtio-blk-bios-tcg.img`. Both boots should report
 `kfs: fsck errors=0 fixed=0`, the sixteen-module snapshot, the loader report,
 the `kmod: loaded "m12sample"` line, the namespace/IPC initialization lines,
 the EEVDF startup line, the trace report with only `boot=1`, the
 `container: ready ... rootfs=0/0` line, the `vmx:` capability line, the
-`audit: capacity=32 ...`, `lockdown: level=none ... boot=default`, and
+`audit: capacity=32 ...`, `lockdown: level=none ... boot=default`,
+`stack: canary armed source=rdrand low-byte=zero failures=0`, and
 `livepatch: sites=0 ...` lines, the PCI bridge/resource report, the
 IOMMU/hotplug/AER lines, the e1000 and net stack lines, the VFS report,
 `syscall: ABI=1..71 count=71`, and
@@ -4101,25 +4241,26 @@ Boot lockdown (generated alternate configuration, separate ISO, fresh image):
 
 ```bash
 sed 's/^    cmdline: m4$/    cmdline: m4 lockdown=integrity/' \
-    limine.conf > /tmp/opencode/m22-limine-lockdown.conf
-BUILD_DIR=build/m22-release \
-    LIMINE_CONF=/tmp/opencode/m22-limine-lockdown.conf \
-    tools/make-iso.sh build/m22-release/kernel.elf \
-    build/m22-release/kernel-lockdown.iso
-rm -f build/m22-release/virtio-blk-lockdown.img
-BUILD_DIR=build/m22-release ISO=build/m22-release/kernel-lockdown.iso \
-    VIRTIO_BLK_IMAGE=build/m22-release/virtio-blk-lockdown.img \
+    limine.conf > /tmp/opencode/m23-limine-lockdown.conf
+BUILD_DIR=build/m23-release \
+    LIMINE_CONF=/tmp/opencode/m23-limine-lockdown.conf \
+    tools/make-iso.sh build/m23-release/kernel.elf \
+    build/m23-release/kernel-lockdown.iso
+rm -f build/m23-release/virtio-blk-lockdown.img
+BUILD_DIR=build/m23-release ISO=build/m23-release/kernel-lockdown.iso \
+    VIRTIO_BLK_IMAGE=build/m23-release/virtio-blk-lockdown.img \
     TIMEOUT=90 tools/test-qemu.sh bios tcg lockdown
 ```
 
 The boot must apply `INTEGRITY`, deny the sample module with
 `lockdown denies module loading`, omit `kmod: loaded "m12sample"`, and persist
 records under `/mnt/audit.log`. The repository `limine.conf` is not modified.
-The M22 framebuffer screenshot procedure, including the HMP `screendump` call,
+The M23 framebuffer screenshot procedure, including the HMP `screendump` call,
 is documented in
-[`docs/evidence/stage1/m22-environment.txt`](docs/evidence/stage1/m22-environment.txt).
-The M21, M20, M19, M18, M17, M16, M15, M14, M13, M12, M11, M10, M7, M6, M5, M4,
-M3, M2, and M1 capture procedures remain in
+[`docs/evidence/stage1/m23-environment.txt`](docs/evidence/stage1/m23-environment.txt).
+The M22, M21, M20, M19, M18, M17, M16, M15, M14, M13, M12, M11, M10, M7, M6,
+M5, M4, M3, M2, and M1 capture procedures remain in
+[`docs/evidence/stage1/m22-environment.txt`](docs/evidence/stage1/m22-environment.txt),
 [`docs/evidence/stage1/m21-environment.txt`](docs/evidence/stage1/m21-environment.txt),
 [`docs/evidence/stage1/m20-environment.txt`](docs/evidence/stage1/m20-environment.txt),
 [`docs/evidence/stage1/m19-environment.txt`](docs/evidence/stage1/m19-environment.txt),

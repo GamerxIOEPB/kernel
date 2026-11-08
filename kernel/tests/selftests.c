@@ -24,6 +24,7 @@
 #include <kernel/m20_tests.h>
 #include <kernel/m21_tests.h>
 #include <kernel/m22_tests.h>
+#include <kernel/m23_tests.h>
 #include <kernel/trace.h>
 #include <kernel/tests.h>
 
@@ -290,11 +291,19 @@ void kernel_selftests_run(void)
     ktest_run("syscall.m22_table", m22_test_syscall_table);
     ktest_run("user.m22_program", m22_test_user_program);
 
+    pr_info("selftest: starting M23 compiler stack-canary tests");
+    ktest_run("stack.canary", m23_test_stack_canary);
+    ktest_run("stack.instrumentation", m23_test_stack_instrumentation);
+
     trace_report();
 
 #if CONFIG_PANIC_TEST
     if (ktest_failed_count() == 0) {
+#if CONFIG_CANARY_TEST
+        m23_canary_panic_probe();
+#else
         m1_panic_injection();
+#endif
     } else {
         pr_warn("panic injection skipped because a self-test failed");
     }

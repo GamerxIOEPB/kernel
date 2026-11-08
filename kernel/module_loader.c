@@ -19,6 +19,7 @@
 #include <kernel/pmm.h>
 #include <kernel/percpu.h>
 #include <kernel/spinlock.h>
+#include <kernel/stack_protector.h>
 #include <kernel/string.h>
 #include <kernel/syscall.h>
 #include <kernel/timer.h>
@@ -247,6 +248,15 @@ static const struct kmod_kernel_export kernel_exports[] = {
     {"kmod_free", (uint64_t)(uintptr_t)kmod_free, KMOD_EXPORT_VERSION},
     {"kmod_ticks", (uint64_t)(uintptr_t)kmod_ticks, KMOD_EXPORT_VERSION},
     {"kmod_syscalls", (uint64_t)(uintptr_t)kmod_syscalls,
+     KMOD_EXPORT_VERSION},
+    /*
+     * Modules are compiled with the same -fstack-protector-strong flags as the
+     * kernel. These two symbols let an instrumented module install and verify
+     * the global canary and route corruption to the kernel's panic path.
+     */
+    {"__stack_chk_guard", (uint64_t)(uintptr_t)&__stack_chk_guard,
+     KMOD_EXPORT_VERSION},
+    {"__stack_chk_fail", (uint64_t)(uintptr_t)__stack_chk_fail,
      KMOD_EXPORT_VERSION},
 };
 
