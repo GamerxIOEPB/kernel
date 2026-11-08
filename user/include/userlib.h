@@ -86,6 +86,13 @@ static inline long user_audit_sync(void)
     return user_syscall6(UAPI_SYS_AUDIT_SYNC, 0, 0, 0, 0, 0, 0);
 }
 
+static inline long user_audit_stream(uint64_t index,
+                                     struct uapi_audit_entry *entry)
+{
+    return user_syscall6(UAPI_SYS_AUDIT_STREAM, index,
+                         (uint64_t)(uintptr_t)entry, 0, 0, 0, 0);
+}
+
 static inline long user_lockdown_get(void)
 {
     return user_syscall6(UAPI_SYS_LOCKDOWN_GET, 0, 0, 0, 0, 0, 0);

@@ -2414,6 +2414,46 @@ static long syscall_audit_sync(uint64_t arg1, uint64_t arg2,
     return audit_persist_sync();
 }
 
+static long syscall_audit_stream(uint64_t index, uint64_t address,
+                                 uint64_t arg3, uint64_t arg4,
+                                 uint64_t arg5, uint64_t arg6)
+{
+    struct uapi_audit_entry output;
+    struct audit_log_entry entry;
+    long result;
+
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.audit_streams++;
+
+    if (!syscall_initial_admin()) {
+        statistics.audit_denials++;
+        return -UAPI_EPERM;
+    }
+    if (address == 0 ||
+        !user_range_valid(address, sizeof(output), true)) {
+        return -UAPI_EFAULT;
+    }
+    result = audit_persist_stream(index, &entry);
+    if (result <= 0) {
+        return result;
+    }
+
+    output.boot_id = entry.boot_id;
+    output.sequence = entry.sequence;
+    output.timestamp = entry.timestamp;
+    output.type = entry.type;
+    output.status = entry.status;
+    output.subject = entry.subject;
+    output.detail = entry.detail;
+    if (!copy_to_user((void *)(uintptr_t)address, &output, sizeof(output))) {
+        return -UAPI_EFAULT;
+    }
+    return 1;
+}
+
 static long syscall_lockdown_get(uint64_t arg1, uint64_t arg2,
                                  uint64_t arg3, uint64_t arg4,
                                  uint64_t arg5, uint64_t arg6)
@@ -2526,6 +2566,7 @@ static const struct syscall_entry syscall_table[UAPI_SYSCALL_MAX + 1u] = {
     [UAPI_SYS_LOCKDOWN_GET] = {"lockdown_get", syscall_lockdown_get},
     [UAPI_SYS_LOCKDOWN_SET] = {"lockdown_set", syscall_lockdown_set},
     [UAPI_SYS_AUDIT_SYNC] = {"audit_sync", syscall_audit_sync},
+    [UAPI_SYS_AUDIT_STREAM] = {"audit_stream", syscall_audit_stream},
 };
 
 static syscall_handler_t syscall_handler(uint64_t number)

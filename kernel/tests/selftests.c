@@ -23,6 +23,7 @@
 #include <kernel/m19_tests.h>
 #include <kernel/m20_tests.h>
 #include <kernel/m21_tests.h>
+#include <kernel/m22_tests.h>
 #include <kernel/trace.h>
 #include <kernel/tests.h>
 
@@ -282,6 +283,12 @@ void kernel_selftests_run(void)
     ktest_run("audit.persist", m21_test_audit_persist);
     ktest_run("syscall.m21_table", m21_test_syscall_table);
     ktest_run("user.m21_program", m21_test_user_program);
+
+    pr_info("selftest: starting M22 audit-rotation and streaming tests");
+    ktest_run("audit.rotation", m22_test_audit_rotation);
+    ktest_run("audit.stream", m22_test_audit_stream);
+    ktest_run("syscall.m22_table", m22_test_syscall_table);
+    ktest_run("user.m22_program", m22_test_user_program);
 
     trace_report();
 

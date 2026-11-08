@@ -37,6 +37,20 @@ enum audit_event_type {
 #define AUDIT_LOG_VERSION 1u
 #define AUDIT_LOG_MAX_RECORDS 65536u
 
+/*
+ * Rotation policy. The active file is rotated to .1 when appending the next
+ * retained window would exceed AUDIT_LOG_ROTATE_BYTES; .1 moves to .2, .2 to
+ * .3, and the previous .3 is retired. The four files therefore retain at most
+ * about 4 * 16 KiB of audit history. The limit is well below the 512 KiB VFS
+ * per-file cap, so rotation, not a write failure, bounds the log.
+ */
+#define AUDIT_LOG_ROTATE_BYTES 16384u
+#define AUDIT_LOG_GENERATIONS 3u
+
+#if AUDIT_LOG_GENERATIONS > 9
+#error "audit generation suffix assumes a single decimal digit"
+#endif
+
 struct audit_log_header {
     uint64_t magic;
     uint32_t version;
@@ -86,6 +100,8 @@ struct audit_persist_stats {
     uint64_t errors;
     uint64_t dropped;
     uint64_t last_sequence;
+    uint64_t rotations;
+    uint64_t retired;
 };
 
 void audit_init(void);
@@ -93,6 +109,8 @@ void audit_report(void);
 void audit_persist_reset(void);
 int audit_persist_set_path(const char *path);
 int audit_persist_sync(void);
+/* 1 with *entry filled, 0 past the retained end, or a negative error. */
+int audit_persist_stream(uint64_t index, struct audit_log_entry *entry);
 const struct audit_persist_stats *audit_persist_get_stats(void);
 void audit_persist_report(void);
 

@@ -106,7 +106,10 @@
 /* M21 persistent audit log control. */
 #define UAPI_SYS_AUDIT_SYNC        70u
 
-#define UAPI_SYSCALL_MAX UAPI_SYS_AUDIT_SYNC
+/* M22 persistent audit rotation and streaming. */
+#define UAPI_SYS_AUDIT_STREAM      71u
+
+#define UAPI_SYSCALL_MAX UAPI_SYS_AUDIT_STREAM
 
 /* Frozen ABI prefixes. Historical milestone tests check these exact bounds. */
 #define UAPI_SYSCALL_M5_MAX UAPI_SYS_GETTID
@@ -121,6 +124,7 @@
 #define UAPI_SYSCALL_M17_MAX UAPI_SYS_CONTAINER_ROOTFS
 #define UAPI_SYSCALL_M20_MAX UAPI_SYS_LOCKDOWN_SET
 #define UAPI_SYSCALL_M21_MAX UAPI_SYS_AUDIT_SYNC
+#define UAPI_SYSCALL_M22_MAX UAPI_SYS_AUDIT_STREAM
 
 /* M16 container ABI. Zero limits mean unlimited. */
 #define UAPI_CONTAINER_NAME_MAX 32u
@@ -196,6 +200,21 @@ struct uapi_audit_info {
 };
 
 struct uapi_audit_record {
+    uint64_t sequence;
+    uint64_t timestamp;
+    uint32_t type;
+    int32_t status;
+    uint64_t subject;
+    uint64_t detail;
+};
+
+/*
+ * M22 persistent-log view. Unlike uapi_audit_record, an entry carries the
+ * boot id, so a stream consumer can distinguish sequence numbers reused by a
+ * later boot. Index 0 is the oldest record still retained on disk.
+ */
+struct uapi_audit_entry {
+    uint64_t boot_id;
     uint64_t sequence;
     uint64_t timestamp;
     uint32_t type;

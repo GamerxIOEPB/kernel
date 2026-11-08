@@ -163,7 +163,8 @@ int audit_persist_set_path(const char *path)
         return -UAPI_EINVAL;
     }
     length = strlen(path);
-    if (length >= AUDIT_PERSIST_PATH_MAX) {
+    /* Leave room for the highest ".N" rotation suffix and its terminator. */
+    if (length + 3u > AUDIT_PERSIST_PATH_MAX) {
         return -UAPI_ENAMETOOLONG;
     }
 
@@ -181,6 +182,114 @@ static bool audit_log_header_valid(const struct audit_log_header *header)
            header->records < AUDIT_LOG_MAX_RECORDS;
 }
 
+static bool audit_generation_path(const char *base, uint32_t generation,
+                                  char *path, size_t size)
+{
+    size_t length;
+
+    if (base == NULL || path == NULL || generation > AUDIT_LOG_GENERATIONS) {
+        return false;
+    }
+    length = strlen(base);
+    if (generation == 0) {
+        if (length + 1u > size) {
+            return false;
+        }
+        memcpy(path, base, length + 1u);
+        return true;
+    }
+    if (length + 3u > size) {
+        return false;
+    }
+    memcpy(path, base, length);
+    path[length] = '.';
+    path[length + 1u] = (char)('0' + generation);
+    path[length + 2u] = '\0';
+    return true;
+}
+
+/* 1 for a valid header, 0 for a missing/short/invalid file, or -errno. */
+static int audit_read_header(const char *path,
+                             struct audit_log_header *header)
+{
+    struct vfs_cred cred = {0u, 0u};
+    struct vfs_file *file = NULL;
+    int status;
+
+    status = vfs_open(path, UAPI_O_RDONLY, 0, cred, &file);
+    if (status != 0) {
+        return status;
+    }
+    if (vfs_file_size(file) < sizeof(*header) ||
+        vfs_read(file, 0, header, sizeof(*header)) !=
+            (long)sizeof(*header)) {
+        vfs_file_put(file);
+        return 0;
+    }
+    vfs_file_put(file);
+    return audit_log_header_valid(header) ? 1 : 0;
+}
+
+/* The newest boot id ever written across the active file and its rotations. */
+static uint64_t audit_next_boot_id(const char *base)
+{
+    uint64_t newest = 0;
+
+    for (uint32_t generation = 0; generation <= AUDIT_LOG_GENERATIONS;
+         generation++) {
+        struct audit_log_header header;
+        char path[AUDIT_PERSIST_PATH_MAX];
+
+        if (!audit_generation_path(base, generation, path, sizeof(path))) {
+            break;
+        }
+        if (audit_read_header(path, &header) == 1 &&
+            header.boot_id > newest) {
+            newest = header.boot_id;
+        }
+    }
+    return newest == UINT64_MAX ? 1u : newest + 1u;
+}
+
+static int audit_rotate(const char *base, uint64_t *retired)
+{
+    struct vfs_cred cred = {0u, 0u};
+    char oldest[AUDIT_PERSIST_PATH_MAX];
+    struct audit_log_header header;
+    int status;
+
+    if (retired != NULL) {
+        *retired = 0;
+    }
+    if (!audit_generation_path(base, AUDIT_LOG_GENERATIONS, oldest,
+                               sizeof(oldest))) {
+        return -UAPI_EIO;
+    }
+    if (audit_read_header(oldest, &header) == 1 && retired != NULL) {
+        *retired = header.records;
+    }
+    status = vfs_unlink(oldest, cred);
+    if (status != 0 && status != -UAPI_ENOENT) {
+        return status;
+    }
+    for (uint32_t generation = AUDIT_LOG_GENERATIONS; generation > 0;
+         generation--) {
+        char from[AUDIT_PERSIST_PATH_MAX];
+        char to[AUDIT_PERSIST_PATH_MAX];
+
+        if (!audit_generation_path(base, generation - 1u, from,
+                                   sizeof(from)) ||
+            !audit_generation_path(base, generation, to, sizeof(to))) {
+            return -UAPI_EIO;
+        }
+        status = vfs_rename(from, to, cred);
+        if (status != 0 && status != -UAPI_ENOENT) {
+            return status;
+        }
+    }
+    return 0;
+}
+
 int audit_persist_sync(void)
 {
     struct audit_log_header header;
@@ -192,6 +301,9 @@ int audit_persist_sync(void)
     uint64_t oldest;
     uint64_t written = 0;
     uint64_t dropped = 0;
+    uint64_t rotations = 0;
+    uint64_t retired = 0;
+    uint64_t pending;
     uint64_t flags;
     uint32_t expected = 0;
     int status;
@@ -234,9 +346,12 @@ int audit_persist_sync(void)
             (long)sizeof(header) &&
         audit_log_header_valid(&header)) {
         if (persist_boot_id == 0) {
-            persist_boot_id = header.boot_id + 1u;
+            persist_boot_id = audit_next_boot_id(path);
         }
     } else {
+        if (persist_boot_id == 0) {
+            persist_boot_id = audit_next_boot_id(path);
+        }
         if (vfs_file_truncate(file, sizeof(header)) != 0) {
             status = -UAPI_EIO;
             goto out;
@@ -244,7 +359,7 @@ int audit_persist_sync(void)
         header.magic = AUDIT_LOG_MAGIC;
         header.version = AUDIT_LOG_VERSION;
         header.entry_size = sizeof(struct audit_log_entry);
-        header.boot_id = persist_boot_id != 0 ? persist_boot_id : 1u;
+        header.boot_id = persist_boot_id;
         persist_boot_id = header.boot_id;
         header.records = 0;
         if (vfs_write(file, 0, &header, sizeof(header)) !=
@@ -254,6 +369,41 @@ int audit_persist_sync(void)
         }
     }
     header.boot_id = persist_boot_id;
+
+    /*
+     * Rotate before appending so the retained window lands in a fresh file.
+     * A single window is 32 entries (1,536 bytes), far below the 16 KiB
+     * threshold, so one rotation is always sufficient.
+     */
+    pending = latest - first + 1u;
+    if (header.records > 0 &&
+        sizeof(header) +
+            (header.records + pending) * sizeof(struct audit_log_entry) >
+            AUDIT_LOG_ROTATE_BYTES) {
+        vfs_file_put(file);
+        file = NULL;
+        status = audit_rotate(path, &retired);
+        if (status != 0) {
+            goto out;
+        }
+        rotations = 1u;
+        status = vfs_open(path, UAPI_O_CREAT | UAPI_O_RDWR, 0644u, cred,
+                          &file);
+        if (status != 0) {
+            goto out;
+        }
+        memset(&header, 0, sizeof(header));
+        header.magic = AUDIT_LOG_MAGIC;
+        header.version = AUDIT_LOG_VERSION;
+        header.entry_size = sizeof(struct audit_log_entry);
+        header.boot_id = persist_boot_id;
+        header.records = 0;
+        if (vfs_write(file, 0, &header, sizeof(header)) !=
+            (long)sizeof(header)) {
+            status = -UAPI_EIO;
+            goto out;
+        }
+    }
 
     for (uint64_t sequence = first; sequence <= latest; sequence++) {
         struct audit_log_entry entry;
@@ -293,6 +443,8 @@ int audit_persist_sync(void)
     persist_stats.syncs++;
     persist_stats.records += written;
     persist_stats.dropped += dropped;
+    persist_stats.rotations += rotations;
+    persist_stats.retired += retired;
     persist_stats.boot_id = persist_boot_id;
     persist_stats.last_sequence = latest;
     spinlock_unlock_irqrestore(&persist_lock, flags);
@@ -307,6 +459,82 @@ out:
         persist_stats.errors++;
         spinlock_unlock_irqrestore(&persist_lock, flags);
     }
+    atomic_store_release(&persist_guard, 0);
+    return status;
+}
+
+int audit_persist_stream(uint64_t index, struct audit_log_entry *entry)
+{
+    struct vfs_cred cred = {0u, 0u};
+    char path[AUDIT_PERSIST_PATH_MAX];
+    uint64_t flags;
+    uint32_t expected = 0;
+    int status = 0;
+
+    if (entry == NULL) {
+        return -UAPI_EINVAL;
+    }
+    if (!vfs_ready()) {
+        return -UAPI_ENODEV;
+    }
+    if (!atomic_compare_exchange(&persist_guard, &expected, 1u)) {
+        return -UAPI_EBUSY;
+    }
+
+    flags = spinlock_lock_irqsave(&persist_lock);
+    memcpy(path, persist_path, sizeof(path));
+    spinlock_unlock_irqrestore(&persist_lock, flags);
+
+    for (int32_t generation = (int32_t)AUDIT_LOG_GENERATIONS;
+         generation >= 0; generation--) {
+        struct audit_log_header header;
+        struct vfs_file *file = NULL;
+        char generation_path[AUDIT_PERSIST_PATH_MAX];
+        long result;
+
+        if (!audit_generation_path(path, (uint32_t)generation,
+                                   generation_path,
+                                   sizeof(generation_path))) {
+            status = -UAPI_EIO;
+            goto out;
+        }
+        status = vfs_open(generation_path, UAPI_O_RDONLY, 0, cred, &file);
+        if (status == -UAPI_ENOENT) {
+            status = 0;
+            continue;
+        }
+        if (status != 0) {
+            goto out;
+        }
+        if (vfs_file_size(file) < sizeof(header) ||
+            vfs_read(file, 0, &header, sizeof(header)) !=
+                (long)sizeof(header) ||
+            !audit_log_header_valid(&header)) {
+            vfs_file_put(file);
+            status = -UAPI_EIO;
+            goto out;
+        }
+        if (index >= header.records) {
+            index -= header.records;
+            vfs_file_put(file);
+            status = 0;
+            continue;
+        }
+        result = vfs_read(file,
+                          sizeof(header) +
+                              index * sizeof(struct audit_log_entry),
+                          entry, sizeof(*entry));
+        vfs_file_put(file);
+        if (result != (long)sizeof(*entry) ||
+            entry->boot_id == 0 || entry->sequence == 0) {
+            status = -UAPI_EIO;
+            goto out;
+        }
+        status = 1;
+        goto out;
+    }
+
+out:
     atomic_store_release(&persist_guard, 0);
     return status;
 }
@@ -326,12 +554,14 @@ void audit_persist_report(void)
     memcpy(path, persist_path, sizeof(path));
     spinlock_unlock_irqrestore(&persist_lock, flags);
 
-    pr_info("audit: persist path=%s boot=%llu records=%llu syncs=%llu errors=%llu dropped=%llu last=%llu",
+    pr_info("audit: persist path=%s boot=%llu records=%llu syncs=%llu errors=%llu dropped=%llu last=%llu rotations=%llu retired=%llu",
             path,
             (unsigned long long)current.boot_id,
             (unsigned long long)current.records,
             (unsigned long long)current.syncs,
             (unsigned long long)current.errors,
             (unsigned long long)current.dropped,
-            (unsigned long long)current.last_sequence);
+            (unsigned long long)current.last_sequence,
+            (unsigned long long)current.rotations,
+            (unsigned long long)current.retired);
 }

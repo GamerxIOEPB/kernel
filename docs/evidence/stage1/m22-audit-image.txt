@@ -1,0 +1,97 @@
+Persistent audit log image dump
+Captured: 2026-11-08 (Asia/Kolkata)
+
+== release image after boot 2 ==
+image build/m22-release/virtio-blk-bios-tcg.img
+audit.log inode=2 size=328 blocks=1
+header magic=0x4b41554449543130 version=1 entry_size=48 boot_id=2 records=6
+entry=0 boot=1 sequence=1 timestamp=0 type=1 status=0 subject=0x20 detail=0x0
+entry=1 boot=1 sequence=2 timestamp=0 type=20 status=0 subject=0x0 detail=0x0
+entry=2 boot=1 sequence=3 timestamp=0 type=30 status=0 subject=0x6 detail=0x17
+entry=3 boot=2 sequence=1 timestamp=0 type=1 status=0 subject=0x20 detail=0x0
+entry=4 boot=2 sequence=2 timestamp=0 type=20 status=0 subject=0x0 detail=0x0
+entry=5 boot=2 sequence=3 timestamp=0 type=30 status=0 subject=0x6 detail=0x17
+
+image size/hash:
+  16777216 bytes
+  9c66774fe6b1ee4ed02b445459cc69718f96be6c7685cadbee031950bbafb54c  build/m22-release/virtio-blk-bios-tcg.img
+
+== boot-lockdown image ==
+image build/m22-release/virtio-blk-lockdown.img
+audit.log inode=2 size=280 blocks=1
+header magic=0x4b41554449543130 version=1 entry_size=48 boot_id=1 records=5
+entry=0 boot=1 sequence=1 timestamp=0 type=1 status=0 subject=0x20 detail=0x0
+entry=1 boot=1 sequence=2 timestamp=0 type=20 status=0 subject=0x0 detail=0x0
+entry=2 boot=1 sequence=3 timestamp=0 type=20 status=0 subject=0x1 detail=0x0
+entry=3 boot=1 sequence=4 timestamp=0 type=23 status=0 subject=0x1 detail=0x0
+entry=4 boot=1 sequence=5 timestamp=0 type=31 status=-1 subject=0x1 detail=0x0
+
+image size/hash:
+  16777216 bytes
+  a87706232b93e20537c358750b98362f113341e3dab52442f43baf751eef84db  build/m22-release/virtio-blk-lockdown.img
+
+== notes ==
+The release path emits the same three records per boot as M21 (BOOT,
+LOCKDOWN_SET, MODULE_LOAD), writes them with 48-byte entries, and the
+release KFS/counter state is unchanged, so both M22 release images are
+byte-identical to the recorded M21 images. The log format, header fields,
+per-boot ids, and on-disk file size are still the M22 release evidence:
+boot 1 and boot 2 both appended three records to the same file, the header
+advanced from boot id 1 to 2, and the release report shows `records=3` per
+boot with `rotations=0 retired=0`.
+
+The M22 self-test image is deliberately not included here: the rotation
+and streaming tests format and remount the test device repeatedly, leaving
+rotated generations and orphaned KFS blocks whose live-file layout is not
+stable evidence. The rotation and streaming behaviour is instead recorded
+by the four `m22:` diagnostic lines in every matrix log and by the
+`audit.rotation` and `audit.stream` test assertions described in
+m22-environment.txt.
+
+== dump procedure ==
+The dump walks the KFS root directory from inode 1, resolves
+audit.log, follows its direct data blocks, and decodes the 40-byte
+header plus 48-byte entries described in m22-environment.txt.
+Parser: /tmp/opencode/m22-dump-audit.py (embedded below).
+
+  #!/usr/bin/env python3
+  import struct, sys
+  img=open(sys.argv[1],'rb').read(); BS=4096
+  def block(n): return img[n*BS:(n+1)*BS]
+  def inode(ino):
+      b=4+(ino*128)//BS; off=(ino*128)%BS
+      return block(b)[off:off+128]
+  def parse(raw):
+      magic,mode,uid,gid,nlink=struct.unpack_from('<IHHHH',raw,0)
+      size=struct.unpack_from('<Q',raw,12)[0]
+      direct=struct.unpack_from('<12I',raw,36)
+      blocks=struct.unpack_from('<I',raw,96)[0]
+      return dict(magic=magic,mode=mode,size=size,direct=direct,blocks=blocks)
+  def read_file(ino):
+      i=parse(inode(ino)); data=b''
+      for b in i['direct']:
+          if b==0: break
+          data+=block(b)
+      return i,data[:i['size']]
+  def walk(ino):
+      i,data=read_file(ino); out={}
+      for off in range(0,len(data),64):
+          e=data[off:off+64]
+          e_ino,typ,nlen,_=struct.unpack_from('<IBBH',e,0)
+          name=e[8:8+nlen].decode('latin1')
+          if e_ino: out[name]=(e_ino,typ)
+      return out
+  ents=walk(1)
+  if 'audit.log' not in ents:
+      print('no audit.log'); sys.exit(1)
+  ino,typ=ents['audit.log']
+  i,data=read_file(ino)
+  magic,ver,esize,boot,records,res=struct.unpack_from('<QIIQQQ',data,0)
+  print('image %s' % sys.argv[1])
+  print('audit.log inode=%d size=%d blocks=%d' % (ino,i['size'],i['blocks']))
+  print('header magic=0x%016x version=%d entry_size=%d boot_id=%d records=%d' %
+        (magic,ver,esize,boot,records))
+  for r in range(records):
+      bid,seq,ts,typ,status,sub,det=struct.unpack_from('<QQQIiQQ',data,40+r*48)
+      print('entry=%d boot=%d sequence=%d timestamp=%d type=%d status=%d subject=0x%x detail=0x%x' %
+            (r,bid,seq,ts,typ,status,sub,det))

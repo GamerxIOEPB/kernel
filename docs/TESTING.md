@@ -1,4 +1,4 @@
-# Testing — Stage 11, M21
+# Testing — Stage 11, M22
 
 ## Tested environment
 
@@ -15,12 +15,15 @@
 | UEFI firmware | `/usr/share/edk2/x64/OVMF.4m.fd` |
 
 The exact artifact, log, screenshot, persistent-image, toolchain, host-asset,
-boot-lockdown-parameter, persistent-audit-format/sync, privileged-sync-ABI,
+audit-rotation/retention, audit-streaming, privileged-stream-ABI,
+persistent-audit-format/sync, boot-lockdown-parameter,
 user-visible-audit/lockdown ABI, seccomp-boundary,
 live-patch-design/ABI, audit-ring, lockdown-policy, hardening-test,
 VMX/EPT design, guest-ABI, filesystem-view/chroot design,
 container-design/ABI, tracing-design/ABI, EEVDF-policy/ABI,
-namespace/IPC-layout, module-ABI, and module-layout record for M21 is in
+namespace/IPC-layout, module-ABI, and module-layout record for M22 is in
+[`evidence/stage1/m22-environment.txt`](evidence/stage1/m22-environment.txt).
+The M21 record remains at
 [`evidence/stage1/m21-environment.txt`](evidence/stage1/m21-environment.txt).
 The M20 record remains at
 [`evidence/stage1/m20-environment.txt`](evidence/stage1/m20-environment.txt).
@@ -64,22 +67,22 @@ The M0–M4 environment records remain at
 ## Build
 
 ```bash
-make BUILD_DIR=build/m21-dev SELFTEST=1 iso
+make BUILD_DIR=build/m22-dev SELFTEST=1 iso
                          # self-test kernel and hybrid ISO (also builds
                          #   init.elf, m6test.elf, m7test.elf, m11test.elf,
                          #   m13test.elf, m14test.elf, m15test.elf,
                          #   m16test.elf, m17test.elf, m20test.elf,
                          #   initramfs.cpio, and the five m12*.elf ET_REL modules)
-make BUILD_DIR=build/m21-panic PANIC_TEST=1 iso
+make BUILD_DIR=build/m22-panic PANIC_TEST=1 iso
                          # deliberate page-fault build
-make BUILD_DIR=build/m21-release SELFTEST=0 iso
+make BUILD_DIR=build/m22-release SELFTEST=0 iso
                          # release/idle kernel
 ```
 
 The build is strict: all warnings are errors. Self-test, panic-test, and release
 builds use separate object directories and ISO paths, so switching modes cannot
-reuse a stale image. The M21 self-test suite is 211 tests (207 retained plus 4
-new boot-lockdown and audit-persistence tests).
+reuse a stale image. The M22 self-test suite is 215 tests (211 retained plus 4
+new audit-rotation and audit-streaming tests).
 
 `make iso` builds the separate userland first. `user/Makefile` produces
 `build/<kind>/user/init.elf`, `build/<kind>/user/m6test.elf`,
@@ -97,7 +100,10 @@ byte is linked into `kernel.elf`. `tools/make-iso.sh` installs them as
 adds one userland program, `m20test.elf`, which runs the ring-3 audit/lockdown
 workload; no module artifact is added, and no user or module object is linked
 into the kernel. M21 adds no program and no module: it extends `m20test.elf`
-with an `audit_sync` denial probe, keeping the ISO at sixteen modules.
+with an `audit_sync` denial probe, keeping the ISO at sixteen modules. M22 also
+adds no program and no module: it extends the same `m20test.elf` with
+`audit_stream` pointer and privilege probes, and the ISO remains at sixteen
+module paths.
 
 The top-level Makefile also compiles every `modules/*.c` with the kernel flags
 plus `-g0` and links it with `ld -r` into a standalone `ET_REL` ELF under
@@ -124,8 +130,8 @@ key kernel symbols, and size. A healthy self-test build has:
   `0x400000` with two PT_LOAD segments each, a 1,024-byte newc
   `initramfs.cpio`, and no
   `user_main`/`user_start_c`/`init_data_marker`/`m6test`/`m7test`/`m11test`/
-  `m13test`/`m14test`/`m15test`/`m16test`/`m17test`/`m18test`/`m19test` symbol
-  in `kernel.elf`;
+  `m13test`/`m14test`/`m15test`/`m16test`/`m17test`/`m18test`/`m19test`/
+  `m20test` symbol in `kernel.elf`;
 - five separate `ET_REL` `m12*.elf` modules under `build/<kind>/modules/`, each
   with `.kmod_info`, and no `kmod_add`/`kmod_globals`/`kmod_greeting` or other
   module symbol in `kernel.elf`. The kernel does contain the five loader
@@ -136,8 +142,8 @@ The symbol table is produced by two links. `tools/gen-symbols.py` reads the
 first-pass `nm` output and generates assembly for the reserved `.ksymtab`
 region. If the table exceeds 256 KiB, the build fails rather than silently
 truncating symbols. `debug.symbols` checks lookup and formatting at runtime. The
-recorded M20 self-test/panic links carry 2,129 runtime symbols (4,262 total `nm`
-symbols) and the release link carries 1,815 runtime symbols (3,634 total).
+recorded M22 self-test/panic links carry 2,165 runtime symbols (4,334 total `nm`
+symbols) and the release link carries 1,836 runtime symbols (3,676 total).
 
 ## Running QEMU
 
@@ -241,7 +247,9 @@ audit-sync tests use
 `m13test.elf`, `m14test.elf`, `m15test.elf`, `m16test.elf`, `m17test.elf`, and
 `m20test.elf`. M18 and M19 add no Limine module and no monitor command; M20
 adds the `m20test.elf` module, and M21 adds neither, reusing `m20test.elf` for
-the ring-3 `audit_sync` probe. None of them needs a new harness injection.
+the ring-3 `audit_sync` probe. M22 adds neither as well, extending the same
+program with `audit_stream` pointer and privilege probes. None of them needs a
+new harness injection.
 
 The virtio-input test waits for a physical key press and prints
 `m8: input waiting`. For normal and panic runs, the harness watches the serial
@@ -260,7 +268,7 @@ pflash drive, so NVRAM state never leaks between runs.
 Each run is killed after 180 seconds by default (`TIMEOUT` overrides this).
 Serial output is captured under
 `build/<kind>/logs/<firmware>-<accel>[-panic|-release|-lockdown].log`. Release
-mode expects exit 124 after the M21 idle banner and requires the
+mode expects exit 124 after the M22 idle banner and requires the
 `kfs: persistent counter=`, `pci: devices=`, `pci: bridge`, `driver: registered=`,
 `display: devices=`, `iommu: DMA translation=`, `m10: hotplug port`,
 `m10: aer device`, `net: stack ready`, `e1000: eth`, `kfs: persistent storage
@@ -268,7 +276,7 @@ device=vda`, `kmod: loaded "m12sample"`, `ns: initial`, `ipc: ready=`,
 `container: ready`, `sched: EEVDF initialized`, `trace: events=`,
 `audit: capacity=`, `audit: persist path=/mnt/audit.log boot=`,
 `lockdown: level=none`, `livepatch: sites=0`,
-`syscall: ABI=1..70 count=70`, and `M21 boot complete` markers. Lockdown mode
+`syscall: ABI=1..71 count=71`, and `M22 boot complete` markers. Lockdown mode
 uses the same idle timeout and additionally requires the applied boot level,
 the module-load denial, the absence of `kmod: loaded "m12sample"`, and the
 persistent audit marker.
@@ -281,15 +289,15 @@ against an already-built ISO instead of interleaving `make test` calls:
 
 ```bash
 make clean
-make -j"$(nproc)" BUILD_DIR=build/m21-dev SELFTEST=1 all iso
+make -j"$(nproc)" BUILD_DIR=build/m22-dev SELFTEST=1 all iso
 
-BUILD_DIR=build/m21-dev ISO=build/m21-dev/kernel.iso TIMEOUT=300 \
+BUILD_DIR=build/m22-dev ISO=build/m22-dev/kernel.iso TIMEOUT=300 \
     tools/test-qemu.sh bios tcg
-BUILD_DIR=build/m21-dev ISO=build/m21-dev/kernel.iso TIMEOUT=900 \
+BUILD_DIR=build/m22-dev ISO=build/m22-dev/kernel.iso TIMEOUT=900 \
     tools/test-qemu.sh uefi tcg
-BUILD_DIR=build/m21-dev ISO=build/m21-dev/kernel.iso TIMEOUT=300 \
+BUILD_DIR=build/m22-dev ISO=build/m22-dev/kernel.iso TIMEOUT=300 \
     tools/test-qemu.sh bios kvm
-BUILD_DIR=build/m21-dev ISO=build/m21-dev/kernel.iso TIMEOUT=300 \
+BUILD_DIR=build/m22-dev ISO=build/m22-dev/kernel.iso TIMEOUT=300 \
     tools/test-qemu.sh uefi kvm
 ```
 
@@ -504,7 +512,12 @@ Expected self-test tail:
 [TEST] audit.persist ... PASS
 [TEST] syscall.m21_table ... PASS
 [TEST] user.m21_program ... PASS
-[TEST] summary: 211 passed, 0 failed
+[INFO] selftest: starting M22 audit-rotation and streaming tests
+[TEST] audit.rotation ... PASS
+[TEST] audit.stream ... PASS
+[TEST] syscall.m22_table ... PASS
+[TEST] user.m22_program ... PASS
+[TEST] summary: 215 passed, 0 failed
 [TEST] exit: PASS
 ```
 
@@ -591,7 +604,7 @@ user-visible audit/lockdown results listed under
 [M20 test cases](#m20-test-cases); its ring-3 workload prints
 `m20: ring-3 audit/lockdown checks passed` and the kernel reports
 `m20: ring-3 audit/lockdown workload pid=21 exit=0 infos=8 reads=46
-denials=1`. The M21 section runs last and adds the four
+denials=1`. The M21 section adds the four
 boot-lockdown/persistent-audit results listed under
 [M21 test cases](#m21-test-cases); the kernel reports
 `m21: boot lockdown policy parser verified level=confidentiality
@@ -599,7 +612,14 @@ boot=confidentiality transitions=2 denials=5`,
 `m21: persistent audit log boot=1 records=34 syncs=4 errors=1 dropped=54
 last=88`, `m21: syscall audit_sync validated call=70 records=32 sequence=89`,
 and `m21: ring-3 audit-sync privilege probe pid=23 exit=0 syncs=3 denials=6`.
-All 211 tests pass in all four configurations.
+The M22 section runs last and adds the four rotation/streaming results listed
+under [M22 test cases](#m22-test-cases); the kernel reports
+`m22: audit log rotation verified rotations=4 retired=320 boot=2 files=4
+syncs=40`, `m22: audit stream verified records=32 boot=2 rotations=1 files=2
+syncs=9`, `m22: syscall audit_stream validated call=71 records=32
+sequence=1703`, and `m22: ring-3 audit-stream privilege probe pid=25 exit=0
+streams=13 denials=12`.
+All 215 tests pass in all four configurations.
 
 The normal logs also contain expected negative-path warnings: PMM rejection of
 zero, free+1, and max+1 frame requests; heap rejection of zero size, invalid
@@ -636,17 +656,18 @@ pointer `-EFAULT`. These are test inputs, not regressions.
 
 `tools/make-iso.sh` creates the directory tree, runs `xorriso` with both El
 Torito boot images, then runs `limine bios-install` on the resulting image. The
-image has a protective MBR and a GPT. The recorded M20 self-test ISO is
-18,460,672 bytes with SHA-256
-`59fa20d81efdd4b7aaf564f335ac1873794497762008af0c4d99e0c54fabbca2`; it
+image has a protective MBR and a GPT. The recorded M22 self-test ISO is
+18,589,696 bytes with SHA-256
+`8068c99eb7fc4ef72fec3dd6d5c4e3f4682b054a6e2ab39b9db1501de2f6c790`; it
 contains two El Torito boot images (BIOS and UEFI), the separate
 `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`,
 `/boot/m13test.elf`, `/boot/m14test.elf`, `/boot/m15test.elf`,
 `/boot/m16test.elf`, `/boot/m17test.elf`, `/boot/m20test.elf`, and
 `/boot/initramfs.cpio` modules,
-and the five `m12*.elf` ET_REL modules alongside the kernel. M20 adds the
-sixteenth module, `m20test.elf`; the copied-module arena is exactly full at
-`copied=16 capacity=16 arena=423584/2097152 bytes`.
+and the five `m12*.elf` ET_REL modules alongside the kernel. M20 added the
+sixteenth module, `m20test.elf`; M21 and M22 added none, so the copied-module
+arena remains exactly full at `copied=16 capacity=16 arena=426736/2097152
+bytes`.
 
 ## M0 test cases
 
@@ -889,6 +910,15 @@ host has no way to fake those responses without changing the boot image.
 | 210 | `syscall.m21_table` | Pins `AUDIT_SYNC` to 70, `UAPI_SYSCALL_M21_MAX` and `UAPI_SYSCALL_MAX` to 70, and requires `UAPI_SYSCALL_MAX > UAPI_SYSCALL_M20_MAX`; checks table validity, the exact `audit_sync` name, and that 71 is invalid, nameless, and `-ENOSYS` with exact call/unknown counters; redirects persistence to `/m21-sync.log`, emits a marker, invokes the handler from kernel context, requires 0, verifies `audit_syncs` advanced, and checks the on-disk header/record count and file size; unlinks the file and restores the default path; an all-ones two-word seccomp mask allows `AUDIT_SYNC` before installation and denies it after |
 | 211 | `user.m21_program` | Module 15 is `/boot/m20test.elf`; `module_find()` resolves it; it loads at `/m21test`, runs as pid 23, waits up to 90 seconds, and exits 0; the audit-sync counter advances and the ring-3 new-user-namespace child's `audit_sync` denial advances the audit-denial counter (`syncs=3 denials=6`) |
 
+## M22 test cases
+
+| # | Name | Main assertions |
+| ---: | --- | --- |
+| 212 | `audit.rotation` | Formats the test device, mounts KFS at `/m22`, resets persistence, and redirects the audit path; rejects a 126-character path with `-ENAMETOOLONG`; the first empty sync reports boot id 1, zero rotations/retired/errors; rotating once moves the old active file to `.1` with the same boot id and a positive record count, and the new active file's first sequence continues one past the old last sequence; three generations produce four valid files with a coherent size/header/sequence chain and `retained + retired == records`; a fourth rotation retires the captured `.3` records, grows `retired` by that exact count, and leaves no `.4`; after a persistence reset the boot-2 marker is emitted and found by sequence through the streaming reader; the default path is restored. Observed `rotations=4 retired=320 boot=2 files=4 syncs=40` |
+| 213 | `audit.stream` | Formats a second test device, mounts KFS at `/m22s`, syncs a marker, walks the whole retained log, and checks the marker's position and fields; 40 more records overwrite the 32-entry ring so `audit_read(marker)` fails, while the stream still returns the already-persisted marker; one rotation yields two chain files with `total == records` and the marker is found again; truncating `.1` to zero bytes returns `-EIO`, and unlinking it resumes the stream with the active file; a persistence reset followed by a boot-2 marker sync finds the marker again; the default path is restored. Observed `records=32 boot=2 rotations=1 files=2 syncs=9` |
+| 214 | `syscall.m22_table` | Pins `AUDIT_STREAM` to 71, `UAPI_SYSCALL_M22_MAX` to 71, and `UAPI_SYSCALL_MAX` to 71; requires the maximum to exceed `UAPI_SYSCALL_M21_MAX`; checks table validity, the exact `audit_stream` name, and that 72 is invalid, nameless, and `-ENOSYS` with exact call/unknown counters; a NULL output pointer returns `-EFAULT` and advances `audit_streams`; redirects persistence to `/m22-sync.log`, emits a marker, syncs, and verifies the on-disk header, exact file size, and streamed entry fields; unlinks the file and restores the default path; an all-ones two-word seccomp mask allows `AUDIT_STREAM` before installation and denies it after. Observed `call=71 records=32 sequence=1703` |
+| 215 | `user.m22_program` | Limine module 15 is `/boot/m20test.elf` and `module_find()` resolves it; formats a fresh KFS, mounts it at `/m22u`, replays a `LOCKDOWN_SET` record plus an M22 marker, syncs, loads and starts the reused program at `/m22test`, waits up to 90 seconds, and requires exit status 0; the parent probes `audit_stream` with a NULL pointer, index 0, and `UINT64_MAX`, and the `CLONE_NEWUSER` child requires `-EPERM` (exit 107 on failure); `audit_streams` advances by at least four and `audit_denials` by at least one. Observed `pid=25 exit=0 streams=13 denials=12` |
+
 ## M18 test cases
 
 | # | Name | Main assertions |
@@ -974,6 +1004,47 @@ host has no way to fake those responses without changing the boot image.
 | 106 | `virtio.input` | The modern virtio keyboard reports key-A support; a QEMU-injected `a` key produces `EV_KEY`/code 30/value 1; the interrupt count advances |
 | 107 | `virtio.net` | virtio-net has a MAC; an ARP request for 10.0.2.2 is sent; a 42+ byte ARP reply arrives with EtherType `0x0806`, opcode 2, and sender 10.0.2.2; the interrupt count advances |
 | 108 | `display.vga` | A display device exists and is bound to the `framebuffer` driver; its physical address, width, height, pitch, and bpp match the Limine framebuffer |
+
+## M22 gate verification
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Audit-log rotation and retention | **PASS** | `audit.rotation`; the 16,384-byte threshold rotates before the append, `.1`–`.3` retain the prior files, the active file continues the sequence chain with the same boot id, four rotations retire the captured `.3` records exactly once, no `.4` is created, and `retained + retired == records`; an overlong path returns `-ENAMETOOLONG` |
+| Streaming reader over retained files | **PASS** | `audit.stream`; the zero-based index walks `.3`→`.2`→`.1`→active oldest-first, returns 1/0 at the retained end, finds a record evicted from the 32-entry ring, survives a rotation, returns `-EIO` on a truncated generation, and resumes after the bad file is removed |
+| M22 syscall table, stream copy, and seccomp | **PASS** | `syscall.m22_table`; call 71 and both M22 maxima are pinned, call 72 is invalid/nameless/`-ENOSYS`, `audit_stream` resolves exactly, a NULL output is `-EFAULT` with the counter advanced, the streamed on-disk entry matches its fields, and an all-ones two-word filter denies `AUDIT_STREAM` |
+| Ring-3 audit-stream privilege probe | **PASS** | `user.m22_program`; module 15 `/boot/m20test.elf` resolves to `/m22test`, runs as pid 25, exits 0; the new-user-namespace child requires `-EPERM`; audit-stream and denial counters advance (`streams=13 denials=12`) |
+| Full matrix | **PASS** | 215/215 on BIOS/UEFI64 with TCG/KVM from one frozen self-test build |
+| Deliberate panic after all tests | **PASS** | [`m22-panic-bios-tcg.log`](evidence/stage1/m22-panic-bios-tcg.log); 215 PASS lines, no FAIL, real `#PF` at `cr2=0xffffffffc0000000`, resolved trace, exit 35 |
+| Persistent release boot and audit file | **PASS** | [`m22-release-boot1.log`](evidence/stage1/m22-release-boot1.log) and [`m22-release-boot2.log`](evidence/stage1/m22-release-boot2.log); same virtio-blk image reports counter 1/2 and audit boot 1/2, fsck clean, sample module loaded, lockdown `NONE`, zero patch sites, `rotations=0 retired=0`; [`m22-audit-image.txt`](evidence/stage1/m22-audit-image.txt) parses the 328-byte log with six entries across both boot ids |
+| Boot lockdown gate | **PASS** | [`m22-lockdown.log`](evidence/stage1/m22-lockdown.log); generated `cmdline: m4 lockdown=integrity`, `lockdown: level=integrity transitions=1 denials=0 boot=integrity`, module-load denial, no `kmod: loaded "m12sample"`, five persisted records; the generated config is [`m22-limine-lockdown.conf`](evidence/stage1/m22-limine-lockdown.conf) (1,157 bytes) and the 280-byte image dump is in [`m22-audit-image.txt`](evidence/stage1/m22-audit-image.txt) |
+| Framebuffer output | **PASS** | [`m22-framebuffer.png`](evidence/stage1/m22-framebuffer.png); 1280×800 release capture shows the KFS/audit/lockdown/livepatch startup, the ring-3 init output, the trace report, and `boot lockdown parameters and persistent audit log active; log rotation and streaming active; live patching ready; tracing ready, idling` |
+
+All four positive M22 logs report `-smp 4`, `smp: detected=4 online=4`,
+`module: copied=16 capacity=16 arena=426736/2097152 bytes`,
+`kmod: loader ABI=1 export_version=1 exports=5 slots=8`,
+`audit: capacity=32 sequence=2 overwrites=0`,
+`lockdown: level=none transitions=0 denials=0 boot=default`,
+`livepatch: sites=0 applied=0 capacity=4
+text=0xffffffff80001000-0xffffffff80082bca`,
+`container: ready objects=8 created=0 destroyed=0 enters=0 denials=0/0/0
+rootfs=0/0`, `syscall: ABI=1..71 count=71`,
+`sched: EEVDF initialized idle threads=4 threads=32 slice=20000000 ns
+nice0_weight=1024`, `ns: ready=1 created=6 destroyed=0 unshares=0 proxies=0/0`,
+`ns: initial user=1 uts=2 pid=3 mnt=4 net=5 ipc=6 hostname=kernel`,
+`ipc: ready=1 queues=0 creates=0 sends=0 receives=0 removes=0`,
+`block: devices=4`, `swap: device=ata slots=4095`, the M8–M11 device and
+network lines listed in the retained sections, `driver: registered=4 bound=4`,
+`display: vga0 1280x800 pitch=5120 bpp=32 bar=0 phys=0xfd000000`,
+`net: stack ready interfaces=4 routes=2 default=eth0`, the `init:` and
+`user: pid=1 ... exited status=0` lines, the `m6test`–`m17test` ring-3 lines,
+`user: pid=18 ... exited status=0`, the M19–M21 startup lines above, the M22
+diagnostics, and the four results listed under
+[M22 test cases](#m22-test-cases). All four configurations report the same
+`215 passed, 0 failed` summary and `[TEST] exit: PASS`. The UEFI logs prefix
+the banner with ANSI positioning escapes from Limine/OVMF, but the build marker
+and summary are present.
+
+The M21 gate remains recorded at 211/211; its evidence is unchanged.
 
 ## M21 gate verification
 
@@ -1754,6 +1825,49 @@ Limine pointer or a use-after-free remained.
 
 The M1 evidence is historical and is not rewritten by the M2 or M3 runs.
 
+## M22 panic procedure
+
+The panic build runs all 215 tests and, only if they pass, arms the deliberate
+unmapped read at `0xffffffffc0000000`.
+
+```bash
+make -j4 BUILD_DIR=build/m22-panic PANIC_TEST=1 all iso
+BUILD_DIR=build/m22-panic TIMEOUT=300 tools/test-qemu.sh bios tcg panic
+```
+
+The recorded panic build is `m22-dev (2026-11-08T08:50:17Z)`. The harness
+accepts it only with QEMU exit 35 and the markers listed under
+[Result contract](#result-contract). Selected output:
+
+```text
+[TEST] user.m22_program ... PASS
+[TEST] panic.injection ... ARMED (deliberate page fault)
+
+*** KERNEL PANIC ***
+build: m22-dev (2026-11-08T08:50:17Z)
+reason: unhandled CPU exception
+[EXC] fatal vector=14 (page fault) error=0x0 rip=0xffffffff80063b90
+[TRACE] #0 0xffffffff80063b90 panic_fault_leaf+0x0
+[TRACE] #1 0xffffffff8006582e m1_panic_injection+0x1e
+[TRACE] #2 0xffffffff80081e01 kernel_selftests_run+0x11c1
+[TRACE] #3 0xffffffff8001fd17 kmain+0x377
+[TRACE] #4 0xffffffff80081ea3 _start.hang+0x0
+*** SYSTEM HALTED ***
+```
+
+The panic occurs with all four CPUs online, the scheduler started, the VFS/KFS
+layers exercised, the IOMMU/hotplug/AER tests complete, the M11 network stack
+and ring-3 socket program exercised, the M12–M21 tests complete, and the four
+M22 rotation/streaming tests complete. The log contains 215 `PASS` lines and no
+`FAIL` line; the panic is injected before the summary line, so the evidence is
+the PASS count plus the panic report. Evidence:
+[`m22-panic-bios-tcg.log`](evidence/stage1/m22-panic-bios-tcg.log), 44,839
+bytes, SHA-256
+`946d92a683cbc0415bdc4569b01a7b9f11c9b55a47a6a3957a8b77b291109028`.
+
+The M21 panic run (`m21-panic-bios-tcg.log`, build `17:24:38Z`, 211 tests)
+remains byte-for-byte unchanged as historical evidence.
+
 ## M21 panic procedure
 
 The panic build runs all 211 tests and, only if they pass, arms the deliberate
@@ -2451,6 +2565,134 @@ tracing is not implemented. Evidence:
 
 The earlier M6 panic run (`m6-panic-bios-tcg.log`, build `10:44:11Z`, 82
 tests) remains byte-for-byte unchanged as historical evidence.
+
+## M22 release and persistence verification
+
+`make SELFTEST=0 iso` builds a kernel with no test objects linked. The M22
+release build is `m22-dev (2026-11-08T08:52:09Z)`; it initializes the EEVDF
+scheduler, the six initial namespaces and IPC layer, the container core, tracing,
+VMX/EPT virtualization, the audit ring, monotonic lockdown at `NONE` with
+`boot=default`, persistent audit storage with rotation/streaming, and live
+patching, then initializes PCI through `driver_init()`, enables the IOMMU,
+registers the e1000 driver, loads `/boot/m12sample.elf`, mounts KFS on
+virtio-blk `vda`, syncs the retained audit ring to `/mnt/audit.log`, and reaches
+the M22 idle banner. The release path is BIOS/TCG, so the capability line
+reports VMX unsupported even though the virtualization subsystem initializes
+cleanly.
+
+```bash
+make -j4 BUILD_DIR=build/m22-release SELFTEST=0 all iso
+rm -f build/m22-release/virtio-blk-bios-tcg.img \
+      build/m22-release/kfs-bios-tcg.img
+BUILD_DIR=build/m22-release TIMEOUT=90 \
+    tools/test-qemu.sh bios tcg release
+cp build/m22-release/logs/bios-tcg-release.log \
+    /tmp/opencode/m22-release-boot1.log
+BUILD_DIR=build/m22-release TIMEOUT=90 \
+    tools/test-qemu.sh bios tcg release
+cp build/m22-release/logs/bios-tcg-release.log \
+    /tmp/opencode/m22-release-boot2.log
+```
+
+The release run is intentionally killed after 90 seconds; status 124 is the
+expected result after the M22 idle banner. Boot 1 must print:
+
+```text
+[INFO] module: copied=16 capacity=16 arena=426736/2097152 bytes
+[INFO] syscall: ABI=1..71 count=71 entry=0xffffffff80049a30
+[INFO] audit: capacity=32 sequence=2 overwrites=0
+[INFO] lockdown: level=none transitions=0 denials=0 boot=default
+[INFO] livepatch: sites=0 applied=0 capacity=4 text=0xffffffff80001000-0xffffffff80049c1c
+[INFO] ns: ready=1 created=6 destroyed=0 unshares=0 proxies=0/0
+[INFO] ns: initial user=1 uts=2 pid=3 mnt=4 net=5 ipc=6 hostname=kernel
+[INFO] ipc: ready=1 queues=0 creates=0 sends=0 receives=0 removes=0
+[INFO] container: ready objects=8 created=0 destroyed=0 enters=0 denials=0/0/0 rootfs=0/0
+[INFO] vmx: unsupported cpuid=0 locked=0 vmxon=0 ept=0/4=0/wb=0 unrestricted=0 hlt=0 efer=0/0
+[INFO] pci: devices=15 used=15 ecam=1 drivers=4 buses=3 bridges=2
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=23 exports=7
+[INFO] kfs: persistent storage device=vda
+[INFO] kfs: formatted vda (4096 blocks)
+[INFO] kfs: fsck errors=0 fixed=0 free_blocks=4051 free_inodes=255
+[INFO] audit: persist path=/mnt/audit.log boot=1 records=3 syncs=1 errors=0 dropped=0 last=3 rotations=0 retired=0
+[INFO] kfs: persistent counter=1
+[INFO] sched: EEVDF initialized idle threads=4 threads=32 slice=20000000 ns nice0_weight=1024
+[INFO] trace: events=1 overwritten=0 reads=0 clears=0 enabled=0 cpus=4 capacity=64 tsc_frequency=2711801991
+[INFO] trace: categories boot=1 sched=0 irq=0 syscall=0 kmod=0 user=0
+[INFO] kernel: M22 boot complete; ... boot lockdown parameters and persistent audit log active; log rotation and streaming active; live patching ready; tracing ready, idling
+```
+
+Boot 2 reuses `build/m22-release/virtio-blk-bios-tcg.img` and reports
+`free_blocks=4049 free_inodes=253`, `persistent counter=2`,
+`audit: persist path=/mnt/audit.log boot=2 records=3 syncs=1 errors=0 dropped=0
+last=3 rotations=0 retired=0`, and the same namespace/IPC/container/VMX/
+audit/lockdown/livepatch lines, EEVDF startup, trace report, and idle banner.
+Both boots report a clean fsck and a sixteen-module snapshot. The boot id
+advancing from 1 to 2 proves the release path read the prior header from the
+same image. The release audit path emits three records per boot and rotates
+nothing, so the persisted image is byte-identical to the recorded M21 image.
+
+Evidence:
+[`m22-release-boot1.log`](evidence/stage1/m22-release-boot1.log), 20,225 bytes,
+SHA-256
+`a90ec21e30ef6a0b9bcb748ef76ae58d11120e7d04415423985e7129385fd790`, and
+[`m22-release-boot2.log`](evidence/stage1/m22-release-boot2.log), 20,184 bytes,
+SHA-256
+`4734e5073a403fab833c347154118bb1d1123875e4a536c40a80b230be96f2e3`.
+The persisted image is 16,777,216 bytes with SHA-256
+`9c66774fe6b1ee4ed02b445459cc69718f96be6c7685cadbee031950bbafb54c`.
+The on-disk audit log is 328 bytes (40-byte header plus six 48-byte entries)
+with boot ids 1 and 2; the parsed dump is
+[`m22-audit-image.txt`](evidence/stage1/m22-audit-image.txt).
+
+## M22 boot-lockdown gate
+
+The dedicated gate uses the same frozen release ELF and a generated alternate
+Limine configuration; the repository `limine.conf` remains `cmdline: m4`.
+
+```bash
+sed 's/^    cmdline: m4$/    cmdline: m4 lockdown=integrity/' \
+    limine.conf > /tmp/opencode/m22-limine-lockdown.conf
+BUILD_DIR=build/m22-release \
+    LIMINE_CONF=/tmp/opencode/m22-limine-lockdown.conf \
+    tools/make-iso.sh build/m22-release/kernel.elf \
+    build/m22-release/kernel-lockdown.iso
+rm -f build/m22-release/virtio-blk-lockdown.img
+BUILD_DIR=build/m22-release ISO=build/m22-release/kernel-lockdown.iso \
+    VIRTIO_BLK_IMAGE=build/m22-release/virtio-blk-lockdown.img \
+    TIMEOUT=90 tools/test-qemu.sh bios tcg lockdown
+```
+
+The harness requires the idle exit, the M22 banner, the 71-call ABI,
+`lockdown: level=integrity transitions=1 denials=0 boot=integrity`, the
+module-load denial message, the absence of `kmod: loaded "m12sample"`,
+`audit: persist path=/mnt/audit.log boot=1 records=`, a fresh-KFS
+`persistent counter=1`, and no failed-test marker. Observed:
+
+```text
+[INFO] audit: capacity=32 sequence=4 overwrites=0
+[INFO] lockdown: level=integrity transitions=1 denials=0 boot=integrity
+[WARN] kmod: sample module load failed: lockdown denies module loading
+[INFO] audit: persist path=/mnt/audit.log boot=1 records=5 syncs=1 errors=0 dropped=0 last=5 rotations=0 retired=0
+[INFO] kfs: persistent counter=1
+[INFO] kernel: M22 boot complete; ... boot lockdown parameters and persistent audit log active; log rotation and streaming active; ... idling
+```
+
+The five records are BOOT, the initial LOCKDOWN_SET, the upward LOCKDOWN_SET,
+LOCKDOWN_BOOT, and MODULE_DENIED; the denied module never reaches the loader.
+Evidence: [`m22-lockdown.log`](evidence/stage1/m22-lockdown.log), 19,922 bytes,
+SHA-256
+`9d0c65ed404573bd03456bc325b0b435a6e3750c1d1385fd1785c9a4a6fd35ed`; the
+generated config
+[`m22-limine-lockdown.conf`](evidence/stage1/m22-limine-lockdown.conf), 1,157
+bytes, SHA-256
+`01158169d45bd5f7082d0aec699beda9d1138d7cb9737e4b78938383908688af`; and the
+lockdown ISO SHA-256
+`3b059ddc66b05165dc9053b63ad6d88004c78b7a29c90d2814a4d920fda2ee66`. The
+extracted normal ISO configuration is `cmdline: m4` (1,138 bytes, SHA-256
+`a76393d3086777b33120821073d481ae0c65077246188cc35aa2aeb84a7da7f0`); the
+lockdown extraction is `cmdline: m4 lockdown=integrity`. The parsed 280-byte
+audit file (types 1/20/20/23/31) is in
+[`m22-audit-image.txt`](evidence/stage1/m22-audit-image.txt).
 
 ## M21 release and persistence verification
 
@@ -3355,6 +3597,41 @@ recorded image `build/release/kfs-bios-tcg.img` was not modified.
 The earlier M6 release/idle run (`m6-release-idle.log`, build `10:44:26Z`,
 two-module snapshot) remains byte-for-byte unchanged as historical evidence.
 
+## M22 framebuffer screenshot
+
+`m22-framebuffer.png` is a 1280×800 PNG captured from the M22 release build
+with QEMU's HMP `screendump` command. The visible screen shows the build
+banner, the audit/lockdown/livepatch startup lines, `audit: persist
+path=/mnt/audit.log boot=1 records=3 ... rotations=0 retired=0`, the container
+state with `rootfs=0/0`, the KFS/VFS output, the EEVDF startup and per-CPU
+scheduler report, the ring-3 `init:` output, the trace report, and the M22 idle
+banner ending in `boot lockdown parameters and persistent audit log active;
+log rotation and streaming active; live patching ready; tracing ready,
+idling`. The serial capture is `m22-framebuffer-serial.log`; it records build
+`08:52:09Z`, `module: copied=16`, the audit/lockdown/livepatch startup lines,
+KFS `persistent counter=1`, the ring-3 init output, and the complete idle
+banner. The full command is recorded in
+[`evidence/stage1/m22-environment.txt`](evidence/stage1/m22-environment.txt);
+it used `build/m22-release/kernel.iso`, fresh virtio-blk/swap/KFS images under
+`build/m22-framebuffer`, the `/tmp/opencode/m22shot*` paths, and a wait for
+`M22 boot complete` before:
+
+```bash
+(echo 'screendump /tmp/opencode/m22shot.ppm'; sleep 3) | \
+    timeout 15 socat - UNIX-CONNECT:build/m22-framebuffer/logs/monitor-bios-tcg-release.sock
+ffmpeg -y -loglevel error -i /tmp/opencode/m22shot.ppm \
+    /tmp/opencode/m22shot.png
+```
+
+The PNG was checked as non-black before being copied into evidence
+(`ffmpeg` signalstats: YMIN=16, YAVG=57.305, YMAX=235). SHA-256:
+`2b061e2729fc03438a91fc36961f19a5c53f7c04c92fcbe35236c6474a56d952` (PNG) and
+`5091f7631d36a95194de23f342e5f62232d0c4b9d32f6e3d3587ba4cda3d6485` (serial).
+The in-kernel `fb.pixels`, `fb.console`, and `display.vga` tests satisfy the
+framebuffer gate independently in all four configurations. The screenshot is a
+BIOS/TCG release boot, so it shows the unsupported VMX line; VMX execution
+evidence is the KVM self-test matrix.
+
 ## M21 framebuffer screenshot
 
 `m21-framebuffer.png` is a 1280×800 PNG captured from the M21 release build
@@ -4020,7 +4297,7 @@ grep -R "TEMPORARY FAULT INJECTION\|KTEST_ASSERT(0)" kernel || true
 ```
 
 The current tree contains the intentional `m1_panic_injection()` path, but it is
-compiled only under `CONFIG_PANIC_TEST` and is reached only after all 211 tests
+compiled only under `CONFIG_PANIC_TEST` and is reached only after all 215 tests
 pass. It is the panic-mode test, not a hidden self-test failure.
 
 ### M1 panic mode
@@ -4028,6 +4305,108 @@ pass. It is the panic-mode test, not a hidden self-test failure.
 The M1 panic evidence remains in
 [`m1-panic-bios-tcg.log`](evidence/stage1/m1-panic-bios-tcg.log). That run was
 captured from the M1 build and is not replaced by the M8 panic log.
+
+## Recorded M22 matrix
+
+Self-test build: `m22-dev (2026-11-08T08:43:20Z)`. Every boot used `-smp 4`,
+the harness ATA swap disk, the 16 MiB ATA primary-slave KFS image, a fresh
+16 MiB virtio-blk image, the M9 `pci-bridge`/e1000/ivshmem topology, a
+`virtio-keyboard-pci` device, a `virtio-net-pci` device on QEMU user-mode
+networking, an `intel-iommu` with `intremap=on`, a `pcie-root-port` at
+`00:07.0`, an `e1000` behind it, and an `e1000e` at `00:08.0`. The bridge
+e1000 (`net1`) carried host-forwarded TCP 39004 and UDP 39005. TCG used plain
+`-M q35 -accel tcg,thread=single -cpu max`; KVM used
+`-M q35,kernel-irqchip=split -accel kvm -cpu host` so VT-d interrupt remapping
+works and VMX is exposed. The harness injected `sendkey a` after
+`m8: input waiting`, removed and re-added `hot0` at the hotplug request points,
+injected the two AER errors at the AER request points, and started
+`tools/m11-peer.py` on host TCP 39001, UDP 39002, and DNS 39003. M22 adds no
+Limine module and no harness injection; the sixteen modules are unchanged, and
+the reused `m20test.elf` now carries the `audit_stream` probes. BIOS/TCG,
+BIOS/KVM, and UEFI/KVM used `TIMEOUT=300`; UEFI/TCG used `TIMEOUT=900` because
+the firmware-plus-TCG run is slow. All four boots used one frozen ISO. No `make`
+invocation ran between the four boots and the hash capture.
+
+| Firmware | Acceleration | Result | Log | SHA-256 |
+| --- | --- | --- | --- | --- |
+| BIOS | TCG | PASS, 215/215 | [`m22-bios-tcg.log`](evidence/stage1/m22-bios-tcg.log) | `b7361dd3acdc5c4d243c8346015f78f790c60bb19d27a40ffe02cc8cd3e2084d` |
+| UEFI64 | TCG | PASS, 215/215 | [`m22-uefi-tcg.log`](evidence/stage1/m22-uefi-tcg.log) | `440add0dde9c37b97e02b8b5524c494e38b24b18c7586eb6b4f5da174440d4fa` |
+| BIOS | KVM | PASS, 215/215 | [`m22-bios-kvm.log`](evidence/stage1/m22-bios-kvm.log) | `fd7922018f7e93e5a5f4a0daa7eab06e8ec2ed0d7c3f3f958d15755a85d8a0a0` |
+| UEFI64 | KVM | PASS, 215/215 | [`m22-uefi-kvm.log`](evidence/stage1/m22-uefi-kvm.log) | `d11b7aefc6888d19ff8f9b3cdc87357941c5920f4e7a4bbd4c53a4d051eebd49` |
+
+The logs report `[INFO] kernel: M22 build m22-dev (2026-11-08T08:43:20Z)`,
+`[TEST] summary: 215 passed, 0 failed`, and `[TEST] exit: PASS`. The M22
+startup lines are `module: copied=16 capacity=16 arena=426736/2097152 bytes`,
+`audit: capacity=32 sequence=2 overwrites=0`,
+`lockdown: level=none transitions=0 denials=0 boot=default`, and
+`livepatch: sites=0 applied=0 capacity=4
+text=0xffffffff80001000-0xffffffff80082bca`. The KVM logs report the
+supported `vmx:` line and execute the three guests; the TCG logs report the
+unsupported line and exercise the clean `-ENODEV` path. All four logs contain
+216 `[TEST] ... PASS` lines (215 tests plus the exit line) and no FAIL lines.
+The M22 diagnostics are:
+`m22: audit log rotation verified rotations=4 retired=320 boot=2 files=4
+syncs=40`, `m22: audit stream verified records=32 boot=2 rotations=1 files=2
+syncs=9`, `m22: syscall audit_stream validated call=71 records=32
+sequence=1703`, and `m22: ring-3 audit-stream privilege probe pid=25 exit=0
+streams=13 denials=12`.
+
+Supplementary runs:
+
+| Kind | Build | Result | Log/image | SHA-256 |
+| --- | --- | --- | --- | --- |
+| Deliberate `#PF` panic | `08:50:17Z` | 215 PASS lines, no FAIL, QEMU exit 35, panic PASS | [`m22-panic-bios-tcg.log`](evidence/stage1/m22-panic-bios-tcg.log) | `946d92a683cbc0415bdc4569b01a7b9f11c9b55a47a6a3957a8b77b291109028` |
+| Release persistence boot 1 | `08:52:09Z` | timeout 124 expected, formats `vda`, `persistent counter=1`, audit boot 1 records 3, fsck clean, sample module loaded, lockdown `NONE`, zero rotations/retired, ABI 71 | [`m22-release-boot1.log`](evidence/stage1/m22-release-boot1.log) | `a90ec21e30ef6a0b9bcb748ef76ae58d11120e7d04415423985e7129385fd790` |
+| Release persistence boot 2 | `08:52:09Z` | same virtio-blk image, timeout 124 expected, `persistent counter=2`, audit boot 2 records 3, fsck clean, sample module loaded, lockdown `NONE`, zero rotations/retired, ABI 71 | [`m22-release-boot2.log`](evidence/stage1/m22-release-boot2.log) | `4734e5073a403fab833c347154118bb1d1123875e4a536c40a80b230be96f2e3` |
+| Boot lockdown gate | `08:52:09Z` | timeout 124 expected, generated `cmdline: m4 lockdown=integrity`, module load denied, audit boot 1 records 5, fresh KFS counter 1 | [`m22-lockdown.log`](evidence/stage1/m22-lockdown.log) | `9d0c65ed404573bd03456bc325b0b435a6e3750c1d1385fd1785c9a4a6fd35ed` |
+| Framebuffer screenshot | release ISO | 1280×800 PNG, audit/lockdown/livepatch startup and `boot lockdown parameters and persistent audit log active; log rotation and streaming active; live patching ready; tracing ready, idling` banner | [`m22-framebuffer.png`](evidence/stage1/m22-framebuffer.png) | `2b061e2729fc03438a91fc36961f19a5c53f7c04c92fcbe35236c6474a56d952` |
+| Framebuffer serial | release ISO | build banner, `module: copied=16`, audit/lockdown/livepatch startup, KFS counter=1, M22 idle banner | [`m22-framebuffer-serial.log`](evidence/stage1/m22-framebuffer-serial.log) | `5091f7631d36a95194de23f342e5f62232d0c4b9d32f6e3d3587ba4cda3d6485` |
+
+The release image after boot 2 is 16,777,216 bytes with SHA-256
+`9c66774fe6b1ee4ed02b445459cc69718f96be6c7685cadbee031950bbafb54c`; the
+lockdown image is 16,777,216 bytes with SHA-256
+`a87706232b93e20537c358750b98362f113341e3dab52442f43baf751eef84db`.
+[`m22-audit-image.txt`](evidence/stage1/m22-audit-image.txt) is the direct
+on-disk parse of both audit logs. Both images are byte-identical to the M21
+images because the release path writes the same three records per boot and
+leaves the same KFS/counter state.
+
+Peer logs:
+
+| Firmware | Acceleration | Log | SHA-256 |
+| --- | --- | --- | --- |
+| BIOS | TCG | [`m22-peer-bios-tcg.log`](evidence/stage1/m22-peer-bios-tcg.log) | `f8651d471066278772030d1a6c2b82fe9807e8e25f08745733932bac75f4c97a` |
+| UEFI64 | TCG | [`m22-peer-uefi-tcg.log`](evidence/stage1/m22-peer-uefi-tcg.log) | `cbe1bbcb9378ca9ca8580bdeebd2b68a26901211aa312eb2f8b559b418446dde` |
+| BIOS | KVM | [`m22-peer-bios-kvm.log`](evidence/stage1/m22-peer-bios-kvm.log) | `799aec13dd4ec4560e645fb7daf39bcfb8ca400d75cf13d377c2bac3a6249190` |
+| UEFI64 | KVM | [`m22-peer-uefi-kvm.log`](evidence/stage1/m22-peer-uefi-kvm.log) | `b55f8a04586f8a495c3eb730889e441f2694ba7b628ca06c22cee27ef7139301` |
+
+Artifacts:
+
+```text
+self-test  ELF 13,825,896 bytes  770c42e22ce791d1a26ae0f83d6c6c595be6579f111dde93844526d75fc4c879
+           ISO 18,589,696 bytes  8068c99eb7fc4ef72fec3dd6d5c4e3f4682b054a6e2ab39b9db1501de2f6c790
+panic      ELF 13,826,024 bytes  bbe32be9b7ab8a6d05ec4a4d724cf11bae3068a14849eb6de2d95e22b23a8446
+           ISO 18,589,696 bytes  4d1881c8b272fa2330936f68a206d09793e8aa5472c55a85c30e27a6a51f1e92
+release    ELF 12,644,208 bytes  9f7a93b18156ec58998e281e78be8b41259ddf94eeca0fe1e7f9d7cbde8ce86b
+           ISO 17,408,000 bytes  e4147dccb82063ceb8181b7779127665bc9f88842e2bae3346309a1667adad6c
+lockdown   ISO 17,408,000 bytes  3b059ddc66b05165dc9053b63ad6d88004c78b7a29c90d2814a4d920fda2ee66
+init       ELF     20,312 bytes  9f883e9589b115cc1ae0470b7fcc2f062c10cb88fed5a395d277b38c72c2b123
+m6test     ELF     40,560 bytes  c014907cd3248d28ec7de60ffed11454f2b55c8b61e682a76c85499e26cae939
+m7test     ELF     40,392 bytes  e3e3e73b75ed9178c560db0896f6bb06fd8f3543e7f406f16c656d07bd57c45a
+m11test    ELF     46,136 bytes  29f1148d80f5618df2fc947cda88d30d3349782014b5fca68db43f76cc1da54d
+m13test    ELF     51,112 bytes  a5c98d4233893c3b5e25b6c86b2cadc5fddf4264bc7fada0e3543f7bdeb50bb0
+m14test    ELF     29,808 bytes  5735abdc18e46825afe184e6c6fe481a33b92f6c2a446a9a0275edb199588240
+m15test    ELF     28,416 bytes  95f8fc121d8e4d1ea53e452956f9a5815b568a71e17b84646a1dd50149a5baca
+m16test    ELF     60,112 bytes  511ed51299ebade9c064a12878e59880a241134d6e9b1ad1c36f412407658b1a
+m17test    ELF     65,480 bytes  aef21d9d9f37bc4ea56f9aed914729960ce623823db36b0a97cf0bdc183ac205
+m20test    ELF     34,288 bytes  6a1714691129002745e4106c09dacb5b3f1b9762ed887a704a6ee8fde5e24320
+initramfs  cpio     1,024 bytes  d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6
+```
+
+The alternate lockdown config
+[`m22-limine-lockdown.conf`](evidence/stage1/m22-limine-lockdown.conf) is
+1,157 bytes with SHA-256
+`01158169d45bd5f7082d0aec699beda9d1138d7cb9737e4b78938383908688af`.
 
 ## Recorded M21 matrix
 
@@ -5640,7 +6019,7 @@ remains documented in the M1 evidence; it is not a current M2 result.
 | UEFI run does not reach the kernel | Check the OVMF path and that the ISO has `/EFI/BOOT/BOOTX64.EFI`; retry a Limine pre-kernel stall |
 | BIOS run does not reach the kernel | Verify `limine bios-install` ran and `/boot/limine/limine-bios.sys` exists |
 | KVM run exits 77 | `/dev/kvm` is not accessible; use TCG |
-| QEMU times out in a self-test run | Inspect the log; the 211 tests should finish well inside 300 seconds on BIOS and inside the recorded 900-second UEFI/TCG budget (the three live EEVDF windows add about 2.1 seconds, the M15 trace windows add about 1.5 seconds, the M16/M17 container, quota, and filesystem-view tests add bounded tick-driven windows, and the M21 persistence/audit-sync windows add bounded file I/O); `virtio.input` waits up to 5 seconds for the injected key, `irq.intx` waits up to 100 timer ticks for the e1000 interrupt, the hotplug/AER tests wait up to 5 seconds for the monitor-injected events, and the M11 DHCP/live/DNS/host-forwarded tests wait on the host peer |
+| QEMU times out in a self-test run | Inspect the log; the 215 tests should finish well inside 300 seconds on BIOS and inside the recorded 900-second UEFI/TCG budget (the three live EEVDF windows add about 2.1 seconds, the M15 trace windows add about 1.5 seconds, the M16/M17 container, quota, and filesystem-view tests add bounded tick-driven windows, and the M20–M22 audit/lockdown/persistence/rotation/streaming windows add bounded file I/O); `virtio.input` waits up to 5 seconds for the injected key, `irq.intx` waits up to 100 timer ticks for the e1000 interrupt, the hotplug/AER tests wait up to 5 seconds for the monitor-injected events, and the M11 DHCP/live/DNS/host-forwarded tests wait on the host peer |
 | Panic mode does not exit 35 | Build with `PANIC_TEST=1`; a normal self-test build exits 35 only on failure |
 | No serial output | Confirm `-serial stdio` (or the screenshot command's serial file) and that COM1 is not disabled in QEMU |
 | `fb.pixels` or `fb.console` fails | Inspect the reported framebuffer geometry/format; QEMU BIOS/TCG uses 1280×800, 32 bpp here |

@@ -1402,9 +1402,13 @@ static long kfs_write(struct vfs_inode *inode, uint64_t offset,
     }
     mount = inode->superblock->private_data;
     kfs_txn_begin();
-    if (end < inode->size) {
-        kfs_shrink_blocks(mount, info, end);
-    }
+    /*
+     * A write only replaces the bytes it covers. It must not truncate the
+     * tail: callers such as the persistent audit log rewrite a fixed-size
+     * header at offset zero after appending entries, and shrinking here
+     * would free those entries' blocks. Explicit truncation goes through
+     * kfs_truncate().
+     */
     while (done < length) {
         uint64_t position = offset + done;
         uint32_t index = (uint32_t)(position / KFS_BLOCK_SIZE);

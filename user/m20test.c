@@ -61,7 +61,9 @@ int user_main(long argc, char **argv)
     struct uapi_audit_info info;
     struct uapi_audit_record record;
     struct uapi_audit_record denied;
+    struct uapi_audit_entry streamed;
     uint64_t checked = 0;
+    long streamed_result;
     long level;
     long child;
     int status = 0;
@@ -84,6 +86,17 @@ int user_main(long argc, char **argv)
               "audit rejects future");
     m20_check(user_audit_read(info.oldest, NULL) == -UAPI_EFAULT,
               "audit rejects NULL record");
+    m20_check(user_audit_stream(0, NULL) == -UAPI_EFAULT,
+              "audit_stream rejects NULL entry");
+    streamed_result = user_audit_stream(0, &streamed);
+    m20_check(streamed_result == 0 || streamed_result == 1,
+              "audit_stream reports retained state");
+    if (streamed_result == 1) {
+        m20_check(streamed.boot_id >= 1, "audit_stream boot id");
+        m20_check(streamed.sequence >= 1, "audit_stream sequence");
+    }
+    m20_check(user_audit_stream(UINT64_MAX, &streamed) == 0,
+              "audit_stream stops past the retained end");
 
     for (uint64_t sequence = info.oldest; sequence <= info.latest;
          sequence++) {
@@ -124,6 +137,7 @@ int user_main(long argc, char **argv)
     if (child == 0) {
         struct uapi_audit_info child_info;
         struct uapi_audit_record child_record;
+        struct uapi_audit_entry child_entry;
 
         if (user_unshare(UAPI_CLONE_NEWUSER) != 0) {
             user_exit(101);
@@ -142,6 +156,9 @@ int user_main(long argc, char **argv)
         }
         if (user_audit_sync() != -UAPI_EPERM) {
             user_exit(106);
+        }
+        if (user_audit_stream(0, &child_entry) != -UAPI_EPERM) {
+            user_exit(107);
         }
         user_exit(0);
     }

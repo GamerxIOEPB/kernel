@@ -288,12 +288,12 @@ if [[ "$expect" == "release" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M21 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M22 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] syscall: ABI=1..70 count=70 ' "$log"; then
+    if ! grep -q '^\[INFO\] syscall: ABI=1..71 count=71 ' "$log"; then
         echo "FAIL: release syscall ABI marker missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -464,12 +464,12 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M21 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M22 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] syscall: ABI=1..70 count=70 ' "$log"; then
+    if ! grep -q '^\[INFO\] syscall: ABI=1..71 count=71 ' "$log"; then
         echo "FAIL: lockdown syscall ABI marker missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -555,7 +555,11 @@ for marker in \
     '^\[INFO\] m21: boot lockdown policy parser verified ' \
     '^\[INFO\] m21: persistent audit log boot=' \
     '^\[INFO\] m21: syscall audit_sync validated ' \
-    '^\[INFO\] m21: ring-3 audit-sync privilege probe '; do
+    '^\[INFO\] m21: ring-3 audit-sync privilege probe ' \
+    '^\[INFO\] m22: audit log rotation verified ' \
+    '^\[INFO\] m22: audit stream verified ' \
+    '^\[INFO\] m22: syscall audit_stream validated ' \
+    '^\[INFO\] m22: ring-3 audit-stream privilege probe '; do
     if ! grep -q "$marker" "$log"; then
         echo "FAIL: evidence marker missing: $marker; log: $log" >&2
         tail -n 100 "$log" >&2 || true
