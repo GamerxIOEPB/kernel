@@ -1,21 +1,33 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <kernel/boot.h>
 #include <kernel/compiler.h>
 #include <kernel/cpu.h>
 #include <kernel/log.h>
+#include <kernel/module_loader.h>
 #include <kernel/panic.h>
+#include <kernel/percpu.h>
 #include <kernel/stack_protector.h>
 
 /*
- * -fstack-protector-strong plus -mstack-protector-guard=global makes every
- * vulnerable function load and verify this symbol. It must be a real global
- * definition so the compiler can emit a direct RIP-relative reference.
+ * The bootstrap CPU uses this dedicated guard until boot_snapshot() identifies
+ * the real BSP index. stack_protector_rebind_bsp() then installs the same
+ * value in that CPU's struct percpu slot and moves %fs there. Keeping the
+ * value unchanged means the rebind cannot invalidate an active frame.
+ */
+static uint64_t boot_guard;
+
+/*
+ * The legacy global remains a real definition because older module objects
+ * were linked against -mstack-protector-guard=global. New kernel and module
+ * builds read %fs:0x28 and never use this value.
  */
 uintptr_t __stack_chk_guard;
 
 static volatile bool canary_ready;
 static volatile uint64_t canary_failures;
+static uint64_t canary_sequence;
 static const char *canary_source = "uninitialized";
 
 static KERNEL_NO_STACK_PROTECTOR uint64_t canary_mix(uint64_t value)
@@ -30,9 +42,18 @@ static KERNEL_NO_STACK_PROTECTOR uint64_t canary_mix(uint64_t value)
 
 static KERNEL_NO_STACK_PROTECTOR bool canary_cpu_has_rdrand(void)
 {
-    struct cpuid_result result = cpu_cpuid(1u, 0u);
+    uint32_t eax = 1u;
+    uint32_t ebx = 0;
+    uint32_t ecx = 0;
+    uint32_t edx = 0;
 
-    return (result.ecx & (1u << 30)) != 0;
+    /*
+     * Do not call cpu_cpuid() here: this runs before %fs is installed, and an
+     * instrumented callee would try to read the previous (zero) FS base.
+     */
+    __asm__ volatile("cpuid"
+                     : "+a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx));
+    return (ecx & (1u << 30)) != 0;
 }
 
 static KERNEL_NO_STACK_PROTECTOR bool canary_read_rdrand(uint64_t *value)
@@ -51,42 +72,105 @@ static KERNEL_NO_STACK_PROTECTOR bool canary_read_rdrand(uint64_t *value)
     return false;
 }
 
-KERNEL_NO_STACK_PROTECTOR void stack_protector_init(void)
+static KERNEL_NO_STACK_PROTECTOR uint64_t canary_generate(void)
 {
     uint64_t value = 0;
-    const char *source = "tsc";
-
-    if (canary_ready) {
-        return;
-    }
+    uint64_t sequence = __atomic_add_fetch(
+        &canary_sequence, 0x9e3779b97f4a7c15ull, __ATOMIC_RELAXED);
 
     if (canary_cpu_has_rdrand() && canary_read_rdrand(&value)) {
-        source = "rdrand";
+        canary_source = "rdrand";
     } else {
         value = cpu_read_tsc();
         value ^= (uint64_t)(uintptr_t)&value << 17;
-        value ^= (uint64_t)(uintptr_t)__stack_chk_guard << 33;
-        value ^= 0x9e3779b97f4a7c15ull;
+        value ^= (uint64_t)(uintptr_t)&boot_guard << 33;
+        value ^= sequence;
+        canary_source = "tsc";
     }
 
-    value = canary_mix(value ^ cpu_read_tsc());
+    value = canary_mix(value ^ cpu_read_tsc() ^ sequence);
     /* A zero low byte terminates string overflows early, like Linux's canary. */
     value &= ~(uint64_t)0xffu;
     if (value == 0) {
         value = 0x9e3779b97f4a7c00ull;
     }
+    return value;
+}
 
-    __stack_chk_guard = value;
-    canary_source = source;
+KERNEL_NOINLINE KERNEL_NO_STACK_PROTECTOR
+void stack_protector_bind_guard(uint64_t *guard_address)
+{
+    cpu_write_msr(MSR_IA32_FS_BASE,
+                  (uint64_t)(uintptr_t)guard_address - STACK_GUARD_FS_OFFSET);
+}
+
+KERNEL_NO_STACK_PROTECTOR void stack_protector_init(void)
+{
+    if (canary_ready) {
+        return;
+    }
+
+    boot_guard = canary_generate();
+
+    /*
+     * Install a usable FS base before calling percpu_get(), which may itself
+     * be compiled with a stack canary. Until this point only functions marked
+     * KERNEL_NO_STACK_PROTECTOR have run.
+     */
+    stack_protector_bind_guard(&boot_guard);
+    __stack_chk_guard = (uintptr_t)boot_guard;
     __atomic_store_n(&canary_ready, true, __ATOMIC_RELEASE);
+
+    /*
+     * Seed a distinct boot guard for every possible CPU. AP entry assembly
+     * loads the matching base before entering C code, and scheduler boot
+     * threads inherit the guard their CPU was already using.
+     */
+    for (uint32_t cpu = 0; cpu < KERNEL_MAX_CPUS; cpu++) {
+        struct percpu *state = percpu_get(cpu);
+
+        if (state != NULL) {
+            state->stack_guard = canary_generate();
+        }
+    }
+}
+
+KERNEL_NO_STACK_PROTECTOR void stack_protector_rebind_bsp(void)
+{
+    const struct boot_mp_info *mp = boot_mp();
+    uint32_t bsp_index = 0;
+    struct percpu *bsp;
+
+    if (mp != NULL && mp->available && mp->bsp_index < KERNEL_MAX_CPUS) {
+        bsp_index = mp->bsp_index;
+    }
+
+    bsp = percpu_get(bsp_index);
+    if (bsp == NULL) {
+        kpanic("stack: no per-CPU guard slot for BSP %u", bsp_index);
+    }
+
+    /*
+     * boot_snapshot() has resolved the real BSP index. Keep the same guard
+     * value used by every frame already on this stack and only move it into
+     * the per-CPU slot so the later boot-thread adoption sees one value.
+     */
+    bsp->stack_guard = boot_guard;
+    stack_protector_bind_guard(&bsp->stack_guard);
 }
 
 void stack_protector_report(void)
 {
-    pr_info("stack: canary %s source=%s low-byte=zero failures=%llu",
-            stack_protector_ready() ? "armed" : "uninitialized",
-            canary_source,
+    pr_info("stack: canary armed source=%s low-byte=zero failures=%llu",
+            stack_protector_ready() ? canary_source : "uninitialized",
             (unsigned long long)stack_protector_fail_count());
+}
+
+void stack_protector_topology_report(void)
+{
+    pr_info("stack: guards tls=fs:0x28 per-cpu=%u per-thread=1 active=%s",
+            (unsigned int)percpu_cpu_count(),
+            stack_protector_ready() ? "yes" : "no");
 }
 
 bool stack_protector_ready(void)
@@ -94,9 +178,17 @@ bool stack_protector_ready(void)
     return __atomic_load_n(&canary_ready, __ATOMIC_ACQUIRE);
 }
 
+uint64_t stack_protector_current_guard(void)
+{
+    uint64_t value;
+
+    __asm__ volatile("movq %%fs:0x28, %0" : "=r"(value));
+    return value;
+}
+
 uint64_t stack_protector_guard(void)
 {
-    return (uint64_t)__stack_chk_guard;
+    return stack_protector_current_guard();
 }
 
 const char *stack_protector_source(void)
@@ -106,7 +198,29 @@ const char *stack_protector_source(void)
 
 bool stack_protector_check(uint64_t value)
 {
-    return value == (uint64_t)__stack_chk_guard;
+    return value == stack_protector_current_guard();
+}
+
+uint64_t stack_protector_cpu_guard(uint32_t cpu)
+{
+    struct percpu *state = percpu_get(cpu);
+
+    return state != NULL ? state->stack_guard : 0;
+}
+
+uint64_t stack_protector_cpu_base(uint32_t cpu)
+{
+    struct percpu *state = percpu_get(cpu);
+
+    if (state == NULL) {
+        return 0;
+    }
+    return (uint64_t)(uintptr_t)&state->stack_guard - STACK_GUARD_FS_OFFSET;
+}
+
+uint64_t stack_protector_next_canary(void)
+{
+    return canary_generate();
 }
 
 uint64_t stack_protector_fail_count(void)
@@ -119,12 +233,14 @@ KERNEL_NORETURN KERNEL_NO_STACK_PROTECTOR void stack_protector_fail(void)
     uint64_t failures =
         __atomic_add_fetch(&canary_failures, 1u, __ATOMIC_RELAXED);
     uint64_t caller = (uint64_t)(uintptr_t)__builtin_return_address(0);
+    const char *module = kmod_name_for_address(caller);
+
+    if (module != NULL) {
+        kpanic("stack canary corrupted (return=0x%llx module=%s failures=%llu)",
+               (unsigned long long)caller, module,
+               (unsigned long long)failures);
+    }
 
     kpanic("stack canary corrupted (return=0x%llx failures=%llu)",
            (unsigned long long)caller, (unsigned long long)failures);
-}
-
-KERNEL_NORETURN KERNEL_NO_STACK_PROTECTOR void __stack_chk_fail(void)
-{
-    stack_protector_fail();
 }

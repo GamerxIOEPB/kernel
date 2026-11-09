@@ -12,7 +12,19 @@ section .text
 global gdt_load
 ; void gdt_load(const struct gdt_pointer *pointer, uint16_t tss_selector)
 gdt_load:
-    lgdt [rdi]
+    mov r11, rdi
+    mov r10w, si
+
+    ; In long mode loading a data selector into FS clears the hidden FS base.
+    ; Save MSR_IA32_FS_BASE so the compiler stack guard at %fs:0x28 survives
+    ; the selector reload below. R10 and R11 are caller-saved.
+    mov ecx, 0xC0000100
+    rdmsr
+    shl rdx, 32
+    or rax, rdx
+    push rax
+
+    lgdt [r11]
 
     push qword 0x08
     lea rax, [rel .reload_segments]
@@ -27,6 +39,14 @@ gdt_load:
     mov gs, ax
     mov ss, ax
 
+    ; Reinstall the FS base cleared by "mov fs, ax".
+    pop rax
+    mov rdx, rax
+    shr rdx, 32
+    mov ecx, 0xC0000100
+    wrmsr
+
+    mov si, r10w
     mov ax, si
     ltr ax
     ret

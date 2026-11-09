@@ -4,6 +4,7 @@
 #include <kernel/block.h>
 #include <kernel/boot.h>
 #include <kernel/build_info.h>
+#include <kernel/compiler.h>
 #include <kernel/config.h>
 #include <kernel/console.h>
 #include <kernel/container.h>
@@ -150,16 +151,17 @@ static void release_storage_boot(void)
 }
 #endif /* !CONFIG_SELFTEST */
 
-void kmain(void)
+KERNEL_NO_STACK_PROTECTOR void kmain(void)
 {
     /*
      * Install the compiler stack-canary guard before any instrumented kernel
-     * function can return through a canary check. The guard is one-shot.
+     * function can return through a canary check. kmain itself must carry no
+     * canary: its prologue runs before %fs:0x28 is valid.
      */
     stack_protector_init();
     serial_init();
 
-    pr_info("kernel: M23 build %s (%s)", kernel_build_id(), kernel_build_date());
+    pr_info("kernel: M24 build %s (%s)", kernel_build_id(), kernel_build_date());
     pr_info("kernel: entered on the bootstrap processor");
     stack_protector_report();
 
@@ -195,6 +197,12 @@ void kmain(void)
      */
     percpu_init();
     gdt_init();
+    /*
+     * boot_snapshot() has identified the real BSP index. Move the bootstrap
+     * guard into that CPU's per-CPU slot and rebind %fs so boot-thread
+     * adoption and per-CPU reporting observe the same value.
+     */
+    stack_protector_rebind_bsp();
     pr_info("arch: GDT loaded selectors kernel=0x%x/0x%x user=0x%x/0x%x tss=0x%x",
             GDT_KERNEL_CODE_SELECTOR, GDT_KERNEL_DATA_SELECTOR,
             GDT_USER_CODE_SELECTOR, GDT_USER_DATA_SELECTOR, GDT_TSS_SELECTOR);
@@ -344,6 +352,7 @@ void kmain(void)
         kpanic("SMP bring-up failed");
     }
     smp_report();
+    stack_protector_topology_report();
 
     /*
      * All Limine responses and strings have been copied, the new page tables
@@ -394,7 +403,7 @@ void kmain(void)
         }
     }
     trace_report();
-    pr_info("kernel: M23 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on %u CPUs; container core ready; per-process chroot and container rootfs seeding active; VMX/EPT virtualization initialized; audit/lockdown policy active; user-visible audit/lockdown ABI active; boot lockdown parameters and persistent audit log active; log rotation and streaming active; compiler stack canaries active; live patching ready; tracing ready, idling",
+    pr_info("kernel: M24 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on %u CPUs; container core ready; per-process chroot and container rootfs seeding active; VMX/EPT virtualization initialized; audit/lockdown policy active; user-visible audit/lockdown ABI active; boot lockdown parameters and persistent audit log active; log rotation and streaming active; TLS stack canaries with per-CPU/per-thread guards and userland instrumentation active; live patching ready; tracing ready, idling",
             (unsigned int)percpu_online_count());
     sched_enter_idle();
 #endif

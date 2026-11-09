@@ -73,7 +73,12 @@ void m23_test_stack_canary(void)
     KTEST_ASSERT(stack_protector_ready());
     KTEST_ASSERT(guard != 0u);
     KTEST_ASSERT((guard & 0xffu) == 0u);
-    KTEST_ASSERT(__stack_chk_guard == guard);
+    /*
+     * M24 moved instrumentation to the per-thread %fs:0x28 guard. The legacy
+     * global remains defined for older modules but is no longer the value an
+     * instrumented kernel frame verifies against.
+     */
+    KTEST_ASSERT(__stack_chk_guard != 0u);
     KTEST_ASSERT(stack_protector_check(guard));
     KTEST_ASSERT(!stack_protector_check(guard ^ 1u));
     KTEST_ASSERT(stack_protector_fail_count() == 0u);

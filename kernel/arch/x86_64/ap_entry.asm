@@ -10,10 +10,12 @@
 ;   8  uint64_t cr3
 ;  16  uint32_t cpu_index
 ;  20  uint32_t lapic_id
+;  24  uint64_t fs_base
 ;
-; The stack and CR3 must be installed before any kernel virtual address outside
-; the bootloader's own mappings is touched. CR4.PGE is toggled around the CR3
-; load so global entries from the bootloader tables cannot survive the switch.
+; The stack, CR3, and FS base must be installed before any kernel C code runs.
+; CR4.PGE is toggled around the CR3 load so global entries from the bootloader
+; tables cannot survive the switch. The FS base points at the per-CPU stack
+; guard page so the first instrumented C function reads a valid canary.
 
 BITS 64
 
@@ -26,9 +28,9 @@ ap_entry:
     cli
     cld
 
-    mov rax, [rdi + 24]       ; struct ap_bootstrap *
-    mov rdx, [rax + 0]        ; stack_top
-    mov rcx, [rax + 8]        ; cr3
+    mov r11, [rdi + 24]       ; struct ap_bootstrap *
+    mov rdx, [r11 + 0]        ; stack_top
+    mov rcx, [r11 + 8]        ; cr3
 
     mov r8, cr4
     mov r9, r8
@@ -39,7 +41,16 @@ ap_entry:
 
     mov rsp, rdx
     xor ebp, ebp
-    mov rdi, rax
+
+    ; Program MSR_IA32_FS_BASE = fs_base. The value was computed by the BSP as
+    ; &percpu[cpu].stack_guard - 0x28 before this CPU was released.
+    mov rax, [r11 + 24]
+    mov rcx, 0xC0000100
+    mov rdx, rax
+    shr rdx, 32
+    wrmsr
+
+    mov rdi, r11
     call ap_main
 
 .hang:

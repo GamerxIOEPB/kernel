@@ -29,6 +29,15 @@ SECTIONS {
         *(COMMON)
     } :data
 
+    /*
+     * M24 userland stack guard. Keep this in sync with
+     * UAPI_USER_STACK_GUARD_ADDRESS in uapi/syscall.h; the kernel seeds this
+     * read-only page with a per-process canary before entering ring 3.
+     */
+    __stack_chk_guard = 0x600000;
+    ASSERT(__stack_chk_guard == 0x600000,
+           "user stack guard must match UAPI_USER_STACK_GUARD_ADDRESS")
+
     /DISCARD/ : {
         *(.eh_frame*)
         *(.comment)

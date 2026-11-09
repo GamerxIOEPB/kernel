@@ -29,7 +29,9 @@ SELFTEST ?= 1
 PANIC_TEST ?= 0
 CANARY_TEST ?= 0
 ifeq ($(PANIC_TEST),1)
-ifeq ($(CANARY_TEST),1)
+ifeq ($(CANARY_TEST),2)
+KERNEL_BUILD_KIND := canary-module-test
+else ifeq ($(CANARY_TEST),1)
 KERNEL_BUILD_KIND := canary-test
 else
 KERNEL_BUILD_KIND := panic-test
@@ -69,8 +71,8 @@ INITRAMFS_SOURCES := $(shell find $(INITRAMFS_STAGE) -type f | sort) \
 CFLAGS := \
     -std=gnu17 -O2 -g \
     -ffreestanding -fstack-protector-strong \
-    -mstack-protector-guard=global \
-    -mstack-protector-guard-symbol=__stack_chk_guard \
+    -mstack-protector-guard=tls \
+    -mstack-protector-guard-reg=fs \
     -fno-pic -fno-pie \
     -fno-omit-frame-pointer -fno-asynchronous-unwind-tables -fno-unwind-tables \
     -fno-optimize-sibling-calls \
@@ -110,7 +112,8 @@ DEPS          := $(BASE_OBJECTS:.o=.d)
 
 .PHONY: all user iso test test-bios test-uefi test-kvm test-bios-kvm \
         test-uefi-kvm test-panic test-panic-run test-panic-kvm inspect \
-        test-canary test-canary-run clean FORCE
+        test-canary test-canary-run test-canary-module \
+        test-canary-module-run clean FORCE
 
 all: $(KERNEL) $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
      $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
@@ -235,6 +238,12 @@ test-canary:
 
 test-canary-run: $(ISO)
 	BUILD_DIR=$(BUILD_DIR) ISO=$(ISO) tools/test-qemu.sh bios tcg canary
+
+test-canary-module:
+	$(MAKE) PANIC_TEST=1 CANARY_TEST=2 test-canary-module-run
+
+test-canary-module-run: $(ISO)
+	BUILD_DIR=$(BUILD_DIR) ISO=$(ISO) tools/test-qemu.sh bios tcg canary-module
 
 inspect: $(KERNEL)
 	@echo "== ELF header =="

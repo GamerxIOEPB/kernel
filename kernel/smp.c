@@ -16,6 +16,7 @@
 #include <kernel/sched.h>
 #include <kernel/smp.h>
 #include <kernel/spinlock.h>
+#include <kernel/stack_protector.h>
 #include <kernel/timer.h>
 
 #define SMP_AP_BOOT_TIMEOUT_SECONDS 5u
@@ -174,16 +175,18 @@ bool smp_init(void)
         ap_bootstrap[i].cr3 = paging_pml4_physical();
         ap_bootstrap[i].cpu_index = i;
         ap_bootstrap[i].lapic_id = mp->cpus[i].lapic_id;
+        ap_bootstrap[i].fs_base = stack_protector_cpu_base(i);
 
         if (!boot_mp_release_cpu(i, ap_entry,
                                  (uint64_t)(uintptr_t)&ap_bootstrap[i])) {
             pr_error("smp: failed to release AP %u", i);
             return false;
         }
-        pr_info("smp: released cpu[%u] lapic=%u stack=0x%llx cr3=0x%llx",
+        pr_info("smp: released cpu[%u] lapic=%u stack=0x%llx cr3=0x%llx fs=0x%llx",
                 i, (unsigned int)mp->cpus[i].lapic_id,
                 (unsigned long long)ap_bootstrap[i].stack_top,
-                (unsigned long long)ap_bootstrap[i].cr3);
+                (unsigned long long)ap_bootstrap[i].cr3,
+                (unsigned long long)ap_bootstrap[i].fs_base);
     }
 
     uint64_t deadline = smp_timeout_deadline(SMP_AP_BOOT_TIMEOUT_SECONDS);
@@ -409,8 +412,13 @@ void ap_main(struct ap_bootstrap *bootstrap)
 
     percpu_init_ap(index, bootstrap->lapic_id);
     gdt_init_ap(index);
-    /* gdt_load installs a data selector; restore the per-CPU GS base MSR. */
+    /*
+     * gdt_load installs a data selector; restoring the per-CPU GS base MSR is
+     * not enough, because the selector load also clears the FS base that the
+     * AP entry programmed for the stack guard.
+     */
     cpu_write_msr(MSR_IA32_GS_BASE, (uint64_t)(uintptr_t)cpu);
+    cpu_write_msr(MSR_IA32_FS_BASE, bootstrap->fs_base);
     idt_load();
     cpu_apply_controls();
 

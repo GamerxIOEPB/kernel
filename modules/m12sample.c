@@ -95,3 +95,45 @@ uint64_t kmod_alloc_roundtrip(void)
     kmod_free(buffer);
     return 0x128u;
 }
+
+/*
+ * M24 module canary probes. The module objects are built with the same TLS
+ * stack-protector flags as the kernel, so these functions read and verify the
+ * running thread's guard through %fs:0x28.
+ */
+uint64_t kmod_stack_probe(uint64_t seed)
+{
+    volatile uint8_t buffer[64];
+    uint64_t sum = 0;
+
+    for (uint32_t i = 0; i < 64; i++) {
+        buffer[i] = (uint8_t)(seed + i * 3u);
+    }
+    for (uint32_t i = 0; i < 64; i++) {
+        sum = sum * 131u + buffer[i];
+    }
+    return sum ^ seed;
+}
+
+uint64_t kmod_stack_guard(void)
+{
+    uint64_t guard;
+
+    __asm__ volatile("movq %%fs:0x28, %0" : "=r"(guard));
+    return guard;
+}
+
+/*
+ * Deliberately corrupt the active canary and return so the compiler's own
+ * epilogue triggers __stack_chk_fail. Writing the guard slot is deterministic
+ * across compiler layouts, unlike guessing the saved-canary offset. The
+ * volatile local array guarantees this function is instrumented.
+ */
+__attribute__((noinline)) uint64_t kmod_canary_overflow(void)
+{
+    volatile uint8_t buffer[32];
+
+    buffer[0] = 0x5au;
+    __asm__ volatile("movq $0, %%fs:0x28" ::: "memory");
+    return buffer[0];
+}

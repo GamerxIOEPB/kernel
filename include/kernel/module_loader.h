@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include <kernel/compiler.h>
+#include <kernel/config.h>
 
 #define KMOD_MAX_MODULES 8u
 #define KMOD_MAX_SECTIONS 32u
@@ -74,6 +75,17 @@ void kmod_loader_report(void);
 int kmod_load(const char *source, const void *data, size_t size,
               const char **error);
 int kmod_load_boot(const char *path, const char **error);
+
+#if CONFIG_SELFTEST
+/*
+ * Self-test-only boot-image loader. Earlier milestone tests deliberately raise
+ * lockdown to confidentiality and never relax it, which correctly blocks the
+ * ordinary loader. M24 still needs to exercise a real loaded module's canary,
+ * so this variant maps a boot module without consulting policy. It is compiled
+ * only into self-test kernels and never exported to modules.
+ */
+int kmod_load_boot_selftest(const char *path, const char **error);
+#endif
 int kmod_unload(const char *name);
 int kmod_get_ref(const char *name);
 int kmod_put_ref(const char *name);
@@ -84,6 +96,12 @@ bool kmod_is_loaded(const char *name);
 uint32_t kmod_loaded_count(void);
 const struct kmod_stats *kmod_get_stats(void);
 const struct kmod_loaded_info *kmod_get_info(uint32_t index);
+
+/*
+ * Lock-free diagnostic lookup for the module whose executable range contains
+ * address. Safe to call from the stack-canary panic path.
+ */
+const char *kmod_name_for_address(uint64_t address);
 
 /* Called by the CPU-exception path before a module fault becomes a panic. */
 bool kmod_recovery_handle(struct exception_frame *frame);

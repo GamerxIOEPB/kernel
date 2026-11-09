@@ -76,6 +76,7 @@ struct user_process {
     uint64_t entry;
     uint64_t initial_rsp;
     uint64_t stack_bottom;
+    uint64_t canary;
 
     struct user_fd fds[USER_MAX_FDS];
     struct syscall_frame fork_frame;

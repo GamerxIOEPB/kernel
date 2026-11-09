@@ -1,0 +1,39 @@
+Persistent audit log image dump
+Captured: 2026-11-09 (Asia/Kolkata)
+
+== release image after boot 2 ==
+image build/m24-release/virtio-blk-bios-tcg.img
+image size/hash:
+  16777216 bytes
+  e5419073803ba3c70b5dc486123fa929e66c597de54f9216a4bc12f16c1c83a9  build/m24-release/virtio-blk-bios-tcg.img
+audit.log inode=2 size=328 blocks=1
+header magic=0x4b41554449543130 version=1 entry_size=48 boot_id=2 records=6
+entry=0 boot=1 sequence=1 timestamp=0 type=1 status=0 subject=0x20 detail=0x0
+entry=1 boot=1 sequence=2 timestamp=0 type=20 status=0 subject=0x0 detail=0x0
+entry=2 boot=1 sequence=3 timestamp=0 type=30 status=0 subject=0x6 detail=0x19
+entry=3 boot=2 sequence=1 timestamp=0 type=1 status=0 subject=0x20 detail=0x0
+entry=4 boot=2 sequence=2 timestamp=0 type=20 status=0 subject=0x0 detail=0x0
+entry=5 boot=2 sequence=3 timestamp=0 type=30 status=0 subject=0x6 detail=0x19
+
+== boot-lockdown image ==
+image build/m24-release/virtio-blk-lockdown.img
+image size/hash:
+  16777216 bytes
+  a87706232b93e20537c358750b98362f113341e3dab52442f43baf751eef84db  build/m24-release/virtio-blk-lockdown.img
+audit.log inode=2 size=280 blocks=1
+header magic=0x4b41554449543130 version=1 entry_size=48 boot_id=1 records=5
+entry=0 boot=1 sequence=1 timestamp=0 type=1 status=0 subject=0x20 detail=0x0
+entry=1 boot=1 sequence=2 timestamp=0 type=20 status=0 subject=0x0 detail=0x0
+entry=2 boot=1 sequence=3 timestamp=0 type=20 status=0 subject=0x1 detail=0x0
+entry=3 boot=1 sequence=4 timestamp=0 type=23 status=0 subject=0x1 detail=0x0
+entry=4 boot=1 sequence=5 timestamp=0 type=31 status=4294967295 subject=0x1 detail=0x0
+
+== notes ==
+The M24 release path changes no audit, lockdown, or KFS behavior. It emits
+the same three records per boot (BOOT, LOCKDOWN_SET, MODULE_LOAD) with
+48-byte entries. The MODULE_LOAD detail is 0x19 because m12sample now
+carries 25 relocations (two M24 probe exports plus the TLS canary calls),
+so the release image necessarily differs from the M23 image. The lockdown
+image is byte-identical to M23: it never loads the module and persists the
+same five records (BOOT, LOCKDOWN_SET, upward LOCKDOWN_SET, LOCKDOWN_BOOT,
+MODULE_DENIED).

@@ -25,6 +25,7 @@
 #include <kernel/m21_tests.h>
 #include <kernel/m22_tests.h>
 #include <kernel/m23_tests.h>
+#include <kernel/m24_tests.h>
 #include <kernel/trace.h>
 #include <kernel/tests.h>
 
@@ -295,11 +296,20 @@ void kernel_selftests_run(void)
     ktest_run("stack.canary", m23_test_stack_canary);
     ktest_run("stack.instrumentation", m23_test_stack_instrumentation);
 
+    pr_info("selftest: starting M24 per-CPU/per-task/user stack-canary tests");
+    ktest_run("stack.percpu", m24_test_stack_percpu);
+    ktest_run("stack.task", m24_test_stack_task);
+    ktest_run("stack.module", m24_test_stack_module);
+    ktest_run("syscall.m24_table", m24_test_syscall_table);
+    ktest_run("user.m24_program", m24_test_user_program);
+
     trace_report();
 
 #if CONFIG_PANIC_TEST
     if (ktest_failed_count() == 0) {
-#if CONFIG_CANARY_TEST
+#if CONFIG_CANARY_TEST == 2
+        m24_module_canary_panic_probe();
+#elif CONFIG_CANARY_TEST
         m23_canary_panic_probe();
 #else
         m1_panic_injection();

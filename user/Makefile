@@ -9,7 +9,10 @@ NASM      ?= nasm
 
 CFLAGS := \
     -std=gnu17 -O2 -g \
-    -ffreestanding -fno-stack-protector -fno-pic -fno-pie \
+    -ffreestanding -fstack-protector-strong \
+    -mstack-protector-guard=global \
+    -mstack-protector-guard-symbol=__stack_chk_guard \
+    -fno-pic -fno-pie \
     -fno-asynchronous-unwind-tables -fno-unwind-tables \
     -fno-optimize-sibling-calls -fcf-protection=none \
     -mno-red-zone -mno-sse -mno-mmx -mno-80387 \

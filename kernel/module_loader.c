@@ -1169,8 +1169,8 @@ static void kmod_unload_slot(struct kmod_loaded *module, bool call_exit)
     loader_stats.unloads++;
 }
 
-int kmod_load(const char *source, const void *data, size_t size,
-              const char **error)
+static int kmod_load_internal(const char *source, const void *data, size_t size,
+                              const char **error, bool enforce_lockdown)
 {
     struct kmod_image image;
     struct kmod_loaded *module;
@@ -1182,7 +1182,7 @@ int kmod_load(const char *source, const void *data, size_t size,
     if (error != NULL) {
         *error = NULL;
     }
-    if (!lockdown_module_load_permitted()) {
+    if (enforce_lockdown && !lockdown_module_load_permitted()) {
         (void)audit_emit(AUDIT_TYPE_MODULE_DENIED, -UAPI_EPERM, 0, size);
         return kmod_error(error, "lockdown denies module loading",
                           -UAPI_EPERM);
@@ -1318,6 +1318,12 @@ int kmod_load(const char *source, const void *data, size_t size,
     return 0;
 }
 
+int kmod_load(const char *source, const void *data, size_t size,
+              const char **error)
+{
+    return kmod_load_internal(source, data, size, error, true);
+}
+
 int kmod_load_boot(const char *path, const char **error)
 {
     const struct kernel_module *module;
@@ -1336,6 +1342,22 @@ int kmod_load_boot(const char *path, const char **error)
     }
     return kmod_load(path, module->data, module->size, error);
 }
+
+#if CONFIG_SELFTEST
+int kmod_load_boot_selftest(const char *path, const char **error)
+{
+    const struct kernel_module *module;
+
+    if (error != NULL) {
+        *error = NULL;
+    }
+    module = module_find(path);
+    if (module == NULL) {
+        return kmod_error(error, "boot module was not found", -UAPI_ENOENT);
+    }
+    return kmod_load_internal(path, module->data, module->size, error, false);
+}
+#endif
 
 int kmod_unload(const char *name)
 {
@@ -1467,6 +1489,37 @@ uint32_t kmod_loaded_count(void)
 const struct kmod_stats *kmod_get_stats(void)
 {
     return &loader_stats;
+}
+
+const char *kmod_name_for_address(uint64_t address)
+{
+    /*
+     * Diagnostics only: a canary failure may occur with the loader lock held
+     * or from an interrupt context, so this scan must never take a lock. The
+     * name array is static and remains allocated after unload; a racing
+     * unload can at worst report a stale name on one panic line.
+     */
+    for (uint32_t i = 0; i < KMOD_MAX_MODULES; i++) {
+        struct kmod_loaded *module = &loaded_modules[i];
+        uint64_t start;
+        uint64_t end;
+
+        if (!__atomic_load_n(&module->used, __ATOMIC_ACQUIRE)) {
+            continue;
+        }
+        start = __atomic_load_n(&module->text_start, __ATOMIC_RELAXED);
+        end = __atomic_load_n(&module->text_end, __ATOMIC_RELAXED);
+        /*
+         * A call to the noreturn compiler failure stub can be the final
+         * instruction of the module's text section; its captured return
+         * address is then exactly text_end. Include the end address so a
+         * module canary panic still names the module that owns the call site.
+         */
+        if (address >= start && address <= end) {
+            return module->name;
+        }
+    }
+    return NULL;
 }
 
 const struct kmod_loaded_info *kmod_get_info(uint32_t index)

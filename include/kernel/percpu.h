@@ -55,6 +55,13 @@ struct percpu {
     uint64_t timer_ticks;
     uint64_t ipi_count;
 
+    /*
+     * Boot and idle contexts on this CPU read their compiler canary through
+     * %fs:0x28. stack_protector.c seats one distinct value per possible CPU;
+     * AP entry assembly binds this address before entering C.
+     */
+    uint64_t stack_guard;
+
     struct gdt_entry gdt_entries[GDT_ENTRY_COUNT];
     struct gdt_pointer gdt_pointer;
     struct tss tss;

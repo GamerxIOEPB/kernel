@@ -84,6 +84,8 @@ const struct sched_cpu_info *sched_get_cpu_info(uint32_t cpu_index);
 int sched_current_thread_id(void);
 void *sched_current_process(void);
 uint64_t sched_current_stack_top(void);
+bool sched_thread_canary(int id, uint64_t *canary);
+uint64_t sched_current_canary(void);
 void sched_report(void);
 
 /*

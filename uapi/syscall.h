@@ -111,6 +111,14 @@
 
 #define UAPI_SYSCALL_MAX UAPI_SYS_AUDIT_STREAM
 
+/*
+ * M24 userland stack protection. The user image is linked with a global
+ * guard symbol whose address is this fixed read-only page. The kernel seeds a
+ * per-process canary there before entering ring 3. No new syscall is added.
+ */
+#define UAPI_USER_STACK_GUARD_ADDRESS 0x600000ull
+#define UAPI_USER_STACK_GUARD_FAILURE 0x5au
+
 /* Frozen ABI prefixes. Historical milestone tests check these exact bounds. */
 #define UAPI_SYSCALL_M5_MAX UAPI_SYS_GETTID
 #define UAPI_SYSCALL_M6_MAX UAPI_SYS_CLOSE
@@ -125,6 +133,9 @@
 #define UAPI_SYSCALL_M20_MAX UAPI_SYS_LOCKDOWN_SET
 #define UAPI_SYSCALL_M21_MAX UAPI_SYS_AUDIT_SYNC
 #define UAPI_SYSCALL_M22_MAX UAPI_SYS_AUDIT_STREAM
+
+/* M24 adds no syscalls; the frozen ABI remains at the M22 bound. */
+#define UAPI_SYSCALL_M24_MAX UAPI_SYSCALL_MAX
 
 /* M16 container ABI. Zero limits mean unlimited. */
 #define UAPI_CONTAINER_NAME_MAX 32u

@@ -6,6 +6,21 @@
 #include <userlib.h>
 
 static int m20_failures;
+static volatile uint32_t m20_overflow_index = 32u;
+
+__attribute__((noinline)) static void m20_canary_overflow(void)
+{
+    volatile uint8_t buffer[32];
+
+    for (uint32_t i = 0; i < 32; i++) {
+        buffer[i] = (uint8_t)i;
+    }
+    /* The saved canary sits immediately above this 32-byte frame object. */
+    for (uint32_t i = 0; i < 32; i++) {
+        buffer[m20_overflow_index + i] = 0;
+    }
+    buffer[1] = buffer[0];
+}
 
 static size_t m20_strlen(const char *text)
 {
@@ -177,8 +192,24 @@ int user_main(long argc, char **argv)
     m20_check(denied.detail == (uint64_t)level,
               "privilege denial detail");
 
+    child = user_fork();
+    if (child == 0) {
+        m20_canary_overflow();
+        /* A working canary must never let this path run. */
+        user_exit(120);
+    }
+    m20_check(child > 0, "fork canary probe");
+    if (child > 0) {
+        status = -1;
+        m20_check(user_waitpid(child, &status, 0) == child,
+                  "wait canary probe");
+        m20_check(status == UAPI_USER_STACK_GUARD_FAILURE,
+                  "user stack canary fail status");
+    }
+
     if (m20_failures == 0) {
         m20_print("m20: ring-3 audit/lockdown checks passed\n");
+        m20_print("m20: user stack canary check passed\n");
     }
     return m20_failures == 0 ? 0 : 1;
 }

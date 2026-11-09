@@ -19,6 +19,7 @@
 #include <kernel/percpu.h>
 #include <kernel/pmm.h>
 #include <kernel/sched.h>
+#include <kernel/stack_protector.h>
 #include <kernel/string.h>
 #include <kernel/syscall.h>
 #include <kernel/trace.h>
@@ -464,6 +465,33 @@ static bool user_build_stack(struct user_process *process, const char *argument0
     return true;
 }
 
+/*
+ * User images reference __stack_chk_guard at this fixed address. Seed one
+ * read-only page per process before ring 3 starts. Fork inherits the value
+ * through the copied page and child->canary; only a fresh load reseeds it.
+ */
+static bool user_build_stack_guard(struct user_process *process)
+{
+    uint64_t address = UAPI_USER_STACK_GUARD_ADDRESS;
+    uint64_t canary;
+
+    if (!vm_area_add(process, address, address + KERNEL_PAGE_SIZE,
+                     UAPI_PROT_READ | UAPI_PROT_WRITE, UAPI_MAP_PRIVATE,
+                     VM_AREA_ANON, NULL, 0)) {
+        return false;
+    }
+    if (!vm_ensure_page(process, address, true)) {
+        return false;
+    }
+
+    canary = stack_protector_next_canary();
+    if (!vm_copy_to_process(process, address, &canary, sizeof(canary))) {
+        return false;
+    }
+    process->canary = canary;
+    return vm_protect(process, address, KERNEL_PAGE_SIZE, UAPI_PROT_READ);
+}
+
 bool user_process_load(struct user_process *process, const void *elf,
                        size_t size, const char *argument0, const char **error)
 {
@@ -531,6 +559,15 @@ bool user_process_load(struct user_process *process, const void *elf,
         goto fail;
     }
 
+    uint64_t guard_start = UAPI_USER_STACK_GUARD_ADDRESS;
+    uint64_t guard_end = guard_start + KERNEL_PAGE_SIZE;
+    if (image.entry >= guard_start && image.entry < guard_end) {
+        if (error != NULL) {
+            *error = "entry point overlaps the user stack guard page";
+        }
+        goto fail;
+    }
+
     for (uint32_t i = 0; i < image.segment_count; i++) {
         const struct elf_segment *segment = &image.segments[i];
         uint64_t end = segment->virtual_address + segment->memory_size;
@@ -539,6 +576,12 @@ bool user_process_load(struct user_process *process, const void *elf,
             end > USER_STACK_TOP - USER_STACK_SIZE) {
             if (error != NULL) {
                 *error = "segment is outside the user image window";
+            }
+            goto fail;
+        }
+        if (segment->virtual_address < guard_end && end > guard_start) {
+            if (error != NULL) {
+                *error = "segment overlaps the user stack guard page";
             }
             goto fail;
         }
@@ -553,6 +596,13 @@ bool user_process_load(struct user_process *process, const void *elf,
     if (!user_build_stack(process, argument0)) {
         if (error != NULL) {
             *error = "failed to build the user stack";
+        }
+        goto fail;
+    }
+
+    if (!user_build_stack_guard(process)) {
+        if (error != NULL) {
+            *error = "failed to seed the user stack guard";
         }
         goto fail;
     }
@@ -838,6 +888,7 @@ long user_fork_current(struct syscall_frame *frame)
     child->entry = parent->entry;
     child->initial_rsp = parent->initial_rsp;
     child->stack_bottom = parent->stack_bottom;
+    child->canary = parent->canary;
     child->fork_frame = *frame;
     child->fork_frame.rax = 0;
     child->pid = user_alloc_pid();

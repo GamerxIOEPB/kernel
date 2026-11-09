@@ -19,6 +19,7 @@
 #include <kernel/sched.h>
 #include <kernel/smp.h>
 #include <kernel/spinlock.h>
+#include <kernel/stack_protector.h>
 #include <kernel/string.h>
 #include <kernel/timer.h>
 #include <kernel/trace.h>
@@ -41,6 +42,7 @@ struct thread {
     uint64_t cr3;
     uint64_t rsp;
     uint64_t stack_guard;
+    uint64_t canary;
     uint64_t stack_bottom;
     uint64_t stack_top;
     struct eevdf_entity ee;
@@ -190,6 +192,15 @@ static void sched_setup_thread(struct thread *thread, uint32_t id,
     thread->stack_bottom = stack_bottom;
     thread->stack_top = stack_top;
     thread->stack_guard = stack_guard;
+
+    /*
+     * A boot thread is adopted in place and its live frames were compiled
+     * against the CPU's boot guard, so it must keep that exact value. Idle and
+     * ordinary threads start on a fresh stack and receive their own canary.
+     */
+    thread->canary = is_boot ? stack_protector_cpu_guard(cpu)
+                             : stack_protector_next_canary();
+
     eevdf_entity_init(&thread->ee, 0, EEVDF_DEFAULT_SLICE_NS);
     thread->slice_ticks = sched_slice_ticks(EEVDF_DEFAULT_SLICE_NS);
     thread->slice_left = thread->slice_ticks;
@@ -649,7 +660,13 @@ static void sched_schedule(bool preempted)
      * Interrupts stay disabled through the switch. They are restored from the
      * resuming thread's own saved RFLAGS when its sched_schedule() frame
      * returns, so this thread's flag state cannot leak into another thread.
+     *
+     * The guard must be rebound after every instrumented operation in this
+     * function and immediately before context_switch(). The stub that writes
+     * MSR_IA32_FS_BASE carries no canary, and the only following call is the
+     * assembly switch routine.
      */
+    stack_protector_bind_guard(&next->canary);
     context_switch(&old->rsp, next->rsp);
 
     if ((flags & SCHED_IRQ_FLAG) != 0) {
@@ -1050,6 +1067,36 @@ uint64_t sched_current_stack_top(void)
     }
     spinlock_unlock_irqrestore(&sched_lock, flags);
     return top;
+}
+
+bool sched_thread_canary(int id, uint64_t *canary)
+{
+    uint64_t flags;
+
+    if (!sched_initialized || canary == NULL || id < 0 ||
+        id >= (int)SCHED_MAX_THREADS) {
+        return false;
+    }
+
+    flags = spinlock_lock_irqsave(&sched_lock);
+    if (sched_thread_state(&threads[id]) == THREAD_UNUSED) {
+        spinlock_unlock_irqrestore(&sched_lock, flags);
+        return false;
+    }
+    *canary = threads[id].canary;
+    spinlock_unlock_irqrestore(&sched_lock, flags);
+    return true;
+}
+
+uint64_t sched_current_canary(void)
+{
+    int id = sched_current_thread_id();
+    uint64_t canary = 0;
+
+    if (!sched_thread_canary(id, &canary)) {
+        return 0;
+    }
+    return canary;
 }
 
 bool sched_get_thread_info(int id, struct sched_thread_info *info)
