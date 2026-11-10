@@ -320,7 +320,7 @@ void m12_test_fault(void)
      * unmapped so the test is exercising the loader's recovery path rather
      * than an accidental writable mapping.
      */
-    KTEST_ASSERT(!paging_query(0xffffffffdead0000ull, &query));
+    KTEST_ASSERT(!paging_query(0xffffffff7ffff000ull, &query));
     faults = kmod_get_stats()->faults;
     status = kmod_load_boot("/boot/m12fault.elf", &error);
     KTEST_ASSERT(status == -UAPI_EFAULT);
@@ -328,7 +328,7 @@ void m12_test_fault(void)
     KTEST_ASSERT(kmod_loaded_count() == 0);
     KTEST_ASSERT(kmod_get_stats()->faults == faults + 1u);
     KTEST_ASSERT(kmod_get_stats()->last_fault_cr2 ==
-                 0xffffffffdead0000ull);
+                 0xffffffff7ffff000ull);
     KTEST_ASSERT(kmod_get_stats()->last_fault_rip != 0);
 
     KTEST_ASSERT(m12_load_sample() == 0);

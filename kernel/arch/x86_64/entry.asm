@@ -15,7 +15,7 @@ _start:
     cli
     cld
 
-    mov rsp, kernel_stack_top
+    lea rsp, [rel kernel_stack_top]
     xor ebp, ebp
 
     ; rsp is 16-byte aligned before the call, so kmain sees the SysV ABI

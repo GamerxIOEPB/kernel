@@ -76,11 +76,11 @@ CFLAGS := \
     -ffreestanding -fstack-protector-strong \
     -mstack-protector-guard=tls \
     -mstack-protector-guard-reg=fs \
-    -fno-pic -fno-pie \
+    -fPIE \
     -fno-omit-frame-pointer -fno-asynchronous-unwind-tables -fno-unwind-tables \
     -fno-optimize-sibling-calls \
     -fcf-protection=none \
-    -mcmodel=kernel -mno-red-zone -mno-sse -mno-mmx -mno-80387 \
+    -mcmodel=small -mno-red-zone -mno-sse -mno-mmx -mno-80387 \
     -Wall -Wextra -Werror -Wformat=2 -Wmissing-prototypes \
     -Wstrict-prototypes -Wold-style-definition -Wvla -Wpointer-arith \
     -Wwrite-strings -Wshadow -Wundef \
@@ -89,7 +89,7 @@ CFLAGS := \
     -DCONFIG_CANARY_TEST=$(CANARY_TEST)
 
 LDFLAGS_COMMON := \
-    -m elf_x86_64 -nostdlib -static -no-pie \
+    -m elf_x86_64 -nostdlib -static -pie \
     -z noexecstack -z max-page-size=0x1000 --build-id=none \
     -T kernel/linker.lds
 

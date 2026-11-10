@@ -1,0 +1,315 @@
+vbe: Initialising...
+vbe: Version: 3.0
+vbe: OEM: SeaBIOS VBE(C) 2011
+vbe: Graphics vendor: SeaBIOS Developers
+vbe: Product name: SeaBIOS VBE Adapter
+vbe: Product revision: Rev. 1
+edid: Success.
+vbe: EDID detected screen resolution of 1280x800
+vbe: Found matching mode 0x17a, attempting to set...
+vbe: Framebuffer address: 0xfd000000
+edid: Success.
+limine: Loading executable `boot():/boot/kernel.elf`...
+limine: Physical base:   0x1e899000
+limine: Virtual base:    0xffffffffe9875000
+limine: Slide:           0xffffffffe9875000
+limine: ELF entry point: 0xffffffffe98c29c0
+limine: Base revision:   6
+limine: Requests count:  12
+limine: Top of HHDM:     0x40000000
+limine: CPU has 5-level paging support
+acpi: Found RSDP at 0xf64d0
+limine: Loading module `boot():/boot/init.elf`...
+limine: Loading module `boot():/boot/m6test.elf`...
+limine: Loading module `boot():/boot/m7test.elf`...
+limine: Loading module `boot():/boot/initramfs.cpio`...
+limine: Loading module `boot():/boot/m11test.elf`...
+limine: Loading module `boot():/boot/m12sample.elf`...
+limine: Loading module `boot():/boot/m12fault.elf`...
+limine: Loading module `boot():/boot/m12undef.elf`...
+limine: Loading module `boot():/boot/m12badver.elf`...
+limine: Loading module `boot():/boot/m12fail.elf`...
+limine: Loading module `boot():/boot/m13test.elf`...
+limine: Loading module `boot():/boot/m14test.elf`...
+limine: Loading module `boot():/boot/m15test.elf`...
+limine: Loading module `boot():/boot/m16test.elf`...
+limine: Loading module `boot():/boot/m17test.elf`...
+limine: Loading module `boot():/boot/m20test.elf`...
+vbe: Initialising...
+vbe: Version: 3.0
+vbe: OEM: SeaBIOS VBE(C) 2011
+vbe: Graphics vendor: SeaBIOS Developers
+vbe: Product name: SeaBIOS VBE Adapter
+vbe: Product revision: Rev. 1
+edid: Success.
+vbe: EDID detected screen resolution of 1280x800
+vbe: Found matching mode 0x17a, attempting to set...
+vbe: Mode was already set, perfect!
+vbe: Framebuffer address: 0xfd000000
+edid: Success.
+acpi: Found RSDP at 0xf64d0
+acpi: Found RSDP at 0xf64d0
+acpi: Found "FACP" at 0x1ffe2119
+acpi: Found SMBIOS 32-bit entry point at 0xf64f0
+paging: 1GiB pages are supported!
+acpi: Found RSDP at 0xf64d0
+acpi: Found "APIC" at 0x1ffe220d
+smp: [xAPIC] Found candidate AP for bring-up. LAPIC ID: 1
+smp: Successfully brought up AP
+smp: [xAPIC] Found candidate AP for bring-up. LAPIC ID: 2
+smp: Successfully brought up AP
+smp: [xAPIC] Found candidate AP for bring-up. LAPIC ID: 3
+smp: Successfully brought up AP
+acpi: Found RSDP at 0xf64d0
+acpi: Found "DMAR" at 0x1ffe2311
+acpi: Found RSDP at 0xf64d0
+acpi: "IVRS" not found
+acpi: Found RSDP at 0xf64d0
+acpi: Found "APIC" at 0x1ffe220d
+[INFO] kernel: M26 build m26-dev (2026-11-10T15:22:04Z)
+[INFO] kernel: entered on the bootstrap processor
+[INFO] stack: canary armed source=rdrand low-byte=zero failures=0
+[INFO] symbols: 1875 runtime symbols
+[INFO] cpu: vendor="AuthenticAMD" brand="QEMU TCG CPU version 2.5+"
+[INFO] cpu: family=6 model=6 stepping=3 max_basic=0xd max_extended=0x80000021
+[INFO] cpu: msr=yes tsc=yes pse=yes pge=yes pcid=no invpcid=no fsgsbase=yes
+[INFO] cpu: apic=yes x2apic=yes nx=yes smep=yes smap=yes la57=yes rdtscp=yes tsc_deadline=no
+[INFO] cpu: tsc_frequency=2712126895 Hz
+[INFO] cpu: controls nx=yes wp=yes pge=yes smep=yes smap=yes
+[INFO] cpu: cr0=0x80010011 cr2=0x0 cr3=0x1ff80000 cr4=0x3000a0 efer=0xd00
+[INFO] arch: GDT loaded selectors kernel=0x8/0x10 user=0x20/0x18 tss=0x28
+[INFO] arch: per-CPU GS base=0xffffffffea09c000 bsp_index=0
+[INFO] arch: IDT loaded entries=256 IST: double-fault=1 NMI=2 machine-check=3
+[INFO] arch: 8259 PIC remapped to 0x20/0x28; all IRQs masked
+[WARN] pmm: physical memory above 4 GiB is outside the M2 allocator
+[INFO] pmm: total=1048576 frames free=124679 allocated=0 reserved=920431 deferred=3466
+[INFO] pmm: usable=128145 frames max_physical=4096 MiB reclaimed=0 frames first=0x0
+[INFO] paging: PML4=0x7f000 kernel physical=0x1e899000 virtual=0xffffffffe9875000
+[INFO] paging: text=0xffffffffe9876000->0x1e89a000 flags=RXS
+[INFO] paging: rodata=0xffffffffe98c4000->0x1e8e8000 flags=R-S
+[INFO] paging: data=0xffffffffe98db000->0x1e8ff000 flags=W-S
+[INFO] heap: 8192 KiB free=8192 KiB used=0 KiB allocated=0 KiB blocks=0/1
+[INFO] heap: peak=0 bytes allocations=0 frees=0 failures=0
+[INFO] vm: vmas=64 managed_pages=8192 stats mmap=0 munmap=0 mprotect=0 faults=0 demand=0 cow=0 file=0
+[INFO] vm: reclaim=0 pressure=0 swap_out=0 swap_in=0 writeback=0 cache_hit=0 cache_miss=0 forks=0
+[INFO] ata: primary master sectors=32768 (16 MiB)
+[INFO] ata: primary slave sectors=32768 (16 MiB)
+[INFO] swap: device=ata slots=4095 page_size=4096
+[INFO] swap: slots=4095 used=0 high=0 outs=0 ins=0 reads=0 writes=0 failures=0
+[INFO] module: copied=16 capacity=16 arena=446096/2097152 bytes
+[INFO] module: [0] path="/boot/init.elf" size=20928
+[INFO] module: [1] path="/boot/m6test.elf" size=41152
+[INFO] module: [2] path="/boot/m7test.elf" size=41080
+[INFO] module: [3] path="/boot/initramfs.cpio" size=1024
+[INFO] module: [4] path="/boot/m11test.elf" size=50904
+[INFO] module: [5] path="/boot/m12sample.elf" size=4136
+[INFO] module: [6] path="/boot/m12fault.elf" size=1720
+[INFO] module: [7] path="/boot/m12undef.elf" size=1848
+[INFO] module: [8] path="/boot/m12badver.elf" size=1696
+[INFO] module: [9] path="/boot/m12fail.elf" size=1704
+[INFO] module: [10] path="/boot/m13test.elf" size=51832
+[INFO] module: [11] path="/boot/m14test.elf" size=30344
+[INFO] module: [12] path="/boot/m15test.elf" size=29432
+[INFO] module: [13] path="/boot/m16test.elf" size=61320
+[INFO] module: [14] path="/boot/m17test.elf" size=66112
+[INFO] module: [15] path="/boot/m20test.elf" size=40776
+[INFO] kmod: loader ABI=1 export_version=1 exports=7 slots=8 region=0xffffffffc9875000
+[INFO] kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1
+[INFO] ns: ready=1 created=6 destroyed=0 unshares=0 proxies=0/0
+[INFO] ns: initial user=1 uts=2 pid=3 mnt=4 net=5 ipc=6 hostname=kernel
+[INFO] ipc: ready=1 queues=0 creates=0 sends=0 receives=0 removes=0
+[INFO] container: ready objects=8 created=0 destroyed=0 enters=0 denials=0/0/0 rootfs=0/0
+[INFO] fb: 1280x800 pitch=5120 bpp=32 scale=2 console=80x50
+[INFO] boot: loader="Limine" version="12.9.6"
+[INFO] boot: firmware=BIOS requested_base_revision=6 loaded_base_revision=6
+[INFO] boot: cmdline="m4"
+[INFO] boot: HHDM offset=0xffff891f40000000
+[INFO] boot: kernel physical=0x1e899000 virtual=0xffffffffe9875000 size=10948624 bytes
+[INFO] boot: relocatable PIE link_base=0x0 runtime_base=0xffffffffe9875000
+[INFO] boot: paging_mode=4-level
+[INFO] boot: tsc_frequency=2712126895 Hz (2712 MHz)
+[INFO] boot: snapshot=ready memmap_entries=52 cmdline="m4"
+[INFO] boot: MP cpus=4 bsp_lapic=0 bsp_index=0 x2apic=0 records=live
+[INFO] acpi: RSDP at 0xffff891f400f64d0 revision=0 oem="BOCHS "
+[INFO] acpi: RSDT physical=0x1ffe23e1
+[INFO] memmap[0]: type=bootloader-reclaimable base=0x1000 length=0x7e000
+[INFO] memmap[1]: type=usable base=0x7f000 length=0x20000
+[INFO] memmap[2]: type=reserved base=0x9fc00 length=0x400
+[INFO] memmap[3]: type=reserved base=0xf0000 length=0x6000
+[INFO] memmap[4]: type=reserved-mapped base=0xf6000 length=0x1000
+[INFO] memmap[5]: type=reserved base=0xf7000 length=0x9000
+[INFO] memmap[6]: type=usable base=0x100000 length=0x1e6e3000
+[INFO] memmap[7]: type=bootloader-reclaimable base=0x1e7e3000 length=0x20000
+[INFO] memmap[8]: type=executable-and-modules base=0x1e803000 length=0xa000
+[INFO] memmap[9]: type=usable base=0x1e80d000 length=0x1000
+[INFO] memmap[10]: type=executable-and-modules base=0x1e80e000 length=0x11000
+[INFO] memmap[11]: type=usable base=0x1e81f000 length=0x1000
+[INFO] memmap[12]: type=executable-and-modules base=0x1e820000 length=0xf000
+[INFO] memmap[13]: type=usable base=0x1e82f000 length=0x1000
+[INFO] memmap[14]: type=executable-and-modules base=0x1e830000 length=0x8000
+[INFO] memmap[15]: type=bootloader-reclaimable base=0x1e838000 length=0x1000
+[INFO] memmap[16]: type=executable-and-modules base=0x1e839000 length=0x8000
+[INFO] memmap[17]: type=bootloader-reclaimable base=0x1e841000 length=0x1000
+[INFO] memmap[18]: type=executable-and-modules base=0x1e842000 length=0xd000
+[INFO] memmap[19]: type=bootloader-reclaimable base=0x1e84f000 length=0x1000
+[INFO] memmap[20]: type=executable-and-modules base=0x1e850000 length=0x1000
+[INFO] memmap[21]: type=bootloader-reclaimable base=0x1e851000 length=0x1000
+[INFO] memmap[22]: type=executable-and-modules base=0x1e852000 length=0x1000
+[INFO] memmap[23]: type=bootloader-reclaimable base=0x1e853000 length=0x1000
+[INFO] memmap[24]: type=executable-and-modules base=0x1e854000 length=0x1000
+[INFO] memmap[25]: type=bootloader-reclaimable base=0x1e855000 length=0x1000
+[INFO] memmap[26]: type=executable-and-modules base=0x1e856000 length=0x1000
+[INFO] memmap[27]: type=bootloader-reclaimable base=0x1e857000 length=0x1000
+[INFO] memmap[28]: type=executable-and-modules base=0x1e858000 length=0x2000
+[INFO] memmap[29]: type=bootloader-reclaimable base=0x1e85a000 length=0x1000
+[INFO] memmap[30]: type=executable-and-modules base=0x1e85b000 length=0xd000
+[INFO] memmap[31]: type=bootloader-reclaimable base=0x1e868000 length=0x1000
+[INFO] memmap[32]: type=executable-and-modules base=0x1e869000 length=0x1000
+[INFO] memmap[33]: type=bootloader-reclaimable base=0x1e86a000 length=0x1000
+[INFO] memmap[34]: type=executable-and-modules base=0x1e86b000 length=0xb000
+[INFO] memmap[35]: type=bootloader-reclaimable base=0x1e876000 length=0x1000
+[INFO] memmap[36]: type=executable-and-modules base=0x1e877000 length=0xb000
+[INFO] memmap[37]: type=bootloader-reclaimable base=0x1e882000 length=0x1000
+[INFO] memmap[38]: type=executable-and-modules base=0x1e883000 length=0x6000
+[INFO] memmap[39]: type=bootloader-reclaimable base=0x1e889000 length=0x10000
+[INFO] memmap[40]: type=executable-and-modules base=0x1e899000 length=0xa72000
+[INFO] memmap[41]: type=bootloader-reclaimable base=0x1f30b000 length=0xc32000
+[INFO] memmap[42]: type=usable base=0x1ff3d000 length=0x1000
+[INFO] memmap[43]: type=bootloader-reclaimable base=0x1ff3e000 length=0x9e000
+[INFO] memmap[44]: type=reserved base=0x1ffdc000 length=0x4000
+[INFO] memmap[45]: type=reserved-mapped base=0x1ffe0000 length=0x3000
+[INFO] memmap[46]: type=reserved base=0x1ffe3000 length=0x1d000
+[INFO] memmap[47]: type=reserved base=0xb0000000 length=0x10000000
+[INFO] memmap[48]: type=framebuffer base=0xfd000000 length=0x3e8000
+[INFO] memmap[49]: type=reserved base=0xfed1c000 length=0x4000
+[INFO] memmap[50]: type=reserved base=0xfffc0000 length=0x40000
+[INFO] memmap[51]: type=reserved base=0xfd00000000 length=0x300000000
+[INFO] memmap: entries=52 usable=487 MiB covered=13059 MiB overflow_entries=0
+[INFO] syscall: ABI=1..71 count=71 entry=0xffffffffe98c3550
+[INFO] user: ring-3 support ready (user base=0x400000 stack_top=0x7ffff00000)
+[INFO] acpi: root=RSDT rev=1 tables=6 invalid=0 root=0x1ffe23e1
+[INFO] acpi: FADT rev=3 flags=0x84a5 pm_timer=0x608 width=4 24-bit
+[INFO] acpi: MADT lapic=0xfee00000 flags=0x1 lapics=4/4 ioapics=1 isos=5 nmis=1 x2apics=0
+[INFO] acpi: LAPIC[0] acpi_id=0 apic_id=0 flags=0x1
+[INFO] acpi: LAPIC[1] acpi_id=1 apic_id=1 flags=0x1
+[INFO] acpi: LAPIC[2] acpi_id=2 apic_id=2 flags=0x1
+[INFO] acpi: LAPIC[3] acpi_id=3 apic_id=3 flags=0x1
+[INFO] acpi: IOAPIC[0] id=0 address=0xfec00000 gsi_base=0
+[INFO] acpi: ISO[0] bus=0 source=0 gsi=2 flags=0x0
+[INFO] acpi: ISO[1] bus=0 source=5 gsi=5 flags=0xd
+[INFO] acpi: ISO[2] bus=0 source=9 gsi=9 flags=0xd
+[INFO] acpi: ISO[3] bus=0 source=10 gsi=10 flags=0xd
+[INFO] acpi: ISO[4] bus=0 source=11 gsi=11 flags=0xd
+[INFO] acpi: HPET id=0x8086a201 address=0xfed00000 min_tick=0 page_protection=0
+[INFO] apic: LAPIC id=0 version=0x50014 base=0xfee00000 svr=0x1ff bsp_id=0 x2apic=0
+[INFO] apic: IOAPIC id=0 version=0x20 redirections=24 base=0xfec00000 masked=1
+[INFO] apic: HPET base=0xfed00000 caps=0x9896808086a201 timers=3 counter=64-bit period=10000000 fs running=1
+[INFO] timer: source=ACPI-PM reference=3579545 Hz lapic=62693828 Hz divide=0x3
+[INFO] timer: calibration lapic_ticks=3134687 reference_ticks=178977 period=626938 ticks started=0
+[INFO] timer: PM timer port=0x608 width=24-bit
+[INFO] audit: capacity=32 sequence=2 overwrites=0
+[INFO] lockdown: level=none transitions=0 denials=0 boot=default
+[INFO] livepatch: sites=0 applied=0 capacity=4 text=0xffffffffe9876000-0xffffffffe98c373c
+[INFO] iommu: DMAR host_width=47 flags=0x1 length=168
+[INFO] iommu: DRHD[0] base=0xfed90000 segment=0 flags=0x0
+[INFO] iommu: version=0x10 cap=0x80d2008c222f0606 ecap=0xf00f4a drhd=1 flags=0x0
+[INFO] iommu: DMA translation=1 identity_domain=1 ir=1 irtes=0 faults=0
+[INFO] iommu: DMA translation=1 identity_domain=1 ir=1 irtes=0 faults=0
+[INFO] smp: released cpu[1] lapic=1 stack=0xffffffffea0c8000 cr3=0x7f000 fs=0xffffffffea0be020
+[INFO] smp: released cpu[2] lapic=2 stack=0xffffffffea0ea000 cr3=0x7f000 fs=0xffffffffea0e0020
+[INFO] smp: released cpu[3] lapic=3 stack=0xffffffffea10c000 cr3=0x7f000 fs=0xffffffffea102020
+[INFO] smp: cpu[1] online lapic=1 cr3=0x7f000 gs=0xffffffffea0be000
+[INFO] smp: cpu[2] online lapic=2 cr3=0x7f000 gs=0xffffffffea0e0000
+[INFO] smp: cpu[3] online lapic=3 cr3=0x7f000 gs=0xffffffffea102000
+[INFO] smp: all 4 CPUs online; MP records detached
+[INFO] smp: detected=4 online=4 bsp_index=0 bsp_lapic=0 max_cpus=8
+[INFO] smp: cpu[0] lapic=0 online=1 bsp=1 stack_top=0xffffffffea2a6000
+[INFO] smp: cpu[1] lapic=1 online=1 bsp=0 stack_top=0xffffffffea0c8000
+[INFO] smp: cpu[2] lapic=2 online=1 bsp=0 stack_top=0xffffffffea0ea000
+[INFO] smp: cpu[3] lapic=3 online=1 bsp=0 stack_top=0xffffffffea10c000
+[INFO] stack: guards tls=fs:0x28 per-cpu=4 per-thread=1 active=yes
+[INFO] pmm: released 3466 bootloader-reclaimable frames
+[INFO] pmm: total=1048576 frames free=125805 allocated=2340 reserved=920431 deferred=0
+[INFO] pmm: usable=128145 frames max_physical=4096 MiB reclaimed=3466 frames first=0x1000
+[INFO] vmx: unsupported cpuid=0 locked=0 vmxon=0 ept=0/4=0/wb=0 unrestricted=0 hlt=0 efer=0/0
+[INFO] block: devices=4
+[INFO] block: [0] name="ata0" sectors=32768 sector_size=512 readonly=0
+[INFO] block: [1] name="ata1" sectors=32768 sector_size=512 readonly=0
+[INFO] block: [2] name="ram0" sectors=64 sector_size=512 readonly=0
+[INFO] block: [3] name="ram1" sectors=2048 sector_size=512 readonly=0
+[INFO] acpi: PCI routing entries=128
+[INFO] m10: hotplug port 00:07.0 secondary=2 slot_cap=0x7b control=0x3f9 status=0x50
+[INFO] m10: aer device 00:07.0 cap=0x100 severity=0x462030
+[INFO] m10: aer device 00:08.0 cap=0x100 severity=0x462030
+[INFO] display: vga0 1280x800 pitch=5120 bpp=32 bar=0 phys=0xfd000000
+[INFO] virtio-blk: vda io=0xe000 capacity=32768 block_size=512 irq=80
+[INFO] virtio-input: input0 io=0x0 modern=1 irq=81 key_a=1
+[INFO] virtio-net: net0 mac=52:54:00:12:34:56 io=0xe0c0 irq=82
+[INFO] driver: registered=4 bound=4
+[INFO] pci: devices=15 used=15 ecam=1 drivers=4 buses=3 bridges=2
+[INFO] pci: [0] 00:00.0 vendor=0x8086 device=0x29c0 class=0x06:00 driver=none
+[INFO] pci: [1] 00:01.0 vendor=0x1234 device=0x1111 class=0x03:00 driver=framebuffer
+[INFO] pci: [2] 00:02.0 vendor=0x8086 device=0x7010 class=0x01:01 driver=none
+[INFO] pci: [3] 00:03.0 vendor=0x1af4 device=0x1001 class=0x01:00 driver=virtio-blk
+[INFO] pci: [4] 00:04.0 vendor=0x1b36 device=0x0001 class=0x06:04 driver=none
+[INFO] pci: [5] 01:01.0 vendor=0x8086 device=0x100e class=0x02:00 driver=none
+[INFO] pci: [6] 01:02.0 vendor=0x1af4 device=0x1110 class=0x05:00 driver=none
+[INFO] pci: [7] 00:05.0 vendor=0x1af4 device=0x1052 class=0x09:00 driver=virtio-input
+[INFO] pci: [8] 00:06.0 vendor=0x1af4 device=0x1000 class=0x02:00 driver=virtio-net
+[INFO] pci: [9] 00:07.0 vendor=0x1b36 device=0x000c class=0x06:04 driver=none
+[INFO] pci: [10] 02:00.0 vendor=0x8086 device=0x100e class=0x02:00 driver=none
+[INFO] pci: [11] 00:08.0 vendor=0x8086 device=0x10d3 class=0x02:00 driver=none
+[INFO] pci: [12] 00:1f.0 vendor=0x8086 device=0x2918 class=0x06:01 driver=none
+[INFO] pci: [13] 00:1f.2 vendor=0x8086 device=0x2922 class=0x01:06 driver=none
+[INFO] pci: [14] 00:1f.3 vendor=0x8086 device=0x2930 class=0x0c:05 driver=none
+[INFO] pci: resources mmio=[0xc0000000-0xcfffffff] io=[0x1000-0xefff] buses=3 bridges=2
+[INFO] pci: bridge [4] 00:04.0 secondary=1 subordinate=1 io=[0xd000-0xdfff] mem=[0xfe800000-0xfe8fffff] pref=[0xfe200000-0xfe2fffff]
+[INFO] pci: bridge [9] 00:07.0 secondary=2 subordinate=2 io=[0xc000-0xcfff] mem=[0xfe600000-0xfe6fffff] pref=[0x0-0x0]
+[INFO] driver: registered=4 bound=4
+[INFO] display: devices=1
+[INFO] display: [0] vga0 1280x800 bpp=32
+[INFO] e1000: eth1 mac=52:54:00:12:34:57 mmio=0xfe840000 rx=16 tx=16
+[INFO] e1000: eth2 mac=52:54:00:12:34:58 mmio=0xfe640000 rx=16 tx=16
+[INFO] net: stack ready interfaces=4 routes=2 default=eth0
+[INFO] net: lo driver=loopback mac=02:00:00:00:00:01 mtu=1500 ipv4=127.0.0.1 rx=0 tx=0 drop=0
+[INFO] net: eth0 driver=virtio-net mac=52:54:00:12:34:56 mtu=1500 ipv4=0.0.0.0 rx=0 tx=0 drop=0
+[INFO] net: eth1 driver=e1000 mac=52:54:00:12:34:57 mtu=1500 ipv4=0.0.0.0 rx=0 tx=0 drop=0
+[INFO] net: eth2 driver=e1000 mac=52:54:00:12:34:58 mtu=1500 ipv4=0.0.0.0 rx=0 tx=0 drop=0
+[INFO] net: stats rx=0 tx=0 malformed=0 arp=0/0 ipv4=0/0 ipv6=0/0 udp=0/0 tcp=0/0 sockets=0/0
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=25 exports=10
+[INFO] kmod: active=1/8 loads=1 unloads=0 failures=0 init_failures=0 faults=0 relocations=25 calls=0 signatures_verified=1 signature_failures=0
+[INFO] kmod: [0] name="m12sample" version="1.0" base=0xffffffffc9876000 pages=6 text=0xffffffffc9876000-0xffffffffc9876252 data=0xffffffffc9878000-0xffffffffc9879018 refs=0 faults=0
+[INFO] kfs: persistent storage device=vda
+[INFO] kfs: formatted vda (4096 blocks)
+[INFO] kfs: fsck errors=0 fixed=0 free_blocks=4051 free_inodes=255
+[INFO] audit: persist path=/mnt/audit.log boot=1 records=3 syncs=1 errors=0 dropped=0 last=3 rotations=0 retired=0
+[INFO] kfs: persistent counter=1
+[INFO] vfs: ready=1 mounts=2 inodes=9 dentries=9 files=0 superblocks=2
+[INFO] vfs: lookups=0 opens=3 reads=0 writes=6 syncs=4 mounts=2 umounts=0 denials=0
+[INFO] sched: EEVDF initialized idle threads=4 threads=32 slice=20000000 ns nice0_weight=1024
+[INFO] sched: cpu[0] adopted boot context id=4 name=cpu0-boot
+[INFO] timer: started vector=0x40 period=626938 ticks frequency=62693828 Hz
+[INFO] sched: cpu[1] boot context id=5 parked; entering scheduler
+[INFO] sched: cpu[2] boot context id=6 parked; entering scheduler
+[INFO] sched: cpu[3] boot context id=7 parked; entering scheduler
+[INFO] sched: scheduler active on 4 CPUs
+[INFO] sched: created=0 finished=0 switches=3 preemptions=0 yields=0 idle=3 slices=0 deadline_preemptions=0
+[INFO] sched: cpu[0] enabled=1 current=4 name=cpu0-boot ready=0 switches=0 preemptions=0 ticks=0
+[INFO] sched: cpu[0] eevdf min_vruntime=0 runnable=0
+[INFO] sched: cpu[1] enabled=1 current=1 name=cpu1-idle ready=0 switches=1 preemptions=0 ticks=14
+[INFO] sched: cpu[1] eevdf min_vruntime=0 runnable=0
+[INFO] sched: cpu[2] enabled=1 current=2 name=cpu2-idle ready=0 switches=1 preemptions=0 ticks=17
+[INFO] sched: cpu[2] eevdf min_vruntime=0 runnable=0
+[INFO] sched: cpu[3] enabled=1 current=3 name=cpu3-idle ready=0 switches=1 preemptions=0 ticks=21
+[INFO] sched: cpu[3] eevdf min_vruntime=0 runnable=0
+[INFO] user: pid=1 scheduled as thread=8 on cpu[0]
+[INFO] user: entering pid=1 tid=9 entry=0x400000 rsp=0x7fffefffd0
+init: hello from ring 3
+init: invalid user pointer rejected
+init: ring 3 syscall checks passed
+[INFO] user: pid=1 tid=9 exited status=0
+[INFO] trace: events=1 overwritten=0 reads=0 clears=0 enabled=0 cpus=4 capacity=64 tsc_frequency=2712126895
+[INFO] trace: categories boot=1 sched=0 irq=0 syscall=0 kmod=0 user=0
+[INFO] kernel: M26 boot complete; KASLR-relocated PIE kernel active; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on 4 CPUs; container core ready; per-process chroot and container rootfs seeding active; VMX/EPT virtualization initialized; audit/lockdown policy active; user-visible audit/lockdown ABI active; boot lockdown parameters and persistent audit log active; log rotation and streaming active; TLS stack canaries with per-CPU/per-thread guards and userland instrumentation active; RSA-2048/SHA-256 module signatures enforced; live patching ready; tracing ready, idling
+qemu-system-x86_64: terminating on signal 15 from pid 59305 (timeout)

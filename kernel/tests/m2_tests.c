@@ -15,7 +15,7 @@
 #include <kernel/slab.h>
 #include <kernel/string.h>
 
-#define M2_UNMAPPED_ADDRESS 0xffffffffc0000000ull
+#define M2_UNMAPPED_ADDRESS 0xffffffff7ffff000ull
 #define M2_SCRATCH_ADDRESS  0xffffb00000000000ull
 #define M2_PHYSICAL_MASK    0x000FFFFFFFFFF000ull
 

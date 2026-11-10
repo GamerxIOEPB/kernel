@@ -16,7 +16,7 @@
 #include <kernel/string.h>
 #include <kernel/unwind.h>
 
-#define M1_UNMAPPED_ADDRESS 0xffffffffc0000000ull
+#define M1_UNMAPPED_ADDRESS 0xffffffff7ffff000ull
 
 extern char __kernel_start[];
 extern char __kernel_end[];

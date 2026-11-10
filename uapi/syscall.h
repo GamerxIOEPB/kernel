@@ -140,6 +140,9 @@
 /* M25 adds no syscalls; the frozen ABI remains at the M22 bound. */
 #define UAPI_SYSCALL_M25_MAX UAPI_SYSCALL_MAX
 
+/* M26 adds no syscalls; the frozen ABI remains at the M22 bound. */
+#define UAPI_SYSCALL_M26_MAX UAPI_SYSCALL_MAX
+
 /* M16 container ABI. Zero limits mean unlimited. */
 #define UAPI_CONTAINER_NAME_MAX 32u
 #define UAPI_CONTAINER_NS_COUNT 6u

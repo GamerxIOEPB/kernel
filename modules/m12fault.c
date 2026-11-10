@@ -10,7 +10,7 @@ M12_MODULE_INFO(kmod_info, "m12fault", "1.0",
 
 int kmod_init(void)
 {
-    volatile uint64_t *bad = (volatile uint64_t *)(uintptr_t)0xffffffffdead0000ull;
+    volatile uint64_t *bad = (volatile uint64_t *)(uintptr_t)0xffffffff7ffff000ull;
 
     *bad = 0x123456789abcdef0ull;
     return 0;

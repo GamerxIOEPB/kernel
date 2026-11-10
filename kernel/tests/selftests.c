@@ -27,6 +27,7 @@
 #include <kernel/m23_tests.h>
 #include <kernel/m24_tests.h>
 #include <kernel/m25_tests.h>
+#include <kernel/m26_tests.h>
 #include <kernel/trace.h>
 #include <kernel/tests.h>
 
@@ -310,6 +311,14 @@ void kernel_selftests_run(void)
     ktest_run("module.signature", m25_test_module_signature);
     ktest_run("module.enforce", m25_test_module_enforce);
     ktest_run("syscall.m25_table", m25_test_syscall_table);
+
+    pr_info("selftest: starting M26 KASLR tests");
+    ktest_run("kaslr.base", m26_test_kernel_base);
+    ktest_run("kaslr.relocation", m26_test_relocations);
+    ktest_run("kaslr.symbols", m26_test_symbols);
+    ktest_run("kaslr.module_region", m26_test_module_region);
+    ktest_run("kaslr.hhdm", m26_test_hhdm);
+    ktest_run("syscall.m26_table", m26_test_syscall_table);
 
     trace_report();
 

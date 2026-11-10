@@ -9,15 +9,18 @@ PHDRS
     text            PT_LOAD FLAGS(0x05); /* Read, execute. */
     rodata          PT_LOAD FLAGS(0x04); /* Read only. */
     data            PT_LOAD FLAGS(0x06); /* Read, write. */
+    dynamic         PT_DYNAMIC FLAGS(0x06);
 }
 
 SECTIONS
 {
     /*
-     * The Limine protocol requires the executable to be in the topmost 2 GiB.
-     * 0xffffffff80000000 is the conventional base of that region.
+     * Link at address 0 so every absolute reference can be expressed as a
+     * relative relocation. Limine applies the PT_DYNAMIC/.rela.dyn entries and
+     * loads the image at a page-aligned base in the topmost 2 GiB, as the
+     * Limine protocol requires.
      */
-    . = 0xffffffff80000000;
+    . = 0;
     __kernel_start = .;
 
     .limine_requests : {
@@ -52,8 +55,13 @@ SECTIONS
     . = ALIGN(CONSTANT(MAXPAGESIZE));
 
     __data_start = .;
+    .dynamic : {
+        *(.dynamic)
+    } :data :dynamic
+
     .data : {
         *(.data .data.*)
+        *(.got .got.*)
     } :data
     __data_end = .;
 
@@ -88,6 +96,5 @@ SECTIONS
     /DISCARD/ : {
         *(.eh_frame*)
         *(.note .note.*)
-        *(.got .got.*)
     }
 }

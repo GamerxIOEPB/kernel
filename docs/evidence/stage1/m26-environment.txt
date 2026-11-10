@@ -1,0 +1,695 @@
+Stage 11 M26 KASLR environment
+Captured: 2026-11-10 (Asia/Kolkata); evidence builds stamped 2026-11-10 in UTC
+Working tree: /home/abhinav/Projects/kernel
+Parent commit at capture: 75df002 (M25: enforce mandatory RSA-2048/SHA-256
+module signatures)
+M26 source state at capture: uncommitted working tree; this record describes
+the captured build timestamps and hashes, not a commit hash.
+
+M26 is the eighth Stage 11 milestone. It delivers the KASLR item that M19
+through M25 explicitly deferred. It adds these capabilities:
+
+- The x86-64 kernel is built as a position-independent ET_DYN executable and
+  linked at virtual address 0. Limine relocates it through PT_DYNAMIC and the
+  .rela.dyn R_X86_64_RELATIVE table and, with `kaslr: yes`, chooses a random
+  base in the topmost 2 GiB of the canonical kernel half.
+- The linker script emits PT_DYNAMIC, places .dynamic before .data, and folds
+  .got inputs into .data. There is no standalone .got output section.
+- Entry assembly reaches the boot stack with a RIP-relative `lea` instead of
+  an absolute symbol reference.
+- The runtime symbol table stores link-time addresses and translates them
+  through a bias derived from the relocated `__kernel_start` symbol.
+- The eight-slot module arena is anchored 512 MiB above the kernel image when
+  that region does not overflow the 64-bit address space, otherwise 512 MiB
+  below it. The anchor keeps module PC-relative relocations against kernel
+  exports within signed 32-bit reach.
+- KASLR-sensitive test probes that used fixed high addresses were moved below
+  the top-2-GiB kernel window, where the randomized image can never map them.
+- Six tests cover the runtime base, relative relocations, the rebased symbol
+  table, the module arena, the HHDM direct map, and the unchanged syscall ABI.
+- Two host gates are independent of the in-kernel assertions: one validates
+  the ELF dynamic-relocation contract, and one validates the boot logs and
+  requires distinct virtual bases across boots.
+
+M26 adds no Limine module, no user program, and no syscall. The ABI remains
+71 calls, `VFS_MAX_MOUNTS` remains `32u`, and the repository `limine.conf`
+keeps `cmdline: m4` with exactly sixteen `module_path` entries; it adds
+`kaslr: yes` to the default entry.
+
+Implementation scope
+
+Build and link
+
+  The kernel C flags change from `-fno-pic -fno-pie` to `-fPIE` and from
+  `-mcmodel=kernel` to `-mcmodel=small`. The linker flags change from
+  `-static -no-pie` to `-static -pie`; `-nostdlib`, `-z noexecstack`,
+  `-z max-page-size=0x1000`, `--build-id=none`, and `-T kernel/linker.lds`
+  are unchanged. The result is a static PIE with no interpreter.
+
+  `kernel/linker.lds` starts the image at `. = 0`, defines `__kernel_start`
+  there, adds a `dynamic PT_DYNAMIC FLAGS(0x06)` program header, emits
+  `.dynamic` before `.data`, and moves `*(.got .got.*)` from `/DISCARD/` into
+  `.data`. The four original PT_LOAD headers still separate the Limine
+  requests, executable text, read-only data, and writable data/BSS.
+
+  The self-test ELF is ET_DYN, EM_X86_64, entry `0x8dc70`, and has this
+  program-header shape:
+
+```text
+LOAD     offset=0x001000 vaddr=0x0000000000000000 filesz=0x000370 RW
+LOAD     offset=0x002000 vaddr=0x0000000000001000 filesz=0x08da0a R E
+LOAD     offset=0x090000 vaddr=0x000000000008f000 filesz=0x02930c R
+LOAD     offset=0x0ca000 vaddr=0x00000000000c9000 filesz=0xa13010 RW
+DYNAMIC  offset=0x0ca000 vaddr=0x00000000000c9000 filesz=0x000130 RW
+```
+
+  The release ELF is also ET_DYN, with entry `0x4d9c0`, linked image
+  `[0x0,0xa71010)`, PT_DYNAMIC at file offset `0x67000`/vaddr `0x66000`, and
+  2,398 RELATIVE relocations.
+
+Runtime relocation
+
+  Limine treats the image as ET_DYN, copies the lowest PT_LOAD to a
+  page-aligned base in `[0xffffffff80000000, 0x10000000000000000)`, and applies
+  every R_X86_64_RELATIVE relocation by adding that base to the addend. The
+  kernel does not choose its own slide and does not implement a relocation
+  engine. The static gate proves the metadata Limine consumes; the boot logs
+  prove that the published runtime base and every relocated pointer agree.
+
+  `entry.asm` now loads the boot stack with `lea rsp, [rel kernel_stack_top]`.
+  An absolute `mov rsp, kernel_stack_top` would encode a link-time address and
+  fail once the image moves. The RIP-relative form is resolved by the same
+  relocation.
+
+Symbol rebasing
+
+  `.ksymtab` is generated at link time and contains link-time function
+  addresses. `symbols_init()` locates the `__kernel_start` entry, records its
+  address as the link base, and computes
+
+```text
+symbols_bias = runtime __kernel_start - link-time __kernel_start
+```
+
+  `symbols_lookup()` rejects addresses below the bias, subtracts the bias
+  before the binary search, reports the offset in link-time coordinates, and
+  returns `entry->address + symbols_bias` as the runtime symbol address.
+  The runtime table contains 2,249 symbols in the self-test build and 1,875 in
+  the release build.
+
+Module arena
+
+  `kmod_loader_init()` no longer uses the fixed `0xffffffffa0000000` base. It
+  anchors the arena at the kernel virtual base plus 512 MiB:
+
+```text
+above = kernel + 0x20000000
+if (above > kernel && above + 0x02000000 > above)
+    region = above
+else
+    region = kernel - 0x20000000
+```
+
+  `0x02000000` is eight 4 MiB slots. The unsigned comparisons make the loader
+  fall back below the image when adding 512 MiB plus the arena would wrap the
+  64-bit address space. That case occurred in the UEFI/TCG boot: kernel base
+  `0xffffffffdf6a5000` plus 512 MiB plus 32 MiB wraps, so the arena is
+  `0xffffffffbf6a5000`, 512 MiB below the image. The host log gate mirrors the
+  same unsigned-64 arithmetic; an earlier unbounded-integer version rejected
+  this valid boot.
+
+  The arena remains one contiguous 32 MiB region with eight fixed 4 MiB slots.
+  Modules are not independently randomized inside it, and slot index still
+  determines the address relative to the arena base. The anchor is chosen so
+  the distance between any slot and the kernel image is below 2 GiB, keeping
+  PC-relative module relocations encodable.
+
+KASLR-sensitive test probes
+
+  Three previously fixed "unmapped" addresses were above the top of the
+  kernel window and could collide with a randomized image:
+
+```text
+kernel/tests/m1_tests.c   M1_UNMAPPED_ADDRESS 0xffffffff7ffff000
+kernel/tests/m2_tests.c   M2_UNMAPPED_ADDRESS 0xffffffff7ffff000
+modules/m12fault.c        fault store          0xffffffff7ffff000
+```
+
+  `0xffffffff7ffff000` is below `0xffffffff80000000`, the lowest possible
+  kernel base, so the image can never cover it. The M12 fault test still
+  requires the loader to recover from a ring-0 write fault and report CR2.
+
+Boot reporting
+
+  `boot_report()` prints the link and runtime bases after the physical and
+  virtual image line:
+
+```text
+boot: kernel physical=0x... virtual=0x... size=... bytes
+boot: relocatable PIE link_base=0x0 runtime_base=0x...
+```
+
+  `kmod_loader_init()` appends `region=0x...` to its loader line. The M26 boot
+  banner adds `KASLR-relocated PIE kernel active`.
+
+Host gates
+
+  `tools/check-kaslr.py <kernel.elf>` rejects anything that is not a static
+  ET_DYN PIE with the dynamic-relocation contract Limine consumes. It requires:
+
+- ELF64, little-endian, ET_DYN, EM_X86_64, nonempty program and section
+  headers;
+- at least one PT_LOAD, lowest PT_LOAD vaddr exactly 0, linked image starting
+  below 4 GiB and ending above 1 MiB;
+- the entry point inside the linked image and below the top 2 GiB;
+- no PT_INTERP, exactly one nonempty PT_DYNAMIC covered by a PT_LOAD, with
+  DT_RELA, DT_RELASZ, DT_RELAENT=24, and DT_RELACOUNT;
+- a nonempty `.rela.dyn` whose entries are all R_X86_64_RELATIVE (or NONE),
+  at least 1,000 RELATIVE entries, and DT_RELACOUNT matching the count;
+- DF_1_PIE set.
+
+  `tools/check-kaslr-logs.py <log> <log> [...]` requires at least two logs and
+  parses the last `boot: kernel physical/virtual/size`, `boot: relocatable PIE
+  link_base/runtime_base`, `boot: HHDM offset`, and `kmod: loader ... region`
+  lines from each. For every log it requires link base 0, runtime base equal to
+  the published virtual base, a page-aligned virtual base in the top 2 GiB, a
+  nonzero page-aligned physical base, an image that fits without 64-bit
+  overflow, a 2 MiB-aligned HHDM below the image, the exact plus-or-minus
+  512 MiB arena formula with unsigned-64 wrap handling, and no overlap between
+  the arena and the image. Across the supplied logs it requires at least two
+  distinct virtual bases. Four logs are used for the recorded proof.
+
+M26 tests
+
+  Six tests are registered after the M25 tests. The kernel reports
+  `selftest: starting M26 KASLR tests`.
+
+- 228 `kaslr.base`: requires a nonzero runtime `__kernel_start` equal to
+  `boot_kernel_virtual_base()`, at or above `0xffffffff80000000`, page aligned,
+  with `__kernel_end` beyond it and at least one page of image; requires
+  `_start` inside the image and `__text_start < __text_end` inside the image;
+  requires a nonzero page-aligned physical base. Reports
+  `m26: kernel ASLR base verified virtual=... physical=... size=... entry_off=...`.
+- 229 `kaslr.relocation`: requires the 256-entry ISR stub table in
+  `[__rodata_start, __rodata_end)`, every handler inside kernel text and at or
+  above the top-2-GiB base, and every installed IDT offset equal to the
+  relocated handler. This proves the relocated read-only pointer table and the
+  IDT agree. Reports
+  `m26: RELATIVE relocations applied entries=256 first=... last=...`.
+  The static gate separately counts all 2,781 R_X86_64_RELATIVE entries in the
+  self-test ELF; the in-kernel test exercises the relocated ISR table.
+- 230 `kaslr.symbols`: requires at least 1,000 runtime symbols; looks up
+  `kmain` exactly and at `kmain + 3`, requiring the same name, offsets 0 and 3,
+  and the runtime address; looks up `__kernel_start` and `_start`. Reports
+  `m26: symbol table rebased symbols=... base=... kmain=...`.
+- 231 `kaslr.module_region`: loads `/boot/m12sample.elf` through the
+  signature-enforcing self-test entry, derives the region as `base - 4096`,
+  requires the exact plus-or-minus 512 MiB anchor, requires the loaded span to
+  fit in one 4 MiB slot, requires the base to be outside the image, requires
+  the distance to the kernel below 2 GiB, requires RX module text and RW/NX
+  module data, and unloads. Reports
+  `m26: module arena region=... base=... kernel=... delta=... pages=...`.
+- 232 `kaslr.hhdm`: requires a nonzero 2 MiB-aligned HHDM offset below the
+  kernel base with at least a 4 GiB gap, queries the direct map of the kernel
+  physical base, requires it present/writable/supervisor/NX, and compares the
+  first 64 bytes with the image when the physical image ends below 4 GiB.
+  Reports `m26: HHDM fixed offset=... kernel_physical=... mirror=...`.
+- 233 `syscall.m26_table`: pins `UAPI_SYSCALL_MAX == 71`,
+  `UAPI_SYSCALL_M26_MAX == UAPI_SYSCALL_MAX`,
+  `UAPI_SYSCALL_M25_MAX == UAPI_SYSCALL_MAX`, and
+  `syscall_count() == 71`; validates every number 1 through 71 and its
+  nonempty name; requires `audit_stream` to resolve exactly. Reports
+  `m26: syscall table unchanged count=71 abi=71 kaslr=1`.
+
+  Tests 1 through 227 and their assertions are unchanged except for the three
+  fixed-probe addresses listed above. The M26 tests are kernel-only.
+
+Verification matrix
+
+  The final self-test build is `m26-dev (2026-11-10T15:00:49Z)` in
+  `build/m26-selftest`. The four positive logs were produced from that one
+  frozen build; no `make` invocation was run between the four boots and the
+  hash capture. Every boot used QEMU `-smp 4`, the ATA swap and KFS images, a
+  fresh 16 MiB virtio-blk image, the M9/M10/M11 device topology, and the same
+  sixteen Limine modules as M25. KVM used
+  `-M q35,kernel-irqchip=split -accel kvm -cpu host`; TCG used `-M q35
+  -accel tcg,thread=single -cpu max`. BIOS/TCG, BIOS/KVM, and UEFI/KVM used
+  `TIMEOUT=300`; UEFI/TCG used `TIMEOUT=900` because firmware plus TCG is
+  slow.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m26-bios-tcg.log` | BIOS | QEMU TCG | 233 passed, 0 failed, exit PASS | `b5d15e35ea6b32c89be1c72e4bb556d9a5bb36bfb58fa881b204221f625d93c3` |
+| `m26-uefi-tcg.log` | UEFI64 | QEMU TCG | 233 passed, 0 failed, exit PASS | `5f857d97a32ae981044777d4cfe4183b50d5093dfebb6add1f647a8716f096b8` |
+| `m26-bios-kvm.log` | BIOS | QEMU KVM | 233 passed, 0 failed, exit PASS | `da0ee0ad248805dd529b08207016c43b484f2bd881bcf3fd54e78bfdf24e861d` |
+| `m26-uefi-kvm.log` | UEFI64 | QEMU KVM | 233 passed, 0 failed, exit PASS | `e56a9820a62810ea8731615d81671bd4f7601955e928873502688daa71db102d` |
+
+  Distinct-base proof from the four committed logs:
+
+```text
+KASLR log gate: PASS
+  logs=4 distinct_virtual_bases=4
+  docs/evidence/stage1/m26-bios-tcg.log
+    physical=0x1e6f2000 virtual=0xffffffffaef82000 size=11386896
+    hhdm=0xffff9dba40000000 module_region=0xffffffffcef82000
+  docs/evidence/stage1/m26-uefi-tcg.log
+    physical=0x180fa000 virtual=0xffffffffdf6a5000 size=11386896
+    hhdm=0xffff811bc0000000 module_region=0xffffffffbf6a5000
+  docs/evidence/stage1/m26-bios-kvm.log
+    physical=0x1e70b000 virtual=0xffffffff9f50f000 size=11386896
+    hhdm=0xffff974000000000 module_region=0xffffffffbf50f000
+  docs/evidence/stage1/m26-uefi-kvm.log
+    physical=0x180fb000 virtual=0xffffffffd3306000 size=11386896
+    hhdm=0xffff9e9680000000 module_region=0xfffffffff3306000
+```
+
+  Each positive log contains 234 `[TEST] ... PASS` lines (233 tests plus
+  `[TEST] exit: PASS`) and no FAIL lines. Each reports:
+
+```text
+kernel: M26 build m26-dev (2026-11-10T15:00:49Z)
+symbols: 2249 runtime symbols
+module: copied=16 capacity=16 arena=446096/2097152 bytes
+kmod: loader ABI=1 export_version=1 exports=7 slots=8 region=0x...
+boot: relocatable PIE link_base=0x0 runtime_base=0x...
+m26: kernel ASLR base verified virtual=0x... physical=0x... size=11386896 entry_off=0x8dc70
+m26: RELATIVE relocations applied entries=256 first=0x... last=0x...
+m26: symbol table rebased symbols=2249 base=0x... kmain=0x...
+m26: module arena region=0x... base=0x... kernel=0x... delta=0x... pages=6
+m26: HHDM fixed offset=0x... kernel_physical=0x... mirror=1
+m26: syscall table unchanged count=71 abi=71 kaslr=1
+[TEST] summary: 233 passed, 0 failed
+```
+
+  The copied-module arena is 446,096 bytes, 32 bytes larger than M25's
+  446,064 because `m12sample` is 32 bytes larger under `-fPIE`; the module
+  count and capacity remain sixteen.
+
+  The peer migration logs are retained as `m26-peer-bios-tcg.log` (582 bytes,
+  SHA-256 `6b919ac18a105dd90d4e0ce1f8d757686015b15961367fea8620a983bc78cfd0`),
+  `m26-peer-bios-kvm.log` (537 bytes,
+  `ba411b5dce9899f9b412e67df6e6e54555761f86541e3cfaa2801f6a4149482c`),
+  `m26-peer-uefi-tcg.log` (537 bytes,
+  `46f301ec83339fbba4fb3fc416dbf1c2d9a427426c33c6c13e9c666f866f28a7`), and
+  `m26-peer-uefi-kvm.log` (537 bytes,
+  `9219ec7ad2e465003a4e4187ffc0b9df9a72432610d0113198f34f3a242398be`).
+
+  UEFI logs contain ANSI terminal-positioning escapes before some early lines.
+  The build marker is present in all four logs but must be read with
+  `grep -a` or after stripping escapes; anchored text grep can miss it.
+
+  One UEFI/KVM run transiently failed four M22/M24 tests after QEMU reported
+  `virtio-blk missing headers`, which left the KFS image unusable for those
+  tests. The two per-configuration images were deleted and the same frozen
+  ISO was rerun; the rerun passed 233/233 and is the committed evidence. The
+  transient log was not committed.
+
+Deliberate failure gates
+
+  The three panic/canary gates were rebuilt from the final source and use
+  separate `PANIC_TEST=1` build trees. They are accepted only by their matching
+  harness expectations (QEMU exit 35).
+
+| Log | Build | Observed result | SHA-256 |
+| --- | --- | --- | --- |
+| `m26-panic-bios-tcg.log` | `m26-dev (2026-11-10T15:14:15Z)` | deliberate `#PF`, structured panic, CR2 `0xffffffff7ffff000`, exit 35 | `8771dc4487a4de1c3affbaa9fabe2f307ece754a727eed20c242e5c9c294b0be` |
+| `m26-canary-bios-tcg.log` | `m26-dev (2026-11-10T15:16:35Z)` | deliberate kernel stack-canary corruption, exit 35 | `75f4c4ab953df3f39ad0dc2a66a974476f8378e078d1d83cbdccfa250af06390` |
+| `m26-canary-module-bios-tcg.log` | `m26-dev (2026-11-10T15:19:27Z)` | deliberate `m12sample` stack-canary corruption, exit 35 | `835278216dff04b72e66e4f7c8780add467d7e9346097dd70b7a96475ca8ef6f` |
+
+  The panic log reports `m1_panic_injection` in the trace and a relocated
+  faulting RIP and stack. The kernel-canary log reports
+  `m23_canary_panic_probe`; the module-canary log reports
+  `m24_module_canary_panic_probe` with module ownership. Each log has exactly
+  233 test PASS lines and no FAIL before its panic.
+
+Release persistence
+
+  The release build is `m26-dev (2026-11-10T15:22:04Z)` in
+  `build/m26-release`, built with `SELFTEST=0`. It was booted twice with the
+  same 16 MiB virtio-blk image and the same ATA KFS image. The first boot
+  formats the image and writes counter 1; the second boot reuses it and writes
+  counter 2. Both boots use the unchanged repository `limine.conf`
+  (`cmdline: m4`, `kaslr: yes`, sixteen modules). The two boots also chose
+  different runtime bases, `0xffffffffb3d86000` and `0xffffffff864d7000`.
+
+| Log | Observed result | SHA-256 |
+| --- | --- | --- |
+| `m26-release-boot1.log` | counter 1, audit boot 1 records 3, `kmod: loaded "m12sample"`, `signatures_verified=1 signature_failures=0`, timeout 124 expected | `e432b3fc043a824c28669d81fb7edf1a7ba02408dc72b8b2742e3eaf83b922af` |
+| `m26-release-boot2.log` | counter 2, audit boot 2 records 3, `kmod: loaded "m12sample"`, `signatures_verified=1 signature_failures=0`, timeout 124 expected | `b9e0cdcc5a425feddd2df45dac12da1d9014d6833353c2b9683e0607166274a8` |
+
+  The persisted virtio-blk image is 16,777,216 bytes, SHA-256
+  `e5419073803ba3c70b5dc486123fa929e66c597de54f9216a4bc12f16c1c83a9`.
+  The ATA KFS image is 16,777,216 bytes, SHA-256
+  `080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e`.
+  The release kernel is 12,772,160 bytes and the ISO is 17,561,600 bytes.
+  Both boots report `boot: relocatable PIE link_base=0x0`, the KFS/audit
+  startup, the verified module load, and the M26 idle banner ending in
+  `RSA-2048/SHA-256 module signatures enforced; live patching ready; tracing
+  ready, idling`.
+
+Boot-lockdown gate
+
+  The dedicated gate uses the same frozen release ELF and a generated
+  alternate Limine configuration; the repository `limine.conf` remains
+  `cmdline: m4` with sixteen `module_path` entries.
+
+```text
+sed 's/^    cmdline: m4$/    cmdline: m4 lockdown=integrity/' \
+    limine.conf > /tmp/opencode/m26-limine-lockdown.conf
+cp /tmp/opencode/m26-limine-lockdown.conf \
+   docs/evidence/stage1/m26-limine-lockdown.conf
+BUILD_DIR=build/m26-release \
+    LIMINE_CONF=/tmp/opencode/m26-limine-lockdown.conf \
+    tools/make-iso.sh build/m26-release/kernel.elf \
+    build/m26-release/kernel-lockdown.iso
+rm -f build/m26-release/virtio-blk-lockdown.img \
+      build/m26-release/kfs-lockdown.img
+BUILD_DIR=build/m26-release ISO=build/m26-release/kernel-lockdown.iso \
+    VIRTIO_BLK_IMAGE=build/m26-release/virtio-blk-lockdown.img \
+    KFS_IMAGE=build/m26-release/kfs-lockdown.img \
+    TIMEOUT=90 tools/test-qemu.sh bios tcg lockdown
+```
+
+  `m26-limine-lockdown.conf` is 1,124 bytes, SHA-256
+  `fa08aba4f7fe0839feefca15f1628cfd4f613bdc12a2132b9f5447cba6b7e626`.
+  It differs from `limine.conf` only by `lockdown=integrity`. It retains
+  `kaslr: yes`. `m26-lockdown.log` is 20,486 bytes, SHA-256
+  `52b101c208dd554fa41ccc212c4d92ccbd0efa5ecc0b7060d64a5a4c503f3e0e`.
+  It reports runtime base `0xffffffffd3f21000`,
+  `lockdown: level=integrity transitions=1 denials=0 boot=integrity`,
+  `kmod: signature policy=enforce ... key=1`,
+  `sample module load failed: lockdown denies module loading`, audit boot 1
+  records 5, and no successful module load.
+  `build/m26-release/kernel-lockdown.iso` is 17,561,600 bytes, SHA-256
+  `cbcd4a10a8a102a4d2d4d9a72221abd68b2e01cbeb1dbefd4f39cb2f809f0435`.
+  The lockdown virtio-blk image is 16,777,216 bytes, SHA-256
+  `a87706232b93e20537c358750b98362f113341e3dab52442f43baf751eef84db`.
+
+Framebuffer screenshot
+
+  `m26-framebuffer.png` is a 1280x800 PNG captured from the release build with
+  QEMU's HMP `screendump` command on a fresh virtio-blk image. It is 39,475
+  bytes, SHA-256
+  `567cefb8b4ed0276df3e6072078ca4be4150c1b7a0b4a238fa8e85c2c99b184e`.
+  The visible screen shows the M26 build banner, the relocated-PIE boot line,
+  the signature policy line, `kmod: loaded "m12sample"`,
+  `signatures_verified=1`, KFS counter 1, the ring-3 init output, and the idle
+  banner ending in `RSA-2048/SHA-256 module signatures enforced; live patching
+  ready; tracing ready, idling`.
+
+  The PNG was checked non-black before acceptance (`ffmpeg` signalstats:
+  YMIN=16, YLOW=16, YAVG=59.1096, YHIGH=235, YMAX=235). The serial capture is
+  `m26-framebuffer-serial.log`, 20,833 bytes, SHA-256
+  `8eeae89783d7fb047eac1ca8158b9b90394406c31afb19436810f53c07140911`.
+  It records build `15:22:04Z`, the relocated runtime base, `module:
+  copied=16`, the signature policy, the verified module load, and the M26 idle
+  banner. The screenshot and serial log are from the same QEMU run.
+
+Build artifacts
+
+```text
+build/m26-selftest/kernel.elf            14,045,104 bytes
+  ef0751e58e9f4e9b1ba233b2ff269f9254c0af1173126042b0235c00ef1d6205
+build/m26-selftest/kernel.iso            18,833,408 bytes
+  897d5f82756ca5af8c9d70bb2d196e6d64a691390ecb2c900c9203149c729dda
+build/m26-release/kernel.elf             12,772,160 bytes
+  42a4af93faf65e2155c0d3aae823f1085bdf388ec7eb71e2d3a3f8348e80f4a2
+build/m26-release/kernel.iso             17,561,600 bytes
+  6f4a16d173cd8e6b94122c367fce2a6e378382a5ab60cde45a63a712b9e1782e
+build/m26-release/kernel-lockdown.iso    17,561,600 bytes
+  cbcd4a10a8a102a4d2d4d9a72221abd68b2e01cbeb1dbefd4f39cb2f809f0435
+build/m26-panic-test/kernel.elf          14,045,224 bytes
+  cf35d1e806b14ff7499cab0c319b526909595e046938134ff555597b3278d4f4
+build/m26-panic-test/kernel.iso          18,835,456 bytes
+  57bef5b20e4fa3c040193bfdf57e2262df9d9d831908896fcc5ee80e5d8c3ad9
+build/m26-canary-test/kernel.elf         14,045,224 bytes
+  b1d2575f3f05de747a78918defbbfea5fd5d381b23cf42070e4655cf9435341e
+build/m26-canary-test/kernel.iso         18,835,456 bytes
+  d4a35bfa39547f59ccf2ee2d90980fac1570868e1cb210815555bb5670a27e33
+build/m26-canary-module-test/kernel.elf  14,045,232 bytes
+  92a0f68f066091a04b19abce58a6fc2552dd06cb09207d9b1d3d989281099a04
+build/m26-canary-module-test/kernel.iso  18,835,456 bytes
+  8f74a4443fc21c20368758e9f18af46db6afb3feeb03466e97ce8e4e44a5be38
+```
+
+Signed modules and KASLR-sensitive payloads
+
+  The five release modules are signed and verify with key id 1. `m12sample`
+  and `m12fault` changed relative to M25: `m12sample` is 32 bytes larger
+  because it is compiled as PIE, and `m12fault` now targets the new unmapped
+  probe address. The other three payloads are byte-identical to M25.
+
+```text
+m12sample.elf   4,136 bytes  2f8df6b901475e19df4dd18560145109ae6179de6e88ce1777438f9a3cbf53e1
+  payload 3,816 bytes a288c749ac0ece387e8f9145d29d45ff7d97ab62f4e40e5c154d952662b9d12b
+m12fault.elf    1,720 bytes  95bcaba145096e309671ade1f3f8b1e1e2705ec466301d81988cd8c90b96e003
+  payload 1,400 bytes 04c8fbe55a94f95089628f8524724847c9d956a33e779eecfee72c571d143061
+m12undef.elf    1,848 bytes  8beee58f783bee6d00a51071eaf8c5c6525a859bab8547f0f151888d2e0bd985
+  payload 1,528 bytes 24e9f7bbf63ad435202dd21da38048f138c5300858ae472cf75006550374650e
+m12badver.elf   1,696 bytes  34fab26fda02ea8aff5874c5bf5796eaee2fcd3e90631932fa28c8cb8c469eab
+  payload 1,376 bytes cfad9674962ce55634c8608cdb48f854e3b417648fd046eb50f46084f476ab35
+m12fail.elf     1,704 bytes  156b4947356af3446ec67b6c60ec27fefe3ac4941c57102d7c2f89849cd2732f
+  payload 1,384 bytes 61d32e1f524d5517722021c66f6a78cae69408eef0222eba29c56231c29c86c9
+```
+
+  `python3 tools/sign-module.py verify certs/m25-test-key.json <file>` was run
+  over all five and printed `verified ... key=1` with those payload hashes.
+
+Userland artifacts
+
+  M26 adds no user program and changes no user source. The ten ELFs and the
+  initramfs are rebuilt in the M26 tree. Some ELF file hashes differ from the
+  M25 record because the debug sections were regenerated; the text and rodata
+  bytes and sizes are unchanged.
+
+```text
+init       ELF     20,928 bytes  7f9b0ec077ef1b7f8f45820ac59ccd586707143a63b5b3ef0f0a3cf4edd81f1a
+m6test     ELF     41,152 bytes  269bac054df5e552d04e691badcf74c57a86f5e7bbab9882ba24ec139764acfd
+m7test     ELF     41,080 bytes  c276a71e0013fca70857cf4757bfb6f5de1de806bf8b4f331998e247664c1bd7
+m11test    ELF     50,904 bytes  560bc18c73bbbf107a8b86a771b32f4e9c3fe5dc32f7b2a7d89be6c5f295ef57
+m13test    ELF     51,832 bytes  b030ddba5857ec416c4605042253f1df6cf98d12aaec9aadf8f85c4384f4d1ab
+m14test    ELF     30,344 bytes  9ff8c01384274e730d24f7f3cada4b13988f9daaea5a21dd5d96b5ea54357a30
+m15test    ELF     29,432 bytes  d6ec2b5bc5604994eff9906bdf314144825c9e5eb7c952241acbf3288c3d64e4
+m16test    ELF     61,320 bytes  8da80281ecbdce0d1d3b4a34efe88047d5548f326f0c2b218c7d40c029bd6bf4
+m17test    ELF     66,112 bytes  709c32d36d91b92e7d4542093697d9031d65c86a982fa3dc4c00ddcc753aefc5
+m20test    ELF     40,776 bytes  55f2b1df35fd12cc952d67b6c0dfb9d7de7be1baec6e19088bcdb923b28c3ee4
+initramfs  CPIO     1,024 bytes  d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6
+```
+
+  These are not relocated or randomized by M26. The user ELFs remain
+  `ET_EXEC` at `0x400000`; userland ASLR is not claimed.
+
+Tools and configuration provenance
+
+```text
+tools/check-kaslr.py                  10,025 bytes
+  a44f496b07f6560fe04d03fd33c1d46ef5db83c3cb7465aeeef96d4cece6f271
+tools/check-kaslr-logs.py              5,475 bytes
+  4a8ec20c71cb51af89482497c23529f5614712e276a45cb3236ae6397b866639
+limine.conf                            1,105 bytes
+  74bba3d571eb54d255d1c611806f254bfea7794762ebc776ee9f447b0938cad5
+m26-limine-lockdown.conf               1,124 bytes
+  fa08aba4f7fe0839feefca15f1628cfd4f613bdc12a2132b9f5447cba6b7e626
+```
+
+  `limine.conf` has `cmdline: m4`, `kaslr: yes`, and exactly sixteen
+  `module_path` entries. The lockdown configuration differs only in its
+  command line.
+
+Symbols and section layout
+
+  `nm` reports 4,502 symbols in the self-test ELF and 3,754 in the release
+  ELF. The runtime symbol tables contain 2,249 and 1,875 entries respectively.
+
+  The self-test static layout is:
+
+```text
+__kernel_start  0x0000000000000000
+__text_start    0x0000000000001000
+kmain           0x0000000000021a40
+_start          0x000000000008dc70
+__rodata_start  0x000000000008f000
+__data_start    0x00000000000c9000
+__bss_start     0x00000000000c9fb0
+kernel_stack_top 0x0000000000a9c000
+__ksymtab_start 0x0000000000a9c010
+__kernel_end    0x0000000000adc010
+```
+
+  `.ksymtab` is a fixed 256 KiB PROGBITS reservation after `.bss` in the RW
+  segment. `.bss` remains NOBITS.
+
+Toolchain and host assets
+
+```text
+Host              Arch Linux, x86-64, Intel Core i5-7200U, 4 threads, VT-x
+Kernel host       Linux 7.2.14-arch1-1
+Compiler          GCC 16.2.1 20260810
+Linker            GNU ld (GNU Binutils) 2.47
+Assembler         NASM 3.02
+Emulator          QEMU 11.1.3
+Bootloader        Limine 12.9.6 (/usr/bin/limine, assets /usr/share/limine)
+ISO tool          xorriso 1.5.8.pl02
+UEFI firmware     /usr/share/edk2/x64/OVMF.4m.fd
+```
+
+Build, boot, and evidence procedures
+
+  Self-test matrix:
+
+```text
+make -j"$(nproc)" BUILD_DIR=build/m26-selftest SELFTEST=1 all iso
+BUILD_DIR=build/m26-selftest TIMEOUT=300 \
+    tools/test-qemu.sh bios tcg normal
+BUILD_DIR=build/m26-selftest TIMEOUT=300 \
+    tools/test-qemu.sh bios kvm normal
+BUILD_DIR=build/m26-selftest TIMEOUT=900 \
+    tools/test-qemu.sh uefi tcg normal
+BUILD_DIR=build/m26-selftest TIMEOUT=300 \
+    tools/test-qemu.sh uefi kvm normal
+```
+
+  The four logs were copied from
+  `build/m26-selftest/logs/{bios,uefi}-{tcg,kvm}.log` and the peer logs from
+  `build/m26-selftest/logs/m11-peer-*.log`.
+
+  Static and multi-log gates:
+
+```text
+tools/check-kaslr.py build/m26-selftest/kernel.elf
+tools/check-kaslr.py build/m26-release/kernel.elf
+tools/check-kaslr-logs.py \
+    docs/evidence/stage1/m26-bios-tcg.log \
+    docs/evidence/stage1/m26-uefi-tcg.log \
+    docs/evidence/stage1/m26-bios-kvm.log \
+    docs/evidence/stage1/m26-uefi-kvm.log
+```
+
+  The static self-test gate reports ET_DYN entry `0x8dc70`, linked image
+  `[0x0,0xadc010)`, PT_DYNAMIC offset `0xca000`/vaddr `0xc9000`, 2,781
+  RELATIVE relocations, DF_1_PIE, and no PT_INTERP. The release gate reports
+  entry `0x4d9c0`, linked image `[0x0,0xa71010)`, PT_DYNAMIC offset
+  `0x67000`/vaddr `0x66000`, and 2,398 RELATIVE relocations.
+
+  Release persistence:
+
+```text
+make -j"$(nproc)" BUILD_DIR=build/m26-release SELFTEST=0 all iso
+rm -f build/m26-release/virtio-blk-bios-tcg.img \
+      build/m26-release/kfs-bios-tcg.img
+BUILD_DIR=build/m26-release TIMEOUT=90 \
+    tools/test-qemu.sh bios tcg release
+# copy build/m26-release/logs/bios-tcg-release.log to m26-release-boot1.log
+BUILD_DIR=build/m26-release TIMEOUT=90 \
+    tools/test-qemu.sh bios tcg release
+# copy build/m26-release/logs/bios-tcg-release.log to m26-release-boot2.log
+```
+
+  The harness overwrites the release log on each run, so each log must be
+  copied before the next boot. The two boots reuse the same virtio-blk and KFS
+  images; do not delete them between the pair.
+
+  Panic/canary gates:
+
+```text
+make -j"$(nproc)" BUILD_DIR=build/m26-panic-test \
+    PANIC_TEST=1 all iso
+BUILD_DIR=build/m26-panic-test TIMEOUT=300 \
+    tools/test-qemu.sh bios tcg panic
+
+make -j"$(nproc)" BUILD_DIR=build/m26-canary-test \
+    PANIC_TEST=1 CANARY_TEST=1 all iso
+BUILD_DIR=build/m26-canary-test TIMEOUT=300 \
+    tools/test-qemu.sh bios tcg canary
+
+make -j"$(nproc)" BUILD_DIR=build/m26-canary-module-test \
+    PANIC_TEST=1 CANARY_TEST=2 all iso
+BUILD_DIR=build/m26-canary-module-test TIMEOUT=300 \
+    tools/test-qemu.sh bios tcg canary-module
+```
+
+  Boot-lockdown gate: see the commands in the Boot-lockdown gate section.
+
+  Framebuffer:
+
+```text
+rm -rf build/m26-framebuffer && mkdir -p build/m26-framebuffer/logs
+(BUILD_DIR=build/m26-framebuffer \
+     ISO=build/m26-release/kernel.iso \
+     KERNEL_ELF=build/m26-release/kernel.elf \
+     VIRTIO_BLK_IMAGE=build/m26-framebuffer/virtio-blk.img \
+     TIMEOUT=90 tools/test-qemu.sh bios tcg release) &
+# wait for "M26 boot complete" in the serial log and for the monitor socket,
+# then:
+(echo 'screendump /tmp/opencode/m26-framebuffer.ppm'; sleep 2) | \
+    timeout 15 socat - \
+    UNIX-CONNECT:build/m26-framebuffer/logs/monitor-bios-tcg-release.sock
+ffmpeg -y -loglevel error -i /tmp/opencode/m26-framebuffer.ppm \
+    docs/evidence/stage1/m26-framebuffer.png
+```
+
+  `test-qemu.sh` runs the KASLR ELF gate before QEMU. When the ISO belongs to
+  a different build directory, set `KERNEL_ELF` explicitly or the gate looks
+  for `$BUILD_DIR/kernel.elf` and stops the run.
+
+  Evidence copies use the `m26-` prefix. The M0-M25 evidence files are
+  retained byte-for-byte; no committed `m25-` or earlier file was rewritten.
+  `git status --short` shows only the M26 source/doc additions and the M26
+  evidence files.
+
+Invariants
+
+```text
+include/kernel/vfs.h:14  #define VFS_MAX_MOUNTS 32u
+uapi/syscall.h           UAPI_SYSCALL_MAX = 71
+                         UAPI_SYSCALL_M26_MAX = UAPI_SYSCALL_MAX
+limine.conf              cmdline: m4
+limine.conf              kaslr: yes
+limine.conf              exactly 16 module_path entries
+```
+
+  No new syscall, user program, Limine module, or release harness injection is
+  added. The ELF gate is always enabled by default and can be disabled only by
+  setting `KASLR_ELF_GATE=0` for a diagnostic run; the committed evidence uses
+  the default.
+
+Limits and deferred work
+
+  M26 proves that the kernel image is a relocated PIE and that Limine chose
+  different virtual bases across boots. It does not claim:
+
+- Kernel ASLR entropy, a minimum number of slide bits, a distribution test, or
+  control over Limine's slide selection. Limine chooses the base; the kernel
+  only publishes and validates it.
+- Physical-address randomization or a guarantee that the physical image moves.
+  The logs record physical bases but M26 does not assert they are distinct.
+- Userland ASLR, stack/heap/mmap randomization, vDSO/vvar randomization, or a
+  randomized user load address. User ELFs remain `ET_EXEC` at `0x400000`.
+- Module ASLR. The arena is one boot-time region anchored relative to the
+  kernel; slot index determines each module's address inside it.
+- KPTI, address-space isolation, CET/shadow stacks, CFI, or speculation
+  mitigations. Kernel page tables still share the kernel high half with every
+  process.
+- HHDM randomization as a separately proven property. Limine randomizes the
+  HHDM offset when KASLR is enabled, but M26 only records the per-boot offset
+  and validates that it is a fixed direct-map base below the image. Evidence
+  must not compare HHDM offsets across logs as if they were constant.
+- A kernel-controlled relocation engine. Limine applies the R_X86_64_RELATIVE
+  entries; the kernel does not process its own dynamic relocations at runtime.
+- Standalone `.got` output or GOT-specific relocation coverage. `.got` inputs
+  are folded into `.data`; the contract is PT_DYNAMIC plus the relative
+  relocation table.
+- A guarantee that every byte of the run-time image is relocated by a
+  RELATIVE entry. The image is PIC/PIE; the static gate checks dynamic
+  metadata and all entries in `.rela.dyn`, and the runtime test checks the
+  relocated ISR table and symbol table.
+- Preservation of absolute addresses in arbitrary inline assembly or
+  hand-written data. The tree's entry path, symbol table, and loader were
+  audited and updated; future code must keep using RIP-relative or relocated
+  references.
+- AP/CPU stack pointers, IDT/GDT bases, and per-CPU pointers were already
+  runtime-computed; their M26 behavior is covered by the existing SMP, IDT,
+  and stack tests in all four boots.
+
+Stage 11 remains **PARTIAL**. The deferred items above are not claimed as
+complete.

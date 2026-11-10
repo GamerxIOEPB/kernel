@@ -604,6 +604,8 @@ void boot_report(void)
             (unsigned long long)kernel_physical,
             (unsigned long long)kernel_virtual,
             (unsigned long long)kernel_size);
+    pr_info("boot: relocatable PIE link_base=0x0 runtime_base=0x%llx",
+            (unsigned long long)(uint64_t)(uintptr_t)__kernel_start);
 
     if (!boot_paging_mode_available()) {
         kpanic("Limine did not report the active paging mode");

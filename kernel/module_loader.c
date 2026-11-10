@@ -6,6 +6,7 @@
 #include <uapi/syscall.h>
 
 #include <kernel/audit.h>
+#include <kernel/boot.h>
 #include <kernel/compiler.h>
 #include <kernel/cpu.h>
 #include <kernel/exceptions.h>
@@ -27,7 +28,8 @@
 #include <kernel/trace.h>
 
 #define KMOD_SLOT_SIZE (4ull * 1024ull * 1024ull)
-#define KMOD_REGION_BASE 0xffffffffa0000000ull
+#define KMOD_REGION_OFFSET (512ull * 1024ull * 1024ull)
+#define KMOD_REGION_SIZE (KMOD_MAX_MODULES * KMOD_SLOT_SIZE)
 #define KMOD_MAX_IMAGE_SIZE (KMOD_MAX_PAGES * KERNEL_PAGE_SIZE)
 
 #define KMOD_ELF_HEADER_SIZE 64u
@@ -272,9 +274,11 @@ static int kmod_error(const char **error, const char *message, int status)
     return status;
 }
 
+static uint64_t kmod_region_base;
+
 static uint64_t kmod_slot_base(uint32_t slot)
 {
-    return KMOD_REGION_BASE + (uint64_t)slot * KMOD_SLOT_SIZE;
+    return kmod_region_base + (uint64_t)slot * KMOD_SLOT_SIZE;
 }
 
 static uint64_t kmod_slot_first_page(uint32_t slot)
@@ -1628,16 +1632,30 @@ bool kmod_recovery_handle(struct exception_frame *frame)
 
 void kmod_loader_init(void)
 {
+    /*
+     * Keep the module arena within signed 32-bit reach of the kernel image so
+     * PC-relative relocations against kernel exports stay encodable. The
+     * kernel may be loaded anywhere in the top 2 GiB, so place the arena above
+     * the image when that fits, otherwise below it.
+     */
+    uint64_t kernel = boot_kernel_virtual_base();
+    uint64_t above = kernel + KMOD_REGION_OFFSET;
+    if (above > kernel && above + KMOD_REGION_SIZE > above) {
+        kmod_region_base = above;
+    } else {
+        kmod_region_base = kernel - KMOD_REGION_OFFSET;
+    }
+
     memset(loaded_modules, 0, sizeof(loaded_modules));
     memset(&loader_stats, 0, sizeof(loader_stats));
     memset(&recovery, 0, sizeof(recovery));
     loader_stats.capacity = KMOD_MAX_MODULES;
     loader_initialized = true;
 
-    pr_info("kmod: loader ABI=%u export_version=%u exports=%u slots=%u",
+    pr_info("kmod: loader ABI=%u export_version=%u exports=%u slots=%u region=0x%llx",
             KMOD_ABI_VERSION, KMOD_EXPORT_VERSION,
             (unsigned int)KMOD_KERNEL_EXPORT_COUNT,
-            KMOD_MAX_MODULES);
+            KMOD_MAX_MODULES, (unsigned long long)kmod_region_base);
     pr_info("kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=%u",
             kmod_signature_key_id());
 }

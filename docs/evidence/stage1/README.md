@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M25)
+# Stage 1 evidence (M0–M26)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -12,7 +12,8 @@ prefix, M15 files use the `m15-` prefix, M16 files use the `m16-` prefix, M17
 files use the `m17-` prefix, M18 files use the `m18-` prefix, M19 files use
 the `m19-` prefix, M20 files use the `m20-` prefix, M21 files use the
 `m21-` prefix, M22 files use the `m22-` prefix, M23 files use the `m23-`
-prefix, M24 files use the `m24-` prefix, and M25 files use the `m25-` prefix.
+prefix, M24 files use the `m24-` prefix, M25 files use the `m25-` prefix, and
+M26 files use the `m26-` prefix.
 
 ## M0 (unchanged)
 
@@ -5631,15 +5632,191 @@ new `m15-` files were added.
 - Kernel build timestamps in each log identify the link that produced it.
   Because `build_info.o` is rebuilt on every `make`, later rebuilds will have a
   different timestamp and hash even with identical sources.
-- M0 logs and `environment.txt` are retained byte-for-byte; M1–M22 records are
+- M0 logs and `environment.txt` are retained byte-for-byte; M1–M26 records are
   additive and use the `m1-`, `m2-`, `m3-`, `m4-`, `m5-`, `m6-`, `m7-`,
   `m8-`, `m9-`, `m10-`, `m11-`, `m12-`, `m13-`, `m14-`, `m15-`, `m16-`,
-  `m17-`, `m18-`, `m19-`, `m20-`, `m21-`, and `m22-` prefixes. Earlier logs
-  were not rewritten.
+  `m17-`, `m18-`, `m19-`, `m20-`, `m21-`, `m22-`, `m23-`, `m24-`, `m25-`,
+  and `m26-` prefixes. Earlier logs were not rewritten.
 - Console output is serialized by a global spinlock from M4 onward, so
   diagnostics from different CPUs are not character-interleaved. AP startup
   and report ordering can still vary between boots.
 
-The full matrix, M22 gate, and limitations are summarized in
+The full matrix, M26 gate, and limitations are summarized in
 [`../../../KERNEL_STATUS.md`](../../../KERNEL_STATUS.md). Test procedures are in
 [`../../TESTING.md`](../../TESTING.md).
+
+## M26
+
+M26 is the eighth Stage 11 milestone. It delivers the KASLR item that M19
+through M25 deferred. The kernel is now a static ET_DYN/PIE executable linked
+at virtual address 0; Limine relocates it through `PT_DYNAMIC` and the
+`.rela.dyn` `R_X86_64_RELATIVE` table and, with `kaslr: yes`, chooses its base
+in the topmost 2 GiB. The runtime symbol table rebases through the relocated
+`__kernel_start`, the eight-slot module arena is anchored plus or minus
+512 MiB from the image so PC-relative module relocations stay in signed 32-bit
+range, and the KASLR-sensitive unmapped-probe addresses moved below the
+kernel window to `0xffffffff7ffff000`.
+
+The four positive M26 logs share one frozen self-test build,
+`m26-dev (2026-11-10T15:00:49Z)`. No `make` invocation was run between the four
+boots and the hash capture. Every boot used QEMU `-smp 4`, the ATA swap and KFS
+images, a fresh 16 MiB virtio-blk image, the M9/M10/M11 device topology, and
+the same sixteen Limine modules as M25: the ten userland ELFs, the initramfs,
+and the five signed M12 ET_REL modules. M26 adds no Limine module and no
+harness injection. The copied-module arena is 446,096 bytes of 2 MiB and the
+capacity remains sixteen; the 32-byte growth over M25 is `m12sample` built as
+PIE. KVM used `-M q35,kernel-irqchip=split -accel kvm -cpu host`; TCG used
+`-M q35 -accel tcg,thread=single -cpu max`. BIOS/TCG, BIOS/KVM, and UEFI/KVM
+used `TIMEOUT=300`; UEFI/TCG used `TIMEOUT=900` because firmware plus TCG is
+slow.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m26-bios-tcg.log` | BIOS | QEMU TCG | 233 passed, 0 failed, exit PASS | `b5d15e35ea6b32c89be1c72e4bb556d9a5bb36bfb58fa881b204221f625d93c3` |
+| `m26-uefi-tcg.log` | UEFI64 | QEMU TCG | 233 passed, 0 failed, exit PASS | `5f857d97a32ae981044777d4cfe4183b50d5093dfebb6add1f647a8716f096b8` |
+| `m26-bios-kvm.log` | BIOS | QEMU KVM | 233 passed, 0 failed, exit PASS | `da0ee0ad248805dd529b08207016c43b484f2bd881bcf3fd54e78bfdf24e861d` |
+| `m26-uefi-kvm.log` | UEFI64 | QEMU KVM | 233 passed, 0 failed, exit PASS | `e56a9820a62810ea8731615d81671bd4f7601955e928873502688daa71db102d` |
+
+The four logs publish four distinct runtime bases and satisfy the independent
+multi-log gate:
+
+```text
+KASLR log gate: PASS
+  logs=4 distinct_virtual_bases=4
+  m26-bios-tcg.log  physical=0x1e6f2000 virtual=0xffffffffaef82000 module_region=0xffffffffcef82000
+  m26-uefi-tcg.log  physical=0x180fa000 virtual=0xffffffffdf6a5000 module_region=0xffffffffbf6a5000
+  m26-bios-kvm.log  physical=0x1e70b000 virtual=0xffffffff9f50f000 module_region=0xffffffffbf50f000
+  m26-uefi-kvm.log  physical=0x180fb000 virtual=0xffffffffd3306000 module_region=0xfffffffff3306000
+```
+
+The UEFI/TCG slide places the arena below the image because adding 512 MiB
+plus the 32 MiB arena to `0xffffffffdf6a5000` overflows the 64-bit address
+space. The loader and the log gate both implement that unsigned-64 fallback.
+HHDM offsets are randomized per boot as well, but M26 does not claim HHDM
+randomization as a separately proven property; only the kernel bases are
+checked for distinctness.
+
+Each positive log contains 234 `[TEST] ... PASS` lines (233 tests plus
+`[TEST] exit: PASS`) and no FAIL lines. Each reports the M26 markers:
+
+```text
+kernel: M26 build m26-dev (2026-11-10T15:00:49Z)
+boot: relocatable PIE link_base=0x0 runtime_base=0x...
+m26: kernel ASLR base verified virtual=0x... physical=0x... size=11386896 entry_off=0x8dc70
+m26: RELATIVE relocations applied entries=256 first=0x... last=0x...
+m26: symbol table rebased symbols=2249 base=0x... kmain=0x...
+m26: module arena region=0x... base=0x... kernel=0x... delta=0x... pages=6
+m26: HHDM fixed offset=0x... kernel_physical=0x... mirror=1
+m26: syscall table unchanged count=71 abi=71 kaslr=1
+[TEST] summary: 233 passed, 0 failed
+```
+
+The six new tests are `kaslr.base`, `kaslr.relocation`, `kaslr.symbols`,
+`kaslr.module_region`, `kaslr.hhdm`, and `syscall.m26_table`. The static
+`tools/check-kaslr.py` gate independently requires ET_DYN, `PT_DYNAMIC`,
+`DT_RELA`/`DT_RELASZ`/`DT_RELAENT`/`DT_RELACOUNT`, 2,781 `R_X86_64_RELATIVE`
+entries, `DF_1_PIE`, and no `PT_INTERP` in the self-test ELF; the release ELF
+has 2,398. `tools/check-kaslr-logs.py` requires link base 0, runtime base equal
+to the published virtual base, a top-2-GiB page-aligned base, the exact
+plus-or-minus 512 MiB arena, and distinct bases across logs.
+
+The peer migration logs are retained as `m26-peer-bios-tcg.log` (582 bytes,
+`6b919ac18a105dd90d4e0ce1f8d757686015b15961367fea8620a983bc78cfd0`),
+`m26-peer-bios-kvm.log` (537 bytes,
+`ba411b5dce9899f9b412e67df6e6e54555761f86541e3cfaa2801f6a4149482c`),
+`m26-peer-uefi-tcg.log` (537 bytes,
+`46f301ec83339fbba4fb3fc416dbf1c2d9a427426c33c6c13e9c666f866f28a7`), and
+`m26-peer-uefi-kvm.log` (537 bytes,
+`9219ec7ad2e465003a4e4187ffc0b9df9a72432610d0113198f34f3a242398be`).
+
+### M26 deliberate page-fault panic
+
+`m26-panic-bios-tcg.log` is from `m26-dev (2026-11-10T15:14:15Z)`. It runs all
+233 tests, then arms `panic.injection` and writes to
+`0xffffffff7ffff000`, which is below the lowest possible randomized base. The
+log reports a vector-14 panic with CR2 `0xffffffff7ffff000`, a relocated RIP
+and stack, the trace through `panic_fault_leaf` and `m1_panic_injection`, and
+QEMU exit 35. It contains 233 test PASS lines, no FAIL, and SHA-256
+`8771dc4487a4de1c3affbaa9fabe2f307ece754a727eed20c242e5c9c294b0be`.
+
+### M26 deliberate kernel stack-canary panic
+
+`m26-canary-bios-tcg.log` is from `m26-dev (2026-11-10T15:16:35Z)`. After all
+233 tests it trips the compiler canary in `m23_canary_overflow_probe`; the panic
+reports `stack canary corrupted (return=0xffffffffef619314 failures=1)` and a
+resolved trace through `stack_protector_fail` and
+`m23_canary_panic_probe`. QEMU exit 35, 233 test PASS lines, no FAIL. SHA-256
+`75f4c4ab953df3f39ad0dc2a66a974476f8378e078d1d83cbdccfa250af06390`.
+
+### M26 deliberate module stack-canary panic
+
+`m26-canary-module-bios-tcg.log` is from `m26-dev (2026-11-10T15:19:27Z)`. It
+runs all 233 tests, loads `m12sample` through the signature-enforcing
+self-test boot entry, and calls the module overflow probe. The panic reports
+`stack canary corrupted (return=0xffffffffdb9d4252 module=m12sample
+failures=1)` and a resolved trace through `stack_protector_fail`,
+`kmod_guard_invoke`, and `kmod_call`. QEMU exit 35, 233 test PASS lines, no
+FAIL. SHA-256
+`835278216dff04b72e66e4f7c8780add467d7e9346097dd70b7a96475ca8ef6f`.
+
+### M26 release persistence
+
+The release build is `m26-dev (2026-11-10T15:22:04Z)` with `SELFTEST=0`. It was
+booted twice with the same 16 MiB virtio-blk image and the same ATA KFS image.
+Boot 1 formats the image and writes counter 1; boot 2 reuses it and writes
+counter 2. Both use the repository `limine.conf` (`cmdline: m4`, `kaslr: yes`,
+sixteen modules) and chose different runtime bases.
+
+| Log | Observed result | SHA-256 |
+| --- | --- | --- |
+| `m26-release-boot1.log` | counter 1, audit boot 1 records 3, runtime base `0xffffffffb3d86000`, verified module load, timeout 124 expected | `e432b3fc043a824c28669d81fb7edf1a7ba02408dc72b8b2742e3eaf83b922af` |
+| `m26-release-boot2.log` | counter 2, audit boot 2 records 3, runtime base `0xffffffff864d7000`, verified module load, timeout 124 expected | `b9e0cdcc5a425feddd2df45dac12da1d9014d6833353c2b9683e0607166274a8` |
+
+### M26 boot-lockdown gate
+
+The gate uses the same frozen release ELF and
+`m26-limine-lockdown.conf`, which differs from `limine.conf` only by
+`cmdline: m4 lockdown=integrity` and retains `kaslr: yes`. `m26-lockdown.log`
+reports runtime base `0xffffffffd3f21000`,
+`lockdown: level=integrity transitions=1 denials=0 boot=integrity`, the
+signature policy, `sample module load failed: lockdown denies module loading`,
+audit boot 1 records 5, and no successful module load. SHA-256
+`52b101c208dd554fa41ccc212c4d92ccbd0efa5ecc0b7060d64a5a4c503f3e0e`.
+
+### M26 framebuffer screenshot
+
+`m26-framebuffer.png` is a 1280x800 release capture from the frozen build. It
+shows the M26 relocated-PIE banner, the signature policy and verified module
+load, KFS counter 1, ring-3 init output, and the M26 idle banner. It is 39,475
+bytes, SHA-256
+`567cefb8b4ed0276df3e6072078ca4be4150c1b7a0b4a238fa8e85c2c99b184e`.
+The serial capture `m26-framebuffer-serial.log` is 20,833 bytes, SHA-256
+`8eeae89783d7fb047eac1ca8158b9b90394406c31afb19436810f53c07140911`.
+The PNG was checked non-black (YMIN=16, YAVG=59.1096, YMAX=235).
+
+### M26 environment and artifacts
+
+`m26-environment.txt` is the full M26 record: build/link changes, relocation
+and symbol-bias design, module-arena arithmetic including the unsigned-64
+fallback, test descriptions, static and multi-log gate contracts, verification
+matrix, panic/canary/release/lockdown/framebuffer procedures, artifact and
+module hashes, toolchain, invariants, and deferred scope.
+
+```text
+build/m26-selftest/kernel.elf            14,045,104 bytes
+  ef0751e58e9f4e9b1ba233b2ff269f9254c0af1173126042b0235c00ef1d6205
+build/m26-selftest/kernel.iso            18,833,408 bytes
+  897d5f82756ca5af8c9d70bb2d196e6d64a691390ecb2c900c9203149c729dda
+build/m26-release/kernel.elf             12,772,160 bytes
+  42a4af93faf65e2155c0d3aae823f1085bdf388ec7eb71e2d3a3f8348e80f4a2
+build/m26-release/kernel.iso             17,561,600 bytes
+  6f4a16d173cd8e6b94122c367fce2a6e378382a5ab60cde45a63a712b9e1782e
+build/m26-release/kernel-lockdown.iso    17,561,600 bytes
+  cbcd4a10a8a102a4d2d4d9a72221abd68b2e01cbeb1dbefd4f39cb2f809f0435
+```
+
+M26 does not claim entropy bounds, physical randomization, userland or module
+ASLR, HHDM randomization as a separate property, KPTI, CET, CFI, or
+speculation mitigations. The user ELFs remain `ET_EXEC` at `0x400000`, and
+modules remain at fixed slot offsets inside one boot-time arena. Stage 11
+remains **PARTIAL**.

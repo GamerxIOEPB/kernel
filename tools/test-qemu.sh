@@ -101,6 +101,21 @@ if [[ ! -f "$iso" ]]; then
     exit 1
 fi
 
+# Reject a non-PIE or non-relocatable kernel before spending time in QEMU.
+# This gate is deliberately independent of the boot log: it proves the ELF
+# carries the PT_DYNAMIC/RELATIVE metadata Limine needs to apply a slide.
+kernel_elf=${KERNEL_ELF:-$build_dir/kernel.elf}
+if [[ "${KASLR_ELF_GATE:-1}" == "1" ]]; then
+    if [[ ! -f "$kernel_elf" ]]; then
+        echo "FAIL: kernel ELF not found for KASLR gate: $kernel_elf" >&2
+        exit 1
+    fi
+    if ! "${PYTHON:-python3}" tools/check-kaslr.py "$kernel_elf"; then
+        echo "FAIL: KASLR ELF gate rejected $kernel_elf" >&2
+        exit 1
+    fi
+fi
+
 mkdir -p "$build_dir/logs"
 log="$build_dir/logs/${mode}-${accel}${log_suffix}.log"
 
@@ -293,8 +308,13 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M25 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M26 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] boot: relocatable PIE link_base=0x0 runtime_base=' "$log"; then
+        echo "FAIL: release KASLR relocation marker missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
@@ -628,8 +648,13 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M25 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M26 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] boot: relocatable PIE link_base=0x0 runtime_base=' "$log"; then
+        echo "FAIL: lockdown KASLR relocation marker missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
@@ -751,7 +776,14 @@ for marker in \
     '^\[INFO\] m25: RSA-2048 PKCS#1 v1.5 SHA-256 known-answer verified ' \
     '^\[INFO\] m25: signature trailer verified ' \
     '^\[INFO\] m25: signature enforcement verified ' \
-    '^\[INFO\] m25: syscall table unchanged '; do
+    '^\[INFO\] m25: syscall table unchanged ' \
+    '^\[INFO\] boot: relocatable PIE link_base=0x0 runtime_base=' \
+    '^\[INFO\] m26: kernel ASLR base verified ' \
+    '^\[INFO\] m26: RELATIVE relocations applied ' \
+    '^\[INFO\] m26: symbol table rebased ' \
+    '^\[INFO\] m26: module arena ' \
+    '^\[INFO\] m26: HHDM fixed ' \
+    '^\[INFO\] m26: syscall table unchanged '; do
     if ! grep -q "$marker" "$log"; then
         echo "FAIL: evidence marker missing: $marker; log: $log" >&2
         tail -n 100 "$log" >&2 || true
