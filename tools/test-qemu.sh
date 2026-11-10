@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Boot the hybrid ISO in QEMU and validate the kernel self-test result.
 #
-# Usage: test-qemu.sh <bios|uefi> <tcg|kvm> [normal|panic|release|lockdown]
+# Usage: test-qemu.sh <bios|uefi> <tcg|kvm> [normal|panic|release|lockdown|sig-unsigned|sig-tampered]
 # Environment:
 #   BUILD_DIR   build kind directory (default: build/selftest)
 #   ISO         ISO path (default: $BUILD_DIR/kernel.iso)
@@ -27,7 +27,7 @@
 set -euo pipefail
 
 if [[ $# -lt 2 || $# -gt 3 ]]; then
-    echo "usage: $0 <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown]" >&2
+    echo "usage: $0 <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered]" >&2
     exit 2
 fi
 
@@ -89,7 +89,9 @@ case "$expect" in
     canary-module) log_suffix="-canary-module" ;;
     release) log_suffix="-release" ;;
     lockdown) log_suffix="-lockdown" ;;
-    *) echo "error: expectation must be normal, panic, canary, canary-module, release, or lockdown" >&2
+    sig-unsigned) log_suffix="-sig-unsigned" ;;
+    sig-tampered) log_suffix="-sig-tampered" ;;
+    *) echo "error: expectation must be normal, panic, canary, canary-module, release, lockdown, sig-unsigned, or sig-tampered" >&2
        exit 2 ;;
 esac
 monitor_socket=$build_dir/logs/monitor-${mode}-${accel}${log_suffix}.sock
@@ -284,14 +286,20 @@ if [[ -n "$peer_pid" ]]; then
 fi
 rm -f "$monitor_socket"
 
-if [[ "$expect" == "release" ]]; then
+if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
+      "$expect" == "sig-tampered" ]]; then
     if [[ $rc -ne 124 ]]; then
         echo "FAIL: release boot exited $rc instead of idling; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M24 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M25 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1' "$log"; then
+        echo "FAIL: module signature policy marker missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
@@ -335,10 +343,17 @@ if [[ "$expect" == "release" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kmod: loaded "m12sample"' "$log"; then
-        echo "FAIL: loadable module marker missing; log: $log" >&2
-        tail -n 100 "$log" >&2 || true
-        exit 1
+    if [[ "$expect" == "release" ]]; then
+        if ! grep -q '^\[INFO\] kmod: loaded "m12sample"' "$log"; then
+            echo "FAIL: loadable module marker missing; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+        if ! grep -q 'signatures_verified=1 signature_failures=0' "$log"; then
+            echo "FAIL: module signature success accounting missing; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
     fi
     if ! grep -q '^\[INFO\] net: stack ready interfaces=' "$log"; then
         echo "FAIL: network stack marker missing; log: $log" >&2
@@ -409,6 +424,36 @@ if [[ "$expect" == "release" ]]; then
         echo "FAIL: release log contains a failed test marker; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
+    fi
+    if [[ "$expect" == "sig-unsigned" ]]; then
+        if ! grep -q 'kmod: sample module load failed: module is not signed' "$log"; then
+            echo "FAIL: unsigned module was not denied; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+        if grep -q '^\[INFO\] kmod: loaded "m12sample"' "$log"; then
+            echo "FAIL: unsigned module loaded; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+        echo "PASS: $mode/$accel unsigned module denied"
+        grep -E '^\[(INFO|WARN)\] (kernel|kmod|audit|kfs)' "$log" | tail -n 30 || true
+        exit 0
+    fi
+    if [[ "$expect" == "sig-tampered" ]]; then
+        if ! grep -q 'kmod: sample module load failed: module signature digest mismatch' "$log"; then
+            echo "FAIL: tampered module was not denied; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+        if grep -q '^\[INFO\] kmod: loaded "m12sample"' "$log"; then
+            echo "FAIL: tampered module loaded; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+        echo "PASS: $mode/$accel tampered module denied"
+        grep -E '^\[(INFO|WARN)\] (kernel|kmod|audit|kfs)' "$log" | tail -n 30 || true
+        exit 0
     fi
     echo "PASS: $mode/$accel release idle"
     grep -E '^\[INFO\] (kernel|vfs|kfs|user|smp|pci|driver|display|virtio|audit|lockdown|livepatch|vmx)|^init:|^m7test:' "$log" \
@@ -583,8 +628,13 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M24 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M25 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] kmod: signature policy=enforce ' "$log"; then
+        echo "FAIL: lockdown module signature policy marker missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
@@ -696,7 +746,12 @@ for marker in \
     '^\[INFO\] m24: per-task stack canaries verified ' \
     '^\[INFO\] m24: module stack guard verified ' \
     '^\[INFO\] m24: syscall table unchanged ' \
-    '^\[INFO\] m24: ring-3 stack canary probe '; do
+    '^\[INFO\] m24: ring-3 stack canary probe ' \
+    '^\[INFO\] m25: SHA-256 vectors verified ' \
+    '^\[INFO\] m25: RSA-2048 PKCS#1 v1.5 SHA-256 known-answer verified ' \
+    '^\[INFO\] m25: signature trailer verified ' \
+    '^\[INFO\] m25: signature enforcement verified ' \
+    '^\[INFO\] m25: syscall table unchanged '; do
     if ! grep -q "$marker" "$log"; then
         echo "FAIL: evidence marker missing: $marker; log: $log" >&2
         tail -n 100 "$log" >&2 || true

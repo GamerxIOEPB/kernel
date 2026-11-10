@@ -22,8 +22,11 @@ NASM     ?= nasm
 NM       ?= nm
 XORRISO  ?= xorriso
 LIMINE   ?= limine
+PYTHON   ?= python3
 LIMINE_DIR ?= /usr/share/limine
 LIMINE_CONF ?= limine.conf
+MODULE_SIGN_KEY ?= certs/m25-test-key.json
+MODULE_SIGNER ?= tools/sign-module.py
 
 SELFTEST ?= 1
 PANIC_TEST ?= 0
@@ -141,9 +144,10 @@ $(MODULE_BUILD_DIR)/%.o: $(MODULE_DIR)/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -g0 -MMD -MP -c $< -o $@
 
-$(MODULE_BUILD_DIR)/%.elf: $(MODULE_BUILD_DIR)/%.o
+$(MODULE_BUILD_DIR)/%.elf: $(MODULE_BUILD_DIR)/%.o $(MODULE_SIGNER) $(MODULE_SIGN_KEY)
 	@mkdir -p $(dir $@)
 	$(LD) -m elf_x86_64 -r -o $@ $<
+	$(PYTHON) $(MODULE_SIGNER) sign $(MODULE_SIGN_KEY) $@
 	@echo "built $@"
 
 $(INITRAMFS): $(INITRAMFS_SOURCES)

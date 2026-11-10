@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M24)
+# Stage 1 evidence (M0–M25)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -12,7 +12,7 @@ prefix, M15 files use the `m15-` prefix, M16 files use the `m16-` prefix, M17
 files use the `m17-` prefix, M18 files use the `m18-` prefix, M19 files use
 the `m19-` prefix, M20 files use the `m20-` prefix, M21 files use the
 `m21-` prefix, M22 files use the `m22-` prefix, M23 files use the `m23-`
-prefix, and M24 files use the `m24-` prefix.
+prefix, M24 files use the `m24-` prefix, and M25 files use the `m25-` prefix.
 
 ## M0 (unchanged)
 
@@ -2410,6 +2410,382 @@ virtio-blk image   16,777,216 bytes  90e654bd93033e348116bbb8b091e6dba69c6d4840d
 All four M14 normal runs passed; the ring-3 scheduler program ran in every
 configuration. M14 completes the EEVDF-scheduler portion of Stage 8. Tracing
 remains the final Stage 8 milestone.
+
+## M25
+
+M25 is the seventh Stage 11 milestone. It delivers the mandatory module
+signature item that M19–M24 explicitly deferred. The four positive M25 logs
+share one frozen self-test build, `m25-dev (2026-11-09T17:00:28Z)`. No `make`
+invocation was run between the four boots and the hash capture. Every boot used
+QEMU `-smp 4`, the ATA swap and KFS images, a fresh 16 MiB virtio-blk image,
+the M9/M10/M11 device topology, and the same sixteen Limine modules as M24: the
+ten userland ELFs, the initramfs, and the five signed M12 ET_REL modules. M25
+adds no Limine module and no harness injection;
+the copied-module arena is still exactly full
+(`module: copied=16 capacity=16 arena=446064/2097152 bytes`) and the capacity
+remains 16. The 1,600-byte growth over M24 is exactly the five appended
+320-byte signature trailers. KVM used
+`-M q35,kernel-irqchip=split -accel kvm -cpu host`; TCG used `-M q35
+-accel tcg,thread=single -cpu max`. BIOS/TCG, BIOS/KVM, and UEFI/KVM used
+`TIMEOUT=300`; UEFI/TCG used `TIMEOUT=900` because firmware plus TCG is slow.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m25-bios-tcg.log` | BIOS | QEMU TCG | 227 passed, 0 failed, exit PASS | `9191ce92e429b7784eb6b3d660acd2f81d3e9d4e15cec92441311e3af543ddcb` |
+| `m25-uefi-tcg.log` | UEFI64 | QEMU TCG | 227 passed, 0 failed, exit PASS | `128e13f22d46fe8e126680b6abcfcf067b9b67c801d6531a17f76eebc8091b03` |
+| `m25-bios-kvm.log` | BIOS | QEMU KVM | 227 passed, 0 failed, exit PASS | `5dde935d75a26dd5ea21a60d758aad7604105e40fbd0ed22c97e7a9ec4155d85` |
+| `m25-uefi-kvm.log` | UEFI64 | QEMU KVM | 227 passed, 0 failed, exit PASS | `6badb050cd672c6b00e98e543bb0789f5b6821a0d4c3ce8173500f18286b4842` |
+
+The signer uses the private exponent in `certs/m25-test-key.json`; the kernel
+embeds only the 256-byte public modulus and its SHA-256 fingerprint
+`f79e1d4f438de3644c8631c582b3b3ae3496f309b1de5db5b46e103257aa81f5`. This is a
+mechanism test key, not a production trust anchor. The module trailer is
+appended after the complete ELF file:
+
+```text
+offset  size  field
+0x000      8  magic = "KMODSIG1"
+0x008      4  version = 1
+0x00c      4  algorithm = 1 (RSA-2048 PKCS#1 v1.5 + SHA-256)
+0x010      4  key_id = 1
+0x014      4  reserved = 0
+0x018      8  signed_size (little-endian payload length)
+0x020     32  SHA-256(payload)
+0x040    256  RSA signature over the PKCS#1 v1.5 DigestInfo
+0x140          end (320 bytes total)
+```
+
+The normal loader verifies the trailer after lockdown and before ELF parsing,
+mapping, relocation, or execution. There is no release off switch. The five
+M25 tests are:
+
+- `crypto.sha256`: standard one-shot vectors for the empty string, `"abc"`, the
+  56-byte NIST long message, and one million `a` bytes (1,000 streaming updates
+  of 1,000 bytes each); three one-byte streaming updates must equal the one-shot
+  `"abc"` digest. Observed:
+  `m25: SHA-256 vectors verified empty=1 abc=1 long=1 million-a=1 streaming=1`.
+- `crypto.rsa`: requires a 256-byte modulus, the fixed 32-byte fingerprint, and
+  key id 1; verifies a fixed PKCS#1 v1.5 SHA-256 known-answer signature and
+  rejects a mutated digest, a mutated signature byte, an all-zero signature,
+  and the modulus used as a signature. Observed:
+  `m25: RSA-2048 PKCS#1 v1.5 SHA-256 known-answer verified key=1`.
+- `module.signature`: requires `/boot/m12sample.elf` in the boot snapshot and a
+  present 320-byte trailer; verifies all five M12 modules with key id 1 and a
+  recomputed payload digest; on a heap copy, checks payload-byte tamper,
+  trailer-digest tamper, signature-byte tamper, version/algorithm/key-id/
+  reserved/`signed_size` mutations, magic mutation, and truncation. Observed:
+  `m25: signature trailer verified modules=5 key=1 trailer=320`.
+- `module.enforce`: loads the valid image through
+  `kmod_load_selftest_verified()` and the valid boot image through
+  `kmod_load_boot_selftest()`, unloading each. It requires unsigned,
+  payload-tampered, malformed-header, and bad-signature images to be denied
+  with `module is not signed`, `module signature digest mismatch`,
+  `module signature header is invalid`, and
+  `module signature verification failed`; the loaded count must be unchanged,
+  `signatures_verified` must rise by 2, `signature_failures` by 4, and the
+  matching audit type 32 records must exist. Observed cumulative:
+  `m25: signature enforcement verified unsigned=denied tampered=denied
+  malformed=denied verified=15 rejected=4`.
+- `syscall.m25_table`: pins `UAPI_SYSCALL_MAX == 71`,
+  `UAPI_SYSCALL_M25_MAX == UAPI_SYSCALL_MAX`, and
+  `UAPI_SYSCALL_M24_MAX == UAPI_SYSCALL_MAX`; requires
+  `syscall_count() == 71`, trailer size 320, version 1, algorithm 1, key id 1;
+  validates every number 1 through 71 and its nonempty name; and requires
+  `audit_stream` to resolve exactly. Observed:
+  `m25: syscall table unchanged count=71 abi=71 signatures=mandatory`.
+
+The M12 mutation tests use the self-test-only unchecked loader entry because
+they deliberately rewrite `.kmod_info` name bytes in copied images and those
+mutations cannot carry a valid signature. The M25 enforcement test and the M24
+module canary use signature-enforcing entries only. Release builds compile none
+of the self-test entries.
+
+Recorded M25 diagnostics:
+
+```text
+[INFO] kernel: M25 build m25-dev (2026-11-09T17:00:28Z)
+[INFO] stack: canary armed source=rdrand low-byte=zero failures=0
+[INFO] symbols: 2248 runtime symbols
+[INFO] module: copied=16 capacity=16 arena=446064/2097152 bytes
+[INFO] kmod: loader ABI=1 export_version=1 exports=7 slots=8
+[INFO] kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1
+[INFO] syscall: ABI=1..71 count=71 entry=0xffffffff8008c520
+[INFO] stack: guards tls=fs:0x28 per-cpu=4 per-thread=1 active=yes
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=25 exports=10
+[INFO] selftest: starting M25 module-signature tests
+[TEST] crypto.sha256 ... PASS
+[INFO] m25: SHA-256 vectors verified empty=1 abc=1 long=1 million-a=1 streaming=1
+[TEST] crypto.rsa ... PASS
+[INFO] m25: RSA-2048 PKCS#1 v1.5 SHA-256 known-answer verified key=1
+[TEST] module.signature ... PASS
+[INFO] m25: signature trailer verified modules=5 key=1 trailer=320
+[TEST] module.enforce ... PASS
+[INFO] m25: signature enforcement verified unsigned=denied tampered=denied malformed=denied verified=15 rejected=4
+[TEST] syscall.m25_table ... PASS
+[INFO] m25: syscall table unchanged count=71 abi=71 signatures=mandatory
+[TEST] summary: 227 passed, 0 failed
+```
+
+Each normal log contains 228 `[TEST] ... PASS` lines (227 tests plus
+`[TEST] exit: PASS`) and no FAIL lines. The KVM logs report the supported
+`vmx:` line and execute the three virtualization guests; the TCG logs report
+the unsupported VMX line and exercise the clean `-ENODEV` path. M25 adds no
+device, no monitor command, no user program, and no Limine module.
+
+The peer migration logs are retained as `m25-peer-bios-tcg.log` (582 bytes,
+SHA-256 `6a9a6d34b28c06e285237b0c960c055ddba6a715a04590da1c775b2fcee89eef`),
+`m25-peer-bios-kvm.log` (582 bytes,
+`b01460cef5ddf89d49c56831a20a52bf4f7a33bff1277a8c8d2607780d12d90d`),
+`m25-peer-uefi-tcg.log` (582 bytes,
+`35626663642a53c71ccf1d222f26e0a13fab12e88444158300df4422d289cf46`), and
+`m25-peer-uefi-kvm.log` (582 bytes,
+`0a692ae438a7f024afb8a9bb0205a8137a7ec7b7eef649b56c416cc24f01308c`).
+
+### M25 deliberate page-fault panic
+
+The M25 panic build runs all 227 tests and, only if they pass, arms the
+deliberate unmapped read at `0xffffffffc0000000`. The harness accepts only QEMU
+exit 35, 227 test `PASS` lines, no `[TEST] ... FAIL`, the
+`[TEST] panic.injection ... ARMED` marker, the structured panic report, and a
+trace resolving `panic_fault_leaf`. Selected output:
+
+```text
+[TEST] panic.injection ... ARMED (deliberate page fault)
+
+*** KERNEL PANIC ***
+build: m25-dev (2026-11-09T17:23:12Z)
+reason: unhandled CPU exception
+[EXC] fatal vector=14 (page fault) error=0x0 rip=0xffffffff80068ba0
+[TRACE] exception stack
+[TRACE] #0 0xffffffff80068ba0 panic_fault_leaf+0x0
+[TRACE] #1 0xffffffff8006aa8e m1_panic_injection+0x1e
+[TRACE] #2 0xffffffff8008b90e kernel_selftests_run+0x12de
+[TRACE] #3 0xffffffff8002176b kmain+0x38b
+[TRACE] #4 0xffffffff8008b9c3 _start.hang+0x0
+*** SYSTEM HALTED ***
+```
+
+`m25-panic-bios-tcg.log` is 48,333 bytes, SHA-256
+`afc0ef9533455926a2739aa1267a48b1054fe4fb2463627224219492a06bec3a`.
+
+### M25 deliberate kernel stack-canary panic
+
+The kernel canary build runs the same 227 tests and then deliberately
+overwrites the 8-byte compiler canary slot after a 32-byte probe array. The
+harness accepts only QEMU exit 35, 227 `PASS` lines, no FAIL, the
+`panic.canary ... ARMED` marker, `detail: stack canary corrupted
+(return=`, and a trace resolving `stack_protector_fail` and
+`m23_canary_overflow_probe`. Selected output:
+
+```text
+[INFO] [TEST] panic.canary ... ARMED
+
+*** KERNEL PANIC ***
+build: m25-dev (2026-11-09T17:23:25Z)
+reason: kernel panic
+detail: stack canary corrupted (return=0xffffffff80071384 failures=1)
+[TRACE] current stack
+[TRACE] #0 0xffffffff8003f155 stack_protector_fail+0x55
+[TRACE] #1 0xffffffff80071384 m23_canary_overflow_probe.constprop.0+0x44
+[TRACE] #2 0xffffffff800717bc m23_canary_panic_probe+0x1c
+[TRACE] #3 0xffffffff8008b90e kernel_selftests_run+0x12de
+[TRACE] #4 0xffffffff8002176b kmain+0x38b
+[TRACE] #5 0xffffffff8008b9c3 _start.hang+0x0
+*** SYSTEM HALTED ***
+```
+
+The failure count is exactly one, and the assembly tail jump removes the
+`__stack_chk_fail` frame so frame `#1` is the real instrumented caller.
+`m25-canary-bios-tcg.log` is 47,940 bytes, SHA-256
+`2a9efc0b81bf84a2bc5d541a36a3a91d4fe29eac58fd07d6176fb66a7e53e62d`.
+
+### M25 deliberate module stack-canary panic
+
+The module canary build runs the same 227 tests, loads `m12sample` through the
+selftest-only loader entry, which still enforces the signature, and calls
+`kmod_canary_overflow()`. The harness accepts only QEMU exit 35, 227 `PASS`
+lines, no FAIL, the `panic.canary_module ... ARMED` marker, `detail: stack
+canary corrupted`, `module=m12sample`, and a trace resolving
+`stack_protector_fail`, `kmod_guard_invoke`, and `kmod_call`. Selected output:
+
+```text
+[INFO] [TEST] panic.canary_module ... ARMED
+
+*** KERNEL PANIC ***
+build: m25-dev (2026-11-09T17:23:40Z)
+reason: kernel panic
+detail: stack canary corrupted (return=0xffffffffa0001252 module=m12sample failures=1)
+[TRACE] current stack
+[TRACE] #0 0xffffffff8003f141 stack_protector_fail+0x41
+[TRACE] #1 0xffffffffa0001252 kmod_recovery_saved_ret+0x1f57724a
+[TRACE] #2 0xffffffff800294da kmod_guard_invoke+0x7a
+[TRACE] #3 0xffffffff8002c1bf kmod_call+0x15f
+[TRACE] #4 0xffffffff80072bee m24_module_canary_panic_probe+0x9e
+[TRACE] #5 0xffffffff8008b90e kernel_selftests_run+0x12de
+[TRACE] #6 0xffffffff8002176b kmain+0x38b
+[TRACE] #7 0xffffffff8008b9c3 _start.hang+0x0
+*** SYSTEM HALTED ***
+```
+
+The return address is exactly `m12sample`'s `text_end`
+(`0xffffffffa0001000-0xffffffffa0001252`), which is why ownership includes the
+end address. Frame `#1` is not resolved to a module symbol because module
+symbols are not installed in the kernel symbol table; `module=m12sample` is the
+ownership evidence. `m25-canary-module-bios-tcg.log` is 48,203 bytes, SHA-256
+`8d773abd6b3d21b48bb49b31d962a630e6c91b490d8aeebcf6a02820d77f6720`.
+
+### M25 release persistence
+
+The release build is `m25-dev (2026-11-09T16:53:51Z)` in
+`build/m25-release`. It was booted twice with the same 16 MiB virtio-blk image
+and the same ATA KFS image. The first boot formats the image and writes counter
+1; the second boot reuses it and writes counter 2. Both boots use the unchanged
+repository `limine.conf` (`cmdline: m4`, sixteen modules) and report the
+signature policy line.
+
+| Log | Observed result | SHA-256 |
+| --- | --- | --- |
+| `m25-release-boot1.log` | counter 1, audit boot 1 records 3, fsck clean, `kmod: loaded "m12sample"`, `signatures_verified=1 signature_failures=0`, timeout 124 expected | `6307003b26829ac1360d0dd62e057acbfddc35aa226d07aad08d66566a26aa79` |
+| `m25-release-boot2.log` | counter 2, audit boot 2 records 3, fsck clean, `kmod: loaded "m12sample"`, `signatures_verified=1 signature_failures=0`, timeout 124 expected | `d3fb2fcb87082b3bdd266523e9dfd37e32525a0748b4c589cabe743ebc818d4e` |
+
+The persisted virtio-blk image is 16,777,216 bytes, SHA-256
+`e5419073803ba3c70b5dc486123fa929e66c597de54f9216a4bc12f16c1c83a9`; the ATA
+KFS image is 16,777,216 bytes, SHA-256
+`080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e`. The
+release banner ends with `RSA-2048/SHA-256 module signatures enforced; live
+patching ready; tracing ready, idling`.
+
+### M25 unsigned and tampered signature gates
+
+`tools/make-signature-gate.sh` copies the release tree, replaces only
+`/boot/m12sample.elf`, and builds a new ISO with the unchanged repository
+`limine.conf`. The unsigned gate strips the trailer; the tampered gate changes
+one byte inside `.kmod_info`'s description so the image remains structurally
+valid and the signature check is the specific rejection under test.
+
+| Log | Observed result | SHA-256 |
+| --- | --- | --- |
+| `m25-gate-unsigned.log` | `sample module load failed: module is not signed`; no `kmod: loaded`; idle banner reached; timeout 124 expected | `ed2284a10c6f0c7a7a9001e217ce13e3c4dba28314da1ee903d63d3fbffe6d2c` |
+| `m25-gate-tampered.log` | `sample module load failed: module signature digest mismatch`; no `kmod: loaded`; idle banner reached; timeout 124 expected | `4db17df59450675716cb13ef9b91cf871682183a3f6a369c5a1046e50fff78fb` |
+
+The gate ISO hashes are
+`cca04725da3a39184376ff6f41e57d2ba40849c2c7c6ad59722dbfe668326d5d`
+(unsigned, 17,498,112 bytes) and
+`88a43fe4f39c9dd613478aef51d0e03d534a68ecc4a0a5c931bf63d838821def`
+(tampered, 17,500,160 bytes). Both gates boot the final release kernel
+`M25 build m25-dev (2026-11-09T16:53:51Z)` and report the signature policy
+line.
+
+### M25 boot-lockdown gate
+
+The dedicated gate uses the same frozen release ELF and a generated alternate
+Limine configuration; the repository `limine.conf` remains `cmdline: m4` with
+sixteen `module_path` entries.
+
+```text
+[INFO] kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1
+[INFO] lockdown: level=integrity transitions=1 denials=0 boot=integrity
+[WARN] kmod: sample module load failed: lockdown denies module loading
+[INFO] audit: persist path=/mnt/audit.log boot=1 records=5 syncs=1 errors=0 dropped=0 last=5 rotations=0 retired=0
+[INFO] kfs: persistent counter=1
+```
+
+The five records are BOOT, the initial LOCKDOWN_SET, the upward LOCKDOWN_SET,
+LOCKDOWN_BOOT, and MODULE_DENIED; the denied module never reaches the signature
+verifier. `m25-lockdown.log` is 20,334 bytes, SHA-256
+`373c2d89f909ef2ad3d57c89eac191bc85882022027d742d4f2e567866a9e051`;
+`m25-limine-lockdown.conf` is 1,143 bytes, SHA-256
+`91e34db7b92c7c3d27b4115d12059df1730fe0bc0114b5eeb5db70299184c5a0`. The
+lockdown ISO is 17,500,160 bytes, SHA-256
+`5866e1c7e8d5b8de162c6051203e0e9bbea77e8f7f520836e89ab39bce34d174`; the
+lockdown virtio-blk image is 16,777,216 bytes, SHA-256
+`a87706232b93e20537c358750b98362f113341e3dab52442f43baf751eef84db`.
+
+### M25 framebuffer screenshot
+
+`m25-framebuffer.png` is a 1280×800 PNG captured from the release build with
+QEMU's HMP `screendump` command on a fresh virtio-blk image. It is 39,333
+bytes, SHA-256
+`7cd60e925ee9663fc2336cf6735211a20517113b63dc990fb02cf40ee99e6eee`. The
+visible screen shows the M25 build banner, the signature policy line,
+`kmod: loaded "m12sample"`, `signatures_verified=1`, the KFS/audit startup, and
+the idle banner ending in `RSA-2048/SHA-256 module signatures enforced; live
+patching ready; tracing ready, idling`. The PNG was checked non-black before
+acceptance (`ffmpeg` signalstats: YMIN=16, YAVG=59.7179, YMAX=235). The serial
+capture is `m25-framebuffer-serial.log`, 20,611 bytes, SHA-256
+`593d24dcd31ffbf04d80dd587eb3c9f80f2bb95005287d7c5e53d22d3108ca9a`;
+it records build `16:53:51Z`, `module: copied=16`, the signature policy, the
+verified module load, and the M25 idle banner.
+
+### M25 environment and artifacts
+
+`m25-environment.txt` is the full M25 record: trailer and RSA layout, key
+fingerprint, loader ordering and diagnostics, test descriptions, verification
+matrix, panic/canary gates, release/lockdown/signature-gate procedures,
+framebuffer method, artifact and signed-module hashes, toolchain, and deferred
+scope.
+
+```text
+build/m25-selftest/kernel.elf            13,953,368 bytes
+  2c291265be1ef212d4fe07dd8b9a070371a06e1c1fa83fe1b903697bdc343d0d
+build/m25-selftest/kernel.iso            18,743,296 bytes
+  24eb96aa5befaa448f90e4b7e7f1e8f5f66f5ab83624db952f42808ba4c0fa3d
+build/m25-release/kernel.elf             12,710,184 bytes
+  fef4698b4c078fbaedcfd227443f33969aef76f3def4996234ad7b986eae6576
+build/m25-release/kernel.iso             17,500,160 bytes
+  f23164adb494d77242e2f389936caa11f67376c64936699c1bacfc69a6f08788
+build/m25-panic-test/kernel.elf          13,953,496 bytes
+  1e28225bfea9f5262eeb6420facd34c9b39f49ded7f0e0c92495343c9aba352a
+build/m25-panic-test/kernel.iso          18,743,296 bytes
+  41713ed363b10d8dfb42a3fa22194a27a494e5f29a69e01c1b44fe8dc438dd85
+build/m25-canary-test/kernel.elf         13,953,496 bytes
+  9d67129223acbbd7bcba2a77d9901766e1283904962ef26b4ea7a53aaa3f7fcc
+build/m25-canary-test/kernel.iso         18,743,296 bytes
+  502e953c9f35f4d289f975d8249180751da45b6b10697c714737105d1356bf3e
+build/m25-canary-module-test/kernel.elf  13,953,504 bytes
+  c2ae4245dff1b0350619b98ed26b8deeae6130d434c04a2fa5be8fd4e0ce26e3
+build/m25-canary-module-test/kernel.iso  18,743,296 bytes
+  91e716b179eec910522571128a3003e61ebcf29dce0e58258352240f09ccc444
+```
+
+The five signed module files and their unchanged payloads:
+
+```text
+m12sample.elf   4,104 bytes  45b613299d1d2d0f544bf0b05da213ddcfacc18cb3863e4d6a2f777746e74910
+  payload 3,784 bytes d8f4aa7a787b7d91a4e175e814c46f408c3d0d8e2fcaaba8d5c2d73d401eb62e
+m12fault.elf    1,720 bytes  9a36ebccf92addaad285ec0016138a0d050fa1eab3aaeb463a46f596be555a98
+  payload 1,400 bytes 07b1ffa74d798198e646b7dfabad2399c12a62c4ba8e476051e7b961ac21a9c5
+m12undef.elf    1,848 bytes  8beee58f783bee6d00a51071eaf8c5c6525a859bab8547f0f151888d2e0bd985
+  payload 1,528 bytes 24e9f7bbf63ad435202dd21da38048f138c5300858ae472cf75006550374650e
+m12badver.elf   1,696 bytes  34fab26fda02ea8aff5874c5bf5796eaee2fcd3e90631932fa28c8cb8c469eab
+  payload 1,376 bytes cfad9674962ce55634c8608cdb48f854e3b417648fd046eb50f46084f476ab35
+m12fail.elf     1,704 bytes  156b4947356af3446ec67b6c60ec27fefe3ac4941c57102d7c2f89849cd2732f
+  payload 1,384 bytes 61d32e1f524d5517722021c66f6a78cae69408eef0222eba29c56231c29c86c9
+```
+
+Key and tool provenance:
+
+```text
+certs/m25-test-key.json               1,472 bytes
+  5df7341fe7eb363319c5e19620aa54038c195195e40c98f0c4a26e4677946331
+certs/README.md                         881 bytes
+  d7780da2947c9b7d0fa7e52c28d6a5dfa49f011a53ee4bf194875ca6a4d44f5e
+include/kernel/module_signature_key.h  2,481 bytes
+  de1bc57a82811a1ff9dc5da71fb20930d63a845f6885f63286ad5b018f85c227
+tools/sign-module.py                   5,809 bytes
+  4be65941f74f162ca4a7dbc7944386cd740a648c0432b7d428d8618cba557c47
+tools/make-signature-gate.sh           3,162 bytes
+  74a647a67098f931bdf72adb856acb7f36ef562adffe5d1ce0b5ab9c4825bba8
+limine.conf                            1,124 bytes
+  e18033881831be9ecb68bcbd54cc60ed91039a1cea47df458f0d16c35f2ed084
+```
+
+M25 does not claim key provisioning, rotation, revocation, expiry, multiple
+trusted keys or key ids, revocation lists, secure boot, measured boot, signed
+initramfs or userland, detached or ELF-section signatures, alternate
+algorithms, runtime re-signing, module compression, rollback protection, or a
+module allowlist. Only the five ET_REL modules loaded through the module loader
+are covered, and only at load time. Stage 11 remains **PARTIAL**.
 
 ## M24
 

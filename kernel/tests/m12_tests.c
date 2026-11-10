@@ -95,18 +95,18 @@ void m12_test_parse(void)
     failures = (uint32_t)kmod_get_stats()->failures;
 
     copy[0] = 0;
-    status = kmod_load("bad-magic", copy, size, &error);
+    status = kmod_load_selftest_unchecked("bad-magic", copy, size, &error);
     KTEST_ASSERT(status == -UAPI_EINVAL);
     KTEST_ASSERT(error != NULL);
     copy[0] = 0x7fu;
 
-    status = kmod_load("truncated", copy, 32, &error);
+    status = kmod_load_selftest_unchecked("truncated", copy, 32, &error);
     KTEST_ASSERT(status == -UAPI_EINVAL);
     KTEST_ASSERT(error != NULL);
 
     version = 2;
     memcpy(copy + info_offset + 4, &version, sizeof(version));
-    status = kmod_load("bad-abi", copy, size, &error);
+    status = kmod_load_selftest_unchecked("bad-abi", copy, size, &error);
     KTEST_ASSERT(status == -UAPI_EINVAL);
     KTEST_ASSERT(error != NULL);
     version = KMOD_ABI_VERSION;
@@ -114,7 +114,7 @@ void m12_test_parse(void)
 
     version = KMOD_EXPORT_VERSION + 1u;
     memcpy(copy + info_offset + 6, &version, sizeof(version));
-    status = kmod_load("bad-export", copy, size, &error);
+    status = kmod_load_selftest_unchecked("bad-export", copy, size, &error);
     KTEST_ASSERT(status == -UAPI_EINVAL);
     KTEST_ASSERT(error != NULL);
     version = KMOD_EXPORT_VERSION;
@@ -291,7 +291,7 @@ void m12_test_symbol(void)
     memset(copy + info_offset + M12_INFO_NAME_OFFSET, 0, KMOD_NAME_MAX);
     strlcpy((char *)copy + info_offset + M12_INFO_NAME_OFFSET,
             "bad name", KMOD_NAME_MAX);
-    status = kmod_load("bad-name", copy, size, &error);
+    status = kmod_load_selftest_unchecked("bad-name", copy, size, &error);
     KTEST_ASSERT(status == -UAPI_EINVAL);
     KTEST_ASSERT(error != NULL);
 
@@ -299,7 +299,7 @@ void m12_test_symbol(void)
     strlcpy((char *)copy + info_offset + M12_INFO_NAME_OFFSET,
             "m12sample", KMOD_NAME_MAX);
     KTEST_ASSERT(m12_load_sample() == 0);
-    status = kmod_load("duplicate", copy, size, &error);
+    status = kmod_load_selftest_unchecked("duplicate", copy, size, &error);
     KTEST_ASSERT(status == -UAPI_EEXIST);
     KTEST_ASSERT(error != NULL);
     KTEST_ASSERT(kmod_loaded_count() == 1);
@@ -356,7 +356,7 @@ void m12_test_limit(void)
         ksnprintf(names[i], KMOD_NAME_MAX, "m12copy%u", i);
         strlcpy((char *)copies[i] + info_offset + M12_INFO_NAME_OFFSET,
                 names[i], KMOD_NAME_MAX);
-        status = kmod_load("copy", copies[i], size, &error);
+        status = kmod_load_selftest_unchecked("copy", copies[i], size, &error);
         KTEST_ASSERT(status == 0);
         KTEST_ASSERT(kmod_is_loaded(names[i]));
     }
@@ -371,7 +371,7 @@ void m12_test_limit(void)
         memset(extra + info_offset + M12_INFO_NAME_OFFSET, 0, KMOD_NAME_MAX);
         strlcpy((char *)extra + info_offset + M12_INFO_NAME_OFFSET,
                 "m12copy9", KMOD_NAME_MAX);
-        status = kmod_load("limit", extra, size, &error);
+        status = kmod_load_selftest_unchecked("limit", extra, size, &error);
         KTEST_ASSERT(status == -UAPI_ENOSPC);
         KTEST_ASSERT(error != NULL);
         heap_free(extra);

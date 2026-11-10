@@ -1,4 +1,4 @@
-# Testing — Stage 11, M24
+# Testing — Stage 11, M25
 
 ## Tested environment
 
@@ -15,14 +15,18 @@
 | UEFI firmware | `/usr/share/edk2/x64/OVMF.4m.fd` |
 
 The exact artifact, log, screenshot, persistent-image, toolchain, host-asset,
-TLS/per-CPU/per-task/userland/module stack-canary, FS-base-binding,
-canary-failure-path, module-canary-export, audit-rotation/retention,
-audit-streaming, privileged-stream-ABI, persistent-audit-format/sync,
-boot-lockdown-parameter, user-visible-audit/lockdown ABI, seccomp-boundary,
-live-patch-design/ABI, audit-ring, lockdown-policy, hardening-test,
-VMX/EPT design, guest-ABI, filesystem-view/chroot design,
-container-design/ABI, tracing-design/ABI, EEVDF-policy/ABI,
-namespace/IPC-layout, module-ABI, and module-layout record for M24 is in
+module-signature trailer/RSA/SHA-256, loader-enforcement, unsigned/tampered
+gate, signed-module, TLS/per-CPU/per-task/userland/module stack-canary,
+FS-base-binding, canary-failure-path, module-canary-export,
+audit-rotation/retention, audit-streaming, privileged-stream-ABI,
+persistent-audit-format/sync, boot-lockdown-parameter,
+user-visible-audit/lockdown ABI, seccomp-boundary, live-patch-design/ABI,
+audit-ring, lockdown-policy, hardening-test, VMX/EPT design, guest-ABI,
+filesystem-view/chroot design, container-design/ABI, tracing-design/ABI,
+EEVDF-policy/ABI, namespace/IPC-layout, module-ABI, and module-layout record
+for M25 is in
+[`evidence/stage1/m25-environment.txt`](evidence/stage1/m25-environment.txt).
+The M24 record remains at
 [`evidence/stage1/m24-environment.txt`](evidence/stage1/m24-environment.txt).
 The M23 record remains at
 [`evidence/stage1/m23-environment.txt`](evidence/stage1/m23-environment.txt).
@@ -84,20 +88,22 @@ make BUILD_DIR=build/canary-test PANIC_TEST=1 CANARY_TEST=1 iso
                          # deliberate kernel stack-canary corruption build
 make BUILD_DIR=build/canary-module-test PANIC_TEST=1 CANARY_TEST=2 iso
                          # deliberate module stack-canary corruption build
-make BUILD_DIR=build/m24-release SELFTEST=0 iso
+make BUILD_DIR=build/m25-release SELFTEST=0 iso
                          # release/idle kernel
 ```
 
 The build is strict: all warnings are errors. Self-test, panic-test,
 canary-test, module-canary-test, and release builds use separate object
 directories and ISO paths, so switching modes cannot reuse a stale image. The
-M24 self-test suite is 222 tests (217 retained plus 5 new TLS/per-CPU/
-per-task/userland/module stack-canary tests). Kernel and module objects build
-with `-fstack-protector-strong -mstack-protector-guard=tls
+M25 self-test suite is 227 tests (222 retained plus 5 new SHA-256, RSA,
+signature-trailer, loader-enforcement, and ABI tests). Kernel and module
+objects build with `-fstack-protector-strong -mstack-protector-guard=tls
 -mstack-protector-guard-reg=fs` and read the guard through `%fs:0x28`; a
 corrupted canary panics fail-closed. User programs build with
 `-fstack-protector-strong` against a global guard at `0x600000`; a corrupted
-userland canary exits with status `0x5a`.
+userland canary exits with status `0x5a`. Every ET_REL module is signed after
+`ld -r` with a 320-byte RSA-2048 PKCS#1 v1.5 + SHA-256 trailer, and the normal
+loader has no unsigned path.
 
 `make iso` builds the separate userland first. `user/Makefile` produces
 `build/<kind>/user/init.elf`, `build/<kind>/user/m6test.elf`,
@@ -123,7 +129,9 @@ runtime, adds no user or module artifact, and keeps the ISO at sixteen module
 paths. M24 also keeps the ISO at sixteen module paths: `m12sample` gains
 `kmod_stack_probe`, `kmod_stack_guard`, and `kmod_canary_overflow`, and the
 reused `m20test.elf` gains the canary-overflow child, but no module or user
-program is added.
+program is added. M25 also keeps the ISO at sixteen module paths and adds no
+program: every `m12*.elf` is signed with a 320-byte trailer after `ld -r`, and
+the kernel tests the trailer, RSA/SHA-256 verification, and loader enforcement.
 
 The top-level Makefile also compiles every `modules/*.c` with the kernel flags
 plus `-g0` and links it with `ld -r` into a standalone `ET_REL` ELF under
@@ -165,9 +173,9 @@ The symbol table is produced by two links. `tools/gen-symbols.py` reads the
 first-pass `nm` output and generates assembly for the reserved `.ksymtab`
 region. If the table exceeds 256 KiB, the build fails rather than silently
 truncating symbols. `debug.symbols` checks lookup and formatting at runtime. The
-recorded M24 self-test/panic/canary/module-canary links carry 2,212 runtime
-symbols (4,428 total `nm` symbols) and the release link carries 1,863 runtime
-symbols (3,730 total).
+recorded M25 self-test/panic/canary/module-canary links carry 2,248 runtime
+symbols (4,500 total `nm` symbols) and the release link carries 1,881 runtime
+symbols (3,766 total).
 
 ## Running QEMU
 
@@ -294,16 +302,16 @@ pflash drive, so NVRAM state never leaks between runs.
 Each run is killed after 180 seconds by default (`TIMEOUT` overrides this).
 Serial output is captured under
 `build/<kind>/logs/<firmware>-<accel>[-panic|-canary|-canary-module|-release|-lockdown].log`.
-Release mode expects exit 124 after the M24 idle banner and requires the
+Release mode expects exit 124 after the M25 idle banner and requires the
 `kfs: persistent counter=`, `pci: devices=`, `pci: bridge`, `driver: registered=`,
 `display: devices=`, `iommu: DMA translation=`, `m10: hotplug port`,
 `m10: aer device`, `net: stack ready`, `e1000: eth`, `kfs: persistent storage
-device=vda`, `kmod: loaded "m12sample"`, `ns: initial`, `ipc: ready=`,
+device=vda`, `kmod: signature policy=enforce`, `kmod: loaded "m12sample"`, `ns: initial`, `ipc: ready=`,
 `container: ready`, `sched: EEVDF initialized`, `trace: events=`,
 `audit: capacity=`, `audit: persist path=/mnt/audit.log boot=`,
 `lockdown: level=none`, `stack: canary armed source=`,
 `stack: guards tls=fs:0x28`, `livepatch: sites=0`,
-`syscall: ABI=1..71 count=71`, and `M24 boot complete` markers. Lockdown mode
+`syscall: ABI=1..71 count=71`, and `M25 boot complete` markers. Lockdown mode
 uses the same idle timeout and additionally requires the applied boot level,
 the module-load denial, the absence of `kmod: loaded "m12sample"`, and the
 persistent audit marker.
@@ -317,15 +325,15 @@ fresh build directory rather than `make clean` when earlier evidence artifacts
 must be preserved:
 
 ```bash
-make -j"$(nproc)" BUILD_DIR=build/selftest SELFTEST=1 all iso
+make -j"$(nproc)" BUILD_DIR=build/m25-selftest SELFTEST=1 all iso
 
-BUILD_DIR=build/selftest ISO=build/selftest/kernel.iso TIMEOUT=300 \
+BUILD_DIR=build/m25-selftest ISO=build/m25-selftest/kernel.iso TIMEOUT=300 \
     tools/test-qemu.sh bios tcg
-BUILD_DIR=build/selftest ISO=build/selftest/kernel.iso TIMEOUT=900 \
+BUILD_DIR=build/m25-selftest ISO=build/m25-selftest/kernel.iso TIMEOUT=900 \
     tools/test-qemu.sh uefi tcg
-BUILD_DIR=build/selftest ISO=build/selftest/kernel.iso TIMEOUT=300 \
+BUILD_DIR=build/m25-selftest ISO=build/m25-selftest/kernel.iso TIMEOUT=300 \
     tools/test-qemu.sh bios kvm
-BUILD_DIR=build/selftest ISO=build/selftest/kernel.iso TIMEOUT=300 \
+BUILD_DIR=build/m25-selftest ISO=build/m25-selftest/kernel.iso TIMEOUT=300 \
     tools/test-qemu.sh uefi kvm
 ```
 
@@ -362,7 +370,7 @@ Canary mode is a separate expectation selected with the third harness argument
 It requires QEMU exit 35 **and** all of:
 
 - `[TEST] panic.canary ... ARMED`;
-- 222 test `PASS` lines and no `[TEST] ... FAIL` line;
+- 227 test `PASS` lines and no `[TEST] ... FAIL` line;
 - `*** KERNEL PANIC ***`;
 - `detail: stack canary corrupted (return=`;
 - a `[TRACE]` block that resolves `stack_protector_fail` and
@@ -375,7 +383,7 @@ Module-canary mode is selected with the third harness argument
 `PANIC_TEST=1 CANARY_TEST=2`. It requires QEMU exit 35 **and** all of:
 
 - `[TEST] panic.canary_module ... ARMED`;
-- 222 test `PASS` lines and no `[TEST] ... FAIL` line;
+- 227 test `PASS` lines and no `[TEST] ... FAIL` line;
 - `*** KERNEL PANIC ***`;
 - `detail: stack canary corrupted` and `module=m12sample`;
 - a `[TRACE]` block that resolves `stack_protector_fail`, `kmod_guard_invoke`,
@@ -385,6 +393,13 @@ The module frame itself is not resolved to a module symbol because module
 symbols are not installed in the kernel symbol table; `module=m12sample` in the
 panic detail is the ownership evidence. A module-canary panic in any other
 build is a failure.
+
+Unsigned and tampered signature modes are selected with the third harness
+argument `sig-unsigned` or `sig-tampered` and are accepted only for the ISOs
+built by `tools/make-signature-gate.sh`. Each requires the release idle exit
+and the absence of `kmod: loaded "m12sample"`; `sig-unsigned` additionally
+requires `sample module load failed: module is not signed`, and `sig-tampered`
+requires `sample module load failed: module signature digest mismatch`.
 
 Expected self-test tail:
 
@@ -583,7 +598,13 @@ Expected self-test tail:
 [TEST] stack.module ... PASS
 [TEST] syscall.m24_table ... PASS
 [TEST] user.m24_program ... PASS
-[TEST] summary: 222 passed, 0 failed
+[INFO] selftest: starting M25 module-signature tests
+[TEST] crypto.sha256 ... PASS
+[TEST] crypto.rsa ... PASS
+[TEST] module.signature ... PASS
+[TEST] module.enforce ... PASS
+[TEST] syscall.m25_table ... PASS
+[TEST] summary: 227 passed, 0 failed
 [TEST] exit: PASS
 ```
 
@@ -700,7 +721,19 @@ active=0x51be4ac25f1d3000`,
 `m24: module stack guard verified module=m12sample match=1 fs-instrumented=1`,
 `m24: syscall table unchanged count=71 abi=71`, and
 `m24: ring-3 stack canary probe pid=30 exit=0 guard=seeded forks=2 exits=3`.
-All 222 tests pass in all four configurations.
+The M25 section adds the five module-signature results listed under
+[M25 test cases](#m25-test-cases); the kernel reports
+`kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1`,
+`m25: SHA-256 vectors verified empty=1 abc=1 long=1 million-a=1 streaming=1`,
+`m25: RSA-2048 PKCS#1 v1.5 SHA-256 known-answer verified key=1`,
+`m25: signature trailer verified modules=5 key=1 trailer=320`,
+`m25: signature enforcement verified unsigned=denied tampered=denied
+malformed=denied verified=15 rejected=4`, and
+`m25: syscall table unchanged count=71 abi=71 signatures=mandatory`.
+The M12 mutation tests use the self-test-only unchecked loader entry; all
+other module loads, including the M25 enforcement test and the M24 module
+canary, enforce signatures.
+All 227 tests pass in all four configurations.
 
 The normal logs also contain expected negative-path warnings: PMM rejection of
 zero, free+1, and max+1 frame requests; heap rejection of zero size, invalid
@@ -1017,6 +1050,21 @@ host has no way to fake those responses without changing the boot image.
 | 221 | `syscall.m24_table` | Pins `UAPI_SYSCALL_MAX == 71`, `UAPI_SYSCALL_M24_MAX == UAPI_SYSCALL_MAX`, and `UAPI_SYSCALL_M22_MAX == UAPI_SYSCALL_MAX`; requires `syscall_count() == 71`, user guard address `0x600000`, and failure status `0x5a`; validates all numbers 1–71 and their nonempty names; requires `audit_stream` to resolve exactly. Observed `count=71 abi=71` |
 | 222 | `user.m24_program` | Requires Limine module 15 to be `/boot/m20test.elf` and loads it at `/m20test`; requires a nonzero low-byte-zero process canary; finds the `0x600000` guard VMA with `UAPI_PROT_READ` and reads it with `vm_copy_from_process()` to confirm the process canary; starts the process, waits up to 30 seconds, requires exit 0, and requires the fork counter to advance by at least 2 and exits by at least 3 (privilege-probe plus deliberate canary-overflow children). Observed `pid=30 exit=0 guard=seeded forks=2 exits=3` |
 
+## M25 test cases
+
+| # | Name | Main assertions |
+| ---: | --- | --- |
+| 223 | `crypto.sha256` | Hashes the empty string, `"abc"`, the 56-byte NIST long message, and one million `a` bytes (1,000 streaming updates of 1,000 bytes each); verifies three one-byte streaming updates equal the one-shot `"abc"` digest; requires all five standard digests. Observed `empty=1 abc=1 long=1 million-a=1 streaming=1` |
+| 224 | `crypto.rsa` | Requires a 256-byte modulus, a 32-byte fingerprint with value `f79e1d4f…aa81f5`, and key id 1; verifies a fixed PKCS#1 v1.5 SHA-256 known-answer signature; rejects a mutated digest, a mutated signature byte, an all-zero signature, and the modulus used as a signature. Observed `key=1` |
+| 225 | `module.signature` | Requires `/boot/m12sample.elf` in the boot snapshot and a 320-byte trailer at the end; verifies the trailer digest equals the recomputed payload hash for all five M12 modules with key id 1; on a heap copy, checks payload tamper, trailer-digest tamper, signature-byte tamper, version/algorithm/key-id/reserved/size mutations, magic mutation, and truncation. Observed `modules=5 key=1 trailer=320` |
+| 226 | `module.enforce` | Loads the valid image through `kmod_load_selftest_verified()` and the valid boot image through `kmod_load_boot_selftest()`, unloading each; requires `-EACCES`/`-EINVAL` for unsigned, payload-tampered, malformed-header, and bad-signature images with the exact diagnostics; requires the loaded count unchanged, `signatures_verified` +2, `signature_failures` +4, and matching audit type 32 records. Observed cumulative `verified=15 rejected=4` |
+| 227 | `syscall.m25_table` | Pins `UAPI_SYSCALL_MAX == 71`, `UAPI_SYSCALL_M25_MAX == UAPI_SYSCALL_MAX`, and `UAPI_SYSCALL_M24_MAX == UAPI_SYSCALL_MAX`; requires `syscall_count() == 71`, trailer size 320, version 1, algorithm 1, key id 1; validates every number 1–71 and its nonempty name; requires `audit_stream` to resolve exactly. Observed `count=71 abi=71 signatures=mandatory` |
+
+The M12 mutation tests continue to use the self-test-only unchecked loader
+entry because they deliberately rewrite `.kmod_info` bytes in copied images;
+`module.enforce` uses only the signature-enforcing entries, and the normal
+loader never uses the unchecked entry.
+
 ## M18 test cases
 
 | # | Name | Main assertions |
@@ -1102,6 +1150,67 @@ host has no way to fake those responses without changing the boot image.
 | 106 | `virtio.input` | The modern virtio keyboard reports key-A support; a QEMU-injected `a` key produces `EV_KEY`/code 30/value 1; the interrupt count advances |
 | 107 | `virtio.net` | virtio-net has a MAC; an ARP request for 10.0.2.2 is sent; a 42+ byte ARP reply arrives with EtherType `0x0806`, opcode 2, and sender 10.0.2.2; the interrupt count advances |
 | 108 | `display.vga` | A display device exists and is bound to the `framebuffer` driver; its physical address, width, height, pitch, and bpp match the Limine framebuffer |
+
+## M25 gate verification
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| SHA-256 implementation | **PASS** | `crypto.sha256`; empty, `"abc"`, 56-byte NIST long message, one million `a` bytes, and three one-byte streaming updates all match their standard digests (`empty=1 abc=1 long=1 million-a=1 streaming=1`) |
+| RSA-2048 PKCS#1 v1.5 verification | **PASS** | `crypto.rsa`; the embedded 256-byte modulus hashes to `f79e1d4f…aa81f5`, key id 1 is pinned, a fixed known-answer signature verifies, and a mutated digest, mutated signature byte, all-zero signature, and modulus-as-signature are all rejected (`key=1`) |
+| Trailer format and all boot modules | **PASS** | `module.signature`; the 320-byte trailer is present at the end of `m12sample` and absent when removed; all five M12 modules verify with key id 1 and a recomputed payload digest; trailer digest/signature/version/algorithm/key-id/reserved/size/magic mutations and truncation produce the expected denial (`modules=5 key=1 trailer=320`) |
+| Mandatory normal-loader enforcement | **PASS** | `module.enforce`; valid images load through the signature-enforcing self-test entries, while unsigned, payload-tampered, malformed-header, and bad-signature images are denied with the exact diagnostics, the loaded count is unchanged, `signatures_verified` rises by 2, `signature_failures` rises by 4, and matching `AUDIT_TYPE_MODULE_SIGNATURE` records exist (`verified=15 rejected=4`) |
+| Unsigned release gate | **PASS** | [`m25-gate-unsigned.log`](evidence/stage1/m25-gate-unsigned.log); an otherwise unchanged release ISO with `/boot/m12sample.elf` stripped reports `sample module load failed: module is not signed`, has no `kmod: loaded`, and reaches the normal idle banner |
+| Tampered release gate | **PASS** | [`m25-gate-tampered.log`](evidence/stage1/m25-gate-tampered.log); an otherwise unchanged release ISO with one `.kmod_info` description byte changed reports `sample module load failed: module signature digest mismatch`, has no `kmod: loaded`, and reaches the normal idle banner |
+| Release verified load | **PASS** | [`m25-release-boot1.log`](evidence/stage1/m25-release-boot1.log) and [`m25-release-boot2.log`](evidence/stage1/m25-release-boot2.log); both boots report `kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1` and `signatures_verified=1 signature_failures=0` while loading `m12sample` |
+| Lockdown ordering | **PASS** | [`m25-lockdown.log`](evidence/stage1/m25-lockdown.log); at generated `cmdline: m4 lockdown=integrity`, `lockdown: level=integrity ... boot=integrity` applies and the denial is `lockdown denies module loading` before signature verification, with no module load and five persisted records |
+| Full matrix | **PASS** | 227/227 on BIOS/UEFI64 with TCG/KVM from one frozen self-test build |
+| Deliberate failure gates after all tests | **PASS** | [`m25-panic-bios-tcg.log`](evidence/stage1/m25-panic-bios-tcg.log), [`m25-canary-bios-tcg.log`](evidence/stage1/m25-canary-bios-tcg.log), and [`m25-canary-module-bios-tcg.log`](evidence/stage1/m25-canary-module-bios-tcg.log); each runs 227 PASS lines with no FAIL and exits 35 through its expected panic path |
+| Framebuffer output | **PASS** | [`m25-framebuffer.png`](evidence/stage1/m25-framebuffer.png); 1280×800 release capture shows the signature policy line, `kmod: loaded "m12sample"`, `signatures_verified=1`, the KFS/audit startup, and `RSA-2048/SHA-256 module signatures enforced; live patching ready; tracing ready, idling` |
+
+All four positive M25 logs report `-smp 4`, `smp: detected=4 online=4`,
+`module: copied=16 capacity=16 arena=446064/2097152 bytes`,
+`kmod: loader ABI=1 export_version=1 exports=7 slots=8`,
+`kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1`,
+`audit: capacity=32 sequence=2 overwrites=0`,
+`lockdown: level=none transitions=0 denials=0 boot=default`,
+`stack: canary armed source=rdrand low-byte=zero failures=0`,
+`stack: guards tls=fs:0x28 per-cpu=4 per-thread=1 active=yes`,
+`syscall: ABI=1..71 count=71`, the retained EEVDF/namespace/IPC/container/VMX/
+audit/livepatch/device/network startup lines, the ring-3 init and
+`m6test`–`m20test` lines, and the five results listed under
+[M25 test cases](#m25-test-cases). All four configurations report the same
+`227 passed, 0 failed` summary and `[TEST] exit: PASS`.
+
+Expected M25 diagnostics:
+
+```text
+[INFO] kernel: M25 build m25-dev (2026-11-09T17:00:28Z)
+[INFO] stack: canary armed source=rdrand low-byte=zero failures=0
+[INFO] symbols: 2248 runtime symbols
+[INFO] module: copied=16 capacity=16 arena=446064/2097152 bytes
+[INFO] kmod: loader ABI=1 export_version=1 exports=7 slots=8
+[INFO] kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1
+[INFO] syscall: ABI=1..71 count=71 entry=0xffffffff8008c520
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=25 exports=10
+[INFO] selftest: starting M25 module-signature tests
+[TEST] crypto.sha256 ... PASS
+[INFO] m25: SHA-256 vectors verified empty=1 abc=1 long=1 million-a=1 streaming=1
+[TEST] crypto.rsa ... PASS
+[INFO] m25: RSA-2048 PKCS#1 v1.5 SHA-256 known-answer verified key=1
+[TEST] module.signature ... PASS
+[INFO] m25: signature trailer verified modules=5 key=1 trailer=320
+[TEST] module.enforce ... PASS
+[INFO] m25: signature enforcement verified unsigned=denied tampered=denied malformed=denied verified=15 rejected=4
+[TEST] syscall.m25_table ... PASS
+[INFO] m25: syscall table unchanged count=71 abi=71 signatures=mandatory
+[TEST] summary: 227 passed, 0 failed
+```
+
+Each normal log contains 228 `[TEST] ... PASS` lines (227 tests plus
+`[TEST] exit: PASS`) and no FAIL lines. The copied-module arena grew from
+444,464 to 446,064 bytes, exactly the five appended 320-byte trailers.
+
+The M24 gate remains recorded at 222/222; its evidence is unchanged.
 
 ## M24 gate verification
 
@@ -2039,6 +2148,123 @@ Limine pointer or a use-after-free remained.
 
 The M1 evidence is historical and is not rewritten by the M2 or M3 runs.
 
+## M25 panic and canary procedure
+
+The M25 panic build runs all 227 tests and, only if they pass, arms the
+deliberate unmapped read at `0xffffffffc0000000`.
+
+```bash
+make -j4 BUILD_DIR=build/m25-panic-test PANIC_TEST=1 all iso
+BUILD_DIR=build/m25-panic-test TIMEOUT=900 \
+    tools/test-qemu.sh bios tcg panic
+```
+
+The recorded panic build is `m25-dev (2026-11-09T17:23:12Z)`. The harness
+accepts it only with QEMU exit 35 and the markers listed under
+[Result contract](#result-contract). Selected output:
+
+```text
+[TEST] panic.injection ... ARMED (deliberate page fault)
+
+*** KERNEL PANIC ***
+build: m25-dev (2026-11-09T17:23:12Z)
+reason: unhandled CPU exception
+[EXC] fatal vector=14 (page fault) error=0x0 rip=0xffffffff80068ba0
+[TRACE] exception stack
+[TRACE] #0 0xffffffff80068ba0 panic_fault_leaf+0x0
+[TRACE] #1 0xffffffff8006aa8e m1_panic_injection+0x1e
+[TRACE] #2 0xffffffff8008b90e kernel_selftests_run+0x12de
+[TRACE] #3 0xffffffff8002176b kmain+0x38b
+[TRACE] #4 0xffffffff8008b9c3 _start.hang+0x0
+*** SYSTEM HALTED ***
+```
+
+The log contains 227 `PASS` lines and no `FAIL` line; the panic is injected
+before the summary line. Evidence:
+[`m25-panic-bios-tcg.log`](evidence/stage1/m25-panic-bios-tcg.log), 48,333
+bytes, SHA-256
+`afc0ef9533455926a2739aa1267a48b1054fe4fb2463627224219492a06bec3a`.
+
+The kernel canary build runs the same 227 tests and then deliberately
+overwrites the 8-byte compiler canary slot after a 32-byte probe array:
+
+```bash
+make -j4 BUILD_DIR=build/m25-canary-test \
+    PANIC_TEST=1 CANARY_TEST=1 all iso
+BUILD_DIR=build/m25-canary-test TIMEOUT=900 \
+    tools/test-qemu.sh bios tcg canary
+```
+
+The recorded kernel-canary build is `m25-dev (2026-11-09T17:23:25Z)`. Selected
+output:
+
+```text
+[INFO] [TEST] panic.canary ... ARMED
+
+*** KERNEL PANIC ***
+build: m25-dev (2026-11-09T17:23:25Z)
+reason: kernel panic
+detail: stack canary corrupted (return=0xffffffff80071384 failures=1)
+[TRACE] current stack
+[TRACE] #0 0xffffffff8003f155 stack_protector_fail+0x55
+[TRACE] #1 0xffffffff80071384 m23_canary_overflow_probe.constprop.0+0x44
+[TRACE] #2 0xffffffff800717bc m23_canary_panic_probe+0x1c
+[TRACE] #3 0xffffffff8008b90e kernel_selftests_run+0x12de
+[TRACE] #4 0xffffffff8002176b kmain+0x38b
+[TRACE] #5 0xffffffff8008b9c3 _start.hang+0x0
+*** SYSTEM HALTED ***
+```
+
+The failure count is exactly one, and the assembly tail jump removes the
+`__stack_chk_fail` frame so frame `#1` is the real instrumented caller.
+Evidence: [`m25-canary-bios-tcg.log`](evidence/stage1/m25-canary-bios-tcg.log),
+47,940 bytes, SHA-256
+`2a9efc0b81bf84a2bc5d541a36a3a91d4fe29eac58fd07d6176fb66a7e53e62d`.
+
+The module canary build runs the same 227 tests, loads `m12sample` through the
+selftest-only loader entry (which still enforces the M25 signature), and calls
+`kmod_canary_overflow()`:
+
+```bash
+make -j4 BUILD_DIR=build/m25-canary-module-test \
+    PANIC_TEST=1 CANARY_TEST=2 all iso
+BUILD_DIR=build/m25-canary-module-test TIMEOUT=900 \
+    tools/test-qemu.sh bios tcg canary-module
+```
+
+The recorded module-canary build is `m25-dev (2026-11-09T17:23:40Z)`. Selected
+output:
+
+```text
+[INFO] [TEST] panic.canary_module ... ARMED
+
+*** KERNEL PANIC ***
+build: m25-dev (2026-11-09T17:23:40Z)
+reason: kernel panic
+detail: stack canary corrupted (return=0xffffffffa0001252 module=m12sample failures=1)
+[TRACE] current stack
+[TRACE] #0 0xffffffff8003f141 stack_protector_fail+0x41
+[TRACE] #1 0xffffffffa0001252 kmod_recovery_saved_ret+0x1f57724a
+[TRACE] #2 0xffffffff800294da kmod_guard_invoke+0x7a
+[TRACE] #3 0xffffffff8002c1bf kmod_call+0x15f
+[TRACE] #4 0xffffffff80072bee m24_module_canary_panic_probe+0x9e
+[TRACE] #5 0xffffffff8008b90e kernel_selftests_run+0x12de
+[TRACE] #6 0xffffffff8002176b kmain+0x38b
+[TRACE] #7 0xffffffff8008b9c3 _start.hang+0x0
+*** SYSTEM HALTED ***
+```
+
+The return address is exactly `m12sample`'s `text_end`
+(`0xffffffffa0001000-0xffffffffa0001252`); frame `#1` is not resolved to a
+module symbol because module symbols are not in the kernel symbol table, so
+the panic detail's `module=m12sample` is the ownership evidence. Evidence:
+[`m25-canary-module-bios-tcg.log`](evidence/stage1/m25-canary-module-bios-tcg.log),
+48,203 bytes, SHA-256
+`8d773abd6b3d21b48bb49b31d962a630e6c91b490d8aeebcf6a02820d77f6720`.
+
+The M24 panic, canary, and release runs remain byte-for-byte unchanged as
+historical evidence.
+
 ## M24 panic and canary procedure
 
 The M24 panic build runs all 222 tests and, only if they pass, arms the
@@ -2971,6 +3197,178 @@ tracing is not implemented. Evidence:
 
 The earlier M6 panic run (`m6-panic-bios-tcg.log`, build `10:44:11Z`, 82
 tests) remains byte-for-byte unchanged as historical evidence.
+
+## M25 release and persistence verification
+
+`make SELFTEST=0 iso` builds a kernel with no test objects linked. The M25
+release build is `m25-dev (2026-11-09T16:53:51Z)`; it initializes the TLS stack
+protector, the EEVDF scheduler, the six initial namespaces and IPC layer, the
+container core, tracing, VMX/EPT virtualization, the audit ring, monotonic
+lockdown at `NONE` with `boot=default`, persistent audit storage with
+rotation/streaming, live patching, and mandatory module-signature policy, then
+initializes PCI through `driver_init()`, enables the IOMMU, registers the
+e1000 driver, verifies and loads `/boot/m12sample.elf`, mounts KFS on
+virtio-blk `vda`, syncs the retained audit ring to `/mnt/audit.log`, and
+reaches the M25 idle banner. The release path is BIOS/TCG, so the capability
+line reports VMX unsupported even though the virtualization subsystem
+initializes cleanly.
+
+```bash
+make -j4 BUILD_DIR=build/m25-release SELFTEST=0 all iso
+rm -f build/m25-release/virtio-blk-bios-tcg.img \
+      build/m25-release/kfs-bios-tcg.img
+BUILD_DIR=build/m25-release TIMEOUT=90 \
+    tools/test-qemu.sh bios tcg release
+cp build/m25-release/logs/bios-tcg-release.log \
+    /tmp/opencode/m25-release-boot1.log
+BUILD_DIR=build/m25-release TIMEOUT=90 \
+    tools/test-qemu.sh bios tcg release
+cp build/m25-release/logs/bios-tcg-release.log \
+    /tmp/opencode/m25-release-boot2.log
+```
+
+The release run is intentionally killed after 90 seconds; status 124 is the
+expected result after the M25 idle banner. Boot 1 must print:
+
+```text
+[INFO] stack: canary armed source=rdrand low-byte=zero failures=0
+[INFO] symbols: 1881 runtime symbols
+[INFO] module: copied=16 capacity=16 arena=446064/2097152 bytes
+[INFO] kmod: loader ABI=1 export_version=1 exports=7 slots=8
+[INFO] kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1
+[INFO] syscall: ABI=1..71 count=71 entry=0xffffffff8004d540
+[INFO] audit: capacity=32 sequence=2 overwrites=0
+[INFO] lockdown: level=none transitions=0 denials=0 boot=default
+[INFO] livepatch: sites=0 applied=0 capacity=4 text=0xffffffff80001000-0xffffffff8004d72c
+[INFO] stack: guards tls=fs:0x28 per-cpu=4 per-thread=1 active=yes
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=25 exports=10
+[INFO] kfs: formatted vda (4096 blocks)
+[INFO] kfs: fsck errors=0 fixed=0 free_blocks=4051 free_inodes=255
+[INFO] audit: persist path=/mnt/audit.log boot=1 records=3 syncs=1 errors=0 dropped=0 last=3 rotations=0 retired=0
+[INFO] kfs: persistent counter=1
+[INFO] kernel: M25 boot complete; ... RSA-2048/SHA-256 module signatures enforced; live patching ready; tracing ready, idling
+```
+
+Boot 1 also reports
+`kmod: active=1/8 loads=1 unloads=0 failures=0 init_failures=0 faults=0
+relocations=25 calls=0 signatures_verified=1 signature_failures=0`. Boot 2
+reuses `build/m25-release/virtio-blk-bios-tcg.img` and reports
+`free_blocks=4049 free_inodes=253`, `persistent counter=2`,
+`audit: persist path=/mnt/audit.log boot=2 records=3 syncs=1 errors=0 dropped=0
+last=3 rotations=0 retired=0`, and the same signature policy, verified load,
+`signatures_verified=1 signature_failures=0`, namespace/IPC/container/VMX/
+audit/lockdown/livepatch lines, EEVDF startup, trace report, and idle banner.
+Both boots report a clean fsck and a sixteen-module snapshot. The boot id
+advancing from 1 to 2 proves the release path read the prior header from the
+same image.
+
+Evidence:
+[`m25-release-boot1.log`](evidence/stage1/m25-release-boot1.log), 20,680 bytes,
+SHA-256
+`6307003b26829ac1360d0dd62e057acbfddc35aa226d07aad08d66566a26aa79`, and
+[`m25-release-boot2.log`](evidence/stage1/m25-release-boot2.log), 20,639 bytes,
+SHA-256
+`d3fb2fcb87082b3bdd266523e9dfd37e32525a0748b4c589cabe743ebc818d4e`.
+The persisted image is 16,777,216 bytes, SHA-256
+`e5419073803ba3c70b5dc486123fa929e66c597de54f9216a4bc12f16c1c83a9`; the
+ATA KFS image is 16,777,216 bytes, SHA-256
+`080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e`.
+
+## M25 signature gates
+
+The unsigned and tampered gates build separate release-like ISOs from the
+frozen release tree and replace only `/boot/m12sample.elf` with
+`tools/make-signature-gate.sh`. The repository `limine.conf` is used unchanged.
+
+```bash
+tools/make-signature-gate.sh build/m25-release unsigned
+BUILD_DIR=build/m25-signature-gate-unsigned \
+    ISO=build/m25-signature-gate-unsigned/kernel.iso \
+    TIMEOUT=90 tools/test-qemu.sh bios tcg sig-unsigned
+
+tools/make-signature-gate.sh build/m25-release tampered
+BUILD_DIR=build/m25-signature-gate-tampered \
+    ISO=build/m25-signature-gate-tampered/kernel.iso \
+    TIMEOUT=90 tools/test-qemu.sh bios tcg sig-tampered
+```
+
+The unsigned image strips the 320-byte trailer; the tampered image changes one
+byte inside `.kmod_info`'s description so the image is still structurally valid
+and the signature check is the specific rejection under test. The harness
+requires the exact failure text, no `kmod: loaded "m12sample"`, and the normal
+release idle exit.
+
+```text
+[INFO] kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1
+[WARN] kmod: sample module load failed: module is not signed
+...
+[INFO] kernel: M25 boot complete; ... idling
+```
+
+The tampered run differs only in
+`sample module load failed: module signature digest mismatch`. Evidence:
+[`m25-gate-unsigned.log`](evidence/stage1/m25-gate-unsigned.log), 20,279 bytes,
+SHA-256
+`ed2284a10c6f0c7a7a9001e217ce13e3c4dba28314da1ee903d63d3fbffe6d2c`, and
+[`m25-gate-tampered.log`](evidence/stage1/m25-gate-tampered.log), 20,291 bytes,
+SHA-256
+`4db17df59450675716cb13ef9b91cf871682183a3f6a369c5a1046e50fff78fb`.
+The gate ISO hashes are
+`cca04725da3a39184376ff6f41e57d2ba40849c2c7c6ad59722dbfe668326d5d`
+(unsigned, 17,498,112 bytes) and
+`88a43fe4f39c9dd613478aef51d0e03d534a68ecc4a0a5c931bf63d838821def`
+(tampered, 17,500,160 bytes).
+
+## M25 boot-lockdown gate
+
+The dedicated gate uses the same frozen release ELF and a generated alternate
+Limine configuration; the repository `limine.conf` remains `cmdline: m4`.
+
+```bash
+sed 's/^    cmdline: m4$/    cmdline: m4 lockdown=integrity/' \
+    limine.conf > /tmp/opencode/m25-limine-lockdown.conf
+BUILD_DIR=build/m25-release \
+    LIMINE_CONF=/tmp/opencode/m25-limine-lockdown.conf \
+    tools/make-iso.sh build/m25-release/kernel.elf \
+    build/m25-release/kernel-lockdown.iso
+rm -f build/m25-release/virtio-blk-lockdown.img
+BUILD_DIR=build/m25-release ISO=build/m25-release/kernel-lockdown.iso \
+    VIRTIO_BLK_IMAGE=build/m25-release/virtio-blk-lockdown.img \
+    TIMEOUT=90 tools/test-qemu.sh bios tcg lockdown
+```
+
+The harness requires the idle exit, the M25 banner, the 71-call ABI, both TLS
+stack lines, the signature policy line,
+`lockdown: level=integrity transitions=1 denials=0 boot=integrity`, the
+module-load denial message, the absence of `kmod: loaded "m12sample"`,
+`audit: persist path=/mnt/audit.log boot=1 records=`, a fresh-KFS
+`persistent counter=1`, and no failed-test marker. Observed:
+
+```text
+[INFO] stack: canary armed source=rdrand low-byte=zero failures=0
+[INFO] stack: guards tls=fs:0x28 per-cpu=4 per-thread=1 active=yes
+[INFO] kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1
+[INFO] audit: capacity=32 sequence=4 overwrites=0
+[INFO] lockdown: level=integrity transitions=1 denials=0 boot=integrity
+[WARN] kmod: sample module load failed: lockdown denies module loading
+[INFO] audit: persist path=/mnt/audit.log boot=1 records=5 syncs=1 errors=0 dropped=0 last=5 rotations=0 retired=0
+[INFO] kfs: persistent counter=1
+[INFO] kernel: M25 boot complete; ... RSA-2048/SHA-256 module signatures enforced; ... idling
+```
+
+The five records are BOOT, the initial LOCKDOWN_SET, the upward LOCKDOWN_SET,
+LOCKDOWN_BOOT, and MODULE_DENIED; the denied module never reaches the signature
+verifier. Evidence: [`m25-lockdown.log`](evidence/stage1/m25-lockdown.log),
+20,334 bytes, SHA-256
+`373c2d89f909ef2ad3d57c89eac191bc85882022027d742d4f2e567866a9e051`; the
+generated config
+[`m25-limine-lockdown.conf`](evidence/stage1/m25-limine-lockdown.conf), 1,143
+bytes, SHA-256
+`91e34db7b92c7c3d27b4115d12059df1730fe0bc0114b5eeb5db70299184c5a0`; and the
+lockdown ISO SHA-256
+`5866e1c7e8d5b8de162c6051203e0e9bbea77e8f7f520836e89ab39bce34d174`. The
+lockdown virtio-blk image is 16,777,216 bytes, SHA-256
+`a87706232b93e20537c358750b98362f113341e3dab52442f43baf751eef84db`.
 
 ## M24 release and persistence verification
 
@@ -5043,6 +5441,117 @@ The M1 panic evidence remains in
 [`m1-panic-bios-tcg.log`](evidence/stage1/m1-panic-bios-tcg.log). That run was
 captured from the M1 build and is not replaced by the M8 panic log.
 
+## M25 framebuffer screenshot
+
+`m25-framebuffer.png` is a 1280×800 PNG captured from the M25 release build
+with QEMU's HMP `screendump` command. The visible screen shows the M25 build
+banner, the signature policy line, `kmod: loaded "m12sample"`, the kmod
+active report with `signatures_verified=1`, the KFS/audit startup, and the M25
+idle banner ending in `RSA-2048/SHA-256 module signatures enforced; live
+patching ready; tracing ready, idling`. The serial capture is
+`m25-framebuffer-serial.log`; it records build `16:53:51Z`, `module: copied=16`,
+the signature policy, the verified module load, KFS `persistent counter=1`,
+and the complete idle banner. The full command is recorded in
+[`evidence/stage1/m25-environment.txt`](evidence/stage1/m25-environment.txt);
+it used `build/m25-release/kernel.iso`, a fresh virtio-blk image under
+`build/m25-framebuffer`, the `/tmp/m25shot*` paths, and a wait for
+`M25 boot complete` before:
+
+```bash
+(echo 'screendump /tmp/m25shot.ppm'; sleep 3) | \
+    timeout 15 socat - UNIX-CONNECT:build/m25-framebuffer/logs/monitor-bios-tcg-release.sock
+ffmpeg -y -loglevel error -i /tmp/m25shot.ppm \
+    docs/evidence/stage1/m25-framebuffer.png
+```
+
+The PNG was checked as non-black before being copied into evidence
+(`ffmpeg` signalstats: YMIN=16, YAVG=59.7179, YMAX=235). It is 39,333 bytes,
+SHA-256
+`7cd60e925ee9663fc2336cf6735211a20517113b63dc990fb02cf40ee99e6eee`; the
+serial log is 20,611 bytes, SHA-256
+`593d24dcd31ffbf04d80dd587eb3c9f80f2bb95005287d7c5e53d22d3108ca9a`.
+The in-kernel `fb.pixels`, `fb.console`, and `display.vga` tests satisfy the
+framebuffer gate independently in all four configurations. The screenshot is a
+BIOS/TCG release boot, so it shows the unsupported VMX line; VMX execution
+evidence is the KVM self-test matrix.
+
+## Recorded M25 matrix
+
+Self-test build: `m25-dev (2026-11-09T17:00:28Z)`. Every boot used `-smp 4`,
+the harness ATA swap disk, the 16 MiB ATA primary-slave KFS image, a fresh
+16 MiB virtio-blk image, the M9 `pci-bridge`/e1000/ivshmem topology, a
+`virtio-keyboard-pci` device, a `virtio-net-pci` device on QEMU user-mode
+networking, an `intel-iommu` with `intremap=on`, a `pcie-root-port` at
+`00:07.0`, an `e1000` behind it, and an `e1000e` at `00:08.0`. The bridge
+e1000 (`net1`) carried host-forwarded TCP 39004 and UDP 39005. TCG used plain
+`-M q35 -accel tcg,thread=single -cpu max`; KVM used
+`-M q35,kernel-irqchip=split -accel kvm -cpu host` so VT-d interrupt remapping
+works and VMX is exposed. The harness injected `sendkey a` after
+`m8: input waiting`, removed and re-added `hot0` at the hotplug request points,
+injected the two AER errors at the AER request points, and started
+`tools/m11-peer.py` on host TCP 39001, UDP 39002, and DNS 39003. M25 adds no
+Limine module and no harness injection; the sixteen modules are unchanged.
+BIOS/TCG, BIOS/KVM, and UEFI/KVM used `TIMEOUT=300`; UEFI/TCG used `TIMEOUT=900`
+because the firmware-plus-TCG run is slow. All four boots used one frozen ISO.
+No `make` invocation ran between the four boots and the hash capture.
+
+| Firmware | Acceleration | Result | Log | SHA-256 |
+| --- | --- | --- | --- | --- |
+| BIOS | TCG | PASS, 227/227 | [`m25-bios-tcg.log`](evidence/stage1/m25-bios-tcg.log) | `9191ce92e429b7784eb6b3d660acd2f81d3e9d4e15cec92441311e3af543ddcb` |
+| UEFI64 | TCG | PASS, 227/227 | [`m25-uefi-tcg.log`](evidence/stage1/m25-uefi-tcg.log) | `128e13f22d46fe8e126680b6abcfcf067b9b67c801d6531a17f76eebc8091b03` |
+| BIOS | KVM | PASS, 227/227 | [`m25-bios-kvm.log`](evidence/stage1/m25-bios-kvm.log) | `5dde935d75a26dd5ea21a60d758aad7604105e40fbd0ed22c97e7a9ec4155d85` |
+| UEFI64 | KVM | PASS, 227/227 | [`m25-uefi-kvm.log`](evidence/stage1/m25-uefi-kvm.log) | `6badb050cd672c6b00e98e543bb0789f5b6821a0d4c3ce8173500f18286b4842` |
+
+The logs report `[INFO] kernel: M25 build m25-dev (2026-11-09T17:00:28Z)`,
+`[TEST] summary: 227 passed, 0 failed`, and `[TEST] exit: PASS`. The M25
+startup lines are `module: copied=16 capacity=16 arena=446064/2097152 bytes`,
+`kmod: loader ABI=1 export_version=1 exports=7 slots=8`,
+`kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1`,
+`audit: capacity=32 sequence=2 overwrites=0`,
+`lockdown: level=none transitions=0 denials=0 boot=default`,
+`stack: canary armed source=rdrand low-byte=zero failures=0`,
+`stack: guards tls=fs:0x28 per-cpu=4 per-thread=1 active=yes`, and
+`livepatch: sites=0 applied=0 capacity=4
+text=0xffffffff80001000-0xffffffff8008c72a`. The KVM logs report the supported
+`vmx:` line and execute the three
+guests; the TCG logs report the unsupported line and exercise the clean
+`-ENODEV` path. All four logs contain 228 `[TEST] ... PASS` lines (227 tests
+plus the exit line) and no FAIL lines. The M25 diagnostics are:
+`m25: SHA-256 vectors verified empty=1 abc=1 long=1 million-a=1 streaming=1`,
+`m25: RSA-2048 PKCS#1 v1.5 SHA-256 known-answer verified key=1`,
+`m25: signature trailer verified modules=5 key=1 trailer=320`,
+`m25: signature enforcement verified unsigned=denied tampered=denied
+malformed=denied verified=15 rejected=4`, and
+`m25: syscall table unchanged count=71 abi=71 signatures=mandatory`.
+
+The peer migration logs are retained as `m25-peer-bios-tcg.log`,
+`m25-peer-bios-kvm.log`, `m25-peer-uefi-tcg.log`, and `m25-peer-uefi-kvm.log`
+(582 bytes each). Their hashes are
+`6a9a6d34b28c06e285237b0c960c055ddba6a715a04590da1c775b2fcee89eef`,
+`b01460cef5ddf89d49c56831a20a52bf4f7a33bff1277a8c8d2607780d12d90d`,
+`35626663642a53c71ccf1d222f26e0a13fab12e88444158300df4422d289cf46`, and
+`0a692ae438a7f024afb8a9bb0205a8137a7ec7b7eef649b56c416cc24f01308c`.
+
+Supplementary runs:
+
+| Kind | Build | Result | Log/image | SHA-256 |
+| --- | --- | --- | --- | --- |
+| Deliberate `#PF` panic | `17:23:12Z` | 227 PASS lines, no FAIL, QEMU exit 35, panic PASS | [`m25-panic-bios-tcg.log`](evidence/stage1/m25-panic-bios-tcg.log) | `afc0ef9533455926a2739aa1267a48b1054fe4fb2463627224219492a06bec3a` |
+| Deliberate kernel canary corruption | `17:23:25Z` | 227 PASS lines, no FAIL, QEMU exit 35, `detail: stack canary corrupted (return=0xffffffff80071384 failures=1)`, resolved trace | [`m25-canary-bios-tcg.log`](evidence/stage1/m25-canary-bios-tcg.log) | `2a9efc0b81bf84a2bc5d541a36a3a91d4fe29eac58fd07d6176fb66a7e53e62d` |
+| Deliberate module canary corruption | `17:23:40Z` | 227 PASS lines, no FAIL, QEMU exit 35, `detail: stack canary corrupted (return=0xffffffffa0001252 module=m12sample failures=1)`, `kmod_guard_invoke`/`kmod_call` trace | [`m25-canary-module-bios-tcg.log`](evidence/stage1/m25-canary-module-bios-tcg.log) | `8d773abd6b3d21b48bb49b31d962a630e6c91b490d8aeebcf6a02820d77f6720` |
+| Release persistence boot 1 | `16:53:51Z` | timeout 124 expected, formats `vda`, `persistent counter=1`, audit boot 1 records 3, fsck clean, signed sample module loaded with 25 relocations/10 exports, `signatures_verified=1 signature_failures=0`, lockdown `NONE`, both TLS stack lines, ABI 71 | [`m25-release-boot1.log`](evidence/stage1/m25-release-boot1.log) | `6307003b26829ac1360d0dd62e057acbfddc35aa226d07aad08d66566a26aa79` |
+| Release persistence boot 2 | `16:53:51Z` | same virtio-blk image, timeout 124 expected, `persistent counter=2`, audit boot 2 records 3, fsck clean, signed sample module loaded, `signatures_verified=1 signature_failures=0`, lockdown `NONE`, both TLS stack lines, ABI 71 | [`m25-release-boot2.log`](evidence/stage1/m25-release-boot2.log) | `d3fb2fcb87082b3bdd266523e9dfd37e32525a0748b4c589cabe743ebc818d4e` |
+| Unsigned signature gate | release ISO | timeout 124 expected, `module is not signed`, no module load, idle banner | [`m25-gate-unsigned.log`](evidence/stage1/m25-gate-unsigned.log) | `ed2284a10c6f0c7a7a9001e217ce13e3c4dba28314da1ee903d63d3fbffe6d2c` |
+| Tampered signature gate | release ISO | timeout 124 expected, `module signature digest mismatch`, no module load, idle banner | [`m25-gate-tampered.log`](evidence/stage1/m25-gate-tampered.log) | `4db17df59450675716cb13ef9b91cf871682183a3f6a369c5a1046e50fff78fb` |
+| Boot lockdown gate | `16:53:51Z` | timeout 124 expected, generated `cmdline: m4 lockdown=integrity`, module load denied by lockdown before signature verification, audit boot 1 records 5, fresh KFS counter 1 | [`m25-lockdown.log`](evidence/stage1/m25-lockdown.log) | `373c2d89f909ef2ad3d57c89eac191bc85882022027d742d4f2e567866a9e051` |
+| Framebuffer screenshot | release ISO | 1280×800 PNG, signature policy, verified module load, `signatures_verified=1`, and `RSA-2048/SHA-256 module signatures enforced; live patching ready; tracing ready, idling` banner | [`m25-framebuffer.png`](evidence/stage1/m25-framebuffer.png) | `7cd60e925ee9663fc2336cf6735211a20517113b63dc990fb02cf40ee99e6eee` |
+| Framebuffer serial | release ISO | build banner, `module: copied=16`, signature policy, verified module load, KFS counter=1, M25 idle banner | [`m25-framebuffer-serial.log`](evidence/stage1/m25-framebuffer-serial.log) | `593d24dcd31ffbf04d80dd587eb3c9f80f2bb95005287d7c5e53d22d3108ca9a` |
+
+The release image after boot 2 is 16,777,216 bytes with SHA-256
+`e5419073803ba3c70b5dc486123fa929e66c597de54f9216a4bc12f16c1c83a9`; the
+lockdown image is 16,777,216 bytes with SHA-256
+`a87706232b93e20537c358750b98362f113341e3dab52442f43baf751eef84db`.
+
 ## Recorded M24 matrix
 
 Self-test build: `m24-dev (2026-11-09T07:37:13Z)`. Every boot used `-smp 4`,
@@ -6976,8 +7485,10 @@ remains documented in the M1 evidence; it is not a current M2 result.
 | KVM run exits 77 | `/dev/kvm` is not accessible; use TCG |
 | `stack.percpu`, `stack.task`, or `stack.module` fails | Check `stack_protector_rebind_bsp()` after `boot_snapshot()`, the AP entry `fs_base` load, `gdt_load` FS-base preservation, and `stack_protector_bind_guard()` immediately before `context_switch()`. The module test needs `m12sample` with both `mov %fs:0x28` and `sub %fs:0x28`; confirm `kmod_name_for_address()` uses an inclusive `text_end` bound |
 | `user.m24_program` fails | Confirm `m20test.elf` is module 15, the loader seeds `0x600000` and maps it read-only, the process canary is nonzero and low-byte zero, and the two child exits occur; a userland `__stack_chk_fail` exits `0x5a` |
-| QEMU times out in a self-test run | Inspect the log; the 222 tests should finish well inside 300 seconds on BIOS and inside the recorded 900-second UEFI/TCG budget (the three live EEVDF windows add about 2.1 seconds, the M15 trace windows add about 1.5 seconds, the M16/M17 container, quota, and filesystem-view tests add bounded tick-driven windows, and the M20–M24 audit/lockdown/persistence/rotation/streaming/canary windows add bounded file I/O); `virtio.input` waits up to 5 seconds for the injected key, `irq.intx` waits up to 100 timer ticks for the e1000 interrupt, the hotplug/AER tests wait up to 5 seconds for the monitor-injected events, and the M11 DHCP/live/DNS/host-forwarded tests wait on the host peer |
+| `crypto.sha256`, `crypto.rsa`, or `module.signature` fails | Rebuild the modules so the Makefile appends the 320-byte trailer, confirm the embedded modulus fingerprint matches `certs/m25-test-key.json`, and run `python3 tools/sign-module.py verify certs/m25-test-key.json build/selftest/modules/m12sample.elf` |
+| `module.enforce` fails or a normal module load reports `module is not signed` | Confirm the module was re-linked and re-signed after the last source change; a stripped or hand-linked module has no trailer. For the gate modes, build the ISO with `tools/make-signature-gate.sh` and use the matching `sig-unsigned`/`sig-tampered` harness mode |
+| QEMU times out in a self-test run | Inspect the log; the 227 tests should finish well inside 300 seconds on BIOS and inside the recorded 900-second UEFI/TCG budget (the three live EEVDF windows add about 2.1 seconds, the M15 trace windows add about 1.5 seconds, the M16/M17 container, quota, and filesystem-view tests add bounded tick-driven windows, and the M20–M25 audit/lockdown/persistence/rotation/streaming/canary/signature windows add bounded file I/O); `virtio.input` waits up to 5 seconds for the injected key, `irq.intx` waits up to 100 timer ticks for the e1000 interrupt, the hotplug/AER tests wait up to 5 seconds for the monitor-injected events, and the M11 DHCP/live/DNS/host-forwarded tests wait on the host peer |
 | Panic mode does not exit 35 | Build with `PANIC_TEST=1`; a normal self-test build exits 35 only on failure |
 | No serial output | Confirm `-serial stdio` (or the screenshot command's serial file) and that COM1 is not disabled in QEMU |
 | `fb.pixels` or `fb.console` fails | Inspect the reported framebuffer geometry/format; QEMU BIOS/TCG uses 1280×800, 32 bpp here |
-| Stale image after switching modes | Paths are per-mode (`build/selftest`, `build/panic-test`, `build/canary-test`, `build/canary-module-test`, `build/m24-release`); use a fresh build directory rather than `make clean` if earlier evidence artifacts must be preserved |
+| Stale image after switching modes | Paths are per-mode (`build/selftest`, `build/panic-test`, `build/canary-test`, `build/canary-module-test`, `build/m25-release`); use a fresh build directory rather than `make clean` if earlier evidence artifacts must be preserved |

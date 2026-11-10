@@ -26,6 +26,7 @@
 #include <kernel/m22_tests.h>
 #include <kernel/m23_tests.h>
 #include <kernel/m24_tests.h>
+#include <kernel/m25_tests.h>
 #include <kernel/trace.h>
 #include <kernel/tests.h>
 
@@ -302,6 +303,13 @@ void kernel_selftests_run(void)
     ktest_run("stack.module", m24_test_stack_module);
     ktest_run("syscall.m24_table", m24_test_syscall_table);
     ktest_run("user.m24_program", m24_test_user_program);
+
+    pr_info("selftest: starting M25 module-signature tests");
+    ktest_run("crypto.sha256", m25_test_sha256);
+    ktest_run("crypto.rsa", m25_test_rsa);
+    ktest_run("module.signature", m25_test_module_signature);
+    ktest_run("module.enforce", m25_test_module_enforce);
+    ktest_run("syscall.m25_table", m25_test_syscall_table);
 
     trace_report();
 

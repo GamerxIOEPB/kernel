@@ -1,4 +1,4 @@
-# Architecture — Stage 11, M24
+# Architecture — Stage 11, M25
 
 ## Scope
 
@@ -367,10 +367,34 @@ and the ring-3 program. Because M19 intentionally leaves lockdown at
 `kmod_load_internal()`; normal `kmod_load_boot()` still enforces lockdown, and
 the M19 gate remains valid.
 
-M19–M24 still **do not** deliver the rest of Stage 11. There is no KASLR,
+M25 makes module signatures mandatory. Every ET_REL module is linked with
+`ld -r` and then receives a 320-byte trailer after the complete ELF:
+`"KMODSIG1"`, version 1, algorithm 1 (RSA-2048 PKCS#1 v1.5 + SHA-256), key id
+1, zero reserved, an eight-byte payload length, a 32-byte SHA-256 digest, and a
+256-byte signature. The kernel embeds only the 256-byte public modulus and its
+SHA-256 fingerprint
+`f79e1d4f438de3644c8631c582b3b3ae3496f309b1de5db5b46e103257aa81f5`, with
+public exponent 65537. `kernel/crypto/sha256.c` provides one-shot and streaming
+SHA-256, and `kernel/crypto/rsa.c` performs bit-serial 2048-bit limb
+exponentiation plus strict PKCS#1 v1.5 DigestInfo and padding checks. The
+loader checks the trailer after lockdown and before ELF parsing, mapping,
+relocation, or execution, increments `signatures_verified` or
+`signature_failures`, emits `AUDIT_TYPE_MODULE_SIGNATURE` (32), and has no
+release off switch. Five tests (223–227) cover the hash, the RSA known-answer
+and mutations, all five boot-module trailers, loader denial of unsigned,
+tampered, malformed, and bad-signature images, and the unchanged 71-call ABI.
+The M12 mutation tests use the self-test-only unchecked loader entry;
+signature-enforcing entries are used everywhere else. The committed private
+exponent in `certs/m25-test-key.json` is a mechanism test key, not a production
+trust anchor.
+
+M19–M25 still **do not** deliver the rest of Stage 11. There is no KASLR,
 KPTI, CET/shadow stack, control-flow integrity,
-speculation mitigation (IBRS/IBPB/STIBP/SSBD, retpoline, MDS/TAA/L1TF),
-secure/measured boot, or module-signature verification. Live patching is not an
+speculation mitigation (IBRS/IBPB/STIBP/SSBD, retpoline, MDS/TAA/L1TF), or
+secure/measured boot. Module signatures cover only ET_REL modules at load time
+with one fixed test key: key provisioning, rotation, revocation, expiry,
+multiple trusted keys, and signed kernel/initramfs/userland remain deferred.
+Live patching is not an
 ftrace-style general patch framework: it has no patch module, instruction
 relocation, per-task/thread consistency protocol, `stop_machine` semantics,
 unwinder/ORC metadata update, patch dependency/versioning, or automatic
@@ -389,7 +413,7 @@ limit. Lockdown has a public
 getter, a privileged setter, and a boot command-line parameter applied once,
 but no sysctl/file interface, runtime re-parse, signed policy, or per-container
 policy, and is enforced only at module load and live-patch apply. The seccomp
-filter remains two 32-bit words; M20–M24 fail closed above 63 but add no
+filter remains two 32-bit words; M20–M25 fail closed above 63 but add no
 argument filtering or wider mask. The stack canary is now per-CPU and
 per-thread for the kernel, but userland has one per-process guard inherited by
 fork, guard rotation is not implemented, and there is no user TLS ABI or
@@ -400,7 +424,8 @@ no stack-clash protection, shadow stack, SafeStack split, return-address
 authentication, RDRAND-failure fault injection, or module call-site
 symbolization (the detail names the module, but module symbols are not in the
 kernel table). A canary failure is always fatal. Hardening is a self-test over
-mechanisms that predate M19 plus the recorded M23/M24 canary scope, not a claim
+mechanisms that predate M19 plus the recorded M23/M24 canary scope and M25
+signature scope, not a claim
 over all of Stage 11, and there is no reproducible exploit-regression suite.
 
 M15 still **does not** implement a general-purpose tracing framework. Rings are
@@ -500,10 +525,13 @@ hardening-self-test scope, M20 adds the user-visible audit/lockdown ABI and
 fail-closed seccomp boundary, M21 adds the boot-time lockdown parameter and
 persistent audit storage, M22 adds bounded rotation/retention and streaming
 retrieval, M23 adds global compiler stack canaries for kernel and module
-objects, and M24 extends them to TLS `%fs:0x28` per-CPU/per-task guards,
-userland instrumentation, and an exercised module canary. KASLR, KPTI,
+objects, M24 extends them to TLS `%fs:0x28` per-CPU/per-task guards,
+userland instrumentation, and an exercised module canary, and M25 makes
+RSA-2048 PKCS#1 v1.5 + SHA-256 module signatures mandatory at the loader.
+KASLR, KPTI,
 CET/shadow stacks, CFI,
-speculation mitigations, secure/measured boot, module signatures, time-based or
+speculation mitigations, secure/measured boot, module key
+provisioning/rotation/revocation, time-based or
 configurable rotation, compressed/remote audit sinks, patch modules, and an
 exploit-regression suite remain
 deferred, so Stage 11 is **partial**. The kernel and system are still not
@@ -526,7 +554,7 @@ BIOS or UEFI firmware
                           +-- entry.asm: cli, cld, switch to the kernel stack
                           +-- kmain:
                                 serial_init
-                                print the M24 build banner
+                                print the M25 build banner
                                 validate Limine base revision 6
                                 boot_snapshot (copy and detach Limine data)
                                 symbols_init (generated .ksymtab)
@@ -618,7 +646,7 @@ immediately. The menu is still available by holding a key during boot.
 ## Linker and runtime layout
 
 The kernel is a non-PIE ELF64 executable linked in the topmost 2 GiB, as
-required by the Limine protocol. The recorded M24 self-test build has this
+required by the Limine protocol. The recorded M25 self-test build has this
 layout:
 
 | Virtual address | Section | Size | Permissions | Purpose |
@@ -1778,6 +1806,62 @@ privileges; it can write kernel memory, disable interrupts, corrupt the loader
 lock, or hang the CPU. The guard only converts a synchronous fault during a
 loader-issued init/exit/call into an error path.
 
+### Mandatory signatures
+
+M25 appends a 320-byte `struct kmod_signature_trailer` to every module after
+the final `ld -r` link. The trailer is outside the signed payload by
+construction: `signed_size` names the payload length, and verification requires
+the payload plus trailer to exactly fill the file. The layout is:
+
+```text
+offset  size  field
+0x000      8  magic "KMODSIG1"
+0x008      4  version 1
+0x00c      4  algorithm 1 (RSA-2048 PKCS#1 v1.5 + SHA-256)
+0x010      4  key_id 1
+0x014      4  reserved 0
+0x018      8  signed_size
+0x020     32  SHA-256(payload)
+0x040    256  RSA signature over the PKCS#1 v1.5 DigestInfo
+0x140          end
+```
+
+`include/kernel/module_signature_key.h` holds the public modulus and its
+fingerprint; the private exponent exists only in the test certificate for
+reproducible fixtures. `kmod_signature_present()` checks the magic at the end
+of the file, and `kmod_signature_verify()` validates the header, payload
+length, digest, PKCS#1 v1.5 padding, DigestInfo prefix, and RSA public
+operation. A bad magic or missing trailer returns `module is not signed`; a
+bad version, algorithm, key id, reserved field, or size returns `module
+signature header is invalid`; a digest mismatch returns `module signature
+digest mismatch`; and a bad RSA signature or padding returns `module signature
+verification failed`.
+
+`kmod_load_internal()` runs the signature check when `enforce_signature` is
+true, which both `kmod_load()` and `kmod_load_boot()` now pass. The order is
+lockdown, signature, ELF parse/metadata, mapping/relocation, then init, so an
+untrusted image is rejected before any of its bytes are interpreted as an ELF
+or mapped executable. Success increments `signatures_verified`; failure
+increments `failures` and `signature_failures`, emits audit type 32 with the
+negative status, image size, and key id, and returns the specific diagnostic.
+The loader startup line reports
+`kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1`.
+
+Release builds have no way to disable enforcement. Self-test builds add three
+entries: `kmod_load_selftest_verified()` and `kmod_load_boot_selftest()` skip
+the M19 lockdown but still enforce signatures, and
+`kmod_load_selftest_unchecked()` bypasses both and is used only by the M12
+mutation tests. `CONFIG_SELFTEST` compiles all three; release builds compile
+none. Lockdown remains an earlier, independent gate, so a lockdown denial is
+reported before signature verification.
+
+`tools/sign-module.py` implements deterministic `sign`, `verify`, and `strip`
+operations. The Makefile invokes `sign` immediately after `ld -r`, and
+`tools/make-signature-gate.sh` builds unsigned or tampered release-like ISOs by
+replacing only `/boot/m12sample.elf`. The five payload hashes are unchanged
+from M24 and each signed file is exactly 320 bytes larger, so the copied-module
+arena grows from 444,464 to 446,064 bytes with no change in module count.
+
 ## Namespaces and SysV IPC
 
 M13 adds a namespace layer that is shared by the VFS, network stack, process
@@ -1983,7 +2067,7 @@ M22 extends it to 71 entries:
 71 audit_stream
 ```
 
-M24 adds no syscall, so the table remains 71 entries. `syscall_count()` returns
+M25 adds no syscall, so the table remains 71 entries. `syscall_count()` returns
 `UAPI_SYSCALL_MAX` (71); call 72 is invalid and
 returns `-ENOSYS`, and the M13, M14, M15, M16, M17, M20, and M21 maximums remain
 frozen at `msgctl` (52), `schedget` (54), `traceread` (56), `capget` (63),
@@ -2208,7 +2292,7 @@ emits `AUDIT_TYPE_LOCKDOWN_BOOT` (23); a downgrade is rejected with `-EPERM`.
 The policy still has no sysctl or file interface, no runtime re-parse, no
 signed policy, and no enforcement points beyond module load and patch apply.
 `container_syscall_allowed()` now treats syscall numbers at or
-above 64 as denied when a seccomp filter is active, so the M20–M24 ABI
+above 64 as denied when a seccomp filter is active, so the M20–M25 ABI
 additions cannot bypass the two-word mask; an unfiltered process still reaches
 every call, and the install interface is unchanged.
 
@@ -2220,11 +2304,14 @@ main stack, five stacks for each of eight CPUs, and 32 scheduler thread stacks)
 are unmapped, verifies CR0.WP and NX/SMEP/SMAP, and uses the exception-probe
 machinery to prove that a text write faults with present/write/supervisor and a
 rodata execute faults with present/instruction. M23 adds a global compiler
-stack guard and M24 extends it to TLS `%fs:0x28` per-CPU/per-task guards,
-userland instrumentation, and an exercised module canary; this M19 self-test
+stack guard, M24 extends it to TLS `%fs:0x28` per-CPU/per-task guards,
+userland instrumentation, and an exercised module canary, and M25 adds
+mandatory RSA-2048/SHA-256 module signatures with pre-parse loader enforcement;
+this M19 self-test
 still does not cover KASLR, KPTI, CET/shadow stacks, CFI, canary rotation,
 per-thread userland canaries or a user TLS ABI, stack-clash protection,
-speculation mitigations, secure/measured boot, module signatures, or an
+speculation mitigations, secure/measured boot, module key
+provisioning/rotation/revocation, or an
 exploit-regression suite.
 
 ## Subsystems
@@ -2491,7 +2578,7 @@ periodic bit, and marks the timer started. M5–M14 inherit the per-CPU timer
 startup through `timer_start_ap()`. The release build starts the BSP timer,
 adopts the BSP boot context, starts every AP timer as the AP enters the
 scheduler, executes `sti`, starts the separate ring-3 init process, waits for
-it to exit with status 0, prints `M24 boot complete; ring-3 init exited
+it to exit with status 0, prints `M25 boot complete; ring-3 init exited
 status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active;
 PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket
 stack active; loadable modules active; EEVDF scheduler active on 4 CPUs;
@@ -2826,7 +2913,7 @@ stored per
 process (the low 32 bits of each 64-bit word cover syscalls 0–31 and 32–63),
 starts all ones, and can only be narrowed. Mask bits use syscall
 number 0–31 for word 0 and 32–63 for word 1; numbers at or above 64 are
-outside the mask, so when a filter is active the M17 and M20–M24 calls 64–71
+outside the mask, so when a filter is active the M17 and M20–M25 calls 64–71
 fail closed, and with no filter installed they dispatch normally. Numbers above
 `UAPI_SYSCALL_MAX` (71) follow the normal `-ENOSYS` path.
 
@@ -2841,7 +2928,7 @@ namespace/IPC checks), `m14test.c` (the M14 EEVDF scheduler checks),
 `m15test.c` (the M15 tracing checks), `m16test.c` (the M16 container checks),
 `m17test.c` (the M17 filesystem-view checks),
 `initramfs/` (the staged `/etc/motd`, `/bin/hello`, and `/mnt`),
-`m20test.c` (the M20–M24 audit/lockdown, audit-sync, audit-stream, and
+`m20test.c` (the M20–M25 audit/lockdown, audit-sync, audit-stream, and
 canary-overflow checks),
 `include/userlib.h` (inline syscall wrappers), `user.lds`, and its own
 `Makefile`. The ten programs link at `0x400000` with their own `_start`. The
@@ -3019,7 +3106,7 @@ cannot mistake the CPU for a nested exception.
 `user_process_wait()` spins with interrupts enabled until the thread is
 finished and the process completed, with a TSC deadline. The release path
 waits up to 30 seconds and panics unless init exits with status 0, prints
-`M24 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC
+`M25 boot complete; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC
 namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER
 active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules
 active; EEVDF scheduler active on 4 CPUs; container core ready; per-process
@@ -3058,7 +3145,9 @@ M22 marker; it requires exit 0, probes `audit_stream` with NULL, index 0, and
 `CLONE_NEWUSER` child while the stream and denial counters advance. M24 adds
 no user program; its tests reuse the existing images, `m20test.elf` gains a
 deliberate userland canary-overflow child, and the module-canary overflow runs
-in the separate module-canary build. The M8, M9, M10, and M12 tests do
+in the separate module-canary build. M25 also adds no user program or module
+artifact; it signs the five existing modules and adds only the
+SHA-256/RSA/trailer/enforcement/ABI kernel tests. The M8, M9, M10, and M12 tests do
 not add a userland program; M12 loads separate ET_REL modules through the
 kernel loader instead.
 
@@ -3088,13 +3177,13 @@ address is resolved through the generated symbol table. The build uses
 3. The second link fills the reservation. Because the reservation size is
    fixed, no code or data address moves.
 
-The recorded M24 self-test table is at `0xffffffff80a86010`, size `0x40000`;
-`__kernel_end` is `0xffffffff80ac6010`. First-pass and final addresses match
+The recorded M25 self-test table is at `0xffffffff80a8a010`, size `0x40000`;
+`__kernel_end` is `0xffffffff80aca010`. First-pass and final addresses match
 for `__kernel_start`, `__kernel_end`, `__ksymtab_start`, `__ksymtab_end`,
 `_start`, and `kmain`. `symbols_init()` validates ordering, names, and the
-terminator; lookup is a binary search. The table holds 2,212 runtime symbols in
-self-test/panic/canary/module-canary builds and 1,863 in release builds
-(4,428/4,428/4,428/4,428 and 3,730 total `nm` symbols respectively). The exact
+terminator; lookup is a binary search. The table holds 2,248 runtime symbols in
+self-test/panic/canary/module-canary builds and 1,881 in release builds
+(4,500/4,500/4,500/4,500 and 3,766 total `nm` symbols respectively). The exact
 M1 link values remain in the M1 evidence record.
 
 The unwinder is frame-pointer-only and covers only the main kernel stack. It
@@ -3215,7 +3304,10 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/lockdown.c` | Monotonic lockdown levels, boot-parameter parsing/application, module and live-patch enforcement gates, stats |
 | `kernel/livepatch.c` | Five-byte entry live-patch registry, validated apply/rollback, AP quiescence, stats |
 | `kernel/module.c` | Limine module snapshot into a static 2 MiB arena |
-| `kernel/module_loader.c` | ET_REL parse/layout/relocations, export table, slots, W^X, lifecycle, fault recovery, selftest-only lockdown-bypass entry, and lock-free module ownership lookup |
+| `kernel/module_loader.c` | ET_REL parse/layout/relocations, export table, slots, W^X, lifecycle, fault recovery, mandatory signature enforcement, selftest-only verified/unchecked entries, and lock-free module ownership lookup |
+| `kernel/module_signature.c` | 320-byte trailer parsing and RSA-2048 PKCS#1 v1.5 + SHA-256 verification |
+| `kernel/crypto/sha256.c` | One-shot and streaming SHA-256 |
+| `kernel/crypto/rsa.c` | Public-only 2048-bit RSA and strict PKCS#1 v1.5 verification |
 | `kernel/ns.c` | Namespace registry/proxies, initial namespaces, unshare, user UID/GID mapping, stats |
 | `kernel/ipc.c` | Namespace-scoped SysV-style message queues, control commands, stats |
 | `kernel/elf.c` | ELF64 validation and segment description |
@@ -3230,7 +3322,7 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/lib/string.c` | Freestanding memory/string routines |
 | `kernel/lib/printf.c` | Formatter |
 | `kernel/tests/ktest.c` | Test registration, reporting, exit |
-| `kernel/tests/selftests.c` | M0–M24 test order and panic injection hook |
+| `kernel/tests/selftests.c` | M0–M25 test order and panic injection hook |
 | `kernel/tests/m0_tests.c` | Thirteen M0 boot/library tests |
 | `kernel/tests/m1_tests.c` | Fifteen M1 CPU/exception/diagnostic tests |
 | `kernel/tests/m2_tests.c` | Nineteen PMM/paging/heap/slab tests |
@@ -3256,18 +3348,22 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `kernel/tests/m22_tests.c` | Four audit rotation/retention, streaming-reader, stream syscall-table/seccomp, and ring-3 tests |
 | `kernel/tests/m23_tests.c` | Two global stack-canary guard/instrumentation tests plus the kernel-canary-only overflow probe |
 | `kernel/tests/m24_tests.c` | Five TLS per-CPU/per-task/module/ABI/userland tests plus the module-canary panic probe |
+| `kernel/tests/m25_tests.c` | SHA-256, RSA, trailer, loader-enforcement, and ABI tests |
 | `kernel/stack_protector.c` | TLS guard generation, per-CPU/BSP/thread FS binding, check API, failure attribution, and fail-closed failure path |
 | `kernel/tests/m19_livepatch_targets.asm` | Self-test-only five-byte NOP-sled patch targets; excluded from release builds |
 | `kernel/container.c` | Container pool, namespace composition, private tmpfs root, rootfs seeding, accounting, capabilities, seccomp |
 | `kernel/net/` | Packet buffers, checksums, Ethernet/ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, sockets, DHCP, DNS, and the device/route core |
 | `kernel/drivers/e1000.c` | Polled Intel 82540EM e1000 network driver |
-| `kernel/main.c` | Boot orchestration, first-statement stack-guard initialization and later BSP rebind, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, virtualization initialization, audit/lockdown/live-patch initialization, boot lockdown application, persistent audit sync/rotation/streaming, loadable-module initialization, and M24 ordering |
+| `kernel/main.c` | Boot orchestration, first-statement stack-guard initialization and later BSP rebind, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, virtualization initialization, audit/lockdown/live-patch initialization, boot lockdown application, persistent audit sync/rotation/streaming, loadable-module initialization, and M25 ordering |
 | `kernel/linker.lds` | High-half layout, program headers, `.ksymtab` reservation |
 | `tools/gen-symbols.py` | Two-pass runtime symbol table generator |
 | `tools/make-initramfs.sh` | Reproducible newc cpio initramfs builder |
 | `tools/make-iso.sh` | Installs the kernel and sixteen modules into the hybrid ISO |
+| `tools/sign-module.py` | Deterministic RSA-2048/SHA-256 module signer, verifier, and stripper |
+| `tools/make-signature-gate.sh` | Builds unsigned or tampered release-like ISOs by replacing only `/boot/m12sample.elf` |
+| `certs/m25-test-key.json` | Committed test-only RSA key for reproducible module fixtures; not a production trust anchor |
 | `tools/m11-peer.py` | Host TCP/UDP echo and DNS peer for the M11 live tests |
-| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M24 module paths, VMX capability checks, audit/lockdown/livepatch/TLS-canary release markers, persistent-audit, rotation/streaming, canary, module-canary, and boot-lockdown gates, input/hotplug/AER monitor injection, result-marker validation |
+| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M25 module paths, VMX capability checks, audit/lockdown/livepatch/TLS-canary/signature release markers, persistent-audit, rotation/streaming, canary, module-canary, boot-lockdown, and unsigned/tampered signature gates, input/hotplug/AER monitor injection, result-marker validation |
 | `include/` | Kernel headers and freestanding C headers |
 | `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland |
 | `uapi/trace.h` | Shared tracing record/category/statistics/control ABI |
@@ -3292,7 +3388,7 @@ The linker uses `-nostdlib -static -no-pie -z noexecstack
 | `third_party/limine/limine.h` | Pinned 0BSD Limine protocol header |
 | `third_party/fonts/font8x8_basic.h` | Pinned public-domain 8×8 font |
 
-## Ownership boundary after M24
+## Ownership boundary after M25
 
 The kernel owns:
 
@@ -3398,10 +3494,11 @@ e1000 test uses GSI 21. `exec`, signals, multi-threaded processes, KPTI, SMP
 user execution, ACPI PCI hotplug, dynamic resource rebalancing, per-bridge
 `_PRT`, GSI sharing, interrupt affinity, streaming DMA/scatter-gather,
 bind mounts, overlays, `pivot_root`, and complete container isolation are later
-work. The M19–M24 security controls are likewise scoped: KASLR, KPTI,
+work. The M19–M25 security controls are likewise scoped: KASLR, KPTI,
 CET/shadow stacks, CFI, canary rotation, per-thread userland canaries or a
 user TLS ABI, stack-clash protection, speculation mitigations,
-secure/measured boot, module signatures, signed boot policy,
+secure/measured boot, module key provisioning/rotation/revocation, signed
+boot policy,
 time-based or configurable audit rotation, compressed/remote audit sinks,
 integrity chaining or signatures, secure deletion, partial-rotation repair,
 syscall-wide auditing, wider seccomp masks,
@@ -3430,8 +3527,9 @@ and hardening self-tests for the recorded scope, M20 adds the user-visible
 audit/lockdown ABI and fail-closed seccomp boundary, M21 adds the boot-time
 lockdown parameter and persistent audit storage, M22 adds bounded
 rotation/retention and streaming retrieval, M23 adds the global compiler
-stack-canary scope, and M24 adds the TLS per-CPU/per-task/userland/module
-canary scope; Stage 11 remains **partial**
+stack-canary scope, M24 adds the TLS per-CPU/per-task/userland/module
+canary scope, and M25 adds mandatory RSA-2048/SHA-256 module signatures;
+Stage 11 remains **partial**
 until the deferred hardening items are implemented and evidenced.
 Modules
 execute in ring 0 and

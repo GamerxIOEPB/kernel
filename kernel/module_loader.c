@@ -15,6 +15,7 @@
 #include <kernel/mm.h>
 #include <kernel/module.h>
 #include <kernel/module_loader.h>
+#include <kernel/module_signature.h>
 #include <kernel/paging.h>
 #include <kernel/pmm.h>
 #include <kernel/percpu.h>
@@ -1170,7 +1171,8 @@ static void kmod_unload_slot(struct kmod_loaded *module, bool call_exit)
 }
 
 static int kmod_load_internal(const char *source, const void *data, size_t size,
-                              const char **error, bool enforce_lockdown)
+                              const char **error, bool enforce_lockdown,
+                              bool enforce_signature)
 {
     struct kmod_image image;
     struct kmod_loaded *module;
@@ -1196,6 +1198,28 @@ static int kmod_load_internal(const char *source, const void *data, size_t size,
     }
     if (size > KMOD_MAX_IMAGE_SIZE) {
         return kmod_error(error, "module image is too large", -UAPI_ENOMEM);
+    }
+
+    if (enforce_signature) {
+        const char *signature_error = NULL;
+
+        status = kmod_signature_verify(data, size, NULL, &signature_error);
+        if (status != 0) {
+            flags = spinlock_lock_irqsave(&loader_lock);
+            loader_stats.failures++;
+            loader_stats.signature_failures++;
+            spinlock_unlock_irqrestore(&loader_lock, flags);
+            (void)audit_emit(AUDIT_TYPE_MODULE_SIGNATURE, status, size,
+                             kmod_signature_key_id());
+            return kmod_error(error,
+                              signature_error != NULL
+                                  ? signature_error
+                                  : "module signature verification failed",
+                              status);
+        }
+        flags = spinlock_lock_irqsave(&loader_lock);
+        loader_stats.signatures_verified++;
+        spinlock_unlock_irqrestore(&loader_lock, flags);
     }
 
     flags = spinlock_lock_irqsave(&loader_lock);
@@ -1321,7 +1345,7 @@ static int kmod_load_internal(const char *source, const void *data, size_t size,
 int kmod_load(const char *source, const void *data, size_t size,
               const char **error)
 {
-    return kmod_load_internal(source, data, size, error, true);
+    return kmod_load_internal(source, data, size, error, true, true);
 }
 
 int kmod_load_boot(const char *path, const char **error)
@@ -1355,7 +1379,20 @@ int kmod_load_boot_selftest(const char *path, const char **error)
     if (module == NULL) {
         return kmod_error(error, "boot module was not found", -UAPI_ENOENT);
     }
-    return kmod_load_internal(path, module->data, module->size, error, false);
+    return kmod_load_internal(path, module->data, module->size, error, false,
+                              true);
+}
+
+int kmod_load_selftest_verified(const char *source, const void *data,
+                                size_t size, const char **error)
+{
+    return kmod_load_internal(source, data, size, error, false, true);
+}
+
+int kmod_load_selftest_unchecked(const char *source, const void *data,
+                                 size_t size, const char **error)
+{
+    return kmod_load_internal(source, data, size, error, false, false);
 }
 #endif
 
@@ -1601,11 +1638,13 @@ void kmod_loader_init(void)
             KMOD_ABI_VERSION, KMOD_EXPORT_VERSION,
             (unsigned int)KMOD_KERNEL_EXPORT_COUNT,
             KMOD_MAX_MODULES);
+    pr_info("kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=%u",
+            kmod_signature_key_id());
 }
 
 void kmod_loader_report(void)
 {
-    pr_info("kmod: active=%u/%u loads=%llu unloads=%llu failures=%llu init_failures=%llu faults=%llu relocations=%llu calls=%llu",
+    pr_info("kmod: active=%u/%u loads=%llu unloads=%llu failures=%llu init_failures=%llu faults=%llu relocations=%llu calls=%llu signatures_verified=%llu signature_failures=%llu",
             loader_stats.active, loader_stats.capacity,
             (unsigned long long)loader_stats.loads,
             (unsigned long long)loader_stats.unloads,
@@ -1613,7 +1652,9 @@ void kmod_loader_report(void)
             (unsigned long long)loader_stats.init_failures,
             (unsigned long long)loader_stats.faults,
             (unsigned long long)loader_stats.relocations,
-            (unsigned long long)loader_stats.calls);
+            (unsigned long long)loader_stats.calls,
+            (unsigned long long)loader_stats.signatures_verified,
+            (unsigned long long)loader_stats.signature_failures);
 
     for (uint32_t i = 0; i < KMOD_MAX_MODULES; i++) {
         if (!loaded_modules[i].used) {
