@@ -4101,16 +4101,16 @@ evidenced.
 | 9 | Containers | **COMPLETE** |
 | 10 M18 | Intel VT-x/EPT, VMCS lifecycle, three 64-bit guests, isolation, host reclamation | **COMPLETE** |
 | 10 | Virtualization (recorded Intel VT-x/EPT scope) | **COMPLETE** |
-| 11 M19 | Five-byte entry live patches with apply/rollback and safety checks, 32-record audit ring, monotonic lockdown policy, image hardening self-tests | **PARTIAL** |
-| 11 M20 | User-visible audit snapshot/read syscalls, public lockdown get and privileged monotonic set, privilege auditing, fail-closed seccomp above 63 | **PARTIAL** |
-| 11 M21 | Boot-time lockdown command-line parameter applied before module loading, append-only persistent audit log with per-boot ids, privileged `audit_sync` syscall | **PARTIAL** |
-| 11 M22 | Bounded audit-log rotation with three retained generations, boot-id discovery across retained files, privileged `audit_stream` reader | **PARTIAL** |
-| 11 M23 | Compiler stack canaries with a global guard, fail-closed panic, and machine-code instrumentation checks | **PARTIAL** |
-| 11 M24 | TLS per-CPU/per-task guards, FS-base rebinding, per-process userland guard, exercised module canary | **PARTIAL** |
-| 11 M25 | Mandatory RSA-2048 PKCS#1 v1.5 + SHA-256 module-signature trailer, pre-parse loader enforcement, unsigned/tampered release gates | **PARTIAL** |
-| 11 M26 | Static ET_DYN/PIE kernel relocated by Limine with KASLR, rebased runtime symbol table, plus-or-minus 512 MiB module arena, static and multi-log gates | **PARTIAL** |
-| 11 M27 | Full kernel PML4 plus minimal per-process user roots, page-aligned entry text and IDT, CR3 switches confined to ring-3 entry/return assembly, non-global HHDM, transition accounting | **PARTIAL** |
-| 11 M28 | PCID/INVPCID-gated tagging, per-process identifiers 1–4095 with PCID 0 for the kernel, tagged user CR3 publication, single-context invalidation before reuse, all-context flush, tested untagged fallback | **PARTIAL** |
+| 11 M19 | Five-byte entry live patches with apply/rollback and safety checks, 32-record audit ring, monotonic lockdown policy, image hardening self-tests | **COMPLETE** |
+| 11 M20 | User-visible audit snapshot/read syscalls, public lockdown get and privileged monotonic set, privilege auditing, fail-closed seccomp above 63 | **COMPLETE** |
+| 11 M21 | Boot-time lockdown command-line parameter applied before module loading, append-only persistent audit log with per-boot ids, privileged `audit_sync` syscall | **COMPLETE** |
+| 11 M22 | Bounded audit-log rotation with three retained generations, boot-id discovery across retained files, privileged `audit_stream` reader | **COMPLETE** |
+| 11 M23 | Compiler stack canaries with a global guard, fail-closed panic, and machine-code instrumentation checks | **COMPLETE** |
+| 11 M24 | TLS per-CPU/per-task guards, FS-base rebinding, per-process userland guard, exercised module canary | **COMPLETE** |
+| 11 M25 | Mandatory RSA-2048 PKCS#1 v1.5 + SHA-256 module-signature trailer, pre-parse loader enforcement, unsigned/tampered release gates | **COMPLETE** |
+| 11 M26 | Static ET_DYN/PIE kernel relocated by Limine with KASLR, rebased runtime symbol table, plus-or-minus 512 MiB module arena, static and multi-log gates | **COMPLETE** |
+| 11 M27 | Full kernel PML4 plus minimal per-process user roots, page-aligned entry text and IDT, CR3 switches confined to ring-3 entry/return assembly, non-global HHDM, transition accounting | **COMPLETE** |
+| 11 M28 | PCID/INVPCID-gated tagging, per-process identifiers 1–4095 with PCID 0 for the kernel, tagged user CR3 publication, single-context invalidation before reuse, all-context flush, tested untagged fallback | **COMPLETE** |
 | 11 | CET/shadow stack, CFI, speculation mitigations, secure boot, measured boot, key provisioning/rotation/revocation, canary rotation, exhaustive instrumentation, exploit-regression suite | **PLANNED** |
 
 ### Stage 1 M2: physical memory, page tables, heap
