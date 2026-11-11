@@ -231,6 +231,42 @@ static void user_process_free(struct user_process *process)
     memset(process, 0, sizeof(*process));
 }
 
+/*
+ * Allocate the private user root and reserve a PCID for it when the CPU
+ * supports the PCID/INVPCID pair. user_cr3 is the value the entry/return
+ * assembly installs; root remains the table address used by paging and VM
+ * helpers.
+ */
+static bool user_process_address_space_create(struct user_process *process)
+{
+    process->root = paging_create_address_space();
+    if (process->root == 0) {
+        return false;
+    }
+
+    process->pcid = paging_pcid_alloc();
+    if (paging_pcid_supported() && process->pcid == 0) {
+        paging_destroy_address_space(process->root);
+        process->root = 0;
+        return false;
+    }
+    process->user_cr3 = paging_user_cr3(process->root, process->pcid);
+    return true;
+}
+
+static void user_process_address_space_destroy(struct user_process *process)
+{
+    if (process->pcid != 0) {
+        paging_pcid_release(process->pcid);
+    }
+    if (process->root != 0) {
+        paging_destroy_address_space(process->root);
+    }
+    process->root = 0;
+    process->user_cr3 = 0;
+    process->pcid = 0;
+}
+
 bool user_init(void)
 {
     if (user_initialized) {
@@ -522,8 +558,7 @@ bool user_process_load(struct user_process *process, const void *elf,
         }
         return false;
     }
-    process->root = paging_create_address_space();
-    if (process->root == 0) {
+    if (!user_process_address_space_create(process)) {
         user_process_release_namespaces(process);
         if (error != NULL) {
             *error = "failed to create a process address space";
@@ -534,8 +569,7 @@ bool user_process_load(struct user_process *process, const void *elf,
         if (error != NULL) {
             *error = "process table is full";
         }
-        paging_destroy_address_space(process->root);
-        process->root = 0;
+        user_process_address_space_destroy(process);
         user_process_release_namespaces(process);
         return false;
     }
@@ -665,7 +699,8 @@ static void user_prepare_ring3(struct user_process *process)
     cpu->syscall_stack_top = stack_top;
     cpu->syscall_user_rsp = 0;
     cpu->tss.rsp0 = stack_top;
-    cpu->user_cr3 = process->root;
+    cpu->user_cr3 = process->user_cr3 != 0 ? process->user_cr3
+                                           : process->root;
 }
 
 static KERNEL_NORETURN void user_enter(struct user_process *process)
@@ -725,7 +760,9 @@ bool user_process_start(struct user_process *process)
     bsp = percpu_bsp()->index;
     process->started = true;
     thread_id = sched_create_user("user-proc", user_thread_entry, process, bsp,
-                                  process, process->root);
+                                  process,
+                                  process->user_cr3 != 0 ? process->user_cr3
+                                                         : process->root);
     if (thread_id < 0) {
         process->started = false;
         pr_error("user: no scheduler slot for pid=%d", process->pid);
@@ -785,8 +822,7 @@ void user_process_destroy(struct user_process *process)
     if (process->root != 0) {
         vm_process_destroy(process);
         vm_unregister_process(process);
-        paging_destroy_address_space(process->root);
-        process->root = 0;
+        user_process_address_space_destroy(process);
     }
     user_close_all_fds(process);
     user_process_release_namespaces(process);
@@ -831,15 +867,13 @@ long user_fork_current(struct syscall_frame *frame)
         user_process_free(child);
         return -UAPI_ENOMEM;
     }
-    child->root = paging_create_address_space();
-    if (child->root == 0) {
+    if (!user_process_address_space_create(child)) {
         user_process_release_namespaces(child);
         user_process_free(child);
         return -UAPI_ENOMEM;
     }
     if (!vm_register_process(child)) {
-        paging_destroy_address_space(child->root);
-        child->root = 0;
+        user_process_address_space_destroy(child);
         user_process_release_namespaces(child);
         user_process_free(child);
         return -UAPI_EAGAIN;
@@ -899,7 +933,9 @@ long user_fork_current(struct syscall_frame *frame)
     child->started = true;
 
     thread_id = sched_create_user("user-fork", user_fork_thread_entry, child,
-                                  percpu_index(), child, child->root);
+                                  percpu_index(), child,
+                                  child->user_cr3 != 0 ? child->user_cr3
+                                                       : child->root);
     if (thread_id < 0) {
         child->started = false;
         user_process_destroy(child);

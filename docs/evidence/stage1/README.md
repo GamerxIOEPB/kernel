@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M27)
+# Stage 1 evidence (M0–M28)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -13,7 +13,9 @@ files use the `m17-` prefix, M18 files use the `m18-` prefix, M19 files use
 the `m19-` prefix, M20 files use the `m20-` prefix, M21 files use the
 `m21-` prefix, M22 files use the `m22-` prefix, M23 files use the `m23-`
 prefix, M24 files use the `m24-` prefix, M25 files use the `m25-` prefix, M26
-files use the `m26-` prefix, and M27 files use the `m27-` prefix.
+files use the `m26-` prefix, M27 files use the `m27-` prefix, and M28 files
+use the `m28-` prefix. M0–M27 evidence is preserved byte-for-byte; M28 adds
+only new `m28-` files.
 
 ## M0 (unchanged)
 
@@ -5821,6 +5823,183 @@ speculation mitigations. The user ELFs remain `ET_EXEC` at `0x400000`, and
 modules remain at fixed slot offsets inside one boot-time arena. Stage 11
 remains **PARTIAL**.
 
+
+## M28
+
+The four positive M28 logs share one frozen self-test build,
+`m28-dev (2026-11-11T13:20:22Z)`. No `make` invocation was run between the
+four boots and the hash capture. All four logs contain
+`[TEST] summary: 245 passed, 0 failed` and `[TEST] exit: PASS`.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m28-bios-tcg.log` | BIOS | QEMU TCG | 245 passed, 0 failed, exit PASS | `13a006d55b39830118416f74ee8e6bafc85eb3d08837fc88a53e63f88c61b579` |
+| `m28-uefi-tcg.log` | UEFI64 | QEMU TCG | 245 passed, 0 failed, exit PASS | `842708b6738b95f6d6650b296de3986553998308397363fcfb8f7cffe20120fc` |
+| `m28-bios-kvm.log` | BIOS | QEMU KVM | 245 passed, 0 failed, exit PASS | `dbff407a153d5dfacd09c47247f4f1d718429c9ee0513f0bc5ab391053384c5d` |
+| `m28-uefi-kvm.log` | UEFI64 | QEMU KVM | 245 passed, 0 failed, exit PASS | `e2dbeb708701b519782eb5f1c5c1814a4f3ccec3fa2e14565c96cb9377e5279b` |
+
+Every log reports `kpti: kernel CR3=0x7f000` (BIOS) or `0x2000` (UEFI),
+`pcid: supported=... enabled=... kernel_pcid=0 ...`,
+`module: copied=16 capacity=16 arena=446096/2097152 bytes`,
+`kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1`,
+`boot: relocatable PIE link_base=0x0 runtime_base=0x...`,
+`syscall: ABI=1..71 count=71`, both TLS stack lines, and the retained
+namespace/IPC/container/VMX/audit/livepatch/device/network startup lines. The
+four runtime bases are distinct: `0xffffffffc3dd5000`, `0xffffffff93d4f000`,
+`0xffffffffd8024000`, and `0xffffffffce51c000`. `tools/check-kaslr-logs.py`
+accepts all four logs as `logs=4 distinct_virtual_bases=4`.
+
+The final KPTI report is `kpti: roots created=56 destroyed=56
+supervisor_pages=13104 user_pages=145 user_entries=2345 user_returns=2345`
+on BIOS/TCG and `... entries=2346 returns=2346` on UEFI/TCG, or
+`roots created=57 destroyed=57 supervisor_pages=13338 user_pages=146` with
+`entries=2341 returns=2341` on BIOS/KVM and `2339/2339` on UEFI/KVM. Entries
+equal returns in every log. The final PCID report is
+`pcid: supported=yes enabled=yes kernel_pcid=0 active=0 allocations=47
+releases=47 invalidations=49` on both KVM boots; both TCG boots report all
+feature/enable fields `no` and every counter zero, exercising the M27
+untagged fallback.
+
+The six new tests are `pcid.feature`, `pcid.alloc`, `pcid.cr3`,
+`pcid.transitions`, `pcid.invalidate`, and `syscall.m28_table`. Expected M28
+diagnostics:
+
+```text
+[INFO] m28: PCID feature gating pcid=yes invpcid=yes supported=yes enabled=yes cr4_pcide=yes kernel_pcid=0 cpus=4
+[INFO] m28: PCID allocation first=1 second=2 realloc=1 active=0 allocations=3 releases=3 invalidations=3
+[INFO] m28: PCID CR3 root=0x123456000 pcid=291 user_cr3=0x123456123 supported=yes tagged=yes
+[INFO] m28: PCID transitions pcid=1 user_cr3=0x57001 entries=89 returns=89 allocations=3 releases=3 invalidations=3
+[INFO] m28: PCID invalidation supported=yes single_context=yes stale_flush=yes active=0 invalidations=4
+[INFO] m28: syscall table unchanged count=71 abi=71 pcid=1
+[TEST] summary: 245 passed, 0 failed
+```
+
+On TCG the same lines report `pcid=no invpcid=no supported=no enabled=no
+cr4_pcide=no`, `allocation fallback supported=no alloc=0 active=0`,
+`pcid=0 user_cr3=0x57000`, `single_context=fallback`, and `pcid=0`.
+
+The static `tools/check-kaslr.py` gate still requires ET_DYN, `PT_DYNAMIC`,
+`DF_1_PIE`, no `PT_INTERP`, and only `R_X86_64_RELATIVE` entries: 2,825 in
+the self-test ELF (entry `0x93500`, linked image `[0x0,0xae6010)`) and 2,429
+in the release ELF (entry `0x4f440`, linked image `[0x0,0xa75010)`).
+
+The peer migration logs are retained as `m28-peer-bios-tcg.log` (582 bytes,
+`dae0dd6ccfe630eb18f24b8dbe55a9d47725d6ee0d6b1e67fa302e08ecfac4a0`),
+`m28-peer-bios-kvm.log` (627 bytes,
+`aa0f4a8c4cd90ae437a4665bd8f2b6f8e65295d58bf2be21e48936d161755abd`),
+`m28-peer-uefi-tcg.log` (582 bytes,
+`f058b86e25bc4d120d6ec2a8bd3260b2433efc25b0726e4d1119d5b71d474809`), and
+`m28-peer-uefi-kvm.log` (627 bytes,
+`9cdd4b4a33350810b0a0080cd079ba7ffdb3a52dcff8c117a3a1a9dd33d6a4ca`).
+
+### M28 deliberate page-fault panic
+
+`m28-panic-bios-tcg.log` is from `m28-dev (2026-11-11T13:29:21Z)`. It runs all
+245 tests, including the six PCID tests and the final KPTI/PCID reports, then
+arms `panic.injection` and reads `0xffffffff7ffff000`. The log reports a
+vector-14 panic with CR2 `0xffffffff7ffff000`, CR3 `0x7f000`, a relocated RIP
+and stack, the trace through `panic_fault_leaf` and `m1_panic_injection`, and
+QEMU exit 35. It contains 245 test PASS lines, no FAIL, and SHA-256
+`d5427e5cc92c4bc0cee27584b370599c55a2bf310cabe79fe5623a257623feef`.
+
+### M28 deliberate kernel stack-canary panic
+
+`m28-canary-bios-tcg.log` is from `m28-dev (2026-11-11T13:29:21Z)`. After all
+245 tests it trips the compiler canary in `m23_canary_overflow_probe`; the
+panic reports `stack canary corrupted (return=0xffffffffa47a7d94 failures=1)`
+and a resolved trace through `stack_protector_fail` and
+`m23_canary_panic_probe`. QEMU exit 35, 245 test PASS lines, no FAIL. SHA-256
+`ddb83970daa5bd7644706116385ecd19fddcb9c7be07c799d5a2caf8776f775b`.
+
+### M28 deliberate module stack-canary panic
+
+`m28-canary-module-bios-tcg.log` is from `m28-dev (2026-11-11T13:29:57Z)`. It
+runs all 245 tests, loads `m12sample` through the signature-enforcing
+self-test boot entry, and calls the module overflow probe. The panic reports
+`stack canary corrupted (return=0xffffffffa8568252 module=m12sample
+failures=1)` and a trace through `stack_protector_fail`, `kmod_guard_invoke`,
+and `kmod_call`. QEMU exit 35, 245 test PASS lines, no FAIL. SHA-256
+`cefe6de2c70f3974251544bcbbd510ed344f5c6fa03e65b3669313693ec0de5b`.
+
+### M28 release persistence
+
+The release build is `m28-dev (2026-11-11T13:29:56Z)` with `SELFTEST=0`. It was
+booted twice with the same 16 MiB virtio-blk image and ATA KFS image. Boot 1
+formats the image and writes counter 1; boot 2 reuses it and writes counter 2.
+Both use the repository `limine.conf` (`cmdline: m4`, `kaslr: yes`, sixteen
+modules) and chose different runtime bases. Both report the KPTI boot line,
+the boot-time `pcid:` diagnostics (fallback on the BIOS/TCG host), the M28 idle
+banner, the signature policy, and a verified `m12sample` load with
+`signatures_verified=1 signature_failures=0`.
+
+| Log | Observed result | SHA-256 |
+| --- | --- | --- |
+| `m28-release-boot1.log` | counter 1, audit boot 1 records 3, runtime base `0xffffffffbc97b000`, verified module load, timeout 124 expected | `800133820d9eea0a5f9d5cd622b8609bfcd7d04ac8af024211014f1984586f07` |
+| `m28-release-boot2.log` | counter 2, audit boot 2 records 3, runtime base `0xffffffff9dd7d000`, verified module load, timeout 124 expected | `50fe39194e6f61fb9d6b3f8eb219f481b84804b53a49e77f4ffc514d71932267` |
+
+The persisted virtio-blk image is 16,777,216 bytes, SHA-256
+`e5419073803ba3c70b5dc486123fa929e66c597de54f9216a4bc12f16c1c83a9`; the ATA
+KFS image is 16,777,216 bytes, SHA-256
+`080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e`.
+
+### M28 boot-lockdown gate
+
+The gate uses the same frozen release ELF and `m28-limine-lockdown.conf`, which
+differs from `limine.conf` only by `cmdline: m4 lockdown=integrity` and retains
+`kaslr: yes`. `m28-lockdown.log` reports runtime base
+`0xffffffff91ac9000`, `lockdown: level=integrity transitions=1 denials=0
+boot=integrity`, the signature policy,
+`sample module load failed: lockdown denies module loading`, audit boot 1
+records 5, and no successful module load. SHA-256
+`54719803fea1a6c458018388af5c8a328fb7f5d0f51fe858104f37f590ab8ef4`. The
+generated config is 1,122 bytes, SHA-256
+`0cd8a3d83daee805e451456b70686c3fd44caf734ecdf425fa65d348a40d3b25`; the
+lockdown ISO is 17,594,368 bytes, SHA-256
+`79242867a11ee9cb307630e18f79d977ba104f8246bdcc5138fd90cbe231a19f`. The
+lockdown virtio-blk image is 16,777,216 bytes, SHA-256
+`a87706232b93e20537c358750b98362f113341e3dab52442f43baf751eef84db`.
+
+### M28 framebuffer screenshot
+
+`m28-framebuffer.png` is a 1280x800 release capture from the frozen build. It
+shows the M28 build banner, the `kpti: kernel CR3=...` line, the
+`pcid: supported=no enabled=no ...` fallback line, the relocated-PIE boot line,
+the signature policy and verified module load, KFS counter 1, ring-3 init
+output, and the M28 idle banner with `kernel page-table isolation active` and
+`PCID/INVPCID tagging active where supported`. It is 39,791 bytes, SHA-256
+`c78a014fb42d3afecd31f60f86183dad4251321c849ca5a92c826ed6d26e57a5`.
+The serial capture `m28-framebuffer-serial.log` is 20,983 bytes, SHA-256
+`94f24f490ec56ec404355ec7102fd21bfb1cc8aa83f96424b4a4ca32e7b6ccad`.
+The PNG was checked non-black (YMIN=0, YLOW=0, YAVG=50.9323, YHIGH=255,
+YMAX=255).
+
+### M28 environment and artifacts
+
+`m28-environment.txt` is the full M28 record: PCID feature gating, allocator
+and release lifecycle, tagged-CR3 publication, PCID/INVPCID invalidation and
+fallback, KPTI interaction, test descriptions, verification matrix,
+panic/canary/release/lockdown/framebuffer procedures, artifact and module
+hashes, toolchain, invariants, and deferred scope.
+
+```text
+build/m28-selftest/kernel.elf            14,151,192 bytes
+  bffca3601473b79464aa79361960cb2f0590d670a82cc8c0f140e5686856e1e2
+build/m28-selftest/kernel.iso            18,939,904 bytes
+  5a1521caeec350991ddfa76691cb3c13ce70ff785546df4026ea3ceaa9c1e679
+build/m28-release/kernel.elf             12,804,240 bytes
+  7c191f3df9e57e434181019e1b3966c2e0048697e5dc9fcd472839c6e784b3ba
+build/m28-release/kernel.iso             17,594,368 bytes
+  cb01c60dafbc55992291b926725497af0e9549b4ef5bb87f4ac525c4c897f8e7
+build/m28-release/kernel-lockdown.iso    17,594,368 bytes
+  79242867a11ee9cb307630e18f79d977ba104f8246bdcc5138fd90cbe231a19f
+```
+
+M28 does not claim a measured TLB-flush performance gain, targeted remote PCID
+shootdowns, ASID support beyond x86 PCID, per-process kernel-half
+randomization or trampoline aliasing, CET/shadow stacks, CFI, speculation
+mitigations, secure/measured boot, key provisioning/rotation/revocation, or a
+full exploit-regression suite. The supervisor entry pages remain mapped in
+every user root by design. Stage 11 remains **PARTIAL**.
 
 ## M27
 

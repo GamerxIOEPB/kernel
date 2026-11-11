@@ -308,7 +308,7 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M27 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M28 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -648,7 +648,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M27 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M28 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -791,7 +791,14 @@ for marker in \
     '^\[INFO\] m27: user transitions ' \
     '^\[INFO\] m27: HHDM mappings non-global ' \
     '^\[INFO\] m27: syscall table unchanged ' \
-    '^\[INFO\] kpti: roots created='; do
+    '^\[INFO\] m28: PCID feature gating ' \
+    '^\[INFO\] m28: PCID allocation ' \
+    '^\[INFO\] m28: PCID CR3 ' \
+    '^\[INFO\] m28: PCID transitions ' \
+    '^\[INFO\] m28: PCID invalidation ' \
+    '^\[INFO\] m28: syscall table unchanged ' \
+    '^\[INFO\] kpti: roots created=' \
+    '^\[INFO\] pcid: supported='; do
     if ! grep -q "$marker" "$log"; then
         echo "FAIL: evidence marker missing: $marker; log: $log" >&2
         tail -n 100 "$log" >&2 || true

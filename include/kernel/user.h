@@ -69,6 +69,8 @@ struct user_process {
     int exit_status;
 
     uint64_t root;
+    uint64_t user_cr3;
+    uint16_t pcid;
     struct vm_area vmas[VM_MAX_AREAS];
     uint32_t vma_count;
     uint32_t page_count;

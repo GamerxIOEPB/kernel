@@ -15,6 +15,7 @@
 
 #define CR0_WP  (1ull << 16)
 #define CR4_PGE (1ull << 7)
+#define CR4_PCIDE (1ull << 17)
 #define CR4_SMEP (1ull << 20)
 #define CR4_SMAP (1ull << 21)
 

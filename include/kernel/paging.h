@@ -26,6 +26,13 @@
 
 #define PAGE_NX       (1ull << 63)
 
+/*
+ * CR3[11:0] is the PCID when CR4.PCIDE is enabled. Kernel execution always
+ * uses PCID 0; a process root is published as root | process PCID.
+ */
+#define PAGING_PCID_MASK 0xFFFull
+#define PAGING_PCID_KERNEL 0u
+
 struct paging_query {
     bool present;
     bool writable;
@@ -82,6 +89,45 @@ struct kpti_stats {
 
 void paging_get_kpti_stats(struct kpti_stats *stats);
 void paging_report_kpti(void);
+
+/*
+ * PCID/ASID support for KPTI. PCIDs are enabled only when the CPU reports both
+ * PCID and INVPCID; INVPCID is required to invalidate a single context when a
+ * process exits. The no-PCID path keeps the M27 behavior and is tested on
+ * CPUs that do not expose this feature pair.
+ */
+struct pcid_stats {
+    bool supported;
+    bool enabled;
+    uint64_t active;
+    uint64_t allocations;
+    uint64_t releases;
+    uint64_t invalidations;
+};
+
+bool paging_pcid_supported(void);
+bool paging_pcid_enabled(void);
+void paging_enable_pcid_local(void);
+uint16_t paging_pcid_alloc(void);
+void paging_pcid_release(uint16_t pcid);
+void paging_invalidate_pcid(uint16_t pcid);
+void paging_get_pcid_stats(struct pcid_stats *stats);
+void paging_report_pcid(void);
+
+static inline uint64_t paging_user_cr3(uint64_t root, uint16_t pcid)
+{
+    return (root & PAGE_ADDRESS_MASK) | ((uint64_t)pcid & PAGING_PCID_MASK);
+}
+
+static inline uint64_t paging_cr3_root(uint64_t cr3)
+{
+    return cr3 & PAGE_ADDRESS_MASK;
+}
+
+static inline uint16_t paging_cr3_pcid(uint64_t cr3)
+{
+    return (uint16_t)(cr3 & PAGING_PCID_MASK);
+}
 
 bool paging_map_page_root(uint64_t root_physical, uint64_t virtual_address,
                           uint64_t physical_address, uint64_t flags);

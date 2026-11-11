@@ -29,6 +29,7 @@
 #include <kernel/m25_tests.h>
 #include <kernel/m26_tests.h>
 #include <kernel/m27_tests.h>
+#include <kernel/m28_tests.h>
 #include <kernel/paging.h>
 #include <kernel/trace.h>
 #include <kernel/tests.h>
@@ -329,7 +330,16 @@ void kernel_selftests_run(void)
     ktest_run("kpti.transitions", m27_test_transitions);
     ktest_run("kpti.hhdm", m27_test_hhdm_non_global);
     ktest_run("syscall.m27_table", m27_test_syscall_table);
+
+    pr_info("selftest: starting M28 PCID tests");
+    ktest_run("pcid.feature", m28_test_feature);
+    ktest_run("pcid.alloc", m28_test_alloc);
+    ktest_run("pcid.cr3", m28_test_cr3);
+    ktest_run("pcid.transitions", m28_test_transitions);
+    ktest_run("pcid.invalidate", m28_test_invalidate);
+    ktest_run("syscall.m28_table", m28_test_syscall_table);
     paging_report_kpti();
+    paging_report_pcid();
 
     trace_report();
 

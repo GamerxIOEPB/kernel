@@ -55,6 +55,7 @@ struct percpu {
     uint64_t user_cr3;
     volatile uint64_t kpti_user_entries;
     volatile uint64_t kpti_user_returns;
+    bool pcid_enabled;
 
     uint32_t index;
     uint32_t lapic_id;

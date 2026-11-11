@@ -58,6 +58,23 @@ static uint64_t kpti_roots_destroyed;
 static uint64_t kpti_supervisor_pages;
 static uint64_t kpti_user_pages;
 
+#define PCID_COUNT 4096u
+#define INVPCID_INDIVIDUAL 0u
+#define INVPCID_SINGLE_CONTEXT 1u
+#define INVPCID_ALL_CONTEXT 2u
+
+struct invpcid_descriptor {
+    uint64_t pcid;
+    uint64_t address;
+} __attribute__((aligned(16)));
+
+static bool pcid_supported;
+static uint8_t pcid_used[PCID_COUNT];
+static uint32_t pcid_active;
+static uint64_t pcid_allocations;
+static uint64_t pcid_releases;
+static uint64_t pcid_invalidations;
+
 static uint64_t *pml4_virtual(void)
 {
     return (uint64_t *)paging_phys_to_virt(pml4_physical);
@@ -70,7 +87,20 @@ void *paging_phys_to_virt(uint64_t physical)
 
 uint64_t paging_current_root(void)
 {
-    return cpu_read_cr3();
+    return paging_cr3_root(cpu_read_cr3());
+}
+
+static void paging_invpcid(uint64_t type, uint16_t pcid, uint64_t address)
+{
+    struct invpcid_descriptor descriptor = {
+        .pcid = (uint64_t)pcid,
+        .address = address,
+    };
+
+    __asm__ volatile("invpcid %0, %1"
+                     :
+                     : "m"(descriptor), "r"(type)
+                     : "memory");
 }
 
 void paging_flush_tlb(void)
@@ -78,6 +108,17 @@ void paging_flush_tlb(void)
     uint64_t root;
 
     if (!paging_active) {
+        return;
+    }
+
+    /*
+     * With PCID enabled a CR3 reload only switches context and preserves
+     * every tagged translation. INVPCID type 2 flushes all contexts,
+     * including global translations, which is the same guarantee as the
+     * CR4.PGE toggle used on the no-PCID fallback.
+     */
+    if (percpu_current()->pcid_enabled) {
+        paging_invpcid(INVPCID_ALL_CONTEXT, 0, 0);
         return;
     }
 
@@ -95,6 +136,140 @@ void paging_flush_tlb(void)
     } else {
         cpu_write_cr3(root);
     }
+}
+
+bool paging_pcid_supported(void)
+{
+    return pcid_supported;
+}
+
+bool paging_pcid_enabled(void)
+{
+    return percpu_current()->pcid_enabled;
+}
+
+void paging_enable_pcid_local(void)
+{
+    struct percpu *cpu = percpu_current();
+
+    if (!pcid_supported) {
+        cpu->pcid_enabled = false;
+        return;
+    }
+
+    /*
+     * CR4.PCIDE may only be set while CR3[11:0] is zero. The kernel root is
+     * page-aligned and this runs before any process context is published.
+     */
+    uint64_t cr3 = cpu_read_cr3();
+    if ((cr3 & PAGING_PCID_MASK) != 0) {
+        cpu_write_cr3(paging_cr3_root(cr3));
+    }
+    uint64_t cr4 = cpu_read_cr4();
+    if ((cr4 & CR4_PCIDE) == 0) {
+        cpu_write_cr4(cr4 | CR4_PCIDE);
+    }
+
+    cpu->pcid_enabled = (cpu_read_cr4() & CR4_PCIDE) != 0;
+    if (!cpu->pcid_enabled) {
+        kpanic("paging: failed to enable CR4.PCIDE");
+    }
+}
+
+uint16_t paging_pcid_alloc(void)
+{
+    uint16_t allocated = 0;
+    uint64_t lock_flags;
+
+    if (!pcid_supported) {
+        return 0;
+    }
+
+    lock_flags = spinlock_lock_irqsave(&paging_lock);
+    for (uint32_t index = 1; index < PCID_COUNT; index++) {
+        if (pcid_used[index] == 0) {
+            pcid_used[index] = 1;
+            pcid_active++;
+            pcid_allocations++;
+            allocated = (uint16_t)index;
+            break;
+        }
+    }
+    spinlock_unlock_irqrestore(&paging_lock, lock_flags);
+    return allocated;
+}
+
+void paging_invalidate_pcid(uint16_t pcid)
+{
+    if (!pcid_supported || !percpu_current()->pcid_enabled ||
+        pcid >= PCID_COUNT) {
+        return;
+    }
+
+    /*
+     * PCID 0 is the kernel context. It is normally invalidated through
+     * paging_flush_tlb(), but the single-context form is also valid and is
+     * used by the M28 behavioral test to prove the INVPCID path.
+     */
+    paging_invpcid(INVPCID_SINGLE_CONTEXT, pcid, 0);
+    atomic_add(&pcid_invalidations, 1u);
+
+    /*
+     * Existing shootdowns flush all contexts on the other CPUs. A targeted
+     * per-PCID shootdown would be cheaper, but process teardown is rare and
+     * the all-context flush keeps the invalidation protocol identical to the
+     * no-PCID fallback.
+     */
+    smp_tlb_shootdown();
+}
+
+void paging_pcid_release(uint16_t pcid)
+{
+    uint64_t lock_flags;
+    bool used;
+
+    if (!pcid_supported || pcid == 0 || pcid >= PCID_COUNT) {
+        return;
+    }
+
+    lock_flags = spinlock_lock_irqsave(&paging_lock);
+    used = pcid_used[pcid] != 0;
+    spinlock_unlock_irqrestore(&paging_lock, lock_flags);
+    if (!used) {
+        return;
+    }
+
+    /*
+     * Keep the bitmap bit set until every CPU has invalidated the context, so
+     * the PCID cannot be handed to a new process while stale translations
+     * remain reachable.
+     */
+    paging_invalidate_pcid(pcid);
+
+    lock_flags = spinlock_lock_irqsave(&paging_lock);
+    if (pcid_used[pcid] != 0) {
+        pcid_used[pcid] = 0;
+        if (pcid_active > 0) {
+            pcid_active--;
+        }
+        pcid_releases++;
+    }
+    spinlock_unlock_irqrestore(&paging_lock, lock_flags);
+}
+
+void paging_get_pcid_stats(struct pcid_stats *stats)
+{
+    if (stats == NULL) {
+        return;
+    }
+
+    memset(stats, 0, sizeof(*stats));
+    stats->supported = pcid_supported;
+    stats->enabled = paging_pcid_enabled();
+    stats->active = pcid_active;
+    stats->allocations = pcid_allocations;
+    stats->releases = pcid_releases;
+    stats->invalidations = pcid_invalidations;
 }
 
 static bool paging_map_page_in(uint64_t root_physical,
@@ -379,6 +554,11 @@ void paging_activate_address_space(uint64_t root_physical)
     if (root_physical == 0) {
         root_physical = pml4_physical;
     }
+    /*
+     * This entry point installs a root without a user PCID. It is used during
+     * boot and by tests; ring-3 entry/return publishes root | PCID through
+     * the per-CPU user_cr3 slot instead.
+     */
     if (cpu_read_cr3() != root_physical) {
         cpu_write_cr3(root_physical);
     }
@@ -606,7 +786,7 @@ void paging_flush_root(uint64_t root_physical)
     if (root_physical == 0) {
         return;
     }
-    if (cpu_read_cr3() == root_physical) {
+    if (paging_current_root() == root_physical) {
         /*
          * Callers use this path after batching changes; a full local flush is
          * the only safe option because the API does not track which
@@ -728,6 +908,15 @@ static uint64_t kernel_page_flags(uint64_t virtual_address)
 
 void paging_init(void)
 {
+    const struct cpu_info *cpu_info = cpu_get_info();
+
+    /*
+     * PCID tagging is only safe with INVPCID: process teardown must invalidate
+     * one context without discarding unrelated kernel translations. CPUs
+     * without the pair keep the M27 no-PCID behavior.
+     */
+    pcid_supported = cpu_info->has_pcid && cpu_info->has_invpcid;
+
     hhdm_offset = boot_hhdm_offset();
     if (hhdm_offset == 0 || (hhdm_offset & (KERNEL_TWO_MIB - 1u)) != 0) {
         kpanic("paging: HHDM offset is not 2 MiB aligned");
@@ -853,6 +1042,7 @@ void paging_init(void)
     }
     paging_activate_address_space(pml4_physical);
     paging_flush_tlb();
+    paging_enable_pcid_local();
 
     if (paging_virt_to_phys((uint64_t)(uintptr_t)__kernel_start) !=
         kernel_physical_base) {
@@ -900,6 +1090,9 @@ void paging_report(void)
                 query.executable ? "X" : "-",
                 query.user ? "U" : "S");
     }
+
+    /* Boot-time view; the final self-test report carries the end counters. */
+    paging_report_pcid();
 }
 
 void paging_get_kpti_stats(struct kpti_stats *stats)
@@ -938,4 +1131,19 @@ void paging_report_kpti(void)
             (unsigned long long)stats.user_pages,
             (unsigned long long)stats.user_entries,
             (unsigned long long)stats.user_returns);
+}
+
+void paging_report_pcid(void)
+{
+    struct pcid_stats stats;
+
+    paging_get_pcid_stats(&stats);
+    pr_info("pcid: supported=%s enabled=%s kernel_pcid=%u active=%llu allocations=%llu releases=%llu invalidations=%llu",
+            stats.supported ? "yes" : "no",
+            stats.enabled ? "yes" : "no",
+            PAGING_PCID_KERNEL,
+            (unsigned long long)stats.active,
+            (unsigned long long)stats.allocations,
+            (unsigned long long)stats.releases,
+            (unsigned long long)stats.invalidations);
 }

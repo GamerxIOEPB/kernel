@@ -421,6 +421,7 @@ void ap_main(struct ap_bootstrap *bootstrap)
     cpu_write_msr(MSR_IA32_FS_BASE, bootstrap->fs_base);
     idt_load();
     cpu_apply_controls();
+    paging_enable_pcid_local();
 
     if (!apic_init_ap(bootstrap->lapic_id)) {
         kpanic("smp: LAPIC initialization failed on cpu[%u]", index);

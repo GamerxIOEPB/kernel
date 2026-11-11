@@ -1,7 +1,7 @@
-# x86-64 Kernel — Stage 11 (M27)
+# x86-64 Kernel — Stage 11 (M28)
 
 A freestanding monolithic x86-64 kernel built from scratch. The current
-milestone, **M27**, boots through Limine 12.9.6 under BIOS and UEFI64, owns its
+milestone, **M28**, boots through Limine 12.9.6 under BIOS and UEFI64, owns its
 physical frame allocator, per-process 4-level page tables, heap, and slab
 caches, enforces W^X/NX policy and guard pages, discovers ACPI tables, brings up
 the local APIC, one I/O APIC, and the HPET, dispatches external IRQ vectors, and
@@ -92,11 +92,17 @@ the ring boundary. The minimal root contains user mappings plus the supervisor
 entry text, IDT, per-CPU metadata/GDT/TSS page, IST stacks, and scheduler
 thread stacks needed before entry assembly reaches the kernel root. Every
 user-origin entry switches to the kernel root before C; the return path
-restores the saved or published user root immediately before `iretq`. It runs
-239 in-kernel self-tests and drives both a serial console and a framebuffer
-console.
+restores the saved or published user root immediately before `iretq`. M28 adds
+PCID/ASID tagging for that KPTI design when CPUID reports both PCID and
+INVPCID: ring 0 keeps PCID 0 on the full kernel root, each process owns an
+identifier from 1–4095, and the published user CR3 is `root | pcid`. Context
+teardown invalidates with INVPCID type 1 and shoots down peers before the
+identifier is recycled; full flushes use INVPCID type 2 including globals.
+CPUs with either feature missing keep the M27 untagged CR3/PGE-toggle path, so
+the recorded TCG boots exercise the fallback. It runs 245 in-kernel self-tests
+and drives both a serial console and a framebuffer console.
 
-**Status:** M0 through M27 are delivered and tested under BIOS/UEFI64 with QEMU
+**Status:** M0 through M28 are delivered and tested under BIOS/UEFI64 with QEMU
 TCG and KVM, using four emulated CPUs. Stages 1–8 are complete. Stage 6
 delivers PCI, the driver core, MSI/MSI-X, DMA, virtio, display, bridge-aware
 resource assignment, ACPI INTx routing, PCIe native hotplug, VT-d
@@ -115,10 +121,12 @@ audit-log rotation/retention and streaming retrieval, M23 adds compiler stack
 canaries, M24 adds TLS per-CPU/per-task guards, per-process userland
 instrumentation, and an exercised module canary, M25 makes RSA-2048/SHA-256
 module signatures mandatory, M26 adds KASLR through a relocated PIE kernel
-with a rebased symbol table and a KASLR-aware module arena, and M27 adds
+with a rebased symbol table and a KASLR-aware module arena, M27 adds
 kernel page-table isolation with a full kernel root, per-process minimal user
-roots, and CR3 transitions confined to the ring-3 entry/return assembly;
-Stage 11 remains **partial**
+roots, and CR3 transitions confined to the ring-3 entry/return assembly, and
+M28 adds PCID/INVPCID tagging behind a dual-feature gate with per-process
+identifiers, single-context invalidation before reuse, and the tested M27
+fallback; Stage 11 remains **partial**
 until the remaining deferred hardening items are implemented. See
 [`KERNEL_STATUS.md`](KERNEL_STATUS.md)
 for the living status, limitations, roadmap, and evidence.
@@ -131,14 +139,15 @@ plus the
 `initramfs.cpio` archive. The five M12 test modules are separate ET_REL objects
 built from `modules/`. The kernel consumes all sixteen as Limine modules, and no
 user object, archive byte, user symbol, module object, or module symbol is
-linked into `kernel.elf`. M21, M22, M23, M24, M25, M26, and M27 add no user
-program and no Limine module; they reuse the ten user programs and sixteen
-modules, extending `m20test.elf` with an `audit_sync` denial probe in M21,
-`audit_stream` pointer and privilege probes in M22, and a
+linked into `kernel.elf`. M21, M22, M23, M24, M25, M26, M27, and M28 add no
+user program and no Limine module; they reuse the ten user programs and
+sixteen modules, extending `m20test.elf` with an `audit_sync` denial probe in
+M21, `audit_stream` pointer and privilege probes in M22, and a
 deliberate canary-overflow child in M24. The four
 lockdown/audit-persistence tests, four rotation/streaming tests, five M24
-stack-canary tests, five M25 signature tests, six M26 KASLR tests, and six M27
-KPTI tests are kernel-only except for those ring-3 workloads, and
+stack-canary tests, five M25 signature tests, six M26 KASLR tests, six M27
+KPTI tests, and six M28 PCID tests are kernel-only except for those ring-3
+workloads, and
 the M19 patch targets exist only in self-test builds. The M12 mutation tests
 use the selftest-only unchecked loader entry because they deliberately rewrite
 module metadata; the M24 module canary, the M25 enforcement test, and the M26
@@ -192,17 +201,17 @@ For a release kernel with no test code, for the persistent virtio-blk check, and
 for the KASLR gates:
 
 ```bash
-make -j4 BUILD_DIR=build/m27-release SELFTEST=0 all iso
-rm -f build/m27-release/virtio-blk-bios-tcg.img build/m27-release/kfs-bios-tcg.img
-TIMEOUT=90 BUILD_DIR=build/m27-release tools/test-qemu.sh bios tcg release
-TIMEOUT=90 BUILD_DIR=build/m27-release tools/test-qemu.sh bios tcg release
+make -j4 BUILD_DIR=build/m28-release SELFTEST=0 all iso
+rm -f build/m28-release/virtio-blk-bios-tcg.img build/m28-release/kfs-bios-tcg.img
+TIMEOUT=90 BUILD_DIR=build/m28-release tools/test-qemu.sh bios tcg release
+TIMEOUT=90 BUILD_DIR=build/m28-release tools/test-qemu.sh bios tcg release
 tools/check-kaslr.py build/selftest/kernel.elf
-tools/check-kaslr.py build/m27-release/kernel.elf
+tools/check-kaslr.py build/m28-release/kernel.elf
 tools/check-kaslr-logs.py \
-    docs/evidence/stage1/m27-bios-tcg.log \
-    docs/evidence/stage1/m27-uefi-tcg.log \
-    docs/evidence/stage1/m27-bios-kvm.log \
-    docs/evidence/stage1/m27-uefi-kvm.log
+    docs/evidence/stage1/m28-bios-tcg.log \
+    docs/evidence/stage1/m28-uefi-tcg.log \
+    docs/evidence/stage1/m28-bios-kvm.log \
+    docs/evidence/stage1/m28-uefi-kvm.log
 ```
 
 The multi-log gate proves that the committed boots chose distinct randomized
@@ -210,8 +219,8 @@ bases and that each module arena follows the plus-or-minus 512 MiB anchor. The
 M25 unsigned/tampered signature gates remain available through
 `tools/make-signature-gate.sh` and are documented in
 [`docs/TESTING.md`](docs/TESTING.md); reproduce them with the M25 tree
-(`75df002`) and its matching harness, because the M27 harness expects M27
-markers. M27 re-exercises signature enforcement in
+(`75df002`) and its matching harness, because the M28 harness expects M28
+markers. M28 re-exercises signature enforcement in
 the self-test matrix and the release load.
 
 The QEMU harness defaults to `-smp 4`; set `SMP_CPUS` to override it. Each
@@ -229,12 +238,12 @@ remapping works. M11 gives the bridge e1000 host-forwarded TCP 39004 and UDP
 and stops the peer after the run. M12 adds the five module ELFs to the ISO;
 M13 adds `m13test.elf`, M14 adds `m14test.elf`, M15 adds `m15test.elf`,
 M16 adds `m16test.elf`, M17 adds `m17test.elf`, and M20 adds `m20test.elf`,
-for sixteen modules. M18, M19, M21, M22, M23, M24, M25, M26, and M27 add no
-Limine module;
+for sixteen modules. M18, M19, M21, M22, M23, M24, M25, M26, M27, and M28 add
+no Limine module;
 their VMX, live-patch/audit/lockdown, boot-lockdown/persistent-audit,
 audit-rotation/streaming, compiler-canary, TLS
-per-CPU/per-task/module-canary, module-signature, KASLR, and KPTI tests run in
-the kernel,
+per-CPU/per-task/module-canary, module-signature, KASLR, KPTI, and PCID tests
+run in the kernel,
 and M21–M24 reuse
 `m20test.elf` for the ring-3 `audit_sync`, `audit_stream`, and
 canary-overflow probes. The module, namespace, scheduler, tracing, container,
@@ -255,9 +264,9 @@ release path prefers `vda` and falls back to `ata1` only when virtio-blk is
 absent. The virtio-blk image is reused across release boots, which is what
 makes the persistence check observable.
 
-## What M27 actually does
+## What M28 actually does
 
-- Retains the M0–M27 boot snapshot, physical frame allocator, kernel-owned
+- Retains the M0–M28 boot snapshot, physical frame allocator, kernel-owned
   4-level page tables, W^X/NX image policy, guard pages, 8 MiB heap, slab
   caches, ACPI discovery, APIC/HPET setup, IRQ dispatch, LAPIC timer, SMP
   bring-up, IPIs, preemptive scheduler, separate userland, ELF loader, ring 3,
@@ -344,9 +353,7 @@ makes the persistence check observable.
   M20, and M21 boundary
   constants remain for older tests. M18 and M19 add no syscall, M21 adds
   only `audit_sync`, M22 adds only `audit_stream`, and M23, M24, M25, M26,
-  and M27
-  add
-  no syscall at all; M27 keeps the ABI at 71. `read`, `write`,
+  M27, and M28 add no syscall at all; M28 keeps the ABI at 71. `read`, `write`,
   and `lseek` accept VFS
   descriptors as well as `memfd` descriptors.
 - Runs a third separate ring-3 program, `m7test.elf`, as pid 5. It exercises
@@ -358,7 +365,7 @@ makes the persistence check observable.
   `socket`, `bind`, `connect`, `listen`, `accept`, `sendto`, `recvfrom`, `send`,
   and `recv`, then exits 0. The kernel test asserts the process status and the
   socket/send/receive statistics.
-- Runs 239 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/
+- Runs 245 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/
   virtio/display tests, 6 M9 bridge/resource/INTx/IRQ-stress/DMA-stress tests,
   8 M10 DMAR/DMA/fault/interrupt-remapping/hotplug/AER tests, 14 M11
   packet-buffer/checksum/stack/loopback/IPv6/fuzz/DHCP/routing/live/DNS/
@@ -377,8 +384,9 @@ makes the persistence check observable.
   rotation/stream/syscall-table/ring-3 tests, 2 M23 stack-canary/
   instrumentation tests, 5 M24 per-CPU/per-task/module/ABI/ring-3 tests,
   5 M25 SHA-256/RSA/trailer/enforcement/ABI tests, 6 M26
-  base/relocation/symbol/module-arena/HHDM/ABI tests, and 6 M27
-  entry-layout/user-root/isolation/transition/HHDM-non-global/ABI tests.
+  base/relocation/symbol/module-arena/HHDM/ABI tests, 6 M27
+  entry-layout/user-root/isolation/transition/HHDM-non-global/ABI tests, and
+  6 M28 feature/allocator/tagged-CR3/transition/invalidation/ABI tests.
   Pass writes `0x10` to QEMU port `0x501` (exit 33); failure or panic writes
   `0x11` (exit 35).
 - M8 adds a 64-device static PCI registry scanned through ACPI MCFG ECAM with
@@ -714,7 +722,7 @@ makes the persistence check observable.
   a rejected privileged write emits `AUDIT_TYPE_LOCKDOWN_PRIVILEGE`.
 - M20 makes `container_syscall_allowed()` fail closed for syscall numbers at or
   above 64 when a seccomp filter is active, so the new ABI cannot bypass the
-  two-word M16 mask. M21–M27 inherit that rule for calls 70 and 71. The install interface
+  two-word M16 mask. M21–M28 inherit that rule for calls 70 and 71. The install interface
   and mask semantics for 0–63 are unchanged, and an unfiltered process still
   reaches every call.
 - M20 adds the tenth ring-3 program, `m20test.elf`, as Limine module 15. It
@@ -909,6 +917,22 @@ makes the persistence check observable.
   direct-map translations. Six tests cover entry layout, the user root,
   supervisor isolation, real ring-3 transitions, non-global HHDM mappings, and
   the unchanged 71-call ABI.
+- M28 adds PCID/ASID tagging to the M27 KPTI design. PCID is enabled only when
+  CPUID reports both PCID and INVPCID; the BSP and every AP then set
+  CR4.PCIDE. PCID 0 is reserved for the kernel root, and each process
+  allocates an identifier from bitmap entries 1–4095. The process keeps an
+  untagged `root` for walks and publishes `user_cr3 = root | pcid`; entry
+  assembly loads the tag at the ring boundary, while every ring-0 path stays
+  on untagged PCID 0. `paging_invalidate_pcid()` issues INVPCID type 1 for the
+  context, shoots down peers, and only then releases the identifier, so a
+  recycled PCID cannot observe stale translations. `paging_flush_tlb()` uses
+  INVPCID type 2 (all contexts, including globals) when PCID is active and the
+  previous CR4.PGE toggle otherwise. CPUs missing either CPUID bit keep the
+  M27 untagged path, which the TCG boots exercise. Six tests cover feature
+  gating, allocator lifecycle, tagged-CR3 construction, real ring-3
+  transitions, invalidation/fallback behavior, and the unchanged 71-call ABI.
+  M28 does not claim a measured performance gain, targeted remote PCID
+  shootdowns, or a side-channel evaluation.
 - Binds PCI class `0x03` to the Limine framebuffer through a display driver
   that records the physical address, geometry, pitch, and bits per pixel; the
   M1 framebuffer console remains the output path.
@@ -927,8 +951,9 @@ makes the persistence check observable.
   live patching with zero sites, enable
   interrupts, launch the separate init module, wait for status 0, sync the
   audit ring to `/mnt/audit.log`, print
-  `M27 boot complete; KASLR-relocated PIE kernel active; kernel page-table
-  isolation active; ring-3 init exited
+  `M28 boot complete; KASLR-relocated PIE kernel active; kernel page-table
+  isolation active; PCID/INVPCID tagging active where supported; ring-3 init
+  exited
   status=0; user/mount/PID/network/UTS/IPC
   namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER
   active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules
@@ -946,10 +971,10 @@ makes the persistence check observable.
   `m16test.elf`, `m17test.elf`, or `m20test.elf`; those are exercised by the
   self-test suite,
   and the seven M18, nine M19, five M20, four M21, four M22, two M23, five
-  M24, five M25, six M26, and six M27 tests are kernel-only (except for the
-  reused M20 ring-3 workload).
+  M24, five M25, six M26, six M27, and six M28 tests are kernel-only (except
+  for the reused M20 ring-3 workload).
 
-## What M27 does not do
+## What M28 does not do
 
 Legacy INTx routing is limited to the root `_PRT`/`PRTA` table. Per-bridge
 `_PRT` tables are not parsed, GSI sharing is unsupported, and INTx has only
@@ -1128,7 +1153,7 @@ table, hotplug, or TRIM.
 
 `mmap` supports only the fixed user window, page-aligned offsets, and a 128-page
 cache per file. There is no `mremap`, `madvise`, `msync`, `mlock`, userfaultfd,
-huge user page, PCID/INVPCID, 5-level paging, page migration, OOM killer,
+huge user page, 5-level paging, page migration, OOM killer,
 swap encryption, swap hotplug, multiple swap devices, or swap readahead.
 
 The VM pools are static: 64 VMAs per process, 16 processes, 16 cached files,
@@ -1198,7 +1223,7 @@ a public getter, an
 initial-namespace/`CAP_SYS_ADMIN` setter, and a boot command-line parameter
 applied once, but no sysctl or file interface, no runtime re-parse, no signed
 policy, and no per-container policy; it is enforced only at module load and
-live-patch apply. The seccomp filter remains two 32-bit words; M20–M27 fail
+live-patch apply. The seccomp filter remains two 32-bit words; M20–M28 fail
 closed above 63 but add no argument filtering or wider mask. The kernel guard
 scope is now TLS per-CPU and per-thread, but userland has one per-process guard
 inherited by fork; guard rotation is not implemented, and there is no user TLS
@@ -1211,7 +1236,8 @@ call-site symbolization (the panic detail names the module, but module symbols
 are not installed in the kernel table), and a canary failure is always fatal.
 Hardening in M19 is a self-test over
 the existing W^X/NX, CR0.WP, SMEP, SMAP, and guard-page mechanisms, M26
-adds kernel-image KASLR, and M27 adds KPTI, but not CET/shadow stacks,
+adds kernel-image KASLR, M27 adds KPTI, and M28 adds PCID/INVPCID tagging,
+but not CET/shadow stacks,
 control-flow
 integrity, canary rotation,
 per-thread userland canaries or a user TLS ABI, stack-clash protection,
@@ -1238,14 +1264,16 @@ all CPUs and processes. Each process root still maps the supervisor entry text,
 IDT, per-CPU metadata page, IST stacks, and scheduler stacks because those
 pages must be addressable before entry assembly can switch CR3; those mappings
 are supervisor-only, and ordinary kernel text, rodata, data/BSS, HHDM, and heap
-are absent. There is no PCID/ASID tagging, no per-process kernel-half
-randomization or trampoline alias, no measured TLB-flush cost, and no claim
-that the entry-page set is the minimum possible. User copies do not switch
-CR3: the checked copy helpers resolve user PTEs in the process root and access
-the leaf frames through the HHDM, so syscalls stay on the kernel root. The M27
-evidence exercises ring-3 entry, syscall, interrupt, fork, wait, and exit
-transitions but does not measure performance or prove resistance to every
-microarchitectural side channel.
+are absent. M28 tags those roots with PCIDs only when both PCID and INVPCID
+are present; there is no targeted remote PCID shootdown, no ASID support on
+other architectures, no per-process kernel-half randomization or trampoline
+alias, no measured TLB-flush cost, and no claim that the entry-page set is the
+minimum possible. User copies do not switch CR3: the checked copy helpers
+resolve user PTEs in the process root and access the leaf frames through the
+HHDM, so syscalls stay on the kernel root. The M27/M28 evidence exercises
+ring-3 entry, syscall, interrupt, fork, wait, and exit transitions but does not
+measure performance or prove resistance to every microarchitectural side
+channel.
 
 This is not Linux: it does not implement the Linux ABI, Linux syscall numbers,
 or the Linux syscall interface, and no Linux source is copied. User pointers
@@ -1255,17 +1283,17 @@ are not acceptable. The current ABI is this kernel's own contract in
 
 ## Verification
 
-The recorded M27 matrix is 239/239 in all four configurations, each with
+The recorded M28 matrix is 245/245 in all four configurations, each with
 `-smp 4`:
 
 | Firmware | Acceleration | Result |
 | --- | --- | --- |
-| BIOS | QEMU TCG | PASS, 239/239 |
-| UEFI64 | QEMU TCG | PASS, 239/239 |
-| BIOS | QEMU KVM | PASS, 239/239 |
-| UEFI64 | QEMU KVM | PASS, 239/239 |
+| BIOS | QEMU TCG | PASS, 245/245 |
+| UEFI64 | QEMU TCG | PASS, 245/245 |
+| BIOS | QEMU KVM | PASS, 245/245 |
+| UEFI64 | QEMU KVM | PASS, 245/245 |
 
-Every positive log reports `M27 build m27-dev (2026-11-11T11:24:35Z)`,
+Every positive log reports `M28 build m28-dev (2026-11-11T13:20:22Z)`,
 `module: copied=16 capacity=16 arena=446096/2097152 bytes`,
 `kmod: loader ABI=1 export_version=1 exports=7 slots=8 region=0x...`,
 `boot: relocatable PIE link_base=0x0 runtime_base=0x...`,
@@ -1370,11 +1398,24 @@ hhdm=absent us=supervisor`,
 `m27: user transitions entries=... returns=... roots_created=3
 roots_destroyed=3`,
 `m27: HHDM mappings non-global entries=3 ... user_root_absent=1`,
-`m27: syscall table unchanged count=71 abi=71 kpti=1`, and
-`kpti: roots created=52 destroyed=52 ... user_entries=... user_returns=...`,
+`m27: syscall table unchanged count=71 abi=71 kpti=1`,
+`kpti: roots created=57 destroyed=57 ... user_entries=... user_returns=...`
+on KVM or `56/56` on TCG, the boot-time and final `pcid:` lines, and the six
+M28 results:
+`m28: PCID feature gating pcid=yes invpcid=yes supported=yes enabled=yes
+cr4_pcide=yes kernel_pcid=0 cpus=4` (all `no` on TCG),
+`m28: PCID allocation first=1 second=2 realloc=1 active=0 allocations=3
+releases=3 invalidations=3` (fallback `alloc=0 active=0` on TCG),
+`m28: PCID CR3 root=0x123456000 pcid=291 user_cr3=0x123456123 supported=yes
+tagged=yes`,
+`m28: PCID transitions pcid=1 user_cr3=0x57001 entries=89 returns=89
+allocations=3 releases=3 invalidations=3` (TCG `pcid=0 user_cr3=0x57000`),
+`m28: PCID invalidation supported=yes single_context=yes stale_flush=yes
+active=0 invalidations=4` (TCG `single_context=fallback`), and
+`m28: syscall table unchanged count=71 abi=71 pcid=1`,
 the `vmx:`
 capability line, the `audit:`/`lockdown:`/`stack:`/`livepatch:` startup lines,
-and `[TEST] summary: 239 passed, 0 failed`. On KVM the capability line is
+and `[TEST] summary: 245 passed, 0 failed`. On KVM the capability line is
 `vmx: supported revision=0x11e57ed0 ept=1 unrestricted=1 hlt=1 efer=1/1
 vmcs=4096` plus `vmx: cr0 fixed=0x80000021/0xffffffff cr4
 fixed=0x2000/0x372fff`; on TCG it is `vmx: unsupported cpuid=0 locked=0 vmxon=0
@@ -1382,7 +1423,7 @@ ept=0/4=0/wb=0 unrestricted=0 hlt=0 efer=0/0`. Each normal log also loads
 `m12sample` eight times with `pages=6 relocations=25 exports=10`, loads eight
 `m12copy0`–`m12copy7` slot-limit copies, exercises the guarded `m12fault`
 recovery, and records nine module `PASS` lines. The deliberate page-fault,
-kernel-canary, and module-canary builds run all 239 tests, then produce a
+kernel-canary, and module-canary builds run all 245 tests, then produce a
 structured `#PF` or `stack canary corrupted` panic report and resolved trace,
 with QEMU exit 35. The release build initializes EEVDF, the namespaces,
 IPC, the container pool with `rootfs=0/0`, tracing (disabled), the
@@ -1394,8 +1435,9 @@ IOMMU, reports the hotplug port, both
 AER devices, and the four-interface/two-route network stack,
 formats/mounts KFS on virtio-blk `vda`, persists a counter, verifies and loads
 `/boot/m12sample.elf`, syncs the retained audit ring to `/mnt/audit.log`, and
-reaches the M27 idle message with the KASLR-relocated PIE kernel, kernel
-page-table isolation active, the container core,
+reaches the M28 idle message with the KASLR-relocated PIE kernel, kernel
+page-table isolation active, PCID/INVPCID tagging active where supported, the
+container core,
 per-process chroot/rootfs seeding, VMX/EPT virtualization, audit/lockdown
 policy, the user-visible audit/lockdown ABI, boot lockdown parameters,
 persistent audit storage, log rotation and streaming, TLS per-CPU/per-thread
@@ -1410,21 +1452,21 @@ modules running on all four CPUs. Two boots of the same virtio-blk image report
 `kfs: persistent counter=1` and `=2`, with
 `kfs: fsck errors=0 fixed=0` both times, a verified module load with
 `signatures_verified=1 signature_failures=0` both times, different runtime
-bases (`0xfffffffff4550000` and `0xffffffffacdd3000`), and the expected
+bases (`0xffffffffbc97b000` and `0xffffffff9dd7d000`), and the expected
 timeout (exit 124).
 
 Logs, the 1280×800 framebuffer screenshot, the persistent virtio-blk image
 hash, and the environment record are in
 [`docs/evidence/stage1/`](docs/evidence/stage1/). The four normal logs share
-self-test build `m27-dev (2026-11-11T11:24:35Z)`; the page-fault panic build
-is `11:34:25Z`, the kernel-canary build is `11:34:39Z`, the module-canary build
-is `11:34:56Z`, and the release build is `11:34:15Z`. The M27 matrix passed on
-its designated attempts; UEFI/TCG used a 900-second timeout because firmware
-plus TCG is slow. The four runtime bases are distinct:
-`0xffffffffd705f000`, `0xffffffff84823000`, `0xffffffffcb64a000`, and
-`0xffffffffc1e97000`. Every M27 log uses the plus-512 MiB module-arena anchor
+self-test build `m28-dev (2026-11-11T13:20:22Z)`; the page-fault panic build
+is `13:29:21Z`, the kernel-canary build is `13:29:21Z`, the module-canary
+build is `13:29:57Z`, and the release build is `13:29:56Z`. The M28 matrix
+passed on its designated attempts; UEFI/TCG used a 900-second timeout because
+firmware plus TCG is slow. The four runtime bases are distinct:
+`0xffffffffc3dd5000`, `0xffffffff93d4f000`, `0xffffffffd8024000`, and
+`0xffffffffce51c000`. Every M28 log uses the plus-512 MiB module-arena anchor
 (`delta=0x20001000`). The M25 unsigned and tampered signature-gate evidence
-remains recorded byte-for-byte; M27 re-exercises signature enforcement through
+remains recorded byte-for-byte; M28 re-exercises signature enforcement through
 the self-test matrix and the verified release load. The boot-lockdown gate uses
 a generated alternate Limine configuration against the same release ELF and
 records `lockdown denies module loading`. Earlier milestones recorded a
@@ -1433,18 +1475,18 @@ pre-kernel OVMF/QEMU/Limine UEFI/KVM stall that is not a kernel test failure.
 Recorded self-test artifacts:
 
 ```text
-kernel.elf    14,097,408 bytes  sha256 8601d9883e26c7872159685dd3622d7b2ce054c89a825c4832162a2cdb29eb8a
-kernel.iso    18,886,656 bytes  sha256 2147e13cd83dca0792bbdfa4fa98e8015bdc1670d5245de75979c33128af1c60
+kernel.elf    14,151,192 bytes  sha256 bffca3601473b79464aa79361960cb2f0590d670a82cc8c0f140e5686856e1e2
+kernel.iso    18,939,904 bytes  sha256 5a1521caeec350991ddfa76691cb3c13ce70ff785546df4026ea3ceaa9c1e679
 init.elf          20,928 bytes  sha256 7f9b0ec077ef1b7f8f45820ac59ccd586707143a63b5b3ef0f0a3cf4edd81f1a
 m6test.elf        41,152 bytes  sha256 269bac054df5e552d04e691badcf74c57a86f5e7bbab9882ba24ec139764acfd
-m7test.elf        41,080 bytes  sha256 7fc5bc840f7ef8b1c343ef57338439e5a9655f4c6fffba2e390d85fe32a32433
-m11test.elf       50,904 bytes  sha256 6b21486ad08608b7aa88c29009d808c89c20406fec9dafcac0ad30cc3e56fba5
-m13test.elf       51,832 bytes  sha256 7f9ca1d30e281a9eee291a8ed6aa6608ba36a547884b5424fd63894128c2676e
-m14test.elf       30,344 bytes  sha256 cf63121b2d58dd4d0a2befb2e7f49c46f44daf0c442e91fd7b3d1858c1c1ce7c
+m7test.elf        41,080 bytes  sha256 b3bc6f196819d645fb46d482b7bd30978cffc82700bf4daffb88f70f3f952ae2
+m11test.elf       50,904 bytes  sha256 c0ad4cbfc22ce6333e7e2169ab95cf34649024dea06e288280abbd06f80bdf86
+m13test.elf       51,832 bytes  sha256 62ccf6559423e8ee8ed11491f912ccfdc048e294e75db009fb773875690e4308
+m14test.elf       30,344 bytes  sha256 ce33e7877b2c471c9355854c7f7999df185571d7afb0ae682c6bee9377591a80
 m15test.elf       29,432 bytes  sha256 d6ec2b5bc5604994eff9906bdf314144825c9e5eb7c952241acbf3288c3d64e4
-m16test.elf       61,320 bytes  sha256 07a42567280988de73ec190a24d71e4b0f222ba0f93709fdba035a59731dc1c3
-m17test.elf       66,112 bytes  sha256 a7b3c71904eafb5e14aa09148db36289325fcf55c9fcdf9c8f1201c535bf6758
-m20test.elf       40,776 bytes  sha256 03812af095b61269140310a7081148d33149bf757d9d989f47f07a9534e6a161
+m16test.elf       61,320 bytes  sha256 dd05bb374edd2e5897c0301c179707d21440a4a158d9a498c5a3f4fb737bc802
+m17test.elf       66,112 bytes  sha256 0fc22e2f300a94b78784e51b4d442a1997742e18870831fe3a74457d8662f65a
+m20test.elf       40,776 bytes  sha256 d22d2b100c0371cf57e45efadb9c47c0986ae035f1868b77fcf2160c8c62b29a
 initramfs.cpio     1,024 bytes  sha256 d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6
 m12sample.elf      4,136 bytes  sha256 2f8df6b901475e19df4dd18560145109ae6179de6e88ce1777438f9a3cbf53e1
 m12fault.elf       1,720 bytes  sha256 95bcaba145096e309671ade1f3f8b1e1e2705ec466301d81988cd8c90b96e003
@@ -1459,7 +1501,7 @@ at `0x400000`; their text and rodata bytes are unchanged, while some file
 hashes differ because the debug sections were regenerated. The release, panic,
 canary, module-canary, lockdown, KASLR, and framebuffer artifact hashes are
 recorded in
-[`m27-environment.txt`](docs/evidence/stage1/m27-environment.txt).
+[`m28-environment.txt`](docs/evidence/stage1/m28-environment.txt).
 
 The panic and release hashes, per-log and peer-log hashes, section layout,
 module/userland layout, PCI bridge/resource/INTx/IRQ/DMA/driver/display/virtio
@@ -1481,12 +1523,13 @@ SHA-256/RSA/trailer/loader-enforcement, signed-module, and
 unsigned/tampered-gate diagnostics, M26
 ET_DYN/PT_DYNAMIC/RELATIVE, symbol-bias, module-arena, distinct-base, and
 HHDM diagnostics, M27 KPTI entry-layout, user-root, isolation, transition,
-and non-global-HHDM diagnostics, syscall
+and non-global-HHDM diagnostics, M28 PCID feature-gating, allocator, tagged-CR3,
+transition, invalidation, and fallback diagnostics, syscall
 statistics, per-CPU timer values, PMM counts, and the screenshot and
 virtio-blk-image hashes are in
-[`docs/evidence/stage1/m27-environment.txt`](docs/evidence/stage1/m27-environment.txt).
-M0–M26 evidence remains byte-for-byte unchanged in the same directory; the
-M26 matrix still records 233/233, the M25
+[`docs/evidence/stage1/m28-environment.txt`](docs/evidence/stage1/m28-environment.txt).
+M0–M27 evidence remains byte-for-byte unchanged in the same directory; the
+M27 matrix still records 239/239, the M26 matrix still records 233/233, the M25
 matrix still records 227/227, the M24
 matrix still records 222/222, the M23
 matrix still records 217/217, the M22 matrix still records 215/215, the M21
@@ -1502,7 +1545,7 @@ M5 72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13.
 ## Documentation
 
 - [`KERNEL_STATUS.md`](KERNEL_STATUS.md) — implemented / partial / planned
-  status, M27 and retained M26–M1 gates, M0–M27 test matrix, Stage 1–11
+  status, M28 and retained M27–M1 gates, M0–M28 test matrix, Stage 1–11
   roadmap, and evidence rules.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — boot flow, linker layout,
   boot snapshot, PMM, per-process page tables, VMAs, page cache, COW, reclaim,
@@ -1528,11 +1571,13 @@ M5 72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13.
   trailer/RSA-2048/SHA-256/public-key, loader-ordering, key-fingerprint, and
   signature-gate design, the M26 ET_DYN/PIE layout, Limine relocation,
   symbol-bias, module-arena, and distinct-base gate design, the M27 KPTI
-  entry-page/user-root/isolation/transition/HHDM design,
+  entry-page/user-root/isolation/transition/HHDM design, the M28
+  PCID/INVPCID gate, allocator, tagged-CR3, invalidation/release, and
+  fallback design,
   heap/slab, ACPI/APIC/IRQ/timer design, SMP/per-CPU/IPI/scheduler design,
   module snapshot, ELF loader, ring-3 and syscall design, CPU/exception design,
   and ownership boundaries.
-- [`docs/TESTING.md`](docs/TESTING.md) — build and QEMU instructions, all 239
+- [`docs/TESTING.md`](docs/TESTING.md) — build and QEMU instructions, all 245
   test assertions, `-smp 4` procedures, swap/KFS/virtio-blk-disk setup,
   bridge/e1000/ivshmem/IOMMU/root-port topology, input/hotplug/AER injection,
   M11 host peer and host-forwarded ports, M12 module build/load procedures,
@@ -1546,9 +1591,10 @@ M5 72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13.
   SHA-256/RSA/trailer/enforcement and unsigned/tampered signature-gate
   procedures, M26 PIE/link, relocation, symbol-rebasing, module-arena,
   HHDM, static-gate, and multi-log distinct-base procedures, M27
-  entry-layout/user-root/isolation/transition/HHDM procedures, the kernel,
-  module-canary, and page-fault panic paths, release persistence, framebuffer
-  verification, and reproducibility notes.
+  entry-layout/user-root/isolation/transition/HHDM procedures, M28 PCID
+  feature-gating/allocator/tagged-CR3/transition/invalidation/fallback
+  procedures, the kernel, module-canary, and page-fault panic paths, release
+  persistence, framebuffer verification, and reproducibility notes.
 - [`docs/evidence/stage1/`](docs/evidence/stage1/) — captured serial logs,
   environment records, hashes, framebuffer screenshots, and the persistent
   virtio-blk record.
@@ -1588,7 +1634,7 @@ kernel/drivers/           framebuffer console, ATA PIO disk, virtio PCI transpor
                           virtio-blk, virtio-net, virtio-input, and e1000
 kernel/debug/             logging, console lock, panic, symbols, unwinder
 kernel/lib/               string/memory and formatter
-kernel/tests/             in-kernel test framework, M0–M27 tests
+kernel/tests/             in-kernel test framework, M0–M28 tests
 kernel/boot.c             Limine requests, boot snapshot, MP snapshot, report
 kernel/acpi.c             RSDP/RSDT/XSDT/FADT/MADT/HPET/DMAR discovery
 kernel/acpi_pci.c         root _PRT/PRTA parsing and GSI-link resolution
@@ -1631,8 +1677,8 @@ tools/make-signature-gate.sh  unsigned/tampered release-like ISO builder
 certs/m25-test-key.json   committed test-only RSA key (not production trust)
 tools/test-qemu.sh        QEMU boot, swap/KFS/virtio-blk disks,
                           bridge/e1000/ivshmem/IOMMU/root-port topology,
-                          M11 peer/host-forwarded ports, M12–M27 module paths,
-                          KASLR ELF/log gates, KPTI markers,
+                          M11 peer/host-forwarded ports, M12–M28 module paths,
+                          KASLR ELF/log gates, KPTI markers, PCID markers,
                           boot-lockdown, persistent-audit, rotation, streaming,
                           canary, module-canary, and unsigned/tampered
                           signature gates,
