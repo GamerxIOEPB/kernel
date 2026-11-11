@@ -14,7 +14,7 @@
 #endif
 
 #ifndef KERNEL_BUILD_ID
-#define KERNEL_BUILD_ID "m26-dev"
+#define KERNEL_BUILD_ID "m27-dev"
 #endif
 
 #ifndef KERNEL_BUILD_DATE

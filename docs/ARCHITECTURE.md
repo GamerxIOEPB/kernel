@@ -1,4 +1,4 @@
-# Architecture — Stage 11, M26
+# Architecture — Stage 11, M27
 
 ## Scope
 
@@ -30,8 +30,8 @@ U/S propagation through the page tables, checked user copies under SMEP/SMAP,
 a `syscall` entry path and custom five-call ABI, one pinned ring-3 init thread,
 and process-only termination for CPL3 faults.
 
-M6 added virtual-memory and process ownership: per-process PML4s with a shared
-kernel high half, CR3 switching in the scheduler, a 16-entry process table,
+M6 added virtual-memory and process ownership: per-process PML4s, a 16-entry
+process table,
 VMAs, `mmap`/`munmap`/`mprotect`, demand-zero and file-backed paging, a
 `memfd`-backed page cache, COW `fork`, `waitpid`, managed page descriptors,
 clock reclaim, and an ATA swap device. The separate userland now builds
@@ -390,8 +390,8 @@ trust anchor.
 
 M26 makes the kernel image relocatable and randomizes its virtual base. The
 kernel builds with `-fPIE -mcmodel=small`, links `-static -pie` at `. = 0`, and
-emits a `PT_DYNAMIC` program header with a `.rela.dyn` table of 2,781
-self-test or 2,398 release `R_X86_64_RELATIVE` entries. `.dynamic` precedes
+emits a `PT_DYNAMIC` program header with a `.rela.dyn` table of 2,804
+self-test or 2,414 release `R_X86_64_RELATIVE` entries. `.dynamic` precedes
 `.data`, and `.got` inputs are folded into `.data`. With `kaslr: yes`, Limine
 chooses a page-aligned base in the topmost 2 GiB and applies the relocations
 before entering `_start`. Entry assembly reaches the boot stack with
@@ -411,13 +411,37 @@ M26 randomizes the image only; it makes no entropy claim and does not
 randomize physical addresses, userland `ET_EXEC` addresses, stacks, heaps,
 mmap windows, or individual module slots.
 
-M19–M26 still **do not** deliver the rest of Stage 11. There is no KPTI,
+M27 adds kernel page-table isolation for the recorded scope. The kernel keeps
+one complete root from `paging_pml4_physical()` and every ring-0 path runs on
+it. `paging_create_address_space()` builds a minimal user root containing only
+the lower-half user mappings plus a supervisor-only entry set: the page-aligned
+`.entry.text` page, the page-aligned IDT, one per-CPU metadata page with the
+GDT/TSS/transition fields, the three per-CPU IST stacks, and all 32 scheduler
+thread stacks. The kernel half uses private upper-level tables per root; the
+destroy path frees those tables and never kernel leaf frames. Every ISR stub
+and `isr_common` live in `.entry.text`; entry saves the interrupted CR3,
+switches to `kernel_cr3`, and then calls C. The return path restores the saved
+root immediately before `iretq`. `syscall_entry` switches to the kernel root
+before dispatch and restores the published `user_cr3` before returning.
+`usermode_enter()` and `usermode_resume()` activate the process root at the
+last instruction. The scheduler stays on the kernel root, publishes the next
+thread's `user_cr3`, and installs the next TSS RSP0 and syscall stack with
+interrupts disabled. HHDM leaves are no longer `PAGE_GLOBAL`, so a CR3 write
+flushes direct-map translations. Checked user copies resolve user PTEs in the
+process root and copy through the HHDM, so they never switch CR3. Six tests
+(234–239) cover the entry layout, user-root construction, supervisor
+isolation, real ring-3 transitions, non-global HHDM mappings, and the
+unchanged 71-call ABI.
+
+M19–M27 still **do not** deliver the rest of Stage 11. There is no
 CET/shadow stack, control-flow integrity,
 speculation mitigation (IBRS/IBPB/STIBP/SSBD, retpoline, MDS/TAA/L1TF), or
 secure/measured boot. Module signatures cover only ET_REL modules at load time
 with one fixed test key: key provisioning, rotation, revocation, expiry,
 multiple trusted keys, and signed kernel/initramfs/userland remain deferred.
-Live patching is not an
+KPTI uses one global kernel root, has no PCID/ASID tagging, per-process
+kernel-half randomization or trampoline alias, and makes no measured
+TLB-flush-cost or microarchitectural side-channel claim. Live patching is not an
 ftrace-style general patch framework: it has no patch module, instruction
 relocation, per-task/thread consistency protocol, `stop_machine` semantics,
 unwinder/ORC metadata update, patch dependency/versioning, or automatic
@@ -436,7 +460,7 @@ limit. Lockdown has a public
 getter, a privileged setter, and a boot command-line parameter applied once,
 but no sysctl/file interface, runtime re-parse, signed policy, or per-container
 policy, and is enforced only at module load and live-patch apply. The seccomp
-filter remains two 32-bit words; M20–M26 fail closed above 63 but add no
+filter remains two 32-bit words; M20–M27 fail closed above 63 but add no
 argument filtering or wider mask. The stack canary is now per-CPU and
 per-thread for the kernel, but userland has one per-process guard inherited by
 fork, guard rotation is not implemented, and there is no user TLS ABI or
@@ -448,7 +472,7 @@ authentication, RDRAND-failure fault injection, or module call-site
 symbolization (the detail names the module, but module symbols are not in the
 kernel table). A canary failure is always fatal. Hardening is a self-test over
 mechanisms that predate M19 plus the recorded M23/M24 canary scope, the M25
-signature scope, and the M26 KASLR scope, not a claim
+signature scope, the M26 KASLR scope, and the M27 KPTI scope, not a claim
 over all of Stage 11, and there is no reproducible exploit-regression suite.
 
 M15 still **does not** implement a general-purpose tracing framework. Rings are
@@ -519,9 +543,9 @@ first segment-0 DRHD only, a `0–4 GiB` identity map, eight restricted domains,
 and 256-entry QI/IRT rings; faults are polled, IRTEs use xAPIC destinations,
 and source IDs are not validated. INTx is exercised on one device behind one
 bridge. There is no `exec`, signals, process groups, multi-threaded process,
-user thread creation, KPTI, user huge page, page migration, or user execution
-on an AP; user processes are pinned to the BSP even though the scheduler can
-switch CR3 per thread. The VFS accepts absolute paths only and has no symlinks,
+user thread creation, user huge page, page migration, or user execution
+on an AP; user processes are pinned to the BSP, and M27 confines CR3 writes to
+the ring-3 entry/return assembly. The VFS accepts absolute paths only and has no symlinks,
 hard links, device nodes, FIFOs, sockets, cwd, or cross-superblock rename.
 File caches are capped at 128 pages (512 KiB) and 16 concurrent `vm_file`
 objects, tmpfs to an eight-instance pool (the root plus additional mounts) with
@@ -550,10 +574,10 @@ persistent audit storage, M22 adds bounded rotation/retention and streaming
 retrieval, M23 adds global compiler stack canaries for kernel and module
 objects, M24 extends them to TLS `%fs:0x28` per-CPU/per-task guards,
 userland instrumentation, and an exercised module canary, M25 makes
-RSA-2048 PKCS#1 v1.5 + SHA-256 module signatures mandatory at the loader, and
-M26 makes the kernel a relocated PIE whose runtime base is chosen by Limine.
-KPTI,
-CET/shadow stacks, CFI,
+RSA-2048 PKCS#1 v1.5 + SHA-256 module signatures mandatory at the loader, M26
+makes the kernel a relocated PIE whose runtime base is chosen by Limine, and
+M27 adds KPTI with a full kernel root and minimal per-process user roots.
+CET/shadow stacks, CFI, PCID/ASID tagging,
 speculation mitigations, secure/measured boot, module key
 provisioning/rotation/revocation, time-based or
 configurable rotation, compressed/remote audit sinks, patch modules, and an
@@ -579,7 +603,7 @@ BIOS or UEFI firmware
                           +-- entry.asm: cli, cld, lea rsp, [rel kernel_stack_top]
                           +-- kmain:
                                 serial_init
-                                print the M26 build banner and runtime base
+                                print the M27 build banner, KPTI line, and runtime base
                                 validate Limine base revision 6
                                 boot_snapshot (copy and detach Limine data)
                                 symbols_init (generated .ksymtab)
@@ -672,31 +696,32 @@ immediately. The menu is still available by holding a key during boot.
 
 The kernel is a static ET_DYN/PIE ELF64 executable linked at link-time virtual
 address 0. Limine loads it at a randomized page-aligned base in the topmost
-2 GiB and applies the `.rela.dyn` relative relocations. The recorded M26
+2 GiB and applies the `.rela.dyn` relative relocations. The recorded M27
 self-test build has this link-time layout; runtime addresses add that boot's
 randomized base:
 
 | Link-time offset | Section | Size | Permissions | Purpose |
 | --- | --- | ---: | --- | --- |
 | `0x0` | `.limine_requests` | `0x370` | RW | Base revision, markers, twelve requests |
-| `0x1000` | `.text` | `0x8da0a` | RX | Entry, CPU, memory, interrupt, SMP, EEVDF and scheduler, tracing, audit/lockdown/livepatch, boot lockdown parser, persistent audit sync/rotation/streaming, TLS stack-guard binding and failure path, containers, VM, VFS/filesystem, namespaces/IPC, PCI bridge/resource/ACPI routing, PCIe hotplug/AER, VT-d, driver/virtio, networking, module loader, user/syscall code, VMX/EPT, KASLR tests, tests |
-| `0x8f000` | `.rodata` | `0x2930c` | R | Strings, tables, constant data |
-| `0xc9000` | `.dynamic` | `0x130` | RW | `PT_DYNAMIC` metadata: `.rela.dyn`, hash/string/symbol tables, `DF_1_PIE` |
-| `0xc9140` | `.data` | `0xe70` | RW | Initialized writable state, RIP-relative pointers, per-CPU stack guards, and the legacy `__stack_chk_guard` |
-| `0xca000` | `.bss` | `0x9d2010` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, VFS/tmpfs/KFS pools, chroot anchors, namespace/IPC pools, container objects/namespaces, EEVDF run queues/entities, tracing rings, audit ring and persistent-log state, live-patch registry, lockdown state, PCI bridge/resource/ACPI-route/DMA/driver state, IOMMU tables/domains/IRT/QI, network state, module arena and loader state, VMX state, per-CPU state, stacks, GDT/IDT/TSS |
-| `0xa9c010` | `.ksymtab` | `0x40000` | RW | Fixed-size runtime symbol table with link-time addresses |
-| `0xadc010` | `__kernel_end` | — | — | End of the loaded image |
+| `0x1000` | `.text` (entry page) | `0x1000` | RX | Page-aligned first `.text` page holding the `.entry.text` input section: all 256 ISR stubs, `isr_common`, `syscall_entry`, `usermode_enter`, `usermode_resume`; `__entry_text_start`/`__entry_text_end` bound it |
+| `0x2000` | `.text` (remainder) | `0x8ee0a` | RX | CPU, memory, interrupt, SMP, EEVDF and scheduler, tracing, audit/lockdown/livepatch, boot lockdown parser, persistent audit sync/rotation/streaming, TLS stack-guard binding and failure path, containers, VM, VFS/filesystem, namespaces/IPC, PCI bridge/resource/ACPI routing, PCIe hotplug/AER, VT-d, driver/virtio, networking, module loader, user/syscall code, VMX/EPT, KASLR/KPTI tests, tests |
+| `0x91000` | `.rodata` | `0x2a40c` | R | Strings, tables, constant data |
+| `0xcc000` | `.dynamic` | `0x130` | RW | `PT_DYNAMIC` metadata: `.rela.dyn`, hash/string/symbol tables, `DF_1_PIE` |
+| `0xcc140` | `.data` | `0xe70` | RW | Initialized writable state, RIP-relative pointers, per-CPU stack guards, and the legacy `__stack_chk_guard` |
+| `0xcd000` | `.bss` | `0x9d4010` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, VFS/tmpfs/KFS pools, chroot anchors, namespace/IPC pools, container objects/namespaces, EEVDF run queues/entities, tracing rings, audit ring and persistent-log state, live-patch registry, lockdown state, PCI bridge/resource/ACPI-route/DMA/driver state, IOMMU tables/domains/IRT/QI, network state, module arena and loader state, VMX state, per-CPU state, stacks, GDT/IDT/TSS |
+| `0xaa1010` | `.ksymtab` | `0x40000` | RW | Fixed-size runtime symbol table with link-time addresses |
+| `0xae1010` | `__kernel_end` | — | — | End of the loaded image |
 
 `__kernel_start` is the runtime load base, and the recorded self-test entry
-point is at link-time offset `0x8dc70` (`_start`); `__text_end` is
-`0x8ea0a`. The physical load address is chosen by Limine at boot. Release
+point is at link-time offset `0x90c40` (`_start`); `__text_end` is
+`0x90e0a`. The physical load address is chosen by Limine at boot. Release
 builds omit the test objects, so their section sizes and offsets differ: the
-recorded release entry is `0x4d9c0`, `__text_end` is `0x4e73c`,
-`__kernel_end` is `0xa71010`, and the fixed `.ksymtab` reservation and layout
+recorded release entry is `0x4ee40`, `__text_end` is `0x4efec`,
+`__kernel_end` is `0xa73010`, and the fixed `.ksymtab` reservation and layout
 rules are the same.
 
-The linker script defines `__bss_start` at `__data_end` (`0xc9fb0`), while the
-`.bss` output section begins at the next 4 KiB boundary, `0xca000`. The
+The linker script defines `__bss_start` at `__data_end` (`0xccfb0`), while the
+`.bss` output section begins at the next 4 KiB boundary, `0xcd000`. The
 0x50-byte gap is inside the RW segment and is covered by the zero-filled BSS
 mapping. The five program headers separate the request block (writable because
 Limine stores response pointers there), executable text, read-only data plus
@@ -711,7 +736,7 @@ zero-filled.
 ### KASLR and relocation
 
 The self-test and release ELFs are `ET_DYN` with `PT_DYNAMIC`, `DF_1_PIE`,
-2,781 or 2,398 `R_X86_64_RELATIVE` entries, and no `PT_INTERP`. The linker
+2,804 or 2,414 `R_X86_64_RELATIVE` entries, and no `PT_INTERP`. The linker
 script starts the first segment at offset 0, emits the dynamic program header,
 places `.dynamic` before `.data`, and keeps `.got` inputs inside `.data`;
 there is no separate `.got` output section. `limine.conf` sets `kaslr: yes`,
@@ -827,7 +852,7 @@ report, skipping any frame that overlaps the kernel image.
 ### Kernel page tables
 
 `kernel/arch/x86_64/paging.c` allocates a new PML4 and builds 4-level tables.
-The HHDM maps physical `0..4 GiB` at `hhdm_offset` with 2 MiB RW/NX/global
+The HHDM maps physical `0..4 GiB` at `hhdm_offset` with 2 MiB RW/NX non-global
 pages. A framebuffer-overlapping chunk gets `PAGE_PCD`; framebuffer chunks above
 4 GiB are mapped separately with `PAGE_PCD` as well. No other memory above
 4 GiB is direct-mapped, so ACPI tables and the LAPIC/I/O APIC/HPET blocks must
@@ -836,8 +861,10 @@ be below 4 GiB.
 The kernel image is mapped with 4 KiB pages: RX text, read-only NX rodata, and
 RW NX data/BSS, all supervisor-only. The page at `kernel_stack_guard` is
 unmapped before the CR3 switch, and `paging_init()` verifies the
-`__kernel_start` translation afterward. `paging_flush_tlb()` toggles CR4.PGE
-around the CR3 reload so global inherits from Limine cannot survive.
+`__kernel_start` translation afterward. The kernel HHDM leaves are non-global,
+so a CR3 reload flushes their translations; `paging_flush_tlb()` still toggles
+CR4.PGE around the CR3 reload so any global inheritance from Limine cannot
+survive. CR4.PGE stays enabled because the M1 CPU-control test asserts it.
 
 M3 adds one non-HHDM mapping region: `APIC_MMIO_WINDOW_BASE =
 0xffffe00000000000` with three 4 KiB pages for the LAPIC, I/O APIC, and HPET.
@@ -858,26 +885,44 @@ Unmapping a leaf does not free intermediate kernel-half tables.
 
 ### Per-process address spaces
 
-`paging_create_address_space()` allocates a zeroed PML4 and copies entries
-256–511 from the kernel PML4. The kernel image, HHDM, fixed MMIO windows, and
-per-CPU structures are therefore shared by every process without duplicating
-their page tables, while entries 0–255 are private. `paging_destroy_address_space()`
-walks the private half and frees every user page-table frame; the shared kernel
-half is left untouched. `paging_activate_address_space()` loads a root into
-CR3 and `paging_flush_root()` flushes the local TLB when the root is current,
-then calls `smp_tlb_shootdown()`.
+`paging_create_address_space()` allocates a zeroed PML4 and builds a KPTI
+minimal user root. The lower 256 entries hold the process user mappings. The
+upper half contains only a supervisor-only entry set: the page-aligned
+`.entry.text` page, the page-aligned IDT, one metadata page per CPU holding the
+GDT, TSS, and transition fields, the three IST stacks per CPU, and all 32
+scheduler thread stacks. The upper-level PML4/PDPT/PD tables for that set are
+private to each root; ordinary kernel text, rodata, data/BSS, heap, MMIO
+windows, and the HHDM are absent. `paging_destroy_address_space()` walks the
+private tables and frees them, but it never frees kernel leaf frames.
+`paging_activate_address_space()` loads a root into CR3 and
+`paging_flush_root()` flushes the local TLB when the root is current, then
+calls `smp_tlb_shootdown()`.
 
 The scheduler stores the owning `struct user_process *` and `uint64_t cr3` in
-each thread. `context_switch()` compares the next thread's CR3 with the current
-one and writes CR3 when they differ. Kernel threads carry `cr3 = 0` and keep
-the kernel root. User threads are created with `sched_create_user()` and
+each thread. `sched_schedule()` keeps ring 0 on the complete kernel root,
+installs the next thread's TSS RSP0 and syscall stack while interrupts are
+disabled, and publishes `cpu->user_cr3 = next->cr3`. It no longer writes CR3
+for a thread switch. Kernel threads carry `cr3 = 0`; their returns never
+activate a user root. User threads are created with `sched_create_user()` and
 released with `sched_release_thread()` after reaping. User processes are still
-pinned to the BSP in this milestone, but the switch is address-space-correct
-and is exercised by the M6 and M7 tests.
+pinned to the BSP in this milestone, but the CR3 transition path is exercised
+by the M6, M7, M27, and ring-3 workload tests.
+
+Every ISR stub and `isr_common` live in `.entry.text`. The assembly pushes the
+15 GPRs, saves the interrupted CR3 in a slot directly below the C frame,
+switches to the per-CPU `kernel_cr3`, and only then calls
+`exception_dispatch()`; the return path restores that saved root immediately
+before `iretq` and abandons the slot. `syscall_entry` switches to `kernel_cr3`
+before `syscall_dispatch()` and restores `user_cr3` at the end.
+`usermode_enter()` and `usermode_resume()` activate the published process root
+at the last instruction before `iretq`. Per-CPU locked counters record user
+entries and returns, and `paging_report_kpti()` sums them after the tests.
 
 Checked user copies resolve each page through the target process's root rather
 than through the current CR3. They translate the resulting physical address
-through the HHDM and perform the copy with SMAP `stac`/`clac`. This lets the
+through the HHDM and perform the copy with SMAP `stac`/`clac`. Because syscalls
+run on the kernel root, the copy helpers never switch CR3; they walk
+`process->root` directly and access the leaf through the HHDM. This lets the
 loader, fork, tests, and syscall layer operate on a process that is not the
 currently running one, without ever dereferencing a user virtual address
 directly.
@@ -2138,7 +2183,7 @@ M22 extends it to 71 entries:
 71 audit_stream
 ```
 
-M25 and M26 add no syscall, so the table remains 71 entries. `syscall_count()` returns
+M25, M26, and M27 add no syscall, so the table remains 71 entries. `syscall_count()` returns
 `UAPI_SYSCALL_MAX` (71); call 72 is invalid and
 returns `-ENOSYS`, and the M13, M14, M15, M16, M17, M20, and M21 maximums remain
 frozen at `msgctl` (52), `schedget` (54), `traceread` (56), `capget` (63),
@@ -2363,7 +2408,7 @@ emits `AUDIT_TYPE_LOCKDOWN_BOOT` (23); a downgrade is rejected with `-EPERM`.
 The policy still has no sysctl or file interface, no runtime re-parse, no
 signed policy, and no enforcement points beyond module load and patch apply.
 `container_syscall_allowed()` now treats syscall numbers at or
-above 64 as denied when a seccomp filter is active, so the M20–M26 ABI
+above 64 as denied when a seccomp filter is active, so the M20–M27 ABI
 additions cannot bypass the two-word mask; an unfiltered process still reaches
 every call, and the install interface is unchanged.
 
@@ -2378,9 +2423,9 @@ rodata execute faults with present/instruction. M23 adds a global compiler
 stack guard, M24 extends it to TLS `%fs:0x28` per-CPU/per-task guards,
 userland instrumentation, and an exercised module canary, M25 adds
 mandatory RSA-2048/SHA-256 module signatures with pre-parse loader enforcement,
-and M26 adds kernel-image KASLR through Limine relocation of the PIE image;
-this M19 self-test
-still does not cover KPTI, CET/shadow stacks, CFI, canary rotation,
+M26 adds kernel-image KASLR through Limine relocation of the PIE image, and
+M27 adds KPTI; this M19 self-test
+still does not cover CET/shadow stacks, CFI, canary rotation,
 per-thread userland canaries or a user TLS ABI, stack-clash protection,
 speculation mitigations, secure/measured boot, module key
 provisioning/rotation/revocation, KASLR entropy or physical/userland
@@ -2651,8 +2696,8 @@ periodic bit, and marks the timer started. M5–M14 inherit the per-CPU timer
 startup through `timer_start_ap()`. The release build starts the BSP timer,
 adopts the BSP boot context, starts every AP timer as the AP enters the
 scheduler, executes `sti`, starts the separate ring-3 init process, waits for
-it to exit with status 0, prints `M26 boot complete; KASLR-relocated PIE
-kernel active; ring-3 init exited
+it to exit with status 0, prints `M27 boot complete; KASLR-relocated PIE
+kernel active; kernel page-table isolation active; ring-3 init exited
 status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active;
 PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket
 stack active; loadable modules active; EEVDF scheduler active on 4 CPUs;
@@ -2989,7 +3034,7 @@ stored per
 process (the low 32 bits of each 64-bit word cover syscalls 0–31 and 32–63),
 starts all ones, and can only be narrowed. Mask bits use syscall
 number 0–31 for word 0 and 32–63 for word 1; numbers at or above 64 are
-outside the mask, so when a filter is active the M17 and M20–M26 calls 64–71
+outside the mask, so when a filter is active the M17 and M20–M27 calls 64–71
 fail closed, and with no filter installed they dispatch normally. Numbers above
 `UAPI_SYSCALL_MAX` (71) follow the normal `-ENOSYS` path.
 
@@ -3004,7 +3049,7 @@ namespace/IPC checks), `m14test.c` (the M14 EEVDF scheduler checks),
 `m15test.c` (the M15 tracing checks), `m16test.c` (the M16 container checks),
 `m17test.c` (the M17 filesystem-view checks),
 `initramfs/` (the staged `/etc/motd`, `/bin/hello`, and `/mnt`),
-`m20test.c` (the M20–M26 audit/lockdown, audit-sync, audit-stream, and
+`m20test.c` (the M20–M24 audit/lockdown, audit-sync, audit-stream, and
 canary-overflow checks),
 `include/userlib.h` (inline syscall wrappers), `user.lds`, and its own
 `Makefile`. The ten programs link at `0x400000` with their own `_start`. The
@@ -3182,7 +3227,8 @@ cannot mistake the CPU for a nested exception.
 `user_process_wait()` spins with interrupts enabled until the thread is
 finished and the process completed, with a TSC deadline. The release path
 waits up to 30 seconds and panics unless init exits with status 0, prints
-`M26 boot complete; KASLR-relocated PIE kernel active; ring-3 init exited
+`M27 boot complete; KASLR-relocated PIE kernel active; kernel page-table
+isolation active; ring-3 init exited
 status=0; user/mount/PID/network/UTS/IPC
 namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER
 active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules
@@ -3223,10 +3269,11 @@ M22 marker; it requires exit 0, probes `audit_stream` with NULL, index 0, and
 `CLONE_NEWUSER` child while the stream and denial counters advance. M24 adds
 no user program; its tests reuse the existing images, `m20test.elf` gains a
 deliberate userland canary-overflow child, and the module-canary overflow runs
-in the separate module-canary build. M25 and M26 also add no user program or module
+in the separate module-canary build. M25, M26, and M27 also add no user program or module
 artifact; M25 signs the five existing modules and adds only the
 SHA-256/RSA/trailer/enforcement/ABI kernel tests, while M26 adds the
-base/relocation/symbol/module-arena/HHDM/ABI kernel tests. The M8, M9, M10, and M12 tests do
+base/relocation/symbol/module-arena/HHDM/ABI kernel tests and M27 adds the
+entry-layout/user-root/isolation/transition/HHDM/ABI kernel tests. The M8, M9, M10, and M12 tests do
 not add a userland program; M12 loads separate ET_REL modules through the
 kernel loader instead.
 
@@ -3256,15 +3303,15 @@ address is resolved through the generated symbol table. The build uses
 3. The second link fills the reservation. Because the reservation size is
    fixed, no code or data address moves.
 
-The recorded M26 self-test table is at link-time `0xa9c010`, size `0x40000`;
-`__kernel_end` is `0xadc010`. First-pass and final addresses match
+The recorded M27 self-test table is at link-time `0xaa1010`, size `0x40000`;
+`__kernel_end` is `0xae1010`. First-pass and final addresses match
 for `__kernel_start`, `__kernel_end`, `__ksymtab_start`, `__ksymtab_end`,
 `_start`, and `kmain`. The table stores link-time addresses; `symbols_init()`
 computes the runtime bias from the relocated `__kernel_start`, and lookup adds
 that bias before returning an address. `symbols_init()` validates ordering,
-names, and the terminator; lookup is a binary search. The table holds 2,249
-runtime symbols in self-test/panic/canary/module-canary builds and 1,875 in
-release builds (4,502/4,502/4,502/3,754 total `nm` symbols respectively). The
+names, and the terminator; lookup is a binary search. The table holds 2,272
+runtime symbols in self-test/panic/canary/module-canary builds and 1,891 in
+release builds (4,548/4,548/4,548/3,786 total `nm` symbols respectively). The
 exact M1 link values remain in the M1 evidence record.
 
 The unwinder is frame-pointer-only and covers only the main kernel stack. It
@@ -3404,7 +3451,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/lib/string.c` | Freestanding memory/string routines |
 | `kernel/lib/printf.c` | Formatter |
 | `kernel/tests/ktest.c` | Test registration, reporting, exit |
-| `kernel/tests/selftests.c` | M0–M26 test order and panic injection hook |
+| `kernel/tests/selftests.c` | M0–M27 test order and panic injection hook |
 | `kernel/tests/m0_tests.c` | Thirteen M0 boot/library tests |
 | `kernel/tests/m1_tests.c` | Fifteen M1 CPU/exception/diagnostic tests |
 | `kernel/tests/m2_tests.c` | Nineteen PMM/paging/heap/slab tests |
@@ -3432,13 +3479,14 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/tests/m24_tests.c` | Five TLS per-CPU/per-task/module/ABI/userland tests plus the module-canary panic probe |
 | `kernel/tests/m25_tests.c` | Five SHA-256, RSA, trailer, loader-enforcement, and ABI tests |
 | `kernel/tests/m26_tests.c` | Six KASLR base, relocation, symbol-bias, module-arena, HHDM, and ABI tests |
+| `kernel/tests/m27_tests.c` | Six KPTI entry-layout, user-root, isolation, transition, HHDM, and ABI tests |
 | `kernel/stack_protector.c` | TLS guard generation, per-CPU/BSP/thread FS binding, check API, failure attribution, and fail-closed failure path |
 | `kernel/tests/m19_livepatch_targets.asm` | Self-test-only five-byte NOP-sled patch targets; excluded from release builds |
 | `kernel/container.c` | Container pool, namespace composition, private tmpfs root, rootfs seeding, accounting, capabilities, seccomp |
 | `kernel/net/` | Packet buffers, checksums, Ethernet/ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, sockets, DHCP, DNS, and the device/route core |
 | `kernel/drivers/e1000.c` | Polled Intel 82540EM e1000 network driver |
-| `kernel/main.c` | Boot orchestration, first-statement stack-guard initialization and later BSP rebind, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, virtualization initialization, audit/lockdown/live-patch initialization, boot lockdown application, persistent audit sync/rotation/streaming, loadable-module initialization, and M26 ordering |
-| `kernel/linker.lds` | Base-0 PIE layout, `PT_DYNAMIC`, `.dynamic` before `.data`, `.got` inputs in `.data`, `__ksymtab` reservation |
+| `kernel/main.c` | Boot orchestration, first-statement stack-guard initialization and later BSP rebind, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, virtualization initialization, audit/lockdown/live-patch initialization, boot lockdown application, persistent audit sync/rotation/streaming, loadable-module initialization, and M27 ordering |
+| `kernel/linker.lds` | Base-0 PIE layout, page-aligned `.entry.text`, `PT_DYNAMIC`, `.dynamic` before `.data`, `.got` inputs in `.data`, `__ksymtab` reservation |
 | `tools/gen-symbols.py` | Two-pass link-time runtime symbol table generator |
 | `tools/make-initramfs.sh` | Reproducible newc cpio initramfs builder |
 | `tools/make-iso.sh` | Installs the kernel and sixteen modules into the hybrid ISO |
@@ -3448,7 +3496,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `tools/check-kaslr.py` | Static ET_DYN/PT_DYNAMIC/RELATIVE/DF_1_PIE gate |
 | `tools/check-kaslr-logs.py` | Multi-log distinct-base and plus-or-minus module-arena gate |
 | `tools/m11-peer.py` | Host TCP/UDP echo and DNS peer for the M11 live tests |
-| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M26 module paths, KASLR ELF/log gates, VMX capability checks, audit/lockdown/livepatch/TLS-canary/signature release markers, persistent-audit, rotation/streaming, canary, module-canary, boot-lockdown, and unsigned/tampered signature gates, input/hotplug/AER monitor injection, result-marker validation |
+| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M27 module paths, KASLR ELF/log gates, KPTI entry/transition markers, VMX capability checks, audit/lockdown/livepatch/TLS-canary/signature release markers, persistent-audit, rotation/streaming, canary, module-canary, boot-lockdown, and unsigned/tampered signature gates, input/hotplug/AER monitor injection, result-marker validation |
 | `include/` | Kernel headers and freestanding C headers |
 | `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland |
 | `uapi/trace.h` | Shared tracing record/category/statistics/control ABI |
@@ -3473,13 +3521,16 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `third_party/limine/limine.h` | Pinned 0BSD Limine protocol header |
 | `third_party/fonts/font8x8_basic.h` | Pinned public-domain 8×8 font |
 
-## Ownership boundary after M26
+## Ownership boundary after M27
 
 The kernel owns:
 
 - its loaded image at Limine's randomized runtime base, the applied relative
   relocations, the BSP's 64 KiB main stack, and every per-CPU boot, idle,
   and IST stack with its guard page;
+- the complete kernel PML4 and every process's minimal user PML4, including
+  each root's private kernel-half upper tables, supervisor entry page, IDT,
+  per-CPU metadata/IST pages, and scheduler stack mappings;
 - the live per-CPU GDT/TSS sets and the shared IDT;
 - the CPU control bits it explicitly enables on every CPU;
 - the per-CPU and per-thread stack-guard values, each CPU's active FS base,
@@ -3572,17 +3623,17 @@ per-CPU state. ACPI tables, the LAPIC, the I/O APIC, and the HPET are accessed
 through the HHDM or the fixed MMIO windows; the bootloader stack is abandoned
 and its reclaimable pages are returned to the PMM.
 
-The kernel runs in ring 0 and supports multiple CPL3 processes on the BSP, each
-with its own PML4 and VMAs. The legacy PIC remains fully masked. Device
+The kernel runs in ring 0 on the complete kernel PML4 and supports multiple
+CPL3 processes on the BSP, each with its own minimal user PML4 and VMAs. The legacy PIC remains fully masked. Device
 interrupts arrive through MSI/MSI-X messages to the LAPIC, remapped through
 VT-d IRTEs when IR is available, and, for explicitly routed legacy INTx lines,
 through I/O APIC redirection entries programmed by `irq_route_gsi()`; the M9
-e1000 test uses GSI 21. `exec`, signals, multi-threaded processes, KPTI, SMP
+e1000 test uses GSI 21. `exec`, signals, multi-threaded processes, SMP
 user execution, ACPI PCI hotplug, dynamic resource rebalancing, per-bridge
 `_PRT`, GSI sharing, interrupt affinity, streaming DMA/scatter-gather,
 bind mounts, overlays, `pivot_root`, and complete container isolation are later
-work. The M19–M26 security controls are likewise scoped: KPTI,
-CET/shadow stacks, CFI, canary rotation, per-thread userland canaries or a
+work. The M19–M27 security controls are likewise scoped: CET/shadow stacks,
+CFI, PCID/ASID tagging, per-process kernel-half randomization, canary rotation, per-thread userland canaries or a
 user TLS ABI, stack-clash protection, speculation mitigations,
 secure/measured boot, module key provisioning/rotation/revocation, signed
 boot policy, KASLR entropy guarantees, physical/userland/stack randomization,
@@ -3615,8 +3666,9 @@ audit/lockdown ABI and fail-closed seccomp boundary, M21 adds the boot-time
 lockdown parameter and persistent audit storage, M22 adds bounded
 rotation/retention and streaming retrieval, M23 adds the global compiler
 stack-canary scope, M24 adds the TLS per-CPU/per-task/userland/module
-canary scope, M25 adds mandatory RSA-2048/SHA-256 module signatures, and M26
-adds kernel-image KASLR through a relocated PIE;
+canary scope, M25 adds mandatory RSA-2048/SHA-256 module signatures, M26
+adds kernel-image KASLR through a relocated PIE, and M27 adds KPTI with
+minimal per-process user roots;
 Stage 11 remains **partial**
 until the deferred hardening items are implemented and evidenced.
 Modules

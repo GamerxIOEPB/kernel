@@ -27,4 +27,12 @@ void idt_load(void);
 void idt_read_pointer(struct idt_pointer *pointer);
 const struct idt_entry *idt_get_entry(unsigned int vector);
 
+/*
+ * The IDT lives in a page-aligned table inside the kernel image. KPTI maps
+ * the same physical page into every user address space so an interrupt can
+ * be delivered while the process PML4 is active.
+ */
+uint64_t idt_table_address(void);
+uint64_t idt_table_size(void);
+
 #endif /* KERNEL_IDT_H */

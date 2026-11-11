@@ -308,7 +308,7 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M26 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M27 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -648,7 +648,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M26 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M27 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -783,7 +783,15 @@ for marker in \
     '^\[INFO\] m26: symbol table rebased ' \
     '^\[INFO\] m26: module arena ' \
     '^\[INFO\] m26: HHDM fixed ' \
-    '^\[INFO\] m26: syscall table unchanged '; do
+    '^\[INFO\] m26: syscall table unchanged ' \
+    '^\[INFO\] kpti: kernel CR3=' \
+    '^\[INFO\] m27: KPTI entry layout ' \
+    '^\[INFO\] m27: user root=' \
+    '^\[INFO\] m27: user/kernel isolation ' \
+    '^\[INFO\] m27: user transitions ' \
+    '^\[INFO\] m27: HHDM mappings non-global ' \
+    '^\[INFO\] m27: syscall table unchanged ' \
+    '^\[INFO\] kpti: roots created='; do
     if ! grep -q "$marker" "$log"; then
         echo "FAIL: evidence marker missing: $marker; log: $log" >&2
         tail -n 100 "$log" >&2 || true

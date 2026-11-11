@@ -17,7 +17,7 @@ _Static_assert(IDT_ENTRY_COUNT == 256,
 
 extern const uintptr_t isr_stub_table[IDT_ENTRY_COUNT];
 
-static struct idt_entry idt_entries[IDT_ENTRY_COUNT];
+static struct idt_entry idt_entries[IDT_ENTRY_COUNT] KERNEL_ALIGNED(4096);
 static struct idt_pointer idt_pointer;
 
 static void idt_set_entry(unsigned int vector, uint64_t handler,
@@ -86,4 +86,14 @@ const struct idt_entry *idt_get_entry(unsigned int vector)
     }
 
     return &idt_entries[vector];
+}
+
+uint64_t idt_table_address(void)
+{
+    return (uint64_t)(uintptr_t)idt_entries;
+}
+
+uint64_t idt_table_size(void)
+{
+    return sizeof(idt_entries);
 }

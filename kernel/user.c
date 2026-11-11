@@ -658,12 +658,14 @@ static void user_prepare_ring3(struct user_process *process)
     /*
      * The hardware interrupt path uses TSS.rsp0 and the syscall path reads
      * %gs:syscall_stack_top. Both name the current scheduler thread's kernel
-     * stack, which is abandoned by the ring-3 entry frame.
+     * stack, which is abandoned by the ring-3 entry frame. Publish the
+     * process root for the iretq path; the kernel root stays active while
+     * any C code runs.
      */
     cpu->syscall_stack_top = stack_top;
     cpu->syscall_user_rsp = 0;
     cpu->tss.rsp0 = stack_top;
-    paging_activate_address_space(process->root);
+    cpu->user_cr3 = process->root;
 }
 
 static KERNEL_NORETURN void user_enter(struct user_process *process)

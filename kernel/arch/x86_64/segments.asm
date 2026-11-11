@@ -4,8 +4,22 @@
 ; layout: fifteen saved general-purpose registers, vector, error code, and the
 ; five values pushed by the CPU. Error-code exceptions must not push a dummy
 ; error word; the macros below encode that distinction.
+;
+; KPTI keeps every ring-0 path on the full kernel PML4. The stubs below are
+; part of .entry.text, the only kernel text mapped into a process root. They
+; save the CR3 they interrupted, switch to the kernel root before calling C,
+; and restore the saved root immediately before returning to the interrupted
+; context. An extra saved-CR3 slot sits directly below the exception frame,
+; so it stays addressable after the process root is restored.
 
 BITS 64
+
+; Fixed struct percpu offsets read by the KPTI transition assembly. The C
+; definitions are checked with _Static_assert in kernel/percpu.c.
+%define PERCPU_KERNEL_CR3   24
+%define PERCPU_USER_CR3     32
+%define PERCPU_KPTI_ENTRIES 40
+%define PERCPU_KPTI_RETURNS 48
 
 section .text
 
@@ -50,6 +64,8 @@ gdt_load:
     mov ax, si
     ltr ax
     ret
+
+section .entry.text progbits alloc exec nowrite align=16
 
 extern exception_dispatch
 
@@ -109,6 +125,7 @@ ISR_NO_ERROR vector
 
 isr_common:
     cld
+
     push rax
     push rbx
     push rcx
@@ -125,19 +142,45 @@ isr_common:
     push r14
     push r15
 
+    ; Saved-CR3 slot directly below the C frame. Pushing it last keeps the
+    ; frame pointer at rsp + 8 while leaving the value addressable after the
+    ; process root is restored on the way out.
+    push qword 0
+
+    ; Slot + 15 GPRs + vector + error = CS at rsp + 152.
+    mov rax, cr3
+    mov [rsp], rax
+
     ; The CPU does not swap GS base for an interrupt. If the interrupted CS
     ; was a user selector, switch to the kernel per-CPU base before entering C.
-    test byte [rsp + 144], 3
+    test byte [rsp + 152], 3
     jz .kernel_gs
     swapgs
+    lock inc qword [gs:PERCPU_KPTI_ENTRIES]
 .kernel_gs:
+    ; Always install the kernel root. A kernel-origin entry can interrupt the
+    ; final part of a user return after the process root was already loaded;
+    ; restoring the saved slot on the way out covers that window.
+    mov rax, [gs:PERCPU_KERNEL_CR3]
+    mov cr3, rax
 
-    mov r12, rsp
+    lea r12, [rsp + 8]
+    mov rsp, r12
+    ; Keep the call's return address below the saved-CR3 slot. r12 can be
+    ; 16-byte aligned, in which case a plain "and rsp, -16" would place the
+    ; return address exactly on top of the slot.
+    sub rsp, 16
     and rsp, -16
     xor ebp, ebp
     mov rdi, r12
     call exception_dispatch
     mov rsp, r12
+
+    ; Restore the interrupted root. The saved value is directly below the
+    ; frame at [rsp - 8]; rax's interrupted value is at [rsp] and is popped
+    ; by the normal register restore below.
+    mov rax, [rsp - 8]
+    mov cr3, rax
 
     pop r15
     pop r14
@@ -155,16 +198,21 @@ isr_common:
     pop rbx
     pop rax
 
+    ; The saved-CR3 slot is now below rsp and is abandoned with the rest of
+    ; the entry frame; iretq restores the interrupted stack pointer exactly.
     add rsp, 16
 
     ; iretq to CPL3 must leave the user GS base in place. Keep interrupts off
     ; across swapgs so no ring-0 handler can observe the user base by mistake.
     test byte [rsp + 8], 3
     jz .kernel_return
+    lock inc qword [gs:PERCPU_KPTI_RETURNS]
     cli
     swapgs
 .kernel_return:
     iretq
+
+section .text
 
 ; Test-only fault helpers. exception_probe_arm() points the faulting frame at
 ; exc_probe_resume, which returns to the C caller after the handler restores

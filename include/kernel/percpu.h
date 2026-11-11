@@ -44,6 +44,18 @@ struct percpu {
     uint64_t syscall_stack_top;
     uint64_t syscall_user_rsp;
 
+    /*
+     * KPTI transition state read directly by the ring-3 entry/return stubs
+     * through %gs. kernel_cr3 is the full kernel PML4 installed while any
+     * kernel C code runs; user_cr3 is the minimal process PML4 to restore
+     * immediately before iretq. The counters are written by assembly with
+     * locked increments so they can be summed without stopping other CPUs.
+     */
+    uint64_t kernel_cr3;
+    uint64_t user_cr3;
+    volatile uint64_t kpti_user_entries;
+    volatile uint64_t kpti_user_returns;
+
     uint32_t index;
     uint32_t lapic_id;
     uint32_t apic_version;

@@ -1,0 +1,485 @@
+Stage 11 M27 KPTI environment
+Captured: 2026-11-11 (Asia/Kolkata); evidence builds stamped 2026-11-11 in UTC
+Working tree: /home/abhinav/Projects/kernel
+Parent commit at capture: 3a8ed23 (M26: add kernel-image KASLR with a
+relocated PIE)
+M27 source state at capture: uncommitted working tree; this record describes
+the captured build timestamps and hashes, not a commit hash.
+
+M27 is the ninth Stage 11 milestone. It delivers the kernel page-table
+isolation (KPTI) item that M19 through M26 explicitly deferred. It adds these
+capabilities:
+
+- One complete kernel root. paging_pml4_physical() remains the only complete
+  address space, and every ring-0 path (scheduler, interrupts, syscalls, and
+  exceptions) runs on it.
+- Minimal per-process user roots. Each process gets a fresh PML4 containing
+  only its lower-half user mappings plus a supervisor-only entry set: the
+  page-aligned entry-text page, the page-aligned IDT, one metadata page per
+  CPU (GDT, TSS, and transition fields), the three per-CPU IST stacks, and all
+  32 scheduler thread stacks. Ordinary kernel text, rodata, data/BSS, heap,
+  MMIO windows, and the HHDM are absent.
+- CR3 switches confined to entry/return assembly. Every ISR stub switches to
+  the kernel root after saving the interrupted root and before calling C; the
+  return path restores it immediately before iretq. syscall_entry does the
+  same around dispatch. usermode_enter() and usermode_resume() activate the
+  process root at the last instruction before iretq.
+- Scheduler policy that stays on the kernel root. sched_schedule() publishes
+  the next thread's user CR3 through cpu->user_cr3 and installs the next TSS
+  RSP0 and syscall stack with interrupts disabled; it does not write CR3.
+- Non-global HHDM mappings. Direct-map leaves no longer set PAGE_GLOBAL, so a
+  CR3 write flushes direct-map translations. CR4.PGE remains enabled because
+  the M1 CPU-control test asserts it.
+- Checked user copies that resolve user PTEs in process->root and access the
+  leaf through the HHDM, so syscall helpers never switch CR3.
+- Per-CPU entry/return counters and a paging_report_kpti() summary emitted
+  after the six M27 tests.
+- Six tests (234-239) covering entry layout, user-root construction,
+  supervisor isolation, real ring-3 transitions, non-global HHDM mappings,
+  and the unchanged 71-call ABI.
+
+M27 adds no Limine module, no user program, and no syscall. The ABI remains
+71 calls, VFS_MAX_MOUNTS remains 32u, and the repository limine.conf keeps
+cmdline: m4 with exactly sixteen module_path entries and kaslr: yes.
+
+Implementation scope
+
+Linker and entry layout
+
+  kernel/linker.lds places the .entry.text input section first inside .text
+  and aligns its end to a page boundary, so no ordinary kernel text shares a
+  page with entry assembly. __entry_text_start equals __text_start and both
+  bounds are 4 KiB aligned. The self-test entry page is [0x1000,0x2000), and
+  the remainder of .text runs to __text_end at 0x90e0a. The IDT is allocated
+  separately on a 4 KiB boundary and is exactly one page.
+
+  The entry page holds all 256 ISR stubs through isr_stub_table, isr_common,
+  syscall_entry, usermode_enter, and usermode_resume. kpti.layout checks each
+  address against the page range and requires the current CR3 and every
+  online CPU's kernel_cr3 to equal paging_pml4_physical().
+
+Per-CPU transition state
+
+  struct percpu carries kernel_cr3 at offset 24, user_cr3 at offset 32,
+  kpti_user_entries at offset 40, and kpti_user_returns at offset 48.
+  _Static_asserts pin those offsets. paging_init() publishes the kernel root
+  to every per-CPU block, and the entry/return assembly addresses the fields
+  through %gs:0.
+
+  In isr_common the 15 GPRs are pushed first, then a saved-CR3 slot directly
+  below the C frame (frame = rsp + 8). CS is at [rsp + 152]. The assembly
+  saves the interrupted CR3, loads the kernel root, and calls
+  exception_dispatch(). On return it reads the saved root, restores CR3, pops
+  the GPRs, and executes iretq. syscall_entry saves the user RSP, switches to
+  the kernel stack and kernel root, increments the entry counter, dispatches,
+  restores the published user_cr3, increments the return counter, and returns
+  to ring 3.
+
+  usermode_resume() copies the fork_frame GPRs and iret frame onto the kernel
+  stack, parks user RAX and the destination CR3 above the iret frame,
+  switches CR3, restores RAX, and iretqs. This keeps the CR3 write in the
+  entry page with the return frame already reachable.
+
+User-root construction and destruction
+
+  paging_create_address_space() allocates a zeroed PML4 and maps the
+  supervisor entry set. A fresh root accounts 234 supervisor pages:
+
+    - 1 entry-text page;
+    - 1 IDT page;
+    - 8 per-CPU metadata pages;
+    - 8 CPUs x 3 IST stacks x 4 pages = 96 pages;
+    - 32 scheduler thread stacks x 4 pages = 128 pages.
+
+  The kernel-half PML4/PDPT/PD tables are private to each root. Destruction
+  walks those tables and frees them, but never frees kernel leaf frames.
+  kpti.user_root checks supervisor RX entry text, supervisor RO/NX IDT,
+  supervisor RW/NX metadata with the expected physical page, and supervisor
+  RW/NX IST and scheduler stack bottoms. It maps a user RW/NX leaf, verifies
+  its physical address, and requires the root's kernel-half upper table to
+  differ from the kernel root's.
+
+HHDM and TLB policy
+
+  The HHDM maps physical 0..4 GiB at the Limine-reported offset with 2 MiB
+  RW/NX leaves and PAGE_GLOBAL clear. paging_flush_tlb() still toggles CR4.PGE
+  around the CR3 reload so any global inheritance from Limine cannot survive.
+  kpti.hhdm checks the HHDM base, base + 2 MiB, and the last 2 MiB below
+  4 GiB in the kernel root, and requires the same addresses to be absent from
+  a fresh user root.
+
+Tests 234-239
+
+  234 kpti.layout
+  235 kpti.user_root
+  236 kpti.isolation
+  237 kpti.transitions
+  238 kpti.hhdm
+  239 syscall.m27_table
+
+  The final boot summary is paging_report_kpti():
+  kpti: roots created=52 destroyed=52 supervisor_pages=12168 user_pages=130
+  user_entries=... user_returns=...
+
+Build and artifact record
+
+  All self-test-family builds were produced from one tree with the same
+  compiler and linker. The release-family builds use SELFTEST=0. Every build
+  below is stamped with its own UTC time; the matrix logs share the frozen
+  self-test build m27-dev (2026-11-11T11:24:35Z).
+
+  Self-test:
+    build/m27-selftest/kernel.elf            14,097,408 bytes
+      8601d9883e26c7872159685dd3622d7b2ce054c89a825c4832162a2cdb29eb8a
+    build/m27-selftest/kernel.iso            18,886,656 bytes
+      2147e13cd83dca0792bbdfa4fa98e8015bdc1670d5245de75979c33128af1c60
+
+  Deliberate page-fault panic build, m27-dev (11:34:25Z):
+    build/m27-panic-test/kernel.elf          14,097,536 bytes
+      8eb3b2d03c5ef00dd4c78f048b3113e3341a34a5f68626f67422eda228c6050f
+    build/m27-panic-test/kernel.iso          18,886,656 bytes
+      58053ec7079c19a57dc4b5702cc0f5a77016fe8f3b35a72eaa99a6a8de0ced15
+
+  Deliberate kernel stack-canary build, m27-dev (11:34:39Z):
+    build/m27-canary-test/kernel.elf         14,097,536 bytes
+      8f7753ae3941bda9cca72fccb28e66f12c37f9dba06bccad9c2ccf5654e32e2c
+    build/m27-canary-test/kernel.iso         18,886,656 bytes
+      9d5d038e228f1fcc8408363adca2f65e47b9ab9dd461f62b7dbf411c3d872243
+
+  Deliberate module stack-canary build, m27-dev (11:34:56Z):
+    build/m27-canary-module-test/kernel.elf  14,097,544 bytes
+      c0d2da41bc35c1938d09d785044b6a141c97ef6a789747dceb955fec9ee4c2e3
+    build/m27-canary-module-test/kernel.iso  18,886,656 bytes
+      dbb81cb005b596b4efc02ad24668f0c93fccea1b22bfd3ad122c4e20c45c83c4
+
+  Release build, m27-dev (11:34:15Z):
+    build/m27-release/kernel.elf             12,789,496 bytes
+      1494bdfd96322bc98f00790257617fd882e0c7dd14259dc712b1a0d4887b6577
+    build/m27-release/kernel.iso             17,577,984 bytes
+      8c8190b83610fb6c1f329a2f06515604066c5c092217d80083982a9e6503895b
+    build/m27-release/kernel-lockdown.iso    17,577,984 bytes
+      cf2ac478b4a43079c7ac63ec51db24657ec16c1da43ec50848d662a715e966de
+
+  Self-test linked image layout:
+    .limine_requests 0x0        size 0x370
+    .text            0x1000     size 0x8fe0a (entry page [0x1000,0x2000))
+    .rodata          0x91000    size 0x2a40c
+    .dynamic         0xcc000    size 0x130
+    .data            0xcc140    size 0xe70
+    .bss             0xcd000    size 0x9d4010
+    .ksymtab         0xaa1010   size 0x40000
+    __kernel_end     0xae1010
+    _start           0x90c40
+    __text_end       0x90e0a
+
+  Release linked image: entry 0x4ee40, linked image [0x0,0xa73010),
+  PT_DYNAMIC at file offset 0x67000/vaddr 0x66000, .ksymtab at 0xa33010,
+  __kernel_end 0xa73010.
+
+  KASLR static gates:
+    tools/check-kaslr.py build/m27-selftest/kernel.elf
+      ET_DYN, EM_X86_64, entry 0x90c40,
+      linked image [0x0,0xae1010) (11,407,376 bytes),
+      PT_DYNAMIC offset 0xcd000/vaddr 0xcc000 size 304,
+      .rela.dyn entries=2804 all R_X86_64_RELATIVE,
+      DF_1_PIE=yes, PT_INTERP=no
+    tools/check-kaslr.py build/m27-release/kernel.elf
+      ET_DYN, EM_X86_64, entry 0x4ee40,
+      linked image [0x0,0xa73010) (10,956,816 bytes),
+      PT_DYNAMIC offset 0x67000/vaddr 0x66000 size 304,
+      .rela.dyn entries=2414 all R_X86_64_RELATIVE,
+      DF_1_PIE=yes, PT_INTERP=no
+
+  Self-test user and module artifacts (size, SHA-256):
+    user/init.elf        20,928
+      7f9b0ec077ef1b7f8f45820ac59ccd586707143a63b5b3ef0f0a3cf4edd81f1a
+    user/m6test.elf      41,152
+      269bac054df5e552d04e691badcf74c57a86f5e7bbab9882ba24ec139764acfd
+    user/m7test.elf      41,080
+      7fc5bc840f7ef8b1c343ef57338439e5a9655f4c6fffba2e390d85fe32a32433
+    user/m11test.elf     50,904
+      6b21486ad08608b7aa88c29009d808c89c20406fec9dafcac0ad30cc3e56fba5
+    user/m13test.elf     51,832
+      7f9ca1d30e281a9eee291a8ed6aa6608ba36a547884b5424fd63894128c2676e
+    user/m14test.elf     30,344
+      cf63121b2d58dd4d0a2befb2e7f49c46f44daf0c442e91fd7b3d1858c1c1ce7c
+    user/m15test.elf     29,432
+      d6ec2b5bc5604994eff9906bdf314144825c9e5eb7c952241acbf3288c3d64e4
+    user/m16test.elf     61,320
+      07a42567280988de73ec190a24d71e4b0f222ba0f93709fdba035a59731dc1c3
+    user/m17test.elf     66,112
+      a7b3c71904eafb5e14aa09148db36289325fcf55c9fcdf9c8f1201c535bf6758
+    user/m20test.elf     40,776
+      03812af095b61269140310a7081148d33149bf757d9d989f47f07a9534e6a161
+    initramfs.cpio        1,024
+      d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6
+    modules/m12sample.elf 4,136
+      2f8df6b901475e19df4dd18560145109ae6179de6e88ce1777438f9a3cbf53e1
+    modules/m12badver.elf 1,696
+      34fab26fda02ea8aff5874c5bf5796eaee2fcd3e90631932fa28c8cb8c469eab
+    modules/m12fail.elf   1,704
+      156b4947356af3446ec67b6c60ec27fefe3ac4941c57102d7c2f89849cd2732f
+    modules/m12fault.elf  1,720
+      95bcaba145096e309671ade1f3f8b1e1e2705ec466301d81988cd8c90b96e003
+    modules/m12undef.elf  1,848
+      8beee58f783bee6d00a51071eaf8c5c6525a859bab8547f0f151888d2e0bd985
+
+  User ELF hashes differ from M26 because debug paths changed; the signed
+  module payloads and the 320-byte trailer format are unchanged.
+
+Verification matrix (one frozen self-test ISO, no make between boots)
+
+  BIOS/TCG:  239 passed, 0 failed, [TEST] exit: PASS
+    docs/evidence/stage1/m27-bios-tcg.log     50,129 bytes
+      db7ff1843009bfcd424652784c9d2d10261de599a62dbb182185061d933dd948
+    runtime base 0xffffffffd705f000
+    final kpti: entries=2258 returns=2258
+
+  UEFI64/TCG: 239 passed, 0 failed, [TEST] exit: PASS
+    docs/evidence/stage1/m27-uefi-tcg.log     62,521 bytes
+      44a60be7c1c6750449325aed883b4f3c90e26eea0970fa5abff5977ef0758dee
+    runtime base 0xffffffff84823000
+    final kpti: entries=2260 returns=2260
+
+  BIOS/KVM: 239 passed, 0 failed, [TEST] exit: PASS
+    docs/evidence/stage1/m27-bios-kvm.log     50,090 bytes
+      74d889d29977695aeaf5b50b3f99c17bd6891b5525c890b55a49a54f1e150936
+    runtime base 0xffffffffcb64a000
+    final kpti: entries=2252 returns=2252
+
+  UEFI64/KVM: 239 passed, 0 failed, [TEST] exit: PASS
+    docs/evidence/stage1/m27-uefi-kvm.log     62,064 bytes
+      64dbaca50d05b4a86cfa1e6fb731e61fad55733429be5b0daf0cae606a3be490
+    runtime base 0xffffffffc1e97000
+    final kpti: entries=2253 returns=2253
+
+  Every normal log contains module: copied=16 capacity=16 arena=446096/
+  2097152 bytes, kpti: kernel CR3=0x7f000 entry_text=[0x...,0x...) idt=0x...,
+  kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1,
+  boot: relocatable PIE link_base=0x0 runtime_base=0x..., syscall: ABI=1..71
+  count=71, both TLS stack lines, audit capacity=32, lockdown NONE, the
+  retained namespace/IPC/container/VMX/audit/livepatch/device/network lines,
+  and the M27 diagnostics:
+
+    m27: KPTI entry layout entry_text=0x... pages=1 idt=0x... handlers=256
+         kernel_cr3=0x...
+    m27: user root=0x... supervisor_pages=234 user_pages=0 private_tables=1
+    m27: user/kernel isolation kernel_text=absent rodata=absent data=absent
+         hhdm=absent us=supervisor
+    m27: user transitions entries=... returns=... roots_created=3
+         roots_destroyed=3
+    m27: HHDM mappings non-global entries=3 offset=0x... user_root_absent=1
+    m27: syscall table unchanged count=71 abi=71 kpti=1
+    kpti: roots created=52 destroyed=52 supervisor_pages=12168
+          user_pages=130 user_entries=... user_returns=...
+
+  The four runtime bases are distinct. tools/check-kaslr-logs.py accepts all
+  four logs and reports logs=4 distinct_virtual_bases=4. Every final
+  entries/returns pair is equal: 2,258/2,258, 2,260/2,260, 2,252/2,252, and
+  2,253/2,253. The per-CPU kernel CR3 is 0x7f000 in BIOS boots and 0x2000 in
+  UEFI boots.
+
+Peer migration logs
+
+  docs/evidence/stage1/m27-peer-bios-tcg.log       582 bytes
+    442ec7d29d0e65fdc037e3b066deb0f1ddd2efaba81992060900d4ccfd93f6f0
+  docs/evidence/stage1/m27-peer-bios-kvm.log       627 bytes
+    8d833da78ad4e7748ff08ca174f4c4d0f1edee13e953ad7aa14140b13adced70
+  docs/evidence/stage1/m27-peer-uefi-tcg.log       582 bytes
+    488b01c933333a9a72f65cd624d652808495cd8a2a05b297f2e1398b4cac72d1
+  docs/evidence/stage1/m27-peer-uefi-kvm.log       537 bytes
+    8dd2a1066c38c5c5a949e27b2621a19012f0bad9a9990efee39e96aac4138e7a
+
+Deliberate failure gates after all tests
+
+  Panic build m27-dev (11:34:25Z), 239 test PASS lines, no FAIL, QEMU exit 35:
+    docs/evidence/stage1/m27-panic-bios-tcg.log      51,044 bytes
+      2b75b15a42601689ffc173b3e3971d749d1aaeb516f678bd4c3b047424465045
+    The log reports the final KPTI counters (user_entries=3174 because the
+    panic path adds transitions), panic.injection ARMED, vector 14, CR2
+    0xffffffff7ffff000, CR3 0x7f000, and a trace through panic_fault_leaf,
+    m1_panic_injection, kernel_selftests_run, kmain, and _start.hang.
+
+  Kernel canary build m27-dev (11:34:39Z), 239 PASS, no FAIL, exit 35:
+    docs/evidence/stage1/m27-canary-bios-tcg.log     50,649 bytes
+      8d1d9cab820de749bc106f9910e08440dd417d56ee094371aafafc455bdc101a
+    detail: stack canary corrupted (return=0xffffffffe96df794 failures=1),
+    with stack_protector_fail, m23_canary_overflow_probe.constprop.0,
+    m23_canary_panic_probe, kernel_selftests_run, and kmain.
+
+  Module canary build m27-dev (11:34:56Z), 239 PASS, no FAIL, exit 35:
+    docs/evidence/stage1/m27-canary-module-bios-tcg.log  50,910 bytes
+      c310525f6e28953a3373aedc45ef3f70d98bf0c75cadc8b745a8d46a4b97ed0c
+    detail: stack canary corrupted
+    (return=0xffffffffea093252 module=m12sample failures=1), with
+    stack_protector_fail, kmod_guard_invoke, kmod_call, and the module frame.
+    module=m12sample is the ownership evidence because module symbols are not
+    installed in the kernel symbol table.
+
+Release persistence (same frozen release ELF, same virtio-blk image)
+
+  Boot 1, timeout 124 expected:
+    docs/evidence/stage1/m27-release-boot1.log       20,976 bytes
+      5f793fd3aae391c1e14f03f108d9865edbcedecba6d557507fccb74bb7a5cb9b
+    KPTI active, runtime base 0xfffffffff4550000, formats vda, audit boot 1
+    records 3, persistent counter=1, clean fsck, signed m12sample loaded with
+    25 relocations and 10 exports, signatures_verified=1
+    signature_failures=0, lockdown NONE, ABI 71, idle banner.
+  Boot 2, timeout 124 expected:
+    docs/evidence/stage1/m27-release-boot2.log       20,794 bytes
+      e7dd9bce421cd9e0b708b502999310759469b7439819c5504017dc0908d88d15
+    Same image, runtime base 0xffffffffacdd3000, audit boot 2 records 3,
+    persistent counter=2, free_blocks=4049 free_inodes=253, clean fsck, same
+    verified module load, signatures_verified=1, idle banner.
+  Persisted virtio-blk image, 16,777,216 bytes:
+    e5419073803ba3c70b5dc486123fa929e66c597de54f9216a4bc12f16c1c83a9
+  ATA KFS image, 16,777,216 bytes:
+    080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e
+
+Boot-lockdown gate (generated alternate limine.conf and separate ISO)
+
+  docs/evidence/stage1/m27-lockdown.log             20,488 bytes
+    25eab626aa668ee1037d9d582fa7debe6341ac18eef8beee14156793e607bef9
+  docs/evidence/stage1/m27-limine-lockdown.conf      1,122 bytes
+    52d8ecf392020df7032f8d06630e5c69e14556509f7f41cf62c611219ec213ac
+  lockdown ISO, 17,577,984 bytes
+    cf2ac478b4a43079c7ac63ec51db24657ec16c1da43ec50848d662a715e966de
+  lockdown virtio-blk image, 16,777,216 bytes
+    a87706232b93e20537c358750b98362f113341e3dab52442f43baf751eef84db
+  lockdown KFS image, 16,777,216 bytes
+    080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e
+
+  The release ELF boots at 0xffffffffd9fb2000, applies
+  cmdline: m4 lockdown=integrity, reports
+  lockdown: level=integrity transitions=1 denials=0 boot=integrity, denies the
+  sample module with "lockdown denies module loading" before signature
+  verification, never prints kmod: loaded "m12sample", persists five records,
+  and reports persistent counter=1. The generated config differs from the
+  repository limine.conf only by lockdown=integrity and retains kaslr: yes.
+
+Framebuffer screenshot
+
+  docs/evidence/stage1/m27-framebuffer.png           39,291 bytes
+    58ab53a8c93ada9df981cf74abc7c63cdc088d32903a3a18c4e5c86a9d58eeba
+  docs/evidence/stage1/m27-framebuffer-serial.log    20,835 bytes
+    0f60d2adac3ded46b6361a60684fb4d6b9e2ea3ff7020047e9c7ee2bb5c62e8c
+
+  The screenshot is a 1280x800 PNG from the frozen release ISO, captured with
+  QEMU HMP screendump on a fresh virtio-blk image. It shows the M27 build
+  banner, the kpti: kernel CR3 line, the relocated-PIE boot line, the
+  signature policy and verified module load, KFS/audit startup, and the idle
+  banner with kernel page-table isolation active. The image was checked
+  non-black with ffmpeg signalstats: YMIN=16, YLOW=16, YAVG=59.0027,
+  YHIGH=235, YMAX=235.
+
+  Procedure (the full run also uses the standard harness device topology):
+
+    rm -rf build/m27-framebuffer
+    mkdir -p build/m27-framebuffer/logs
+    BUILD_DIR=build/m27-framebuffer \
+        ISO=build/m27-release/kernel.iso \
+        KERNEL_ELF=build/m27-release/kernel.elf \
+        VIRTIO_BLK_IMAGE=build/m27-framebuffer/virtio-blk.img \
+        TIMEOUT=90 tools/test-qemu.sh bios tcg release
+    # wait for "M27 boot complete", then:
+    (echo 'screendump /tmp/opencode/m27-framebuffer.ppm'; sleep 2) | \
+        timeout 15 socat - \
+        UNIX-CONNECT:build/m27-framebuffer/logs/monitor-bios-tcg-release.sock
+    ffmpeg -y -loglevel error -i /tmp/opencode/m27-framebuffer.ppm \
+        docs/evidence/stage1/m27-framebuffer.png
+
+Reproduction commands
+
+  Build the self-test kernel and ISO once:
+    make -j4 BUILD_DIR=build/m27-selftest SELFTEST=1 all iso
+
+  Matrix:
+    BUILD_DIR=build/m27-selftest TIMEOUT=300 tools/test-qemu.sh bios tcg
+    BUILD_DIR=build/m27-selftest TIMEOUT=900 tools/test-qemu.sh uefi tcg
+    BUILD_DIR=build/m27-selftest TIMEOUT=300 tools/test-qemu.sh bios kvm
+    BUILD_DIR=build/m27-selftest TIMEOUT=300 tools/test-qemu.sh uefi kvm
+    tools/check-kaslr.py build/m27-selftest/kernel.elf
+    tools/check-kaslr-logs.py \
+        docs/evidence/stage1/m27-bios-tcg.log \
+        docs/evidence/stage1/m27-uefi-tcg.log \
+        docs/evidence/stage1/m27-bios-kvm.log \
+        docs/evidence/stage1/m27-uefi-kvm.log
+
+  Panic and canary gates:
+    make -j4 BUILD_DIR=build/m27-panic-test PANIC_TEST=1 all iso
+    BUILD_DIR=build/m27-panic-test TIMEOUT=300 \
+        tools/test-qemu.sh bios tcg panic
+    make -j4 BUILD_DIR=build/m27-canary-test \
+        PANIC_TEST=1 CANARY_TEST=1 all iso
+    BUILD_DIR=build/m27-canary-test TIMEOUT=300 \
+        tools/test-qemu.sh bios tcg canary
+    make -j4 BUILD_DIR=build/m27-canary-module-test \
+        PANIC_TEST=1 CANARY_TEST=2 all iso
+    BUILD_DIR=build/m27-canary-module-test TIMEOUT=300 \
+        tools/test-qemu.sh bios tcg canary-module
+
+  Release persistence:
+    make -j4 BUILD_DIR=build/m27-release SELFTEST=0 all iso
+    rm -f build/m27-release/virtio-blk-bios-tcg.img \
+          build/m27-release/kfs-bios-tcg.img
+    BUILD_DIR=build/m27-release TIMEOUT=90 \
+        tools/test-qemu.sh bios tcg release
+    BUILD_DIR=build/m27-release TIMEOUT=90 \
+        tools/test-qemu.sh bios tcg release
+
+  Boot lockdown:
+    sed 's/^    cmdline: m4$/    cmdline: m4 lockdown=integrity/' \
+        limine.conf > /tmp/opencode/m27-limine-lockdown.conf
+    BUILD_DIR=build/m27-release \
+        LIMINE_CONF=/tmp/opencode/m27-limine-lockdown.conf \
+        tools/make-iso.sh build/m27-release/kernel.elf \
+        build/m27-release/kernel-lockdown.iso
+    rm -f build/m27-release/virtio-blk-lockdown.img \
+          build/m27-release/kfs-lockdown.img
+    BUILD_DIR=build/m27-release ISO=build/m27-release/kernel-lockdown.iso \
+        VIRTIO_BLK_IMAGE=build/m27-release/virtio-blk-lockdown.img \
+        KFS_IMAGE=build/m27-release/kfs-lockdown.img \
+        TIMEOUT=90 tools/test-qemu.sh bios tcg lockdown
+
+Recorded environment
+
+  Host: Arch Linux, x86-64, Intel Core i5-7200U, 4 threads, VT-x
+  Host kernel: 7.2.15-arch1-1
+  Compiler: GCC 16.2.1 20260810
+  Linker: GNU ld (GNU Binutils) 2.47
+  Assembler: NASM 3.02
+  Emulator: QEMU 11.1.3
+  Bootloader: Limine 12.9.6
+  ISO tool: xorriso 1.5.8.pl02
+  UEFI firmware: /usr/share/edk2/x64/OVMF.4m.fd
+
+Invariants
+
+  - Repository limine.conf: cmdline: m4, kaslr: yes, exactly sixteen
+    module_path entries. SHA-256
+    9a1a57f964fb228c9600e91203b049b5881075e4242a29fd84e5722b8660efe1.
+  - UAPI_SYSCALL_MAX is 71; syscall_count() is 71; M27 adds no call.
+    UAPI_SYSCALL_M27_MAX is 71 and remains pinned by syscall.m27_table.
+  - VFS_MAX_MOUNTS is 32u.
+  - The committed RSA key in certs/m25-test-key.json remains test-only.
+  - M0-M26 evidence is retained byte-for-byte; this record and all M27 files
+    use the m27- prefix. No make clean was run, and all builds used fresh
+    build directories.
+
+Deferred and not claimed by M27
+
+  - PCID/ASID tagging, TLB-flush performance measurement, and a measured
+    microarchitectural side-channel evaluation.
+  - Per-process kernel-half randomization or a trampoline alias; the
+    supervisor entry pages remain mapped in every user root by design.
+  - CET/shadow stacks, control-flow integrity, speculation mitigations
+    (IBRS/IBPB/STIBP/SSBD, retpoline, MDS/TAA/L1TF), secure/measured boot,
+    key provisioning/rotation/revocation, and signed kernel/initramfs/
+    userland.
+  - W^X for user text beyond the existing loader checks, canary rotation,
+    per-thread userland canaries or a user TLS ABI, and a full
+    exploit-regression suite.
+
+  Stage 11 remains PARTIAL for the recorded scope. M27 is not a claim that
+  the kernel is general-purpose, Linux-compatible, or protected against every
+  side channel.

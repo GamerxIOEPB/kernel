@@ -2,15 +2,18 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <kernel/atomic.h>
 #include <kernel/boot.h>
 #include <kernel/compiler.h>
 #include <kernel/cpu.h>
+#include <kernel/idt.h>
 #include <kernel/log.h>
 #include <kernel/mm.h>
 #include <kernel/paging.h>
 #include <kernel/panic.h>
 #include <kernel/percpu.h>
 #include <kernel/pmm.h>
+#include <kernel/sched.h>
 #include <kernel/smp.h>
 #include <kernel/spinlock.h>
 #include <kernel/string.h>
@@ -33,6 +36,8 @@ extern char __kernel_start[];
 extern char __kernel_end[];
 extern char __text_start[];
 extern char __text_end[];
+extern char __entry_text_start[];
+extern char __entry_text_end[];
 extern char __rodata_start[];
 extern char __rodata_end[];
 extern char __data_start[];
@@ -47,6 +52,11 @@ static uint64_t kernel_physical_base;
 static uint64_t kernel_virtual_base;
 static bool paging_active;
 static struct spinlock paging_lock = SPINLOCK_INITIALIZER;
+
+static uint64_t kpti_roots_created;
+static uint64_t kpti_roots_destroyed;
+static uint64_t kpti_supervisor_pages;
+static uint64_t kpti_user_pages;
 
 static uint64_t *pml4_virtual(void)
 {
@@ -90,6 +100,7 @@ void paging_flush_tlb(void)
 static bool paging_map_page_in(uint64_t root_physical,
                                uint64_t virtual_address,
                                uint64_t physical_address, uint64_t flags);
+static void paging_free_address_space(uint64_t root_physical);
 
 static uint64_t *paging_table_pointer(uint64_t entry)
 {
@@ -188,6 +199,102 @@ static bool paging_map_huge_2m(uint64_t virtual_address, uint64_t physical,
     return true;
 }
 
+/*
+ * KPTI user roots contain only the user half plus a handful of supervisor
+ * entry-time mappings. These are the pages that must remain addressable from
+ * the moment a ring-3 process is active until entry assembly has switched to
+ * the kernel PML4: the entry stubs themselves, the IDT, the per-CPU metadata
+ * (GDT/TSS/transition fields), IST stacks, and every scheduler thread stack.
+ */
+static bool paging_kpti_map_kernel_range(uint64_t root_physical,
+                                         uint64_t virtual_start,
+                                         uint64_t length, uint64_t flags)
+{
+    uint64_t first;
+    uint64_t last;
+
+    if (length == 0) {
+        return true;
+    }
+    if (virtual_start > UINT64_MAX - length) {
+        return false;
+    }
+
+    first = mm_align_down(virtual_start, KERNEL_PAGE_SIZE);
+    last = mm_align_up(virtual_start + length, KERNEL_PAGE_SIZE);
+    for (uint64_t address = first; address < last;
+         address += KERNEL_PAGE_SIZE) {
+        uint64_t physical = paging_virt_to_phys(address);
+
+        if (physical == 0 ||
+            !paging_map_page_root_noflush(root_physical, address, physical,
+                                          flags)) {
+            return false;
+        }
+        atomic_add(&kpti_supervisor_pages, 1u);
+    }
+    return true;
+}
+
+static bool paging_kpti_build_user_root(uint64_t root_physical)
+{
+    static const unsigned int ist_stacks[] = {
+        PERCPU_STACK_DOUBLE_FAULT,
+        PERCPU_STACK_NMI,
+        PERCPU_STACK_MACHINE_CHECK,
+    };
+
+    uint64_t start = (uint64_t)(uintptr_t)__entry_text_start;
+    uint64_t end = (uint64_t)(uintptr_t)__entry_text_end;
+
+    /* Entry text and the IDT are executed/read before any CR3 switch. */
+    if (end < start ||
+        !paging_kpti_map_kernel_range(root_physical, start, end - start, 0)) {
+        return false;
+    }
+    if (!paging_kpti_map_kernel_range(root_physical, idt_table_address(),
+                                      idt_table_size(), PAGE_NX)) {
+        return false;
+    }
+
+    for (uint32_t index = 0; index < KERNEL_MAX_CPUS; index++) {
+        struct percpu *cpu = percpu_get(index);
+
+        if (cpu == NULL ||
+            !paging_kpti_map_kernel_range(root_physical,
+                                          (uint64_t)(uintptr_t)cpu,
+                                          KERNEL_PAGE_SIZE,
+                                          PAGE_WRITE | PAGE_NX)) {
+            return false;
+        }
+        for (uint32_t stack = 0;
+             stack < sizeof(ist_stacks) / sizeof(ist_stacks[0]); stack++) {
+            uint64_t bottom =
+                percpu_stack_bottom(index, ist_stacks[stack]);
+
+            if (bottom == 0 ||
+                !paging_kpti_map_kernel_range(root_physical, bottom,
+                                              PERCPU_IST_STACK_SIZE,
+                                              PAGE_WRITE | PAGE_NX)) {
+                return false;
+            }
+        }
+    }
+
+    for (uint32_t index = 0; index < SCHED_MAX_THREADS; index++) {
+        uint64_t bottom = sched_stack_bottom(index);
+        uint64_t top = sched_stack_top(index);
+
+        if (bottom == 0 || top <= bottom ||
+            !paging_kpti_map_kernel_range(root_physical, bottom,
+                                          top - bottom,
+                                          PAGE_WRITE | PAGE_NX)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 uint64_t paging_create_address_space(void)
 {
     uint64_t root = pmm_alloc_frame();
@@ -196,19 +303,12 @@ uint64_t paging_create_address_space(void)
         return 0;
     }
 
-    uint64_t *destination = paging_phys_to_virt(root);
-    uint64_t *source = pml4_virtual();
-
-    memset(destination, 0, KERNEL_PAGE_SIZE);
-    /*
-     * The kernel half is shared by every address space. User mappings live in
-     * PML4 entries 0..255, so copying the upper half shares the kernel image,
-     * HHDM, MMIO window, and all per-CPU structures without duplicating them.
-     */
-    for (uint32_t index = KERNEL_PML4_FIRST_INDEX;
-         index < PAGE_TABLE_ENTRIES; index++) {
-        destination[index] = source[index];
+    memset(paging_phys_to_virt(root), 0, KERNEL_PAGE_SIZE);
+    if (!paging_kpti_build_user_root(root)) {
+        paging_free_address_space(root);
+        return 0;
     }
+    atomic_add(&kpti_roots_created, 1u);
     return root;
 }
 
@@ -229,9 +329,38 @@ static void paging_free_table(uint64_t table_physical, uint32_t level)
     pmm_free_frame(table_physical);
 }
 
+static void paging_free_root_tables(uint64_t root_physical)
+{
+    uint64_t *root = paging_phys_to_virt(root_physical);
+
+    /*
+     * Both halves are private to this root. The user half holds only page
+     * tables above user leaf frames owned by the VM layer; the upper half
+     * holds only the KPTI entry mappings and their private tables. Leaf pages
+     * are never freed here.
+     */
+    for (uint32_t index = 0; index < PAGE_TABLE_ENTRIES; index++) {
+        uint64_t entry = root[index];
+
+        if ((entry & PAGE_PRESENT) == 0) {
+            continue;
+        }
+        if ((entry & PAGE_HUGE) != 0) {
+            kpanic("paging: huge entry in a user address space");
+        }
+        paging_free_table(entry & ENTRY_ADDRESS, 2u);
+        root[index] = 0;
+    }
+}
+
+static void paging_free_address_space(uint64_t root_physical)
+{
+    paging_free_root_tables(root_physical);
+    pmm_free_frame(root_physical);
+}
+
 void paging_destroy_address_space(uint64_t root_physical)
 {
-    uint64_t *root;
     uint64_t lock_flags;
 
     if (root_physical == 0 || root_physical == pml4_physical) {
@@ -239,21 +368,10 @@ void paging_destroy_address_space(uint64_t root_physical)
     }
 
     lock_flags = spinlock_lock_irqsave(&paging_lock);
-    root = paging_phys_to_virt(root_physical);
-    for (uint32_t index = 0; index < KERNEL_PML4_FIRST_INDEX; index++) {
-        uint64_t entry = root[index];
-
-        if ((entry & PAGE_PRESENT) == 0) {
-            continue;
-        }
-        if ((entry & PAGE_HUGE) != 0) {
-            kpanic("paging: huge user PML4 entry");
-        }
-        paging_free_table(entry & ENTRY_ADDRESS, 2u);
-        root[index] = 0;
-    }
+    paging_free_root_tables(root_physical);
     spinlock_unlock_irqrestore(&paging_lock, lock_flags);
     pmm_free_frame(root_physical);
+    atomic_add(&kpti_roots_destroyed, 1u);
 }
 
 void paging_activate_address_space(uint64_t root_physical)
@@ -292,6 +410,9 @@ bool paging_map_page_root_noflush(uint64_t root_physical,
     }
 
     *entry = (physical_address & ENTRY_ADDRESS) | flags | PAGE_PRESENT;
+    if ((flags & PAGE_USER) != 0) {
+        atomic_add(&kpti_user_pages, 1u);
+    }
     spinlock_unlock_irqrestore(&paging_lock, lock_flags);
     return true;
 }
@@ -655,7 +776,13 @@ void paging_init(void)
         framebuffer_mapped = true;
     }
 
-    uint64_t hhdm_flags = PAGE_WRITE | PAGE_NX | PAGE_GLOBAL;
+    /*
+     * KPTI writes CR3 on every user entry and return. Global translations
+     * survive a CR3 write, so the direct map must not use PAGE_GLOBAL;
+     * otherwise a user root without these mappings could retain stale kernel
+     * translations in the TLB.
+     */
+    uint64_t hhdm_flags = PAGE_WRITE | PAGE_NX;
     for (uint64_t physical = 0; physical < HHDM_MAP_LIMIT;
          physical += KERNEL_TWO_MIB) {
         uint64_t flags = hhdm_flags;
@@ -716,6 +843,14 @@ void paging_init(void)
     percpu_unmap_guards();
 
     paging_active = true;
+    for (uint32_t index = 0; index < KERNEL_MAX_CPUS; index++) {
+        struct percpu *cpu = percpu_get(index);
+
+        cpu->kernel_cr3 = pml4_physical;
+        cpu->user_cr3 = 0;
+        cpu->kpti_user_entries = 0;
+        cpu->kpti_user_returns = 0;
+    }
     paging_activate_address_space(pml4_physical);
     paging_flush_tlb();
 
@@ -733,6 +868,11 @@ void paging_report(void)
             (unsigned long long)pml4_physical,
             (unsigned long long)kernel_physical_base,
             (unsigned long long)kernel_virtual_base);
+    pr_info("kpti: kernel CR3=0x%llx entry_text=[0x%llx,0x%llx) idt=0x%llx",
+            (unsigned long long)pml4_physical,
+            (unsigned long long)(uintptr_t)__entry_text_start,
+            (unsigned long long)(uintptr_t)__entry_text_end,
+            (unsigned long long)idt_table_address());
 
     if (paging_query((uint64_t)(uintptr_t)__text_start, &query)) {
         pr_info("paging: text=0x%llx->0x%llx flags=%s%s%s",
@@ -760,4 +900,42 @@ void paging_report(void)
                 query.executable ? "X" : "-",
                 query.user ? "U" : "S");
     }
+}
+
+void paging_get_kpti_stats(struct kpti_stats *stats)
+{
+    if (stats == NULL) {
+        return;
+    }
+
+    memset(stats, 0, sizeof(*stats));
+    stats->roots_created = kpti_roots_created;
+    stats->roots_destroyed = kpti_roots_destroyed;
+    stats->supervisor_pages = kpti_supervisor_pages;
+    stats->user_pages = kpti_user_pages;
+    for (uint32_t index = 0; index < KERNEL_MAX_CPUS; index++) {
+        struct percpu *cpu = percpu_get(index);
+
+        if (cpu == NULL) {
+            continue;
+        }
+        stats->user_entries +=
+            atomic_load_relaxed(&cpu->kpti_user_entries);
+        stats->user_returns +=
+            atomic_load_relaxed(&cpu->kpti_user_returns);
+    }
+}
+
+void paging_report_kpti(void)
+{
+    struct kpti_stats stats;
+
+    paging_get_kpti_stats(&stats);
+    pr_info("kpti: roots created=%llu destroyed=%llu supervisor_pages=%llu user_pages=%llu user_entries=%llu user_returns=%llu",
+            (unsigned long long)stats.roots_created,
+            (unsigned long long)stats.roots_destroyed,
+            (unsigned long long)stats.supervisor_pages,
+            (unsigned long long)stats.user_pages,
+            (unsigned long long)stats.user_entries,
+            (unsigned long long)stats.user_returns);
 }

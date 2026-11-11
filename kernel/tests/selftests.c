@@ -28,6 +28,8 @@
 #include <kernel/m24_tests.h>
 #include <kernel/m25_tests.h>
 #include <kernel/m26_tests.h>
+#include <kernel/m27_tests.h>
+#include <kernel/paging.h>
 #include <kernel/trace.h>
 #include <kernel/tests.h>
 
@@ -319,6 +321,15 @@ void kernel_selftests_run(void)
     ktest_run("kaslr.module_region", m26_test_module_region);
     ktest_run("kaslr.hhdm", m26_test_hhdm);
     ktest_run("syscall.m26_table", m26_test_syscall_table);
+
+    pr_info("selftest: starting M27 kernel page-table isolation tests");
+    ktest_run("kpti.layout", m27_test_entry_layout);
+    ktest_run("kpti.user_root", m27_test_user_root);
+    ktest_run("kpti.isolation", m27_test_isolation);
+    ktest_run("kpti.transitions", m27_test_transitions);
+    ktest_run("kpti.hhdm", m27_test_hhdm_non_global);
+    ktest_run("syscall.m27_table", m27_test_syscall_table);
+    paging_report_kpti();
 
     trace_report();
 

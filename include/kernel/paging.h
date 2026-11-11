@@ -64,6 +64,25 @@ uint64_t paging_create_address_space(void);
 void paging_destroy_address_space(uint64_t root_physical);
 void paging_activate_address_space(uint64_t root_physical);
 
+/*
+ * KPTI accounting. supervisor_pages counts the minimal entry-time mappings
+ * (entry text, IDT, per-CPU metadata/IST stacks, and scheduler stacks) placed
+ * privately in every user root. user_pages counts leaves mapped with
+ * PAGE_USER. The entry/return counters are summed from all per-CPU slots and
+ * are incremented by the transition assembly.
+ */
+struct kpti_stats {
+    uint64_t roots_created;
+    uint64_t roots_destroyed;
+    uint64_t supervisor_pages;
+    uint64_t user_pages;
+    uint64_t user_entries;
+    uint64_t user_returns;
+};
+
+void paging_get_kpti_stats(struct kpti_stats *stats);
+void paging_report_kpti(void);
+
 bool paging_map_page_root(uint64_t root_physical, uint64_t virtual_address,
                           uint64_t physical_address, uint64_t flags);
 bool paging_map_page_root_noflush(uint64_t root_physical,

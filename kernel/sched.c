@@ -88,6 +88,23 @@ uint64_t sched_stack_guard(uint32_t index)
     }
     return (uint64_t)(uintptr_t)thread_stacks[index].guard;
 }
+
+uint64_t sched_stack_bottom(uint32_t index)
+{
+    if (index >= SCHED_MAX_THREADS) {
+        return 0;
+    }
+    return (uint64_t)(uintptr_t)thread_stacks[index].data;
+}
+
+uint64_t sched_stack_top(uint32_t index)
+{
+    if (index >= SCHED_MAX_THREADS) {
+        return 0;
+    }
+    return (uint64_t)(uintptr_t)(thread_stacks[index].data +
+                                 SCHED_STACK_SIZE);
+}
 static struct sched_stats statistics;
 static struct spinlock sched_lock = SPINLOCK_INITIALIZER;
 static bool sched_initialized;
@@ -641,19 +658,22 @@ static void sched_schedule(bool preempted)
     spinlock_unlock(&sched_lock);
 
     /*
-     * Every thread runs on a kernel stack that is mapped by the kernel half of
-     * every address space. Install the next thread's privilege-transition
-     * stack and address space before publishing its stack pointer to
-     * context_switch(). Interrupts are still disabled, so no ring-3 entry can
-     * observe a stale TSS.rsp0 or CR3.
+     * Every thread runs on a kernel stack mapped by the kernel image. Install
+     * the next thread's privilege-transition stack and publish the process
+     * root it must return through. KPTI keeps every ring-0 path on the full
+     * kernel PML4; the entry/return stubs are the only code that activates a
+     * process root, immediately before iretq. Interrupts are still disabled,
+     * so no ring-3 entry can observe a stale TSS.rsp0 or user_cr3.
      */
     struct percpu *current_cpu = percpu_current();
-    uint64_t next_cr3 = next->cr3 != 0 ? next->cr3 : paging_pml4_physical();
+    uint64_t kernel_cr3 = paging_pml4_physical();
 
     current_cpu->tss.rsp0 = next->stack_top;
     current_cpu->syscall_stack_top = next->stack_top;
-    if (cpu_read_cr3() != next_cr3) {
-        cpu_write_cr3(next_cr3);
+    current_cpu->user_cr3 = next->cr3;
+
+    if (cpu_read_cr3() != kernel_cr3) {
+        cpu_write_cr3(kernel_cr3);
     }
 
     /*

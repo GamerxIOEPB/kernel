@@ -7,10 +7,19 @@
 ;
 ; The frame built below has the same shape as struct exception_frame and
 ; struct syscall_frame, so C code can inspect it without a second layout.
+;
+; KPTI: this file lives in .entry.text, mapped into every process root. The
+; syscall gate and the iretq paths switch CR3 only at the last possible
+; moment. All C code, including syscall_dispatch(), runs on the kernel PML4.
 
 BITS 64
 
-section .text
+%define PERCPU_KERNEL_CR3   24
+%define PERCPU_USER_CR3     32
+%define PERCPU_KPTI_ENTRIES 40
+%define PERCPU_KPTI_RETURNS 48
+
+section .entry.text progbits alloc exec nowrite align=16
 
 extern syscall_dispatch
 
@@ -46,6 +55,13 @@ syscall_entry:
     push r14
     push r15
 
+    ; The user root is still active here. Switch to the full kernel root and
+    ; account the transition before any C code can run. rax's user value is
+    ; already on the stack.
+    mov rax, [gs:PERCPU_KERNEL_CR3]
+    mov cr3, rax
+    lock inc qword [gs:PERCPU_KPTI_ENTRIES]
+
     sti
 
     mov r12, rsp
@@ -60,6 +76,14 @@ syscall_entry:
     pop r13
     pop r12
     pop r11
+
+    ; r10 still holds the user's value on the stack, so it can be used as the
+    ; CR3 scratch register. Restore the process root before the remaining
+    ; pops and iretq; the kernel stack and this stub are mapped there.
+    lock inc qword [gs:PERCPU_KPTI_RETURNS]
+    mov r10, [gs:PERCPU_USER_CR3]
+    mov cr3, r10
+
     pop r10
     pop r9
     pop r8
@@ -95,6 +119,10 @@ usermode_enter:
     push qword 0x23             ; CS
     push rdx                    ; RIP
 
+    ; Park the destination root in r10 until the general registers have been
+    ; zeroed; the scheduler published it in the per-CPU slot.
+    mov r10, [gs:PERCPU_USER_CR3]
+
     xor eax, eax
     xor ebx, ebx
     xor ecx, ecx
@@ -104,12 +132,16 @@ usermode_enter:
     xor ebp, ebp
     xor r8d, r8d
     xor r9d, r9d
+
+    mov cr3, r10
     xor r10d, r10d
     xor r11d, r11d
     xor r12d, r12d
     xor r13d, r13d
     xor r14d, r14d
     xor r15d, r15d
+
+    lock inc qword [gs:PERCPU_KPTI_RETURNS]
 
     cli
     swapgs
@@ -120,7 +152,9 @@ global usermode_resume
 ;
 ; Resume ring 3 from a saved syscall frame. The frame layout is the one
 ; documented in include/kernel/syscall.h; offsets are spelled out here so the
-; assembly does not depend on a generated header.
+; assembly does not depend on a generated header. The source frame lives in
+; kernel .bss and is not mapped in the process root, so it is copied to the
+; kernel stack before CR3 changes.
 usermode_resume:
     mov rdx, rdi
 
@@ -133,6 +167,11 @@ usermode_resume:
     push qword [rdx + 152]      ; RFLAGS
     push qword [rdx + 144]      ; CS
     push qword [rdx + 136]      ; RIP
+
+    ; Copy user RAX and the destination root above the iret frame. [rsp] is
+    ; the root, [rsp + 8] is user RAX; both are consumed before iretq.
+    push qword [rdx + 112]      ; user RAX
+    push qword [gs:PERCPU_USER_CR3]
 
     mov r15, [rdx + 0]
     mov r14, [rdx + 8]
@@ -147,8 +186,13 @@ usermode_resume:
     mov rsi, [rdx + 80]
     mov rcx, [rdx + 96]
     mov rbx, [rdx + 104]
-    mov rax, [rdx + 112]
     mov rdx, [rdx + 88]
+
+    mov rax, [rsp]
+    mov cr3, rax
+    lock inc qword [gs:PERCPU_KPTI_RETURNS]
+    mov rax, [rsp + 8]
+    add rsp, 16
 
     cli
     swapgs

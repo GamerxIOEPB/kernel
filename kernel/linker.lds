@@ -35,6 +35,18 @@ SECTIONS
 
     __text_start = .;
     .text : {
+        /*
+         * Entry assembly runs while the process (user) page tables are active
+         * and must therefore live in one contiguous, page-aligned window that
+         * KPTI maps into every user address space. Keeping it first also makes
+         * __entry_text_start equal to __text_start.
+         */
+        __entry_text_start = .;
+        KEEP(*(.entry.text .entry.text.*))
+        /* End on a page boundary so no ordinary kernel text shares a
+         * supervisor page that KPTI exposes in every process root. */
+        . = ALIGN(CONSTANT(MAXPAGESIZE));
+        __entry_text_end = .;
         *(.text .text.*)
     } :text
     __text_end = .;

@@ -12,6 +12,19 @@
 
 extern char kernel_stack_top[];
 
+_Static_assert(offsetof(struct percpu, syscall_stack_top) == 8,
+               "syscall_stack_top must stay at gs:8");
+_Static_assert(offsetof(struct percpu, syscall_user_rsp) == 16,
+               "syscall_user_rsp must stay at gs:16");
+_Static_assert(offsetof(struct percpu, kernel_cr3) == 24,
+               "kernel_cr3 must stay at gs:24");
+_Static_assert(offsetof(struct percpu, user_cr3) == 32,
+               "user_cr3 must stay at gs:32");
+_Static_assert(offsetof(struct percpu, kpti_user_entries) == 40,
+               "kpti_user_entries must stay at gs:40");
+_Static_assert(offsetof(struct percpu, kpti_user_returns) == 48,
+               "kpti_user_returns must stay at gs:48");
+
 static struct percpu percpu_cpus[KERNEL_MAX_CPUS];
 static uint32_t detected_cpu_count;
 static uint32_t online_cpu_count;
@@ -129,6 +142,10 @@ void percpu_init(void)
         cpu->exception_depth = 0;
         cpu->timer_ticks = 0;
         cpu->ipi_count = 0;
+        cpu->kernel_cr3 = 0;
+        cpu->user_cr3 = 0;
+        cpu->kpti_user_entries = 0;
+        cpu->kpti_user_returns = 0;
     }
 
     struct percpu *bsp = percpu_bsp();
@@ -168,6 +185,10 @@ void percpu_init_ap(uint32_t index, uint32_t lapic_id)
     cpu->ipi_count = 0;
     cpu->kernel_stack_top =
         (uint64_t)(uintptr_t)(cpu->boot_stack + PERCPU_BOOT_STACK_SIZE);
+    cpu->kernel_cr3 = paging_pml4_physical();
+    cpu->user_cr3 = 0;
+    cpu->kpti_user_entries = 0;
+    cpu->kpti_user_returns = 0;
 
     cpu_write_msr(MSR_IA32_GS_BASE, (uint64_t)(uintptr_t)cpu);
     atomic_thread_fence_full();
