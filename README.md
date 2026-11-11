@@ -1128,7 +1128,7 @@ table, hotplug, or TRIM.
 
 `mmap` supports only the fixed user window, page-aligned offsets, and a 128-page
 cache per file. There is no `mremap`, `madvise`, `msync`, `mlock`, userfaultfd,
-huge user page, KPTI, PCID/INVPCID, 5-level paging, page migration, OOM killer,
+huge user page, PCID/INVPCID, 5-level paging, page migration, OOM killer,
 swap encryption, swap hotplug, multiple swap devices, or swap readahead.
 
 The VM pools are static: 64 VMAs per process, 16 processes, 16 cached files,
@@ -1147,8 +1147,10 @@ DMA allocators remain non-concurrency-safe; the VM and VFS layers have their own
 IRQ-safe spinlocks, but user faults are expected on the BSP in this milestone.
 
 The allocator still covers only physical memory below 4 GiB; the HHDM maps
-`0..4 GiB` plus framebuffer chunks rather than all physical memory. The kernel
-remains mapped in the user address space (no KPTI). Tracing is an observability
+`0..4 GiB` plus framebuffer chunks rather than all physical memory. M27 KPTI
+keeps the full kernel mappings out of user roots; each user root contains only
+its lower-half user mappings plus the supervisor-only entry text, IDT, per-CPU
+metadata/IST stacks, and scheduler stacks. Tracing is an observability
 facility, not a security or accounting mechanism: rings are fixed 64-record
 per-CPU arrays, sequence numbers are global but snapshots are not an atomic
 cut across CPUs, there is no persistence across reboot, no dynamic filtering or

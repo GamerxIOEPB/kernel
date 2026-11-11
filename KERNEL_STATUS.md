@@ -3582,8 +3582,9 @@ features:
   window is `[0x400000, 0x7ffff00000)`, the stack is a 16 KiB demand-paged
   mapping, and the loader accepts only `ET_EXEC` images with at most 8 PT_LOAD
   segments. The custom syscall ABI is not the Linux ABI. SMEP and SMAP are
-  enabled, and checked copies use `stac`/`clac`; KPTI is not implemented, so
-  the kernel remains mapped in the user address space.
+  enabled, and checked copies use `stac`/`clac`; M27 KPTI keeps ring 0 on one
+  full kernel PML4 and maps only supervisor entry pages into each user root,
+  so ordinary kernel text, data, heap, and HHDM are absent from user mode.
 - **Memory management:** the PMM manages only physical memory below 4 GiB
   with 4 KiB frames, fixed 128 KiB bitmaps, and a linear first-fit scan. There
   is no NUMA, memory hotplug, or frame-count scaling beyond the static bitmap.
@@ -3592,11 +3593,11 @@ features:
   the LAPIC/I/O APIC/HPET blocks must also be below 4 GiB. Non-HHDM MMIO is
   limited to the fixed three-page LAPIC/I/O APIC/HPET window and the fixed
   128 MiB PCI BAR window; there is no general `ioremap`/`vmalloc`, and BAR
-  mappings are never unmapped or reused. Each process has a user PML4
-  whose entries 256–511 share the kernel half; destroying it frees the user
-  page-table hierarchy. There is no PCID/INVPCID use, KPTI, 5-level paging,
-  user huge pages, page migration, `mremap`, `madvise`, `msync`, `mlock`,
-  userfaultfd, or OOM killer. W^X/NX is enforced for the kernel image and for
+  mappings are never unmapped or reused. Each process has a minimal user PML4
+  with private kernel-half upper-level tables; destroying it frees the user
+  hierarchy and those private tables but never kernel leaf frames. There is no
+  PCID/INVPCID use, 5-level paging, user huge pages, page migration, `mremap`,
+  `madvise`, `msync`, `mlock`, userfaultfd, or OOM killer. W^X/NX is enforced for the kernel image and for
   every loaded segment; user RX pages are non-writable, user RW pages are NX,
   and the stack is writable/NX. Guard pages exist for the main kernel stack,
   each per-CPU boot/idle/IST stack, each scheduler thread stack, and both sides
@@ -3927,10 +3928,10 @@ which resolve pages through the target process's page tables, validate ranges,
 and use SMAP `stac`/`clac`, and it must not dereference user pointers directly.
 The kernel follows that rule in the syscall layer, stack construction, fork,
 and tests. The current user boundary has per-process address spaces, VMAs,
-COW fork, a VFS with 28 syscalls, and a separate ring-3 test program, but still
-lacks `exec`, signals, multi-threaded processes, KPTI, and SMP user execution.
-That scope is stated explicitly rather than presented as general process
-isolation.
+COW fork, a VFS with 28 syscalls, a separate ring-3 test program, and M27 KPTI,
+but still lacks `exec`, signals, multi-threaded processes, and SMP user
+execution. That scope is stated explicitly rather than presented as general
+process isolation.
 
 Vendored third-party material is pinned and licensed; see
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The Limine protocol header
