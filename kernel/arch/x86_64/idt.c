@@ -88,6 +88,30 @@ const struct idt_entry *idt_get_entry(unsigned int vector)
     return &idt_entries[vector];
 }
 
+void idt_install_user_vector(unsigned int vector, uint64_t handler)
+{
+    if (vector >= IDT_ENTRY_COUNT || handler == 0) {
+        return;
+    }
+    idt_set_entry(vector, handler, GDT_KERNEL_CODE_SELECTOR,
+                  idt_ist_for_vector(vector), IDT_DPL3_GATE);
+}
+
+void idt_restore_vector(unsigned int vector)
+{
+    uint8_t attributes = IDT_INTERRUPT_GATE;
+
+    if (vector >= IDT_ENTRY_COUNT) {
+        return;
+    }
+    if (vector == EXC_BREAKPOINT || vector == EXC_OVERFLOW) {
+        attributes = IDT_DPL3_GATE;
+    }
+    idt_set_entry(vector, (uint64_t)isr_stub_table[vector],
+                  GDT_KERNEL_CODE_SELECTOR, idt_ist_for_vector(vector),
+                  attributes);
+}
+
 uint64_t idt_table_address(void)
 {
     return (uint64_t)(uintptr_t)idt_entries;

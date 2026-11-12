@@ -30,6 +30,8 @@
 #include <kernel/m26_tests.h>
 #include <kernel/m27_tests.h>
 #include <kernel/m28_tests.h>
+#include <kernel/m29_tests.h>
+#include <kernel/cet.h>
 #include <kernel/paging.h>
 #include <kernel/trace.h>
 #include <kernel/tests.h>
@@ -338,8 +340,20 @@ void kernel_selftests_run(void)
     ktest_run("pcid.transitions", m28_test_transitions);
     ktest_run("pcid.invalidate", m28_test_invalidate);
     ktest_run("syscall.m28_table", m28_test_syscall_table);
+
+    pr_info("selftest: starting M29 CET/shadow-stack tests");
+    ktest_run("cet.cpuid", m29_test_cet_cpuid);
+    ktest_run("cet.controls", m29_test_cet_controls);
+    ktest_run("cet.decode", m29_test_cet_decode);
+    ktest_run("shadow_stack.map", m29_test_shadow_stack_map);
+    ktest_run("shadow_stack.fork_copy", m29_test_shadow_stack_fork_copy);
+    ktest_run("cet.user_vector21", m29_test_user_vector21);
+    ktest_run("shadow_stack.user", m29_test_shadow_stack_user);
+    ktest_run("cet.ibt", m29_test_ibt);
+    ktest_run("syscall.m29_table", m29_test_syscall_table);
     paging_report_kpti();
     paging_report_pcid();
+    cet_report();
 
     trace_report();
 

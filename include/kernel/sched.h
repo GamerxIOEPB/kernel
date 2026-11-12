@@ -66,7 +66,8 @@ void sched_ap_enter(uint32_t cpu_index);
 int sched_create(const char *name, void (*entry)(void *), void *argument,
                  uint32_t cpu_index);
 int sched_create_user(const char *name, void (*entry)(void *), void *argument,
-                      uint32_t cpu_index, void *process, uint64_t cr3);
+                      uint32_t cpu_index, void *process, uint64_t cr3,
+                      uint64_t user_ssp);
 void sched_release_thread(int id);
 bool sched_thread_finished(int id);
 bool sched_thread_started(int id);

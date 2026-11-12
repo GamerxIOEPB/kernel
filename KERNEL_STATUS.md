@@ -10,10 +10,10 @@
 **Stage 8: COMPLETE (M15) — loadable ET_REL modules, six namespace types and SysV-style message queues, a per-CPU EEVDF scheduler, and per-CPU overwrite-ring tracing**
 **Stage 9: COMPLETE (M17) — container lifecycle API, six-namespace composition, a private tmpfs mount root, per-process chroot, container rootfs seeding, a capability bitmap, CPU/memory/I/O/PID limits, and monotonic seccomp-style filtering**
 **Stage 10: COMPLETE (M18) — Intel VT-x/EPT detection and enablement, VMCS lifecycle, a four-level EPT, three 64-bit guest images, VM exits for HLT/EPT violation/VMCALL, guest isolation, and host resource reclamation**
-**Stage 11: PARTIAL (M28) — live patching with atomic apply/rollback and safety checks, a 32-record audit ring, a monotonic lockdown policy with a boot-time parameter, persistent audit storage with bounded rotation/retention and streaming retrieval, hardening self-tests, a user-visible audit/lockdown syscall ABI with privileged sync/stream, compiler stack canaries with TLS per-CPU/per-thread guards, per-process userland instrumentation, an exercised module canary, mandatory RSA-2048/SHA-256 module-signature verification with unsigned/tampered/malformed denial, a fail-closed seccomp boundary above syscall 63, kernel-image KASLR through a relocated static ET_DYN/PIE image with a rebased symbol table and a KASLR-aware module arena, kernel page-table isolation with a full kernel root, per-process minimal user roots, and CR3 switches confined to ring-3 entry/return assembly, and PCID/INVPCID tagging gated on both features with per-process identifiers, single-context invalidation, and a tested no-PCID fallback; CET, CFI, speculation mitigations, secure boot, key provisioning/rotation/revocation, canary rotation, and exhaustive instrumentation remain deferred**
+**Stage 11: PARTIAL (M29) — live patching with atomic apply/rollback and safety checks, a 32-record audit ring, a monotonic lockdown policy with a boot-time parameter, persistent audit storage with bounded rotation/retention and streaming retrieval, hardening self-tests, a user-visible audit/lockdown syscall ABI with privileged sync/stream, compiler stack canaries with TLS per-CPU/per-thread guards, per-process userland instrumentation, an exercised module canary, mandatory RSA-2048/SHA-256 module-signature verification with unsigned/tampered/malformed denial, a fail-closed seccomp boundary above syscall 63, kernel-image KASLR through a relocated static ET_DYN/PIE image with a rebased symbol table and a KASLR-aware module arena, kernel page-table isolation with a full kernel root, per-process minimal user roots, and CR3 switches confined to ring-3 entry/return assembly, PCID/INVPCID tagging gated on both features with per-process identifiers, single-context invalidation, and a tested no-PCID fallback, and supervisor CET-IBT plus per-process user CET shadow stacks with fork deep-copy, scheduler SSP restore, #CP accounting, and a tested no-CET fallback; CFI beyond ENDBR, speculation mitigations, secure boot, key provisioning/rotation/revocation, canary rotation, and exhaustive instrumentation remain deferred**
 **Next: further Stage 11 hardening milestones**
 
-Last verified: 2026-11-11 (Asia/Kolkata); the M28 evidence builds are stamped
+Last verified: 2026-11-12 (Asia/Kolkata); the M29 evidence builds are stamped
 2026-11-11 in UTC.
 
 This is a living status document. A feature is listed as **complete** only
@@ -81,22 +81,33 @@ process, and publishes `root | pcid` as the user CR3; context teardown uses
 INVPCID single-context invalidation before the identifier can be reused, and
 full flushes use INVPCID all-context (including globals). CPUs missing either
 feature keep the M27 untagged CR3/PGE-toggle path, and the six M28 tests run
-both branches. Stage 11
-remains **PARTIAL**; the deferred hardening items are listed explicitly and
-are not claimed.
+both branches. M29 is the eleventh Stage 11 portion for the recorded
+CET/shadow-stack scope: the kernel builds with `-fcf-protection=branch` and,
+when CPUID reports CET-IBT, enables CR4.CET with `IA32_S_CET = ENDBR_EN` on
+the BSP and every AP while deliberately keeping kernel shadow stacks disabled;
+when CPUID reports CET-SS, every user process receives a private 16 KiB
+shadow stack at `0x7000000000` with the architectural Write=0/Dirty=1/NX PTE
+signature, initial PL3 SSP at the top, and `IA32_U_CET = CET_SHSTK_EN` with
+WRSS disabled. Fork deep-copies the pages and resumes the child at the
+parent's captured PLP3 SSP, the scheduler saves and restores the per-thread
+SSP, user #CP terminates with status 149 and is accounted, and CPUs without
+CET keep the unmodified path; the nine M29 tests exercise both branches plus
+a software vector-21 exit path. Stage 11 remains **PARTIAL**; the deferred
+hardening items are listed explicitly and are not claimed.
 
 ## Current snapshot
 
 | Item | Value |
 | --- | --- |
-| Architecture | x86-64, 4-level paging; static ET_DYN/PIE kernel linked at 0 and relocated by Limine with KASLR; one full kernel PML4 plus per-process minimal user PML4s with private upper-level tables; PCID/INVPCID tagging where supported; 4 CPUs tested, 8-CPU static limit; xAPIC with one I/O APIC; Intel VMX/EPT with three 64-bit guests under QEMU KVM |
+| Architecture | x86-64, 4-level paging; static ET_DYN/PIE kernel linked at 0 and relocated by Limine with KASLR; one full kernel PML4 plus per-process minimal user PML4s with private upper-level tables; PCID/INVPCID tagging where supported; supervisor CET-IBT and user CET shadow stacks where supported; 4 CPUs tested, 8-CPU static limit; xAPIC with one I/O APIC; Intel VMX/EPT with three 64-bit guests under QEMU KVM |
 | Bootloader | Limine 12.9.6, Limine boot protocol base revision 6, Limine MP request with x2APIC disabled, Limine module request in `limine.conf` order: `init.elf`, `m6test.elf`, `m7test.elf`, `initramfs.cpio`, `m11test.elf`, the five M12 module ELFs, `m13test.elf`, `m14test.elf`, `m15test.elf`, `m16test.elf`, `m17test.elf`, and `m20test.elf`; `cmdline: m4`, `kaslr: yes`, sixteen module paths |
-| KASLR | Kernel image is ET_DYN/PIE with `PT_DYNAMIC`, 2,825 self-test or 2,429 release `R_X86_64_RELATIVE` entries, `DF_1_PIE`, and no `PT_INTERP`; Limine chooses a page-aligned base in the topmost 2 GiB and applies the relocations; runtime symbols rebase through `__kernel_start`; the module arena is plus or minus 512 MiB from the image |
+| KASLR | Kernel image is ET_DYN/PIE with `PT_DYNAMIC`, 2,859 self-test or 2,444 release `R_X86_64_RELATIVE` entries, `DF_1_PIE`, and no `PT_INTERP`; Limine chooses a page-aligned base in the topmost 2 GiB and applies the relocations; runtime symbols rebase through `__kernel_start`; the module arena is plus or minus 512 MiB from the image |
 | Firmware | x86 BIOS and UEFI64 |
 | CPU mode | Long mode, ring 0 and ring 3; ring 0 runs on the full kernel PML4, each process has a minimal user PML4, and the entry/return stubs switch CR3 at the ring boundary |
 | KPTI | `.entry.text` is page-aligned and contains every ISR stub, `isr_common`, `syscall_entry`, `usermode_enter`, and `usermode_resume`; each user root maps that page, the page-aligned IDT, one metadata page per CPU (GDT/TSS/transition fields), the three IST stacks per CPU, and all 32 scheduler stacks as supervisor-only; ordinary kernel text/rodata/data/BSS, heap, and HHDM are absent; ISR entry saves the interrupted CR3 and switches to `kernel_cr3`, return restores it before `iretq`; syscall entry switches to `kernel_cr3` and return restores `user_cr3`; HHDM mappings are non-global so CR3 writes flush them |
 | PCID | Enabled only when both CPUID PCID and INVPCID are present; CR4.PCIDE is set on the BSP and every AP; PCID 0 is reserved for the kernel root and ring 0 never runs under another identifier; each process stores an untagged table root and publishes `user_cr3 = root | pcid`, with identifiers allocated from bitmap entries 1–4095; teardown issues INVPCID type 1 for the context, shoots down peers, and only then clears the bitmap bit; full flushes use INVPCID type 2 (all contexts including globals) when active and the CR4.PGE toggle otherwise; CPUs without both features keep the M27 untagged fallback |
-| Userland | Separate `user/` build producing `init.elf`, `m6test.elf`, `m7test.elf`, `m11test.elf`, `m13test.elf`, `m14test.elf`, `m15test.elf`, `m16test.elf`, `m17test.elf`, and `m20test.elf` plus a reproducible newc `initramfs.cpio`; none is linked into the kernel; installed as `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`, `/boot/m13test.elf`, `/boot/m14test.elf`, `/boot/m15test.elf`, `/boot/m16test.elf`, `/boot/m17test.elf`, `/boot/m20test.elf`, and `/boot/initramfs.cpio` and snapshotted from the Limine module response |
+| CET | `-fcf-protection=branch` kernel image; supervisor IBT enabled with CR4.CET and `IA32_S_CET = ENDBR_EN` only when CPUID reports CET-IBT, with kernel shadow stacks deliberately disabled; user shadow stacks enabled with `IA32_U_CET = CET_SHSTK_EN` only when CPUID reports CET-SS; every process gets a private 16 KiB region at `0x7000000000`, mapped Write=0/Dirty=1/NX, initial SSP at the top; fork deep-copies pages and resumes at the captured PL3 SSP; scheduler saves/restores per-thread SSP; user #CP exits 149 and is accounted; CPUs without CET keep the unmodified path |
+| Userland | Separate `user/` build producing `init.elf`, `m6test.elf`, `m7test.elf`, `m11test.elf`, `m13test.elf`, `m14test.elf`, `m15test.elf`, `m16test.elf`, `m17test.elf`, `m20test.elf`, and `m29test.elf` plus a reproducible newc `initramfs.cpio`; none is linked into the kernel; installed as `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`, `/boot/m13test.elf`, `/boot/m14test.elf`, `/boot/m15test.elf`, `/boot/m16test.elf`, `/boot/m17test.elf`, `/boot/m20test.elf`, and `/boot/initramfs.cpio`; `m29test.elf` is packed into the initramfs as `/bin/m29test`; all are snapshotted from the Limine module response |
 | Syscalls | Custom ABI (`rax` number, `rdi/rsi/rdx/r10/r8/r9`, negative `UAPI_E*`); 71 calls: M5 `write`–`gettid`, M6 `mmap`–`close`, M7 `open`–`umount`, M11 `socket`–`recv`, M13 `unshare`–`msgctl`, M14 `schedset`–`schedget`, M15 `tracectl`–`traceread`, M16 `container_create`–`capget`, M17 `chroot`–`container_rootfs`, M20 `audit_info`–`lockdown_set`, M21 `audit_sync`, and M22 `audit_stream` |
 | ELF loader | ELF64 `ET_EXEC`, x86-64, at most 8 PT_LOAD segments, W^X validation; image pages loaded eagerly into anonymous VMAs; 16 KiB demand-paged stack |
 | ACPI | RSDP/RSDT/XSDT/FADT/MADT/HPET validated through the HHDM; tables below 4 GiB |
@@ -129,104 +140,107 @@ are not claimed.
 | Physical memory | 4 GiB allocator window, 4 KiB frames, 128 KiB used + 128 KiB allocated bitmaps |
 | Page tables | One full kernel PML4 plus per-process minimal user PML4s; user roots contain the user half and a supervisor-only entry set with private upper-level tables; HHDM `0..4 GiB` as 2 MiB RW/NX non-global pages; W^X kernel image; fixed APIC/HPET and PCI BAR MMIO windows; U/S propagated through user page-table levels |
 | Heap and slab | 8 MiB first-fit heap at `0xffffc00000000000`; page-backed slab caches |
-| Module storage | Static 2 MiB kernel arena, up to 16 modules; sixteen modules copied before bootloader reclamation (the copied-module arena is exactly full at 446,096 bytes); not heap-backed |
+| Module storage | Static 2 MiB kernel arena, up to 16 modules; sixteen modules copied before bootloader reclamation (the copied-module arena is exactly full at 467,232 bytes); not heap-backed |
 | Loadable modules | ET_REL loader with x86-64 relocations, `.kmod_info` metadata, seven versioned kernel exports, load/unload/refcount lifecycle, eight 4 MiB slots anchored plus or minus 512 MiB from the randomized kernel image, per-section W^X, slot guard pages, ring-0 fault recovery during guarded module calls, and mandatory RSA-2048 PKCS#1 v1.5 + SHA-256 verification of a 320-byte trailer before parsing, mapping, relocation, or execution |
-| Self-test build | `m28-dev`, `2026-11-11T13:20:22Z` |
-| Self-test kernel | `build/m28-selftest/kernel.elf`, 14,151,192 bytes |
-| Self-test ISO | `build/m28-selftest/kernel.iso`, 18,939,904 bytes |
-| User init ELF | `build/m28-selftest/user/init.elf`, 20,928 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m6test ELF | `build/m28-selftest/user/m6test.elf`, 41,152 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m7test ELF | `build/m28-selftest/user/m7test.elf`, 41,080 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m11test ELF | `build/m28-selftest/user/m11test.elf`, 50,904 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m13test ELF | `build/m28-selftest/user/m13test.elf`, 51,832 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m14test ELF | `build/m28-selftest/user/m14test.elf`, 30,344 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m15test ELF | `build/m28-selftest/user/m15test.elf`, 29,432 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m16test ELF | `build/m28-selftest/user/m16test.elf`, 61,320 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m17test ELF | `build/m28-selftest/user/m17test.elf`, 66,112 bytes; `0x400000`, 2 PT_LOAD segments |
-| User m20test ELF | `build/m28-selftest/user/m20test.elf`, 40,776 bytes; `0x400000`, 2 PT_LOAD segments; includes the M21 audit-sync, M22 audit-stream, and M24 canary-overflow probes |
-| Initramfs | `build/m28-selftest/initramfs.cpio`, 1,024 bytes; reproducible newc archive |
-| Panic-test build | `m28-dev`, `2026-11-11T13:29:21Z` |
-| Panic-test kernel | `build/m28-panic-test/kernel.elf`, 14,151,320 bytes |
-| Panic-test ISO | `build/m28-panic-test/kernel.iso`, 18,939,904 bytes |
-| Canary-test build | `m28-dev`, `2026-11-11T13:29:21Z` |
-| Canary-test kernel | `build/m28-canary-test/kernel.elf`, 14,151,320 bytes |
-| Canary-test ISO | `build/m28-canary-test/kernel.iso`, 18,939,904 bytes |
-| Module-canary-test build | `m28-dev`, `2026-11-11T13:29:57Z` |
-| Module-canary-test kernel | `build/m28-canary-module-test/kernel.elf`, 14,151,328 bytes |
-| Module-canary-test ISO | `build/m28-canary-module-test/kernel.iso`, 18,939,904 bytes |
-| Release build | `m28-dev`, `2026-11-11T13:29:56Z` |
-| Release kernel | `build/m28-release/kernel.elf`, 12,804,240 bytes |
-| Release ISO | `build/m28-release/kernel.iso`, 17,594,368 bytes |
-| In-kernel tests | 245 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19 + 5 M20 + 4 M21 + 4 M22 + 2 M23 + 5 M24 + 5 M25 + 6 M26 + 6 M27 + 6 M28) |
-| Runtime symbols | 2,293 in self-test/panic/canary/module-canary builds; 1,906 in release builds (4,590/4,590/4,590/3,816 total `nm` symbols) |
+| Self-test build | `m29-dev`, `2026-11-11T17:49:56Z` |
+| Self-test kernel | `build/m29-selftest/kernel.elf`, 14,304,496 bytes |
+| Self-test ISO | `build/m29-selftest/kernel.iso`, 19,113,984 bytes |
+| User init ELF | `build/m29-selftest/user/init.elf`, 20,928 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m6test ELF | `build/m29-selftest/user/m6test.elf`, 41,152 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m7test ELF | `build/m29-selftest/user/m7test.elf`, 41,080 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m11test ELF | `build/m29-selftest/user/m11test.elf`, 50,904 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m13test ELF | `build/m29-selftest/user/m13test.elf`, 51,832 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m14test ELF | `build/m29-selftest/user/m14test.elf`, 30,344 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m15test ELF | `build/m29-selftest/user/m15test.elf`, 29,432 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m16test ELF | `build/m29-selftest/user/m16test.elf`, 61,320 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m17test ELF | `build/m29-selftest/user/m17test.elf`, 66,112 bytes; `0x400000`, 2 PT_LOAD segments |
+| User m20test ELF | `build/m29-selftest/user/m20test.elf`, 40,800 bytes; `0x400000`, 2 PT_LOAD segments; includes the M21 audit-sync, M22 audit-stream, and M24 canary-overflow probes |
+| User m29test ELF | `build/m29-selftest/user/m29test.elf`, 20,712 bytes; `0x400000`, 2 PT_LOAD segments; packed into the initramfs as `/bin/m29test` |
+| Initramfs | `build/m29-selftest/initramfs.cpio`, 22,016 bytes; reproducible newc archive including `/bin/m29test` |
+| Panic-test build | `m29-dev`, `2026-11-11T17:56:22Z` |
+| Panic-test kernel | `build/m29-panic-test/kernel.elf`, 14,304,616 bytes |
+| Panic-test ISO | `build/m29-panic-test/kernel.iso`, 19,113,984 bytes |
+| Canary-test build | `m29-dev`, `2026-11-11T17:56:26Z` |
+| Canary-test kernel | `build/m29-canary-test/kernel.elf`, 14,304,624 bytes |
+| Canary-test ISO | `build/m29-canary-test/kernel.iso`, 19,113,984 bytes |
+| Module-canary-test build | `m29-dev`, `2026-11-11T17:56:29Z` |
+| Module-canary-test kernel | `build/m29-canary-module-test/kernel.elf`, 14,304,624 bytes |
+| Module-canary-test ISO | `build/m29-canary-module-test/kernel.iso`, 19,113,984 bytes |
+| Release build | `m29-dev`, `2026-11-11T17:56:33Z` |
+| Release kernel | `build/m29-release/kernel.elf`, 12,830,560 bytes |
+| Release ISO | `build/m29-release/kernel.iso`, 17,639,424 bytes |
+| In-kernel tests | 254 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19 + 5 M20 + 4 M21 + 4 M22 + 2 M23 + 5 M24 + 5 M25 + 6 M26 + 6 M27 + 6 M28 + 9 M29) |
+| Runtime symbols | 2,327 in self-test/panic/canary/module-canary builds; 1,921 in release builds (4,658/4,658/4,658/3,846 total `nm` symbols) |
 
 The self-test ELF and ISO hashes for the recorded matrix are:
 
 ```text
-ELF  bffca3601473b79464aa79361960cb2f0590d670a82cc8c0f140e5686856e1e2
-ISO  5a1521caeec350991ddfa76691cb3c13ce70ff785546df4026ea3ceaa9c1e679
+ELF  d24b9188f87f4f751be0f60d04150b52ade4828081824b23efbd4c4b049eacdd
+ISO  df33db6b5881b15257077368a32dc8263b813bf241e86d90fb183bee07239d60
 ```
 
 The separate userland artifacts are
 `7f9b0ec077ef1b7f8f45820ac59ccd586707143a63b5b3ef0f0a3cf4edd81f1a`
-(`build/m28-selftest/user/init.elf`, 20,928 bytes),
+(`build/m29-selftest/user/init.elf`, 20,928 bytes),
 `269bac054df5e552d04e691badcf74c57a86f5e7bbab9882ba24ec139764acfd`
-(`build/m28-selftest/user/m6test.elf`, 41,152 bytes),
-`b3bc6f196819d645fb46d482b7bd30978cffc82700bf4daffb88f70f3f952ae2`
-(`build/m28-selftest/user/m7test.elf`, 41,080 bytes),
-`c0ad4cbfc22ce6333e7e2169ab95cf34649024dea06e288280abbd06f80bdf86`
-(`build/m28-selftest/user/m11test.elf`, 50,904 bytes),
-`62ccf6559423e8ee8ed11491f912ccfdc048e294e75db009fb773875690e4308`
-(`build/m28-selftest/user/m13test.elf`, 51,832 bytes),
-`ce33e7877b2c471c9355854c7f7999df185571d7afb0ae682c6bee9377591a80`
-(`build/m28-selftest/user/m14test.elf`, 30,344 bytes),
+(`build/m29-selftest/user/m6test.elf`, 41,152 bytes),
+`ab5c523eeae7f0e1bc08a906821b8b1b2e24afbe70feced42917a7f33d110887`
+(`build/m29-selftest/user/m7test.elf`, 41,080 bytes),
+`8979cdf18be9e9718ecf00e03fa8412df840cc1da43120b8bc26e3c394ea2d40`
+(`build/m29-selftest/user/m11test.elf`, 50,904 bytes),
+`365e12f6ffb3809d86d33937623648d439ea2c6ba662d3e66187e86e53ea415f`
+(`build/m29-selftest/user/m13test.elf`, 51,832 bytes),
+`618b9dfa3350fc7e424fc1c5462165f9d3c34d53b3e4297a835199989fce46c2`
+(`build/m29-selftest/user/m14test.elf`, 30,344 bytes),
 `d6ec2b5bc5604994eff9906bdf314144825c9e5eb7c952241acbf3288c3d64e4`
-(`build/m28-selftest/user/m15test.elf`, 29,432 bytes),
-`dd05bb374edd2e5897c0301c179707d21440a4a158d9a498c5a3f4fb737bc802`
-(`build/m28-selftest/user/m16test.elf`, 61,320 bytes),
-`0fc22e2f300a94b78784e51b4d442a1997742e18870831fe3a74457d8662f65a`
-(`build/m28-selftest/user/m17test.elf`, 66,112 bytes),
-`d22d2b100c0371cf57e45efadb9c47c0986ae035f1868b77fcf2160c8c62b29a`
-(`build/m28-selftest/user/m20test.elf`, 40,776 bytes), and
-`d7e0938c992316975a496799be336f173ea4d46411c7acb0f5a56d728e6051d6`
-(`build/m28-selftest/initramfs.cpio`, 1,024 bytes). The recorded deliberate
+(`build/m29-selftest/user/m15test.elf`, 29,432 bytes),
+`b1049cf08c9c74a1d1ee299e2ebc5f926b2796d8cfeffa29514aad45f2d7949b`
+(`build/m29-selftest/user/m16test.elf`, 61,320 bytes),
+`3478529b9161cefeef153eabab56d399f42ec99be21226186d21d248ca161241`
+(`build/m29-selftest/user/m17test.elf`, 66,112 bytes),
+`2ff6f1234586764cc27081d8a166b3ded6fa79cd2c21a479b5138c8d18b70af3`
+(`build/m29-selftest/user/m20test.elf`, 40,800 bytes),
+`eab259a2ce422fca2cb83c0342f773f6c53afab05a1f7e23369a47680f1d05c5`
+(`build/m29-selftest/user/m29test.elf`, 20,712 bytes), and
+`9a8dbfb1a05ba980cb4a15b9a59004c347ce32908a41abb9473db83a6b1cbf18`
+(`build/m29-selftest/initramfs.cpio`, 22,016 bytes). The recorded deliberate
 page-fault panic build is
-`6257c9af786e7e2865037c008257088604b8061b86e23044336034c0c3d49e6d`
-(ELF) and `23485271f57b309a0c52383f97614f8f56059a5f77be2debe5d9125c7dc5f423`
+`c3c1282c54121b3986964834ad7a8f7bf608be58b84bd5138c347537e12b9292`
+(ELF) and `4964a872c87fb2727e5d37f8b782a22584110ac310080a44f095a46fbe4032ba`
 (ISO). The kernel canary panic build is
-`c55bcbed5feb7dd93bd7124ac7af997b3f4d734723e6c2db185d717bce98339d`
-(ELF) and `955be0be1f92c52bf736af211e7007124578e9f090cfc5fbbb938fa549789bd2`
+`e66ec06352a363857f7d1e48e41cf78035a63ba951bf40c3a3558fa7ad1ce211`
+(ELF) and `d8a06df696e0c639630902c3b27bd6864f622421c60b8fc11e303cf92915c9e2`
 (ISO). The module canary panic build is
-`7ae60347992e122517a462ecbae76191c9f33f04ab51344a165ca1ecee00d2f2`
-(ELF) and `327141fbe1a8098d4e6a0a2e00d4295cfcd1076ba8c6167c2985534dee989547`
+`6b682a690fe6c0d0b1b190d01f1ddde2793fd03e9b12238855aa68b3f2dda8bc`
+(ELF) and `1d181f823f075a092c11afbf98257faf554d50d27fe686ce93115dd42e171cf8`
 (ISO). The release build is
-`7c191f3df9e57e434181019e1b3966c2e0048697e5dc9fcd472839c6e784b3ba`
-(ELF) and `cb01c60dafbc55992291b926725497af0e9549b4ef5bb87f4ac525c4c897f8e7`
+`ab482560ef777cf5d4c0bfc19f3d2b9e1f869f27e710fc839d4280ab0876fed7`
+(ELF) and `7d4b4a3a75708fcb41c16149a1e16781ae382819fbfad06fdae620922abd5190`
 (ISO), with the dedicated boot-lockdown ISO
-`79242867a11ee9cb307630e18f79d977ba104f8246bdcc5138fd90cbe231a19f`
-(`build/m28-release/kernel-lockdown.iso`, 17,594,368 bytes). The five signed
+`7bf5fceb2f6356487c05a07ad87c398c4deaaa1f067ed3d948139a555f410e5d`
+(`build/m29-release/kernel-lockdown.iso`, 17,639,424 bytes). The five signed
 M12 module ELFs are:
-`2f8df6b901475e19df4dd18560145109ae6179de6e88ce1777438f9a3cbf53e1`
-(`m12sample.elf`, 4,136 bytes; payload 3,816 bytes,
-`a288c749ac0ece387e8f9145d29d45ff7d97ab62f4e40e5c154d952662b9d12b`),
-`95bcaba145096e309671ade1f3f8b1e1e2705ec466301d81988cd8c90b96e003`
-(`m12fault.elf`, 1,720 bytes; payload 1,400 bytes,
-`04c8fbe55a94f95089628f8524724847c9d956a33e779eecfee72c571d143061`),
-`8beee58f783bee6d00a51071eaf8c5c6525a859bab8547f0f151888d2e0bd985`
-(`m12undef.elf`, 1,848 bytes; payload 1,528 bytes,
-`24e9f7bbf63ad435202dd21da38048f138c5300858ae472cf75006550374650e`),
-`34fab26fda02ea8aff5874c5bf5796eaee2fcd3e90631932fa28c8cb8c469eab`
-(`m12badver.elf`, 1,696 bytes; payload 1,376 bytes,
-`cfad9674962ce55634c8608cdb48f854e3b417648fd046eb50f46084f476ab35`), and
-`156b4947356af3446ec67b6c60ec27fefe3ac4941c57102d7c2f89849cd2732f`
-(`m12fail.elf`, 1,704 bytes; payload 1,384 bytes,
-`61d32e1f524d5517722021c66f6a78cae69408eef0222eba29c56231c29c86c9`). See
-[`docs/evidence/stage1/m28-environment.txt`](docs/evidence/stage1/m28-environment.txt)
-for sizes, ET_DYN/relocation layout, symbol-bias and module-arena design, PCID
-allocation/invalidation design, log and peer hashes, the distinct-base gate,
-the persistent virtio-blk image hash, the mandatory enforcement and denial
-path, the self-test-only loader split, toolchain details, and the full capture
-procedure.
+`3d9b411de85c8a845e88d8b020031149748e3aa0f08c1c35598af3c66278e238`
+(`m12sample.elf`, 4,184 bytes; payload 3,864 bytes,
+`362a853b50e625860d4c2ce0fb1a5e4937248cb425ccc7dbf3f645c12d740bed`),
+`d4bad2dad2776d61aaaa83ef941208ac278b97f17cb99ce81f6377529d4865aa`
+(`m12fault.elf`, 1,736 bytes; payload 1,416 bytes,
+`216d4c786c9b509c4a3f8b4b6c805962d0e3c36cab3147848e396ad71d19624d`),
+`f6f5c1025572ea304d9c30c5715e7d361d5c19f2df6f8977e5784cad4ca7f81b`
+(`m12undef.elf`, 1,864 bytes; payload 1,544 bytes,
+`11ffdc4a8cfd04dd2d8fadad75187eb147e0d5e97352c048db212f1fad665ca9`),
+`432605cbc0b04f74d75859ebe3ac2d537ea9ae2dfce6491b1be7461c5969473c`
+(`m12badver.elf`, 1,720 bytes; payload 1,400 bytes,
+`dae513ebe3908de47ed67950195c8601f3ca1de2d8246d37326d13080523ad40`), and
+`c481e499f13a48e347061d1daf1ad8df7581cd51d3893b27781ae2505bacf7e8`
+(`m12fail.elf`, 1,720 bytes; payload 1,400 bytes,
+`b572b919a89d4e976754e1b1c4329d12074a21146a4df0e91b31ec9139b52bfb`). See
+[`docs/evidence/stage1/m29-environment.txt`](docs/evidence/stage1/m29-environment.txt)
+for sizes, ET_DYN/relocation layout, symbol-bias and module-arena design, CET
+gating and shadow-stack design, #CP decode and user-termination design, the
+software vector-21 probe, log hashes, the distinct-base gate, the mandatory
+enforcement and denial path, the self-test-only loader split, toolchain
+details, the hardware-CET limitation, and the full capture procedure.
 
 `make` regenerates `build_info.o` and relinks on every invocation, so these
 hashes identify the recorded snapshot, not every future build. The four
@@ -241,22 +255,22 @@ requires exit 35 and the structured panic markers.
 
 | Firmware | Acceleration | Result | Evidence |
 | --- | --- | --- | --- |
-| BIOS | QEMU TCG | **PASS**, 245/245 | [`m28-bios-tcg.log`](docs/evidence/stage1/m28-bios-tcg.log) |
-| UEFI64 | QEMU TCG | **PASS**, 245/245 | [`m28-uefi-tcg.log`](docs/evidence/stage1/m28-uefi-tcg.log) |
-| BIOS | QEMU KVM | **PASS**, 245/245 | [`m28-bios-kvm.log`](docs/evidence/stage1/m28-bios-kvm.log) |
-| UEFI64 | QEMU KVM | **PASS**, 245/245 | [`m28-uefi-kvm.log`](docs/evidence/stage1/m28-uefi-kvm.log) |
-| BIOS | QEMU TCG | **PANIC PASS**, deliberate `#PF`, exit 35 | [`m28-panic-bios-tcg.log`](docs/evidence/stage1/m28-panic-bios-tcg.log) |
-| BIOS | QEMU TCG | **CANARY PASS**, deliberate kernel stack-canary corruption, exit 35 | [`m28-canary-bios-tcg.log`](docs/evidence/stage1/m28-canary-bios-tcg.log) |
-| BIOS | QEMU TCG | **MODULE CANARY PASS**, deliberate `m12sample` stack-canary corruption, exit 35 | [`m28-canary-module-bios-tcg.log`](docs/evidence/stage1/m28-canary-module-bios-tcg.log) |
-| BIOS | QEMU TCG | **PERSIST**, release boot 1, virtio-blk `vda`, counter 1, audit boot 1, signatures verified 1, timeout 124 expected | [`m28-release-boot1.log`](docs/evidence/stage1/m28-release-boot1.log) |
-| BIOS | QEMU TCG | **PERSIST**, release boot 2, same virtio-blk image, counter 2, audit boot 2, signatures verified 1, timeout 124 expected | [`m28-release-boot2.log`](docs/evidence/stage1/m28-release-boot2.log) |
-| BIOS | QEMU TCG | **LOCKDOWN PASS**, generated `cmdline: m4 lockdown=integrity`, module load denied by lockdown, audit boot 1 records 5, timeout 124 expected | [`m28-lockdown.log`](docs/evidence/stage1/m28-lockdown.log) |
-| BIOS | QEMU TCG | **SCREENSHOT**, 1280×800 release framebuffer showing the M28 PCID idle banner | [`m28-framebuffer.png`](docs/evidence/stage1/m28-framebuffer.png) |
+| BIOS | QEMU TCG | **PASS**, 254/254 | [`m29-bios-tcg.log`](docs/evidence/stage1/m29-bios-tcg.log) |
+| UEFI64 | QEMU TCG | **PASS**, 254/254 | [`m29-uefi-tcg.log`](docs/evidence/stage1/m29-uefi-tcg.log) |
+| BIOS | QEMU KVM | **PASS**, 254/254 | [`m29-bios-kvm.log`](docs/evidence/stage1/m29-bios-kvm.log) |
+| UEFI64 | QEMU KVM | **PASS**, 254/254 | [`m29-uefi-kvm.log`](docs/evidence/stage1/m29-uefi-kvm.log) |
+| BIOS | QEMU TCG | **PANIC PASS**, deliberate `#PF`, exit 35 | [`m29-panic-bios-tcg.log`](docs/evidence/stage1/m29-panic-bios-tcg.log) |
+| BIOS | QEMU TCG | **CANARY PASS**, deliberate kernel stack-canary corruption, exit 35 | [`m29-canary-bios-tcg.log`](docs/evidence/stage1/m29-canary-bios-tcg.log) |
+| BIOS | QEMU TCG | **MODULE CANARY PASS**, deliberate `m12sample` stack-canary corruption, exit 35 | [`m29-canary-module-bios-tcg.log`](docs/evidence/stage1/m29-canary-module-bios-tcg.log) |
+| BIOS | QEMU TCG | **PERSIST**, release boot 1, virtio-blk `vda`, counter 1, audit boot 1, signatures verified 1, timeout 124 expected | [`m29-release-boot1.log`](docs/evidence/stage1/m29-release-boot1.log) |
+| BIOS | QEMU TCG | **PERSIST**, release boot 2, same virtio-blk image, counter 2, audit boot 2, signatures verified 1, timeout 124 expected | [`m29-release-boot2.log`](docs/evidence/stage1/m29-release-boot2.log) |
+| BIOS | QEMU TCG | **LOCKDOWN PASS**, generated `cmdline: m4 lockdown=integrity`, module load denied by lockdown, audit boot 1 records 5, timeout 124 expected | [`m29-lockdown.log`](docs/evidence/stage1/m29-lockdown.log) |
+| BIOS | QEMU TCG | **SCREENSHOT**, 1280×800 release framebuffer showing the M29 CET idle banner | [`m29-framebuffer.png`](docs/evidence/stage1/m29-framebuffer.png) |
 
-All four normal logs contain `M28 build m28-dev (2026-11-11T13:20:22Z)` and
-`[TEST] summary: 245 passed, 0 failed`. Every boot used QEMU `-smp 4`, and each
+All four normal logs contain `M29 build m29-dev (2026-11-11T17:49:56Z)` and
+`[TEST] summary: 254 passed, 0 failed`. Every boot used QEMU `-smp 4`, and each
 log reports `smp: detected=4 online=4`,
-`module: copied=16 capacity=16 arena=446096/2097152 bytes`,
+`module: copied=16 capacity=16 arena=467232/2097152 bytes`,
 `kmod: loader ABI=1 export_version=1 exports=7 slots=8 region=0x...`,
 `boot: relocatable PIE link_base=0x0 runtime_base=0x...`,
 `kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1`,
@@ -444,35 +458,50 @@ releases=47 invalidations=49`. The TCG diagnostics report
 `pcid: supported=no enabled=no ...` with zero allocator counters, `pcid=0`
 transitions, and `single_context=fallback`, proving the M27 path remains
 intact. The M28 logs selected `0xffffffffc3dd5000`, `0xffffffff93d4f000`,
-`0xffffffffd8024000`, and `0xffffffffce51c000`. The ring-3 workload still
-prints `m20: ring-3 audit/lockdown checks passed` and the kernel reports
+`0xffffffffd8024000`, and `0xffffffffce51c000`. The M29 section adds nine
+CET/shadow-stack tests: CPUID gating, control/MSR setup, #CP decode, shadow
+stack mapping/PTE encoding, fork deep-copy, the software vector-21 exit path,
+the ring-3 workload, IBT target behavior, and the unchanged 71-call ABI. The
+recorded host has no CET in either accelerator, so all four logs report
+`cet: ss=no ibt=no cr4_cet=no kernel_ibt=no user_shstk=no` and
+`cet: maps=3 pages=11 forks=1 ss_faults=1 user_cp=6 ret=1 iret=1 endbr=1
+other=3`. The M29 diagnostics report
+`m29: shadow-stack mapping primitive base=0x7000000000 pages=4 write=0
+dirty=1 nx=1`, `m29: shadow stack fork deep-copied pages=4 parent_cow=0
+child_cow=0 contents=equal`, `m29: software vector 21 terminated status=149
+user_cp_delta=1`, `m29: user shadow-stack workload active=no status=42
+fork_ok=yes cp=0`, and `m29: syscall table unchanged count=71 abi=71
+shadow_stack_top=0x7000004000`. The M29 logs selected
+`0xffffffffa5469000`, `0xffffffffb9d39000`, `0xfffffffff844b000`, and
+`0xffffffffb795d000`. The ring-3 workload still prints
+`m20: ring-3 audit/lockdown checks passed` and the kernel reports
 `m20: ring-3 audit/lockdown workload pid=21 exit=0 infos=8 reads=46
 denials=1`. The UEFI logs prefix the banner with ANSI positioning escapes from
 Limine/OVMF, but the build marker and summary are present.
 
-The deliberate page-fault panic build runs all 245 tests, then executes the
+The deliberate page-fault panic build runs all 254 tests, then executes the
 real `panic_fault_leaf` read at `0xffffffff7ffff000`; the log contains the five
-M24, five M25, six M26, six M27, and six M28 `PASS` lines, 245 total test
-`PASS` lines, no `FAIL`, the final KPTI/PCID counters, the structured panic
-report, a trace resolving `panic_fault_leaf`, `m1_panic_injection`,
+M24, five M25, six M26, six M27, six M28, and nine M29 `PASS` lines, 254 total
+test `PASS` lines, no `FAIL`, the final KPTI/PCID/CET counters, the structured
+panic report, a trace resolving `panic_fault_leaf`, `m1_panic_injection`,
 `kernel_selftests_run`, `kmain`, and `_start.hang`, and QEMU exits 35. The
 panic is injected before the summary line, so this log has no `[TEST] summary`
-record. The separate kernel canary panic build runs the same 245 tests, then the deliberate
+record. The separate kernel canary panic build runs the same 254 tests, then the deliberate
 40-byte overflow into a 32-byte probe
 array; it prints the canary marker, panics with `detail: stack canary corrupted
-(return=0xffffffffef619314 failures=1)`, and resolves the real instrumented
+(return=0xffffffffdfa9c9b4 failures=1)`, and resolves the real instrumented
 caller through the assembly tail jump:
 `stack_protector_fail` → `m23_canary_overflow_probe.constprop.0` →
 `m23_canary_panic_probe` → `kernel_selftests_run` → `kmain` → `_start.hang`,
-then exits 35. The module canary panic build runs the same 245 tests, loads
+then exits 35. The module canary panic build runs the same 254 tests, loads
 `m12sample` through the selftest-only loader entry, and calls
 `kmod_canary_overflow()`; its instrumented epilogue trips the check and the
 panic detail attributes the return address to the module:
 `detail: stack canary corrupted
-(return=0xffffffffdb9d4252 module=m12sample failures=1)`. The module frame's
+(return=0xffffffffbf64c276 module=m12sample failures=1)`. The module frame's
 raw address is not resolved to a module symbol because module symbols are not
 installed in the kernel symbol table; `module=m12sample` is the ownership
-evidence. That build also exits 35 with 245 PASS lines and no FAIL.
+evidence. That build also exits 35 with 254 PASS lines and no FAIL.
 
 The M23 test paragraph above retains the historical global-guard result; M24
 supersedes it with the TLS `%fs:0x28` policy. M25 changed no earlier test, and
@@ -481,25 +510,27 @@ unchanged except for the three KASLR-sensitive probes in `m1_tests.c`,
 `m2_tests.c`, and `m12_tests.c`, whose fixed unmapped-probe addresses moved
 below the randomized image. M27 changed no earlier test: tests 1–233 and
 their assertions are unchanged, and tests 234–239 were new. M28 changes no
-earlier test either: tests 1–239 are unchanged and tests 240–245 are new. The
-M23/M24 canary tests still pass under TLS binding, relocations, KPTI
-transitions, and PCID-tagged user CR3s.
+earlier test either: tests 1–239 are unchanged and tests 240–245 are new.
+M29 likewise changes no earlier test: tests 1–245 are unchanged and tests
+246–254 are new. The M23/M24 canary tests still pass under TLS binding,
+relocations, KPTI transitions, PCID-tagged user CR3s, and the CET build flags.
 
 The release build runs init as pid 1, mounts KFS on `/mnt`, formats the
 virtio-blk image on the first boot, increments `/mnt/persist`, syncs the audit
 log, loads the signed `/boot/m12sample.elf` after networking, and prints
-`boot: relocatable PIE link_base=0x0 runtime_base=0xffffffffbc97b000`,
+`boot: relocatable PIE link_base=0x0 runtime_base=0xffffffffcf527000`,
 `kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1`,
 `kmod: loaded "m12sample" ... signatures_verified=1 signature_failures=0`,
 `stack: canary armed source=rdrand low-byte=zero failures=0`,
 `stack: guards tls=fs:0x28 per-cpu=4 per-thread=1 active=yes`,
 `pcid: supported=no enabled=no kernel_pcid=0 active=0 allocations=0
-releases=0 invalidations=0`, `kfs: persistent counter=1` and
+releases=0 invalidations=0`, `cet: ss=no ibt=no cr4_cet=no kernel_ibt=no
+user_shstk=no`, `kfs: persistent counter=1` and
 `audit: persist path=/mnt/audit.log boot=1 records=3 syncs=1 errors=0 dropped=0
 last=3 rotations=0 retired=0`; a second boot of the
-same 16 MiB `build/m28-release/virtio-blk-bios-tcg.img` reads the prior audit
+same 16 MiB `build/m29-release/virtio-blk-bios-tcg.img` reads the prior audit
 header and increments the counter to 2, reporting `boot=2 records=3` and the
-different runtime base `0xffffffff9dd7d000`. Both
+different runtime base `0xfffffffff8bc4000`. Both
 boots report `kfs: fsck errors=0 fixed=0` and are killed by the expected
 90-second timeout (status 124). The release path prefers `vda` and falls back
 to `ata1` only when virtio-blk is absent. The container pool remains empty in
@@ -510,25 +541,26 @@ The release build stays at lockdown `NONE` with zero patch sites and reports
 lockdown parameters and persistent audit log active; log rotation and
 streaming active; TLS stack canaries with per-CPU/per-thread guards and
 userland instrumentation active; RSA-2048/SHA-256 module signatures enforced;
-PCID/INVPCID tagging active where supported; live patching ready; tracing
-ready, idling`.
+PCID/INVPCID tagging active where supported; supervisor CET-IBT and user CET
+shadow stacks active where supported; live patching ready; tracing ready,
+idling`.
 The image after the second boot is 16,777,216 bytes, SHA-256
 `e5419073803ba3c70b5dc486123fa929e66c597de54f9216a4bc12f16c1c83a9`. The
 release path writes three records per boot and rotates nothing; the release
 MODULE_LOAD detail is still `0x19` because `m12sample` still has 25
 relocations. The dedicated boot-lockdown ISO uses a generated alternate
 Limine configuration (`cmdline: m4 lockdown=integrity`), boots the same
-relocated release ELF at `0xffffffff91ac9000`, applies `INTEGRITY`
+relocated release ELF at `0xffffffffa75f4000`, applies `INTEGRITY`
 before module loading, denies the sample module with the exact diagnostic
 before signature verification, and persists five records (`boot=1 records=5`);
 the repository `limine.conf` remains `cmdline: m4` with `kaslr: yes`. The M25
 unsigned and tampered gate ISOs and logs remain retained byte-for-byte and are
-not rebuilt by M28; M28 re-exercises signature enforcement through the
+not rebuilt by M29; M29 re-exercises signature enforcement through the
 self-test `module.enforce` result and the verified release load. The
 framebuffer screenshot
 was captured from the release build at 1280×800 with `-smp 4` through QEMU's
 HMP `screendump` command; its serial capture is
-[`m28-framebuffer-serial.log`](docs/evidence/stage1/m28-framebuffer-serial.log).
+[`m29-framebuffer-serial.log`](docs/evidence/stage1/m29-framebuffer-serial.log).
 The framebuffer gate itself is satisfied independently by the in-kernel
 `fb.pixels`, `fb.console`, and `display.vga` tests.
 
@@ -564,7 +596,27 @@ M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13. None of the historical
 matrices is rewritten by M23; see
 [`docs/evidence/stage1/README.md`](docs/evidence/stage1/README.md).
 
-### M28 gate
+### M29 gate
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| CET CPUID gating | **PASS** | `cet.cpuid`; support flags match CPUID leaf 7 on the running CPU, and all online per-CPU blocks agree; the recorded host reports `ss=no ibt=no` in both accelerators because QEMU TCG lacks CET and the KVM i5-7200U CPUID lacks it |
+| Control and MSR setup | **PASS** | `cet.controls`; CR4.CET and `IA32_S_CET` are programmed only when IBT is present, `IA32_U_CET` is programmed only when SHSTK is present, kernel SHSTK and WRSS remain disabled, and unsupported CPUs retain `cr4=0x3000a0` with no CET bits |
+| #CP decode and accounting | **PASS** | `cet.decode`; near-ret, far-iret, ENDBR, RSTORSSP, SETSSBSY, and other causes are classified and increment the matching counters; the report is `m29: #CP decode near-ret/far-iret/endbr/rstorssp/setssbsy accounted` |
+| Shadow-stack mapping | **PASS** | `shadow_stack.map`; a synthetic process receives the fixed `0x7000000000` region with `PAGE_USER|PAGE_PRESENT|PAGE_DIRTY|PAGE_NX` and write clear, four pages are accounted in both VM and CET statistics, write/mprotect/unmap attempts are denied, and an existing mapping is not overwritten |
+| Fork deep-copy | **PASS** | `shadow_stack.fork_copy`; fork produces distinct pages with equal contents, `parent_cow=0 child_cow=0`, the fork counter advances, and neither side observes the other's later writes |
+| Software vector-21 exit path | **PASS** | `cet.user_vector21`; a DPL-3 `int $21` entry runs through the real user-exception termination path and reports `software vector 21 terminated status=149 user_cp_delta=1` without CET hardware |
+| Ring-3 shadow-stack workload | **PASS** | `shadow_stack.user`; `/bin/m29test` is loaded through VFS, the parent/child recursion and fork checks pass, and the fallback reports `active=no status=42 fork_ok=yes cp=0`; on CET hardware the same workload would take the #CP path to 149 |
+| IBT target behavior | **PASS** | `cet.ibt`; the ENDBR-valid and ENDBR-invalid probe targets execute as designed, and the unsupported path reports `m29: IBT unavailable; indirect target executed unmarked` |
+| Unchanged syscall ABI | **PASS** | `syscall.m29_table`; `UAPI_SYSCALL_MAX`, `UAPI_SYSCALL_M29_MAX`, and all older maxima are 71, `syscall_count()` is 71, every number 1–71 is valid and named, and `shadow_stack_top=0x7000004000` |
+| Full matrix | **PASS** | 254/254 on BIOS/UEFI64 with TCG/KVM from one frozen self-test build |
+| Deliberate failure gates after all tests | **PASS** | [`m29-panic-bios-tcg.log`](docs/evidence/stage1/m29-panic-bios-tcg.log), [`m29-canary-bios-tcg.log`](docs/evidence/stage1/m29-canary-bios-tcg.log), and [`m29-canary-module-bios-tcg.log`](docs/evidence/stage1/m29-canary-module-bios-tcg.log); each runs all 254 test PASS lines with no FAIL, reports the final CET counters, and exits 35 through its expected panic path |
+| Release verified load with CET reporting | **PASS** | [`m29-release-boot1.log`](docs/evidence/stage1/m29-release-boot1.log) and [`m29-release-boot2.log`](docs/evidence/stage1/m29-release-boot2.log); the same virtio-blk image boots at `0xffffffffcf527000` and `0xfffffffff8bc4000`, both report the boot-time CET fallback, increment the persistent counter to 1 and 2 with audit boot ids 1 and 2, and load the signed `m12sample` with `signatures_verified=1 signature_failures=0` |
+| Lockdown ordering | **PASS** | [`m29-lockdown.log`](docs/evidence/stage1/m29-lockdown.log); the release ELF boots at `0xffffffffa75f4000`, `cmdline: m4 lockdown=integrity` is applied, the denial is `lockdown denies module loading` before signature verification, no module loads, and five records persist |
+| Framebuffer output | **PASS** | [`m29-framebuffer.png`](docs/evidence/stage1/m29-framebuffer.png); 1280×800 release capture shows the M29 idle banner with `supervisor CET-IBT and user CET shadow stacks active where supported` |
+| Hardware CET execution | **NOT CLAIMED** | QEMU 11.1.3 TCG rejects `cet-ss`/`cet-ibt`, and the KVM host i5-7200U CPUID lacks both bits; the fallback, synthetic mapping/fork/guard tests, and the software vector-21 exit path are the recorded evidence |
+
+### M28 gate (retained)
 
 | Gate item | Result | Evidence |
 | --- | --- | --- |
@@ -3191,6 +3243,68 @@ generated alternate configuration; its 1,157-byte config is retained as
 | 214 | `syscall.m22_table` | Pins `AUDIT_STREAM` and both M22 maxima to 71 and requires the maximum to exceed `UAPI_SYSCALL_M21_MAX`; the table is contiguous, the name resolves, and 72 is invalid/nameless/`-ENOSYS` with exact counters; a NULL output returns `-EFAULT` and advances `audit_streams`; `/m22-sync.log` receives a marker whose header, size, and streamed fields are verified; an all-ones two-word filter allows the call before installation and denies it after |
 | 215 | `user.m22_program` | Module 15 `/boot/m20test.elf` resolves through `module_find()`; a fresh KFS at `/m22u` receives a replayed `LOCKDOWN_SET` plus an M22 marker and a sync; the reused program loads at `/m22test`, runs as pid 25, and exits 0; the parent probes NULL/index 0/`UINT64_MAX`, the `CLONE_NEWUSER` child requires `-EPERM` (exit 107 on failure), and `audit_streams`/`audit_denials` advance (`streams=13 denials=12`) |
 
+### M29: supervisor CET-IBT and user shadow stacks
+
+M29 is the eleventh Stage 11 portion for the recorded CET scope: supervisor
+IBT is enabled where CPUID supports it, user shadow stacks are enabled where
+CPUID supports them, and CPUs without CET keep the unmodified path.
+
+- **Build policy:** the kernel compiles with `-fcf-protection=branch`, which
+  places ENDBR at indirect-call targets. Kernel shadow stacks remain
+  deliberately disabled; only supervisor IBT is requested.
+- **Detection:** `cpu_detect_cet()` reads CPUID leaf 7 CET-SS and CET-IBT
+  independently on the BSP and every AP. `cpu_enable_kernel_cet()` sets
+  CR4.CET and `IA32_S_CET = CET_ENDBR_EN` only when IBT is present.
+  `cpu_enable_user_shstk()` sets `IA32_U_CET = CET_SHSTK_EN` only when SHSTK
+  is present, leaves WRSS clear, and runs on the BSP from `user_init()` and
+  on every AP from `ap_main()`.
+- **Shadow-stack mapping:** `VM_AREA_SHADOW_STACK` is a first-class VMA type.
+  `vm_shadow_stack_create()` maps `PAGE_USER|PAGE_PRESENT|PAGE_DIRTY|PAGE_NX`
+  with write clear, at the fixed `UAPI_USER_SHADOW_STACK_BASE 0x7000000000`,
+  size 16 KiB. The architectural Write=0/Dirty=1 signature is the shadow-stack
+  marker; there is no separate software PTE bit. Creation, duplication,
+  write/mprotect/unmap denial, and partial-failure accounting are covered.
+- **Process lifecycle:** each process records `shadow_stack_base/top`. With
+  CET-SS active, creation maps the region and sets the initial PL3 SSP to the
+  top (`0x7000004000`). Fork deep-copies the pages rather than sharing them
+  copy-on-write and resumes the child at the parent's captured
+  `IA32_PL3_SSP`. Teardown unmaps the region. The scheduler saves and restores
+  a per-thread `user_ssp` around `context_switch()` only when
+  `cpu_get_controls()->user_shstk_enabled` is set.
+- **Faults:** user #CP terminates the process with status 149 and increments
+  `user_cp`; the decode counters classify near-ret, far-iret, ENDBR, RSTORSSP,
+  SETSSBSY, and other causes. Page faults with the shadow-stack error
+  signature increment `ss_faults`.
+- **Reporting:** the boot line reports
+  `cet: ss=... ibt=... cr4_cet=... kernel_ibt=... user_shstk=...`, and the
+  final line reports
+  `cet: maps=... pages=... forks=... ss_faults=... user_cp=... ret=...
+  iret=... endbr=... other=...`. The nine M29 tests run after M28 and before
+  the final KPTI/PCID/CET reports.
+- **Gates and limits:** nine tests (246–254) cover CPUID gating, controls,
+  #CP decode, mapping, fork deep-copy, the software vector-21 exit, the ring-3
+  workload, IBT targets, and the unchanged ABI. Hardware CET execution is not
+  claimed on this host: QEMU TCG rejects the feature and the KVM CPU lacks it.
+
+M29 adds no Limine module, no new `/boot` module, and no syscall. The user
+workload is packed into the initramfs as `/bin/m29test` and read through VFS.
+The ABI stays at 71 calls, `VFS_MAX_MOUNTS` stays `32u`, and the repository
+`limine.conf` keeps `cmdline: m4` with sixteen `module_path` entries.
+
+### M29 test inventory
+
+| # | Test | What it establishes |
+| ---: | --- | --- |
+| 246 | `cet.cpuid` | Requires the reported CET-SS/CET-IBT flags to match CPUID on the running CPU and every online per-CPU block, and asserts the recorded no-CET fallback state consistently |
+| 247 | `cet.controls` | Programs CR4.CET, `IA32_S_CET`, and `IA32_U_CET` only under the matching feature gates; verifies kernel SHSTK and WRSS stay disabled; checks the unsupported path leaves CR4 without CET bits |
+| 248 | `cet.decode` | Exercises the #CP decoder for near-ret, far-iret, ENDBR, RSTORSSP, SETSSBSY, and other/unknown causes and verifies each accounting counter advances |
+| 249 | `shadow_stack.map` | Creates a synthetic shadow-stack VMA and verifies the fixed base, four-page size, Write=0/Dirty=1/NX PTE bits, VM and CET accounting, duplicate rejection, write/mprotect/unmap denial, and no overwrite of an existing mapping |
+| 250 | `shadow_stack.fork_copy` | Deep-copies a shadow-stack VMA through fork, requires distinct physical pages with equal contents, zero parent/child COW, and an advanced fork counter, then proves later writes stay private |
+| 251 | `cet.user_vector21` | Installs a temporary DPL-3 vector-21 gate, runs a user probe, and requires the real exception path to terminate with status 149 and advance `user_cp` |
+| 252 | `shadow_stack.user` | Loads `/bin/m29test` through VFS, runs its recursion/fork workload, requires exit 42 with `active=no` on this CET-less host, and checks the parent/child and marker results |
+| 253 | `cet.ibt` | Invokes ENDBR-valid and ENDBR-invalid indirect targets and verifies the supported/unsupported behavior and the `endbr` accounting |
+| 254 | `syscall.m29_table` | Pins `UAPI_SYSCALL_MAX`, `UAPI_SYSCALL_M29_MAX`, and older maxima to 71; requires a contiguous named table of 71 entries; checks the shadow-stack constants and top |
+
 ### M28: PCID/ASID tagging for KPTI
 
 M28 is the tenth Stage 11 portion for the recorded PCID scope: tagged user
@@ -3812,15 +3926,16 @@ features:
   per-CPU/per-task guards, a per-process userland guard, and an exercised
   module canary. M26 adds kernel-image KASLR through Limine relocation of a
   base-0 ET_DYN/PIE image, M27 adds KPTI with one full kernel root and
-  minimal per-process user roots, and M28 adds dual-feature-gated PCID tagging
-  with per-process identifiers and INVPCID invalidation. They do not add
-  CET/shadow stacks, CFI, per-process kernel-half randomization or trampoline
-  aliasing, measured TLB-flush costs, targeted remote PCID shootdowns,
-  speculation mitigations, secure/measured boot, key
-  provisioning/rotation/revocation for module signatures, W^X for
-  user text beyond the existing loader checks, canary rotation, per-thread
-  userland canaries or a user TLS ABI, or a full exploit-regression suite.
-  None of those deferred items is claimed complete.
+  minimal per-process user roots, M28 adds dual-feature-gated PCID tagging
+  with per-process identifiers and INVPCID invalidation, and M29 adds
+  supervisor CET-IBT plus per-process user shadow stacks with a tested no-CET
+  fallback. They do not add hardware-verified CET execution on this host, CFI
+  beyond ENDBR, per-process kernel-half randomization or trampoline aliasing,
+  measured TLB-flush costs, targeted remote PCID shootdowns, speculation
+  mitigations, secure/measured boot, key provisioning/rotation/revocation for
+  module signatures, W^X for user text beyond the existing loader checks,
+  canary rotation, per-thread userland canaries or a user TLS ABI, or a full
+  exploit-regression suite. None of those deferred items is claimed complete.
 - **KASLR:** M26 randomizes the kernel image virtual base only; Limine chooses
   it and the kernel validates and publishes it. There is no entropy estimate,
   minimum-slide or distribution claim, and no test that enumerates the
@@ -4111,7 +4226,8 @@ evidenced.
 | 11 M26 | Static ET_DYN/PIE kernel relocated by Limine with KASLR, rebased runtime symbol table, plus-or-minus 512 MiB module arena, static and multi-log gates | **COMPLETE** |
 | 11 M27 | Full kernel PML4 plus minimal per-process user roots, page-aligned entry text and IDT, CR3 switches confined to ring-3 entry/return assembly, non-global HHDM, transition accounting | **COMPLETE** |
 | 11 M28 | PCID/INVPCID-gated tagging, per-process identifiers 1–4095 with PCID 0 for the kernel, tagged user CR3 publication, single-context invalidation before reuse, all-context flush, tested untagged fallback | **COMPLETE** |
-| 11 | CET/shadow stack, CFI, speculation mitigations, secure boot, measured boot, key provisioning/rotation/revocation, canary rotation, exhaustive instrumentation, exploit-regression suite | **PLANNED** |
+| 11 M29 | Supervisor CET-IBT with kernel shadow stacks disabled, per-process user CET-SS shadow stacks with fork deep-copy and SSP restore, #CP accounting and status-149 termination, tested no-CET fallback and software vector-21 probe | **COMPLETE** |
+| 11 | CFI beyond ENDBR, speculation mitigations, secure boot, measured boot, key provisioning/rotation/revocation, canary rotation, exhaustive instrumentation, exploit-regression suite | **PLANNED** |
 
 ### Stage 1 M2: physical memory, page tables, heap
 
@@ -4781,10 +4897,10 @@ Exit evidence for M27: `kpti.layout`, `kpti.user_root`, `kpti.isolation`,
 `kpti.transitions`, `kpti.hhdm`, and `syscall.m27_table` pass in all four
 normal configurations; the final `kpti:` report shows 52/52 roots and equal
 entry/return counts; the deliberate page-fault panic, kernel stack-canary
-panic, and module stack-canary panic pass after all 245 tests; two-boot
+panic, and module stack-canary panic pass after all 239 tests; two-boot
 release persistence loads the signed module with KPTI active and different
 runtime bases; the dedicated boot-lockdown gate passes; and the framebuffer
-capture shows the M28 PCID idle banner. The normal matrix is unbroken at 245/245.
+capture shows the M27 KPTI idle banner. The normal matrix is unbroken at 239/239.
 M27 evidence uses the `m27-` prefix and leaves M0–M26 evidence byte-for-byte
 unchanged.
 
@@ -4800,9 +4916,26 @@ select four distinct runtime bases. The normal matrix is unbroken at 245/245.
 M28 evidence uses the `m28-` prefix and leaves M0–M27 evidence byte-for-byte
 unchanged.
 
-Deferred and not claimed by M19–M28:
+Exit evidence for M29: `cet.cpuid`, `cet.controls`, `cet.decode`,
+`shadow_stack.map`, `shadow_stack.fork_copy`, `cet.user_vector21`,
+`shadow_stack.user`, `cet.ibt`, and `syscall.m29_table` pass in all four
+normal configurations; the synthetic mapping/fork/guard tests and the
+software vector-21 status-149 path run on this CET-less host; the deliberate
+page-fault panic, kernel stack-canary panic, and module stack-canary panic
+pass after all 254 tests; two-boot release persistence loads the signed module
+with the CET fallback report and different runtime bases; the dedicated
+boot-lockdown gate passes; the framebuffer capture shows the M29 CET idle
+banner; and the four normal logs select four distinct runtime bases. The
+normal matrix is unbroken at 254/254. M29 evidence uses the `m29-` prefix and
+leaves M0–M28 evidence byte-for-byte unchanged. Hardware CET-SS/IBT execution
+is not claimed because neither accelerator on this host supports it.
 
-- CET/shadow-stack support, control-flow integrity, per-process kernel-half
+Deferred and not claimed by M19–M29:
+
+- Hardware-verified CET execution on this host (the code paths are gated,
+  the fallback and synthetic paths are tested, and the software vector-21
+  exit is recorded, but no hardware #CP, shadow-stack push, or IBT violation
+  was executed), control-flow integrity beyond ENDBR, per-process kernel-half
   randomization or trampoline aliasing, a measured TLB-flush cost, targeted
   remote PCID shootdowns, and speculation mitigations
   (IBRS/IBPB/STIBP/SSBD, retpoline, MDS/TAA/L1TF).
@@ -4833,7 +4966,7 @@ Deferred and not claimed by M19–M28:
 - Stack-canary coverage beyond the recorded M24 TLS scope: canary rotation;
   per-thread userland canaries or a user TLS ABI (children inherit the parent
   guard on fork, and a fresh load is the only reseed point); stack-clash
-  protection; shadow stacks; SafeStack; return-address authentication; an
+  protection; SafeStack; return-address authentication; an
   exhaustive whole-image instrumentation proof; RDRAND-failure fault
   injection; instrumented coverage of every module or assembly path; and
   module call-site symbolization (the panic detail names the module, but the
@@ -4859,12 +4992,12 @@ test, not claimed as new hardening.
    evidence.
 5. A new milestone must update this file, the test inventory, the evidence
    README, and the artifact/environment record in the same change.
-6. M0, M1, and M2 evidence is retained byte-for-byte. M3–M24 evidence use the
+6. M0, M1, and M2 evidence is retained byte-for-byte. M3–M29 evidence use the
    `m3-`, `m4-`, `m5-`, `m6-`, `m7-`, `m8-`, `m9-`, `m10-`, `m11-`, `m12-`,
    `m13-`, `m14-`, `m15-`, `m16-`, `m17-`, `m18-`, `m19-`, `m20-`, `m21-`,
-   `m22-`, `m23-`, and `m24-` prefixes, and future milestones must use their
-   own prefix, so historical matrices remain distinguishable. No earlier
-   prefixed file may be overwritten.
+   `m22-`, `m23-`, `m24-`, `m25-`, `m26-`, `m27-`, `m28-`, and `m29-` prefixes,
+   and future milestones must use their own prefix, so historical matrices
+   remain distinguishable. No earlier prefixed file may be overwritten.
 7. A milestone may complete only part of a stage. M3 completed Stage 2's
    interrupt and timekeeping portion; M4 completed its SMP and scheduler
    portion, so Stage 2 is **COMPLETE**. M5 completes Stage 3, so Stage 3 is
@@ -4889,39 +5022,41 @@ test, not claimed as new hardening.
    portion, M24 the TLS per-CPU/per-task/userland/module stack-canary
    portion, M25 the mandatory module-signature portion, M26 the
    kernel-image KASLR portion, M27 the kernel page-table isolation portion,
-   and M28 the PCID/ASID-tagging portion; Stage 11 remains
-   **PARTIAL** until the deferred hardening items are implemented and
-   evidenced.
+   M28 the PCID/ASID-tagging portion, and M29 the supervisor CET-IBT and user
+   shadow-stack portion; Stage 11 remains **PARTIAL** until the deferred
+   hardening items are implemented and evidenced.
 
 ## Reproduce
 
 Build the self-test kernel and ISO once:
 
 ```bash
-make -j4 BUILD_DIR=build/m28-selftest SELFTEST=1 all iso
+make -j4 BUILD_DIR=build/m29-selftest SELFTEST=1 all iso
 ```
 
 That command also builds the separate userland at
-`build/m28-selftest/user/init.elf`, `build/m28-selftest/user/m6test.elf`,
-`build/m28-selftest/user/m7test.elf`, `build/m28-selftest/user/m11test.elf`,
-`build/m28-selftest/user/m13test.elf`, `build/m28-selftest/user/m14test.elf`,
-`build/m28-selftest/user/m15test.elf`, `build/m28-selftest/user/m16test.elf`,
-`build/m28-selftest/user/m17test.elf`, and
-`build/m28-selftest/user/m20test.elf`, plus
-`build/m28-selftest/initramfs.cpio`, and installs them in the ISO as
+`build/m29-selftest/user/init.elf`, `build/m29-selftest/user/m6test.elf`,
+`build/m29-selftest/user/m7test.elf`, `build/m29-selftest/user/m11test.elf`,
+`build/m29-selftest/user/m13test.elf`, `build/m29-selftest/user/m14test.elf`,
+`build/m29-selftest/user/m15test.elf`, `build/m29-selftest/user/m16test.elf`,
+`build/m29-selftest/user/m17test.elf`, `build/m29-selftest/user/m20test.elf`,
+and `build/m29-selftest/user/m29test.elf`, plus
+`build/m29-selftest/initramfs.cpio`, and installs them in the ISO as
 `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`,
 `/boot/m13test.elf`, `/boot/m14test.elf`, `/boot/m15test.elf`,
 `/boot/m16test.elf`, `/boot/m17test.elf`, `/boot/m20test.elf`, and
-`/boot/initramfs.cpio`; no user object is linked into the kernel. It also
-builds the five ET_REL modules under `build/m28-selftest/modules/` from
+`/boot/initramfs.cpio`; `m29test.elf` is packed into the initramfs as
+`/bin/m29test`. No user object is linked into the kernel. It also
+builds the five ET_REL modules under `build/m29-selftest/modules/` from
 `modules/*.c`, signs each with `tools/sign-module.py` and the test key, and
 installs them as `/boot/m12sample.elf`, `/boot/m12fault.elf`,
 `/boot/m12undef.elf`, `/boot/m12badver.elf`, and `/boot/m12fail.elf`; no
 module object is linked into the kernel. M20 adds the separate `m20test.elf`
 user program as Limine module 15; the ISO now contains sixteen Limine modules
 and the copied-module arena is exactly full. M21 and M22 add no Limine module
-and no new user program; both extend `m20test.elf`. M23, M24, M25, M26, M27,
-and M28 add neither as well.
+and no new user program; both extend `m20test.elf`. M23 through M28 add
+neither as well. M29 adds no Limine module and adds `m29test.elf` only inside
+the initramfs as `/bin/m29test`.
 
 Run the four configurations directly so they share one link. The harness
 defaults to QEMU `-smp 4`; `SMP_CPUS` overrides it. Each run creates a fresh
@@ -4939,26 +5074,24 @@ primary-slave KFS image if one does not exist and reuses that image on later
 runs. M12 adds the five module ELFs to the ISO; M13 adds `m13test.elf`, M14 adds
 `m14test.elf`, M15 adds `m15test.elf`, M16 adds `m16test.elf`, M17 adds
 `m17test.elf`, and M20 adds `m20test.elf`, for sixteen modules. M18 and M19
-added no Limine module; M21, M22, M23, M24, M25, M26, M27, and M28 add none
-either. The module, namespace, scheduler, tracing, container, filesystem-view,
-virtualization, M19, M20, M21, M22, M23, M24, M25, M26, M27, and M28 tests use
-the
-Limine modules already
-installed and need no new harness injection. The monitor
+added no Limine module; M21 through M29 add none either. The module,
+namespace, scheduler, tracing, container, filesystem-view, virtualization,
+M19–M29 hardening tests use the Limine modules already installed and need no
+new harness injection. The monitor
 watcher injects `sendkey a`, removes and re-adds the hotplug device, and injects
 the AER errors at the kernel's request points:
 
 ```bash
-BUILD_DIR=build/m28-selftest TIMEOUT=300 tools/test-qemu.sh bios tcg
-BUILD_DIR=build/m28-selftest TIMEOUT=900 tools/test-qemu.sh uefi tcg
-BUILD_DIR=build/m28-selftest TIMEOUT=300 tools/test-qemu.sh bios kvm
-BUILD_DIR=build/m28-selftest TIMEOUT=300 tools/test-qemu.sh uefi kvm
-tools/check-kaslr.py build/m28-selftest/kernel.elf
+BUILD_DIR=build/m29-selftest TIMEOUT=300 tools/test-qemu.sh bios tcg
+BUILD_DIR=build/m29-selftest TIMEOUT=900 tools/test-qemu.sh uefi tcg
+BUILD_DIR=build/m29-selftest TIMEOUT=300 tools/test-qemu.sh bios kvm
+BUILD_DIR=build/m29-selftest TIMEOUT=300 tools/test-qemu.sh uefi kvm
+tools/check-kaslr.py build/m29-selftest/kernel.elf
 tools/check-kaslr-logs.py \
-    docs/evidence/stage1/m28-bios-tcg.log \
-    docs/evidence/stage1/m28-uefi-tcg.log \
-    docs/evidence/stage1/m28-bios-kvm.log \
-    docs/evidence/stage1/m28-uefi-kvm.log
+    docs/evidence/stage1/m29-bios-tcg.log \
+    docs/evidence/stage1/m29-uefi-tcg.log \
+    docs/evidence/stage1/m29-bios-kvm.log \
+    docs/evidence/stage1/m29-uefi-kvm.log
 ```
 
 The static gate requires ET_DYN, `PT_DYNAMIC`, relative relocations, and
@@ -4970,8 +5103,11 @@ guests and assert exit reasons 12, 48, and 18. QEMU TCG uses `-cpu max`, which
 does not expose VMX; the same tests assert the clean unsupported path, where
 detection reports unsupported, enable returns `-ENODEV` without touching CR4,
 and every guest run returns `-ENODEV`. The TCG result is a supported negative
-configuration, not a skipped test. The UEFI/TCG run needs the larger timeout
-in the recorded environment.
+configuration, not a skipped test. TCG also rejects `cet-ss`/`cet-ibt`, and
+the KVM host CPU lacks both, so M29 exercises the documented fallback rather
+than hardware CET; `QEMU_CPU` overrides the harness CPU model when a CET host
+is available. The UEFI/TCG run needs the larger timeout in the recorded
+environment.
 
 `make test` and `make test-kvm` are convenience targets. Separate `make`
 invocations rebuild `build_info.o` and change the link timestamp, so use one
@@ -4980,21 +5116,21 @@ build plus direct harness commands when the evidence must share a build ID.
 Deliberate panic:
 
 ```bash
-make -j4 BUILD_DIR=build/m28-panic-test PANIC_TEST=1 all iso
-BUILD_DIR=build/m28-panic-test TIMEOUT=900 tools/test-qemu.sh bios tcg panic
+make -j4 BUILD_DIR=build/m29-panic-test PANIC_TEST=1 all iso
+BUILD_DIR=build/m29-panic-test TIMEOUT=900 tools/test-qemu.sh bios tcg panic
 ```
 
 Deliberate kernel stack-canary corruption (separate build and harness
 expectation):
 
 ```bash
-make -j4 BUILD_DIR=build/m28-canary-test PANIC_TEST=1 CANARY_TEST=1 all iso
-BUILD_DIR=build/m28-canary-test TIMEOUT=900 tools/test-qemu.sh bios tcg canary
+make -j4 BUILD_DIR=build/m29-canary-test PANIC_TEST=1 CANARY_TEST=1 all iso
+BUILD_DIR=build/m29-canary-test TIMEOUT=900 tools/test-qemu.sh bios tcg canary
 ```
 
-The kernel-canary build runs all 245 tests, then the overflow helper writes 40
+The kernel-canary build runs all 254 tests, then the overflow helper writes 40
 bytes into a 32-byte array and trips the compiler check. The harness accepts
-only QEMU exit 35, 245 test PASS lines, no FAIL, the `[TEST] panic.canary ...
+only QEMU exit 35, 254 test PASS lines, no FAIL, the `[TEST] panic.canary ...
 ARMED` marker, `detail: stack canary corrupted (return=... failures=1)`, and
 the resolved trace through `stack_protector_fail` and
 `m23_canary_overflow_probe`.
@@ -5003,39 +5139,40 @@ Deliberate module stack-canary corruption (separate build and harness
 expectation):
 
 ```bash
-make -j4 BUILD_DIR=build/m28-canary-module-test \
+make -j4 BUILD_DIR=build/m29-canary-module-test \
     PANIC_TEST=1 CANARY_TEST=2 all iso
-BUILD_DIR=build/m28-canary-module-test TIMEOUT=900 \
+BUILD_DIR=build/m29-canary-module-test TIMEOUT=900 \
     tools/test-qemu.sh bios tcg canary-module
 ```
 
-The module-canary build runs all 245 tests, loads `m12sample` through the
+The module-canary build runs all 254 tests, loads `m12sample` through the
 selftest-only loader entry, and calls `kmod_canary_overflow()`. The harness
-accepts only QEMU exit 35, 245 test PASS lines, no FAIL, the module ARMED
+accepts only QEMU exit 35, 254 test PASS lines, no FAIL, the module ARMED
 marker, `detail: stack canary corrupted
-(return=0xffffffffdb9d4252 module=m12sample failures=1)`, and the resolved
+(return=0xffffffffbf64c276 module=m12sample failures=1)`, and the resolved
 trace through `stack_protector_fail`, `kmod_guard_invoke`, and `kmod_call`.
 
 Release persistence (same virtio-blk image across two boots):
 
 ```bash
-make -j4 BUILD_DIR=build/m28-release SELFTEST=0 all iso
-rm -f build/m28-release/virtio-blk-bios-tcg.img \
-      build/m28-release/kfs-bios-tcg.img
-BUILD_DIR=build/m28-release TIMEOUT=90 \
+make -j4 BUILD_DIR=build/m29-release SELFTEST=0 all iso
+rm -f build/m29-release/virtio-blk-bios-tcg.img \
+      build/m29-release/kfs-bios-tcg.img
+BUILD_DIR=build/m29-release TIMEOUT=90 \
     tools/test-qemu.sh bios tcg release
-BUILD_DIR=build/m28-release TIMEOUT=90 \
+BUILD_DIR=build/m29-release TIMEOUT=90 \
     tools/test-qemu.sh bios tcg release
 ```
 
 The release run is intentionally killed after 90 seconds; status 124 is the
-expected result after the M28 idle banner. Boot 1 must print
+expected result after the M29 idle banner. Boot 1 must print
 `boot: relocatable PIE link_base=0x0 runtime_base=0x...`,
-`kfs: persistent storage device=vda`, `kfs: persistent counter=1`, and
+`kfs: persistent storage device=vda`, `kfs: persistent counter=1`,
+`cet: ss=no ibt=no cr4_cet=no kernel_ibt=no user_shstk=no`, and
 `audit: persist path=/mnt/audit.log boot=1 records=3 syncs=1 errors=0 dropped=0
 last=3 rotations=0 retired=0`; boot 2 must print
 `kfs: persistent counter=2` and `boot=2 records=3` from the same
-`build/m28-release/virtio-blk-bios-tcg.img`, with a different runtime base.
+`build/m29-release/virtio-blk-bios-tcg.img`, with a different runtime base.
 Both boots should report
 `kfs: fsck errors=0 fixed=0`, the sixteen-module snapshot, the loader report,
 `kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1`, the
@@ -5052,10 +5189,10 @@ IOMMU/hotplug/AER lines, the e1000 and net stack lines, the VFS report,
 `user: pid=1 ... exited status=0`. The release path falls back to `ata1` only
 when virtio-blk is absent.
 
-The M25 unsigned and tampered signature gates were not rebuilt for M28; their
+The M25 unsigned and tampered signature gates were not rebuilt for M29; their
 ISOs and logs remain retained. To re-run that procedure, use the M25 release
 tree (commit `75df002`) and its matching M25 `tools/test-qemu.sh`; the current
-M28 harness requires M28 markers and the PCID boot line:
+M29 harness requires M29 markers and the CET boot line:
 
 ```bash
 tools/make-signature-gate.sh build/m25-release unsigned
@@ -5079,23 +5216,23 @@ Boot lockdown (generated alternate configuration, separate ISO, fresh image):
 
 ```bash
 sed 's/^    cmdline: m4$/    cmdline: m4 lockdown=integrity/' \
-    limine.conf > /tmp/opencode/m28-limine-lockdown.conf
-BUILD_DIR=build/m28-release \
-    LIMINE_CONF=/tmp/opencode/m28-limine-lockdown.conf \
-    tools/make-iso.sh build/m28-release/kernel.elf \
-    build/m28-release/kernel-lockdown.iso
-rm -f build/m28-release/virtio-blk-lockdown.img
-BUILD_DIR=build/m28-release ISO=build/m28-release/kernel-lockdown.iso \
-    VIRTIO_BLK_IMAGE=build/m28-release/virtio-blk-lockdown.img \
+    limine.conf > docs/evidence/stage1/m29-limine-lockdown.conf
+BUILD_DIR=build/m29-release \
+    LIMINE_CONF=docs/evidence/stage1/m29-limine-lockdown.conf \
+    tools/make-iso.sh build/m29-release/kernel.elf \
+    build/m29-release/kernel-lockdown.iso
+rm -f build/m29-release/virtio-blk-lockdown.img
+BUILD_DIR=build/m29-release ISO=build/m29-release/kernel-lockdown.iso \
+    VIRTIO_BLK_IMAGE=build/m29-release/virtio-blk-lockdown.img \
     TIMEOUT=90 tools/test-qemu.sh bios tcg lockdown
 ```
 
 The boot must apply `INTEGRITY`, deny the sample module with
 `lockdown denies module loading`, omit `kmod: loaded "m12sample"`, and persist
 records under `/mnt/audit.log`. The repository `limine.conf` is not modified.
-The M28 framebuffer screenshot procedure, including the HMP `screendump` call,
+The M29 framebuffer screenshot procedure, including the HMP `screendump` call,
 is documented in
-[`docs/evidence/stage1/m28-environment.txt`](docs/evidence/stage1/m28-environment.txt).
+[`docs/evidence/stage1/m29-environment.txt`](docs/evidence/stage1/m29-environment.txt).
 The M25, M24, M23, M22, M21, M20, M19, M18, M17, M16, M15, M14, M13, M12, M11,
 M10, M7, M6, M5, M4, M3, M2, and M1 capture procedures remain in
 [`docs/evidence/stage1/m25-environment.txt`](docs/evidence/stage1/m25-environment.txt),

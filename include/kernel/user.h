@@ -80,6 +80,14 @@ struct user_process {
     uint64_t stack_bottom;
     uint64_t canary;
 
+    /*
+     * CET user shadow stack, or zero when the CPU does not support SHSTK.
+     * Every process gets its own private mapping; fork deep-copies the pages
+     * and resumes the child at the parent's captured PL3 SSP.
+     */
+    uint64_t shadow_stack_base;
+    uint64_t shadow_stack_top;
+
     struct user_fd fds[USER_MAX_FDS];
     struct syscall_frame fork_frame;
 };

@@ -4,6 +4,7 @@
 
 #include <uapi/syscall.h>
 
+#include <kernel/cet.h>
 #include <kernel/compiler.h>
 #include <kernel/container.h>
 #include <kernel/heap.h>
@@ -451,6 +452,23 @@ static bool vm_find_gap(const struct user_process *process, uint64_t length,
     return true;
 }
 
+static bool vm_range_has_shadow_stack(struct user_process *process,
+                                      uint64_t start, uint64_t end)
+{
+    if (process == NULL) {
+        return false;
+    }
+    for (uint32_t i = 0; i < process->vma_count; i++) {
+        const struct vm_area *area = &process->vmas[i];
+
+        if (area->type == VM_AREA_SHADOW_STACK &&
+            area->end > start && area->start < end) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool vm_unmap_pages_locked(struct user_process *process,
                                   uint64_t start, uint64_t end)
 {
@@ -597,6 +615,81 @@ bool vm_map(struct user_process *process, uint64_t *address, uint64_t length,
     return added;
 }
 
+bool vm_shadow_stack_create(struct user_process *process, uint64_t base,
+                            uint64_t size)
+{
+    uint64_t lock_flags;
+    uint64_t end;
+    uint64_t pages_mapped = 0;
+    bool mapped = false;
+
+    if (process == NULL || process->root == 0 || size == 0 ||
+        (base & (KERNEL_PAGE_SIZE - 1ull)) != 0 ||
+        (size & (KERNEL_PAGE_SIZE - 1ull)) != 0 ||
+        base >= USER_ADDRESS_LIMIT || size > USER_ADDRESS_LIMIT - base) {
+        return false;
+    }
+    end = base + size;
+
+    lock_flags = spinlock_lock_irqsave(&vm_lock);
+    if (!vm_area_add(process, base, end, UAPI_PROT_READ, UAPI_MAP_PRIVATE,
+                     VM_AREA_SHADOW_STACK, NULL, 0)) {
+        spinlock_unlock_irqrestore(&vm_lock, lock_flags);
+        return false;
+    }
+
+    for (uint64_t page = base; page < end; page += KERNEL_PAGE_SIZE) {
+        uint64_t physical = vm_page_alloc_locked(VM_PAGE_ANON);
+
+        if (physical == 0) {
+            goto fail;
+        }
+
+        /*
+         * Intel CET user shadow stack encoding: Write=0 and Dirty=1. The NX
+         * bit keeps the region non-executable. User stores still fault
+         * because PAGE_WRITE is clear; only the processor's shadow-stack
+         * accesses may update the page.
+         */
+        if (!paging_set_entry_root(process->root, page,
+                                   physical | PAGE_USER | PAGE_PRESENT |
+                                       PAGE_DIRTY | PAGE_NX)) {
+            vm_page_put_locked(physical);
+            goto fail;
+        }
+        if (!container_memory_charge(process, 1u)) {
+            (void)paging_set_entry_root(process->root, page, 0);
+            vm_page_put_locked(physical);
+            goto fail;
+        }
+        vm_page_mark_mapped_locked(physical);
+        process->page_count++;
+        statistics.mapped_pages++;
+        statistics.shadow_stack_pages++;
+        pages_mapped++;
+    }
+
+    statistics.shadow_stack_maps++;
+    cet_record_shadow_stack_map((end - base) / KERNEL_PAGE_SIZE);
+    mapped = true;
+
+fail:
+    if (!mapped) {
+        /*
+         * A partial create is not a published shadow stack: its pages are
+         * freed below, so keep the cumulative page count consistent with the
+         * successful-map count.
+         */
+        statistics.shadow_stack_pages -= pages_mapped;
+        (void)vm_unmap_pages_locked(process, base, end);
+        (void)vm_area_remove_range(process, base, end);
+    }
+    spinlock_unlock_irqrestore(&vm_lock, lock_flags);
+
+    paging_flush_root(process->root);
+    return mapped;
+}
+
 bool vm_unmap(struct user_process *process, uint64_t address, uint64_t length)
 {
     uint64_t start;
@@ -615,6 +708,10 @@ bool vm_unmap(struct user_process *process, uint64_t address, uint64_t length)
     }
 
     lock_flags = spinlock_lock_irqsave(&vm_lock);
+    if (vm_range_has_shadow_stack(process, start, end)) {
+        spinlock_unlock_irqrestore(&vm_lock, lock_flags);
+        return false;
+    }
     changed = vm_unmap_locked(process, start, end);
     statistics.munmaps++;
     spinlock_unlock_irqrestore(&vm_lock, lock_flags);
@@ -649,7 +746,8 @@ bool vm_protect(struct user_process *process, uint64_t address,
     }
 
     lock_flags = spinlock_lock_irqsave(&vm_lock);
-    if (!vm_range_covered(process, start, end) ||
+    if (vm_range_has_shadow_stack(process, start, end) ||
+        !vm_range_covered(process, start, end) ||
         !vm_area_split_at(process, start) ||
         !vm_area_split_at(process, end)) {
         spinlock_unlock_irqrestore(&vm_lock, lock_flags);
@@ -1783,6 +1881,44 @@ bool vm_clone(struct user_process *parent, struct user_process *child)
                 entry & (PAGE_USER | PAGE_WRITE | PAGE_NX | PAGE_COW |
                          PAGE_ACCESSED | PAGE_DIRTY);
 
+            if (area->type == VM_AREA_SHADOW_STACK) {
+                /*
+                 * Shadow stacks cannot be COW-shared: both sides would push
+                 * different return addresses into the same physical page and
+                 * the next ret would fail spuriously. Give the child a
+                 * private deep copy with the same Write=0,Dirty=1 encoding.
+                 */
+                uint64_t copy = vm_page_alloc_locked(VM_PAGE_ANON);
+
+                if (copy == 0) {
+                    spinlock_unlock_irqrestore(&vm_lock, flags);
+                    vm_process_destroy(child);
+                    return false;
+                }
+                memcpy(paging_phys_to_virt(copy),
+                       paging_phys_to_virt(physical), KERNEL_PAGE_SIZE);
+                if (!container_memory_charge(child, 1u)) {
+                    vm_page_put_locked(copy);
+                    spinlock_unlock_irqrestore(&vm_lock, flags);
+                    vm_process_destroy(child);
+                    return false;
+                }
+                if (!paging_map_page_root_noflush(child->root, page, copy,
+                                                  PAGE_USER | PAGE_PRESENT |
+                                                      PAGE_DIRTY | PAGE_NX)) {
+                    container_memory_uncharge(child, 1u);
+                    vm_page_put_locked(copy);
+                    spinlock_unlock_irqrestore(&vm_lock, flags);
+                    vm_process_destroy(child);
+                    return false;
+                }
+                vm_page_mark_mapped_locked(copy);
+                child->page_count++;
+                statistics.mapped_pages++;
+                statistics.shadow_stack_pages++;
+                continue;
+            }
+
             if (!shared) {
                 /*
                  * Every private page becomes copy-on-write, including pages
@@ -2023,4 +2159,7 @@ void vm_report(void)
             (unsigned long long)statistics.cache_hits,
             (unsigned long long)statistics.cache_misses,
             (unsigned long long)statistics.forks);
+    pr_info("vm: shadow_stack_maps=%llu shadow_stack_pages=%llu",
+            (unsigned long long)statistics.shadow_stack_maps,
+            (unsigned long long)statistics.shadow_stack_pages);
 }

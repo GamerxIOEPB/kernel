@@ -117,6 +117,15 @@ ISR_ERROR    29
 ISR_ERROR    30
 ISR_NO_ERROR 31
 
+; Test-only vector 21 entry for the software "int $21" probe. A real #CP
+; pushes an error code, while "int n" does not; this stub supplies a synthetic
+; error code before the common frame so the C handler sees the normal layout.
+global isr_test_cp
+isr_test_cp:
+    push qword 0
+    push qword 21
+    jmp isr_common
+
 %assign vector 32
 %rep 224
 ISR_NO_ERROR vector
@@ -247,9 +256,12 @@ exc_probe_write:
 
 ; void exc_probe_execute(void *address)
 ; The call leaves a return address so exc_probe_resume can return to C.
+; notrack suppresses the CET-IBT check on the deliberately invalid target:
+; the probe must raise the fault being tested (for example a page fault),
+; not a #CP caused by the probe mechanism itself.
 global exc_probe_execute
 exc_probe_execute:
-    call rdi
+    notrack call rdi
     ret
 
 global exc_probe_resume

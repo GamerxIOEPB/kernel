@@ -28,6 +28,15 @@ void idt_read_pointer(struct idt_pointer *pointer);
 const struct idt_entry *idt_get_entry(unsigned int vector);
 
 /*
+ * Test-only hooks. idt_install_user_vector() exposes one vector to CPL3 using
+ * a caller-supplied stub; idt_restore_vector() reinstates the normal kernel
+ * gate. Both are used by the M29 software vector-21 probe so the real
+ * user-exception termination path can run without CET hardware.
+ */
+void idt_install_user_vector(unsigned int vector, uint64_t handler);
+void idt_restore_vector(unsigned int vector);
+
+/*
  * The IDT lives in a page-aligned table inside the kernel image. KPTI maps
  * the same physical page into every user address space so an interrupt can
  * be delivered while the process PML4 is active.

@@ -20,6 +20,7 @@
 #   M11_DNS_PORT      host DNS port (default: 39003)
 #   M11_TCP_GUEST_PORT host-forwarded guest TCP port (default: 39004)
 #   M11_UDP_GUEST_PORT host-forwarded guest UDP port (default: 39005)
+#   QEMU_CPU          QEMU -cpu model/options (default: max for TCG, host for KVM)
 #
 # Exit status: 0 on PASS, 1 on failure, 2 on invalid arguments, 77 if KVM is
 # requested but unavailable.
@@ -64,7 +65,7 @@ esac
 
 case "$accel" in
     tcg)
-        accel_args=(-accel tcg,thread=single -cpu max)
+        accel_args=(-accel tcg,thread=single -cpu "${QEMU_CPU:-max}")
         machine_args=(-M q35)
         ;;
     kvm)
@@ -72,7 +73,7 @@ case "$accel" in
             echo "SKIP: /dev/kvm is not readable and writable" >&2
             exit 77
         fi
-        accel_args=(-accel kvm -cpu host)
+        accel_args=(-accel kvm -cpu "${QEMU_CPU:-host}")
         # VT-d interrupt remapping requires a split irqchip under KVM.
         machine_args=(-M q35,kernel-irqchip=split)
         ;;
@@ -308,8 +309,13 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M28 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M29 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] cet: ss=' "$log"; then
+        echo "FAIL: release CET report missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
@@ -648,7 +654,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M28 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M29 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -797,6 +803,16 @@ for marker in \
     '^\[INFO\] m28: PCID transitions ' \
     '^\[INFO\] m28: PCID invalidation ' \
     '^\[INFO\] m28: syscall table unchanged ' \
+    '^\[INFO\] m29: CET CPUID ' \
+    '^\[INFO\] m29: CET controls ' \
+    '^\[INFO\] m29: #CP decode ' \
+    '^\[INFO\] m29: shadow-stack mapping primitive ' \
+    '^\[INFO\] m29: shadow stack fork deep-copied ' \
+    '^\[INFO\] m29: software vector 21 terminated ' \
+    '^\[INFO\] m29: user shadow-stack workload ' \
+    '^\[INFO\] m29: IBT ' \
+    '^\[INFO\] m29: syscall table unchanged ' \
+    '^\[INFO\] cet: ss=' \
     '^\[INFO\] kpti: roots created=' \
     '^\[INFO\] pcid: supported='; do
     if ! grep -q "$marker" "$log"; then

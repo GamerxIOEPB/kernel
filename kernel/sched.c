@@ -40,6 +40,7 @@ struct thread {
     void *argument;
     void *process;
     uint64_t cr3;
+    uint64_t user_ssp;
     uint64_t rsp;
     uint64_t stack_guard;
     uint64_t canary;
@@ -206,6 +207,7 @@ static void sched_setup_thread(struct thread *thread, uint32_t id,
     thread->argument = NULL;
     thread->process = NULL;
     thread->cr3 = 0;
+    thread->user_ssp = 0;
     thread->stack_bottom = stack_bottom;
     thread->stack_top = stack_top;
     thread->stack_guard = stack_guard;
@@ -672,6 +674,22 @@ static void sched_schedule(bool preempted)
     current_cpu->syscall_stack_top = next->stack_top;
     current_cpu->user_cr3 = next->cr3;
 
+    /*
+     * Save the outgoing user's architectural PL3 SSP and install the next
+     * thread's. The processor stores the live SSP in IA32_PL3_SSP on every
+     * CPL3 -> CPL0 transition (syscall, interrupt, exception), so the value
+     * read here belongs to the thread being switched out. The MSR only
+     * exists when user SHSTK is active; touching it on a non-CET CPU would
+     * raise #GP. Kernel threads receive zero so no stale user SSP survives.
+     */
+    if (cpu_get_controls()->user_shstk_enabled) {
+        if (old != NULL && old->process != NULL) {
+            old->user_ssp = cpu_read_msr(MSR_IA32_PL3_SSP);
+        }
+        cpu_write_msr(MSR_IA32_PL3_SSP,
+                      next->process != NULL ? next->user_ssp : 0);
+    }
+
     if (cpu_read_cr3() != kernel_cr3) {
         cpu_write_cr3(kernel_cr3);
     }
@@ -698,7 +716,8 @@ static void sched_schedule(bool preempted)
 
 static int sched_create_internal(const char *name, void (*entry)(void *),
                                  void *argument, uint32_t cpu_index,
-                                 void *process, uint64_t cr3)
+                                 void *process, uint64_t cr3,
+                                 uint64_t user_ssp)
 {
     struct sched_cpu_state *cpu_state;
     struct thread *thread;
@@ -732,6 +751,7 @@ static int sched_create_internal(const char *name, void (*entry)(void *),
     thread->argument = argument;
     thread->process = process;
     thread->cr3 = cr3;
+    thread->user_ssp = user_ssp;
     thread->state = THREAD_READY;
 
     cpu_state = &cpu_states[cpu_index];
@@ -760,17 +780,19 @@ static int sched_create_internal(const char *name, void (*entry)(void *),
 int sched_create(const char *name, void (*entry)(void *), void *argument,
                  uint32_t cpu_index)
 {
-    return sched_create_internal(name, entry, argument, cpu_index, NULL, 0);
+    return sched_create_internal(name, entry, argument, cpu_index, NULL, 0,
+                                 0);
 }
 
 int sched_create_user(const char *name, void (*entry)(void *), void *argument,
-                      uint32_t cpu_index, void *process, uint64_t cr3)
+                      uint32_t cpu_index, void *process, uint64_t cr3,
+                      uint64_t user_ssp)
 {
     if (process == NULL || cr3 == 0) {
         return -1;
     }
     return sched_create_internal(name, entry, argument, cpu_index, process,
-                                 cr3);
+                                 cr3, user_ssp);
 }
 
 void sched_release_thread(int id)

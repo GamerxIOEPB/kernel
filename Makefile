@@ -57,6 +57,7 @@ USER_M15_ELF := $(USER_BUILD_DIR)/m15test.elf
 USER_M16_ELF := $(USER_BUILD_DIR)/m16test.elf
 USER_M17_ELF := $(USER_BUILD_DIR)/m17test.elf
 USER_M20_ELF := $(USER_BUILD_DIR)/m20test.elf
+USER_M29_ELF := $(USER_BUILD_DIR)/m29test.elf
 MODULE_DIR := modules
 MODULE_BUILD_DIR := $(BUILD_DIR)/modules
 MODULE_SOURCES := $(sort $(wildcard $(MODULE_DIR)/*.c))
@@ -64,6 +65,7 @@ MODULE_OBJECTS := $(patsubst $(MODULE_DIR)/%.c,$(MODULE_BUILD_DIR)/%.o,$(MODULE_
 MODULE_ELVES := $(patsubst $(MODULE_DIR)/%.c,$(MODULE_BUILD_DIR)/%.elf,$(MODULE_SOURCES))
 MODULE_DEPS := $(MODULE_OBJECTS:.o=.d)
 INITRAMFS_STAGE := $(USER_DIR)/initramfs
+INITRAMFS_STAGE_BUILD := $(BUILD_DIR)/initramfs-stage
 INITRAMFS := $(BUILD_DIR)/initramfs.cpio
 USER_SOURCES := $(shell find $(USER_DIR) -type f \
     \( -name '*.c' -o -name '*.h' -o -name '*.asm' -o -name '*.lds' \
@@ -79,7 +81,7 @@ CFLAGS := \
     -fPIE \
     -fno-omit-frame-pointer -fno-asynchronous-unwind-tables -fno-unwind-tables \
     -fno-optimize-sibling-calls \
-    -fcf-protection=none \
+    -fcf-protection=branch \
     -mcmodel=small -mno-red-zone -mno-sse -mno-mmx -mno-80387 \
     -Wall -Wextra -Werror -Wformat=2 -Wmissing-prototypes \
     -Wstrict-prototypes -Wold-style-definition -Wvla -Wpointer-arith \
@@ -120,11 +122,12 @@ DEPS          := $(BASE_OBJECTS:.o=.d)
 
 all: $(KERNEL) $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
      $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
-     $(USER_M17_ELF) $(USER_M20_ELF) $(MODULE_ELVES) $(INITRAMFS)
+     $(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF) $(MODULE_ELVES) \
+     $(INITRAMFS)
 
 user: $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
       $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
-      $(USER_M17_ELF) $(USER_M20_ELF)
+      $(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF)
 
 # The userland is a completely separate build. It shares only the uapi header
 # with the kernel; no user object is ever linked into kernel.elf. A single
@@ -135,7 +138,7 @@ user-build: $(USER_SOURCES)
 
 $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
 $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
-$(USER_M17_ELF) $(USER_M20_ELF): user-build
+$(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF): user-build
 	@test -f $@
 
 # Modules are separately linked ET_REL objects. They are never linked into
@@ -150,8 +153,12 @@ $(MODULE_BUILD_DIR)/%.elf: $(MODULE_BUILD_DIR)/%.o $(MODULE_SIGNER) $(MODULE_SIG
 	$(PYTHON) $(MODULE_SIGNER) sign $(MODULE_SIGN_KEY) $@
 	@echo "built $@"
 
-$(INITRAMFS): $(INITRAMFS_SOURCES)
-	tools/make-initramfs.sh $(INITRAMFS_STAGE) $@
+$(INITRAMFS): $(INITRAMFS_SOURCES) $(USER_M29_ELF)
+	rm -rf $(INITRAMFS_STAGE_BUILD)
+	cp -a $(INITRAMFS_STAGE) $(INITRAMFS_STAGE_BUILD)
+	mkdir -p $(INITRAMFS_STAGE_BUILD)/bin
+	cp $(USER_M29_ELF) $(INITRAMFS_STAGE_BUILD)/bin/m29test
+	tools/make-initramfs.sh $(INITRAMFS_STAGE_BUILD) $@
 
 $(BUILD_DIR)/%.o: %.c
 	@mkdir -p $(dir $@)
@@ -192,8 +199,8 @@ iso: $(ISO)
 
 $(ISO): $(KERNEL) $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) \
         $(USER_M11_ELF) $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) \
-        $(USER_M16_ELF) $(USER_M17_ELF) $(USER_M20_ELF) $(MODULE_ELVES) \
-        $(INITRAMFS) $(LIMINE_CONF) tools/make-iso.sh
+        $(USER_M16_ELF) $(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF) \
+        $(MODULE_ELVES) $(INITRAMFS) $(LIMINE_CONF) tools/make-iso.sh
 	BUILD_DIR=$(BUILD_DIR) USER_ELF=$(abspath $(USER_ELF)) \
 	    USER_M6_ELF=$(abspath $(USER_M6_ELF)) \
 	    USER_M7_ELF=$(abspath $(USER_M7_ELF)) \

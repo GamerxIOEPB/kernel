@@ -24,6 +24,12 @@ enum vm_area_type {
     VM_AREA_FILE,
     VM_AREA_IMAGE,
     VM_AREA_STACK,
+    /*
+     * CET user shadow stack. Pages are mapped with the architectural
+     * Write=0,Dirty=1 signature and are never COW-shared: fork deep-copies
+     * them so parent and child cannot corrupt each other's return history.
+     */
+    VM_AREA_SHADOW_STACK,
 };
 
 struct vm_cache_page {
@@ -77,6 +83,8 @@ struct vm_stats {
     uint64_t pressure_reclaims;
     uint64_t vma_splits;
     uint64_t vma_merges;
+    uint64_t shadow_stack_maps;
+    uint64_t shadow_stack_pages;
 };
 
 struct user_process;
@@ -98,6 +106,8 @@ bool vm_protect(struct user_process *process, uint64_t address,
 bool vm_area_add(struct user_process *process, uint64_t start, uint64_t end,
                  uint64_t prot, uint64_t flags, enum vm_area_type type,
                  struct vm_file *file, uint64_t file_offset);
+bool vm_shadow_stack_create(struct user_process *process, uint64_t base,
+                            uint64_t size);
 struct vm_area *vm_area_find(struct user_process *process, uint64_t address);
 bool vm_clone(struct user_process *parent, struct user_process *child);
 bool vm_handle_fault(struct user_process *process, uint64_t address,

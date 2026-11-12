@@ -4,6 +4,7 @@
 
 #include <kernel/atomic.h>
 #include <kernel/boot.h>
+#include <kernel/cet.h>
 #include <kernel/compiler.h>
 #include <kernel/container.h>
 #include <kernel/cpu.h>
@@ -277,6 +278,13 @@ bool user_init(void)
         return false;
     }
 
+    /*
+     * The policy is uniform for every ring-3 process: SHSTK enabled and WRSS
+     * disabled. Each AP repeats this in ap_main() because U_CET is a
+     * per-logical-processor MSR.
+     */
+    cpu_enable_user_shstk();
+
     user_initialized = true;
     syscall_report();
     pr_info("user: ring-3 support ready (user base=0x%llx stack_top=0x%llx)",
@@ -528,6 +536,26 @@ static bool user_build_stack_guard(struct user_process *process)
     return vm_protect(process, address, KERNEL_PAGE_SIZE, UAPI_PROT_READ);
 }
 
+static bool user_build_shadow_stack(struct user_process *process)
+{
+    const struct cpu_controls *controls = cpu_get_controls();
+
+    process->shadow_stack_base = 0;
+    process->shadow_stack_top = 0;
+
+    if (!controls->user_shstk_enabled) {
+        return true;
+    }
+    if (!vm_shadow_stack_create(process, UAPI_USER_SHADOW_STACK_BASE,
+                                UAPI_USER_SHADOW_STACK_SIZE)) {
+        return false;
+    }
+
+    process->shadow_stack_base = UAPI_USER_SHADOW_STACK_BASE;
+    process->shadow_stack_top = UAPI_USER_SHADOW_STACK_TOP;
+    return true;
+}
+
 bool user_process_load(struct user_process *process, const void *elf,
                        size_t size, const char *argument0, const char **error)
 {
@@ -637,6 +665,13 @@ bool user_process_load(struct user_process *process, const void *elf,
     if (!user_build_stack_guard(process)) {
         if (error != NULL) {
             *error = "failed to seed the user stack guard";
+        }
+        goto fail;
+    }
+
+    if (!user_build_shadow_stack(process)) {
+        if (error != NULL) {
+            *error = "failed to create the user shadow stack";
         }
         goto fail;
     }
@@ -762,7 +797,8 @@ bool user_process_start(struct user_process *process)
     thread_id = sched_create_user("user-proc", user_thread_entry, process, bsp,
                                   process,
                                   process->user_cr3 != 0 ? process->user_cr3
-                                                         : process->root);
+                                                         : process->root,
+                                  process->shadow_stack_top);
     if (thread_id < 0) {
         process->started = false;
         pr_error("user: no scheduler slot for pid=%d", process->pid);
@@ -846,6 +882,7 @@ long user_fork_current(struct syscall_frame *frame)
 {
     struct user_process *parent = user_current_process();
     struct user_process *child;
+    uint64_t child_ssp = 0;
     int thread_id;
 
     if (frame == NULL) {
@@ -925,6 +962,17 @@ long user_fork_current(struct syscall_frame *frame)
     child->initial_rsp = parent->initial_rsp;
     child->stack_bottom = parent->stack_bottom;
     child->canary = parent->canary;
+    child->shadow_stack_base = parent->shadow_stack_base;
+    child->shadow_stack_top = parent->shadow_stack_top;
+    if (child->shadow_stack_top != 0) {
+        /*
+         * vm_clone() deep-copied the shadow-stack pages. The syscall entry
+         * already saved the parent's live SSP in IA32_PL3_SSP; resume the
+         * child at the same frame depth in its private copy.
+         */
+        child_ssp = cpu_read_msr(MSR_IA32_PL3_SSP);
+        cet_record_shadow_stack_fork();
+    }
     child->fork_frame = *frame;
     child->fork_frame.rax = 0;
     child->pid = user_alloc_pid();
@@ -935,7 +983,8 @@ long user_fork_current(struct syscall_frame *frame)
     thread_id = sched_create_user("user-fork", user_fork_thread_entry, child,
                                   percpu_index(), child,
                                   child->user_cr3 != 0 ? child->user_cr3
-                                                       : child->root);
+                                                       : child->root,
+                                  child_ssp);
     if (thread_id < 0) {
         child->started = false;
         user_process_destroy(child);

@@ -13,11 +13,36 @@
 #define MSR_IA32_LSTAR     0xC0000082u
 #define MSR_IA32_FMASK     0xC0000084u
 
+/*
+ * Intel CET control state. CR4.CET gates both CET MSRs. IA32_S_CET applies
+ * while CPL0 is active and IA32_U_CET while CPL3 is active. The PL3 SSP is
+ * saved/restored by the processor on privilege transitions and explicitly by
+ * the scheduler when it switches between user threads.
+ */
+#define MSR_IA32_S_CET     0x000006A2u
+#define MSR_IA32_U_CET     0x000006A3u
+#define MSR_IA32_PL3_SSP   0x000006A7u
+
+#define CET_SHSTK_EN (1ull << 0)
+#define CET_WRSS_EN  (1ull << 1)
+#define CET_ENDBR_EN (1ull << 2)
+
+#define CET_CP_EC_MASK 0x7fffull
+#define CET_CP_ENCL    (1ull << 15)
+
+#define CET_CP_UNKNOWN   0ull
+#define CET_CP_NEAR_RET  1ull
+#define CET_CP_FAR_IRET  2ull
+#define CET_CP_ENDBR     3ull
+#define CET_CP_RSTORSSP  4ull
+#define CET_CP_SETSSBSY  5ull
+
 #define CR0_WP  (1ull << 16)
 #define CR4_PGE (1ull << 7)
 #define CR4_PCIDE (1ull << 17)
 #define CR4_SMEP (1ull << 20)
 #define CR4_SMAP (1ull << 21)
+#define CR4_CET  (1ull << 23)
 
 #define EFER_SCE (1ull << 0)
 #define EFER_LME (1ull << 8)
@@ -53,6 +78,8 @@ struct cpu_info {
     bool has_nx;
     bool has_smep;
     bool has_smap;
+    bool has_cet_ss;
+    bool has_cet_ibt;
     bool has_tsc_deadline;
     uint64_t tsc_frequency;
 };
@@ -63,12 +90,16 @@ struct cpu_controls {
     bool pge_enabled;
     bool smep_enabled;
     bool smap_enabled;
+    bool cet_enabled;
+    bool kernel_ibt_enabled;
+    bool user_shstk_enabled;
 };
 
 void cpu_detect(void);
 const struct cpu_info *cpu_get_info(void);
 struct cpuid_result cpu_cpuid(uint32_t leaf, uint32_t subleaf);
 void cpu_apply_controls(void);
+void cpu_enable_user_shstk(void);
 
 /* Serialize instruction fetch after modifying code through an alias. */
 static inline void cpu_serialize(void)

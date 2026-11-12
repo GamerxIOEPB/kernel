@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include <kernel/apic.h>
+#include <kernel/cet.h>
 #include <kernel/compiler.h>
 #include <kernel/config.h>
 #include <kernel/console.h>
@@ -11,6 +12,7 @@
 #include <kernel/exceptions.h>
 #include <kernel/io.h>
 #include <kernel/irq.h>
+#include <kernel/log.h>
 #include <kernel/module_loader.h>
 #include <kernel/panic.h>
 #include <kernel/percpu.h>
@@ -305,12 +307,28 @@ void exception_dispatch(struct exception_frame *frame)
      * false nested-exception panic.
      */
     if ((frame->cs & 3u) != 0) {
+        if (frame->vector == EXC_CONTROL_PROTECTION) {
+            uint64_t user_ssp = 0;
+
+            if (cpu_get_controls()->user_shstk_enabled) {
+                user_ssp = cpu_read_msr(MSR_IA32_PL3_SSP);
+            }
+            cet_record_user_cp(frame->error_code);
+            pr_error("cet: user #CP reason=%s error=0x%llx rip=0x%llx ssp=0x%llx",
+                     cet_cp_reason(frame->error_code),
+                     (unsigned long long)frame->error_code,
+                     (unsigned long long)frame->rip,
+                     (unsigned long long)user_ssp);
+        }
         if (frame->vector == EXC_PAGE_FAULT) {
             struct page_fault_error fault;
             struct user_process *process = user_current_process();
+            bool decoded = page_fault_decode(frame->error_code, &fault);
 
-            if (page_fault_decode(frame->error_code, &fault) &&
-                process != NULL && !fault.reserved &&
+            if (decoded && fault.shadow_stack) {
+                cet_record_shadow_stack_fault();
+            }
+            if (decoded && process != NULL && !fault.reserved &&
                 vm_handle_fault(process, cpu_read_cr2(), fault.write,
                                 fault.instruction)) {
                 return;

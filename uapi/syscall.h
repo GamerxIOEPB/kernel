@@ -119,6 +119,18 @@
 #define UAPI_USER_STACK_GUARD_ADDRESS 0x600000ull
 #define UAPI_USER_STACK_GUARD_FAILURE 0x5au
 
+/*
+ * M29 user CET shadow stack. When the CPU reports CET-SS, every user process
+ * receives a private 16 KiB shadow stack at this fixed virtual address. The
+ * region sits immediately above VM_MMAP_LIMIT, so ordinary mmap() calls
+ * cannot collide with it. The initial SSP is the top of the region.
+ */
+#define UAPI_USER_SHADOW_STACK_BASE 0x7000000000ull
+#define UAPI_USER_SHADOW_STACK_SIZE (16u * 1024u)
+#define UAPI_USER_SHADOW_STACK_TOP \
+    (UAPI_USER_SHADOW_STACK_BASE + UAPI_USER_SHADOW_STACK_SIZE)
+#define UAPI_USER_CET_CONTROL_PROTECTION_EXIT 149
+
 /* Frozen ABI prefixes. Historical milestone tests check these exact bounds. */
 #define UAPI_SYSCALL_M5_MAX UAPI_SYS_GETTID
 #define UAPI_SYSCALL_M6_MAX UAPI_SYS_CLOSE
@@ -148,6 +160,9 @@
 
 /* M28 adds no syscalls; the frozen ABI remains at the M22 bound. */
 #define UAPI_SYSCALL_M28_MAX UAPI_SYSCALL_MAX
+
+/* M29 adds no syscalls; the frozen ABI remains at the M22 bound. */
+#define UAPI_SYSCALL_M29_MAX UAPI_SYSCALL_MAX
 
 /* M16 container ABI. Zero limits mean unlimited. */
 #define UAPI_CONTAINER_NAME_MAX 32u

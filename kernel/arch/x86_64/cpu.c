@@ -100,6 +100,8 @@ void cpu_detect(void)
         detected_cpu.has_invpcid = (leaf7.ebx & (1u << 10)) != 0;
         detected_cpu.has_smap = (leaf7.ebx & (1u << 20)) != 0;
         detected_cpu.has_la57 = (leaf7.ecx & (1u << 16)) != 0;
+        detected_cpu.has_cet_ss = (leaf7.ecx & (1u << 7)) != 0;
+        detected_cpu.has_cet_ibt = (leaf7.edx & (1u << 20)) != 0;
     }
 
     if (detected_cpu.max_extended_leaf >= 0x80000001u) {
@@ -145,7 +147,20 @@ void cpu_apply_controls(void)
     if (info->has_smap) {
         cr4 |= CR4_SMAP;
     }
+    if (info->has_cet_ss || info->has_cet_ibt) {
+        cr4 |= CR4_CET;
+    }
     cpu_write_cr4(cr4);
+
+    /*
+     * Enable supervisor IBT only after CR4.CET is set. The whole kernel is
+     * compiled with -fcf-protection=branch and assembly indirect targets carry
+     * ENDBR64, so an indirect branch to an unmarked target is a fatal #CP.
+     * Failure to set either control is fail-closed at boot.
+     */
+    if ((cpu_read_cr4() & CR4_CET) != 0 && info->has_cet_ibt) {
+        cpu_write_msr(MSR_IA32_S_CET, CET_ENDBR_EN);
+    }
 
     active_controls.nx_enabled = info->has_nx &&
                                  (cpu_read_efer() & EFER_NXE) != 0;
@@ -156,6 +171,13 @@ void cpu_apply_controls(void)
                                    (cpu_read_cr4() & CR4_SMEP) != 0;
     active_controls.smap_enabled = info->has_smap &&
                                    (cpu_read_cr4() & CR4_SMAP) != 0;
+    active_controls.cet_enabled = info->has_cet_ss || info->has_cet_ibt;
+    if (active_controls.cet_enabled) {
+        active_controls.cet_enabled = (cpu_read_cr4() & CR4_CET) != 0;
+    }
+    active_controls.kernel_ibt_enabled =
+        info->has_cet_ibt &&
+        (cpu_read_msr(MSR_IA32_S_CET) & CET_ENDBR_EN) != 0;
 
     if (info->has_nx && !active_controls.nx_enabled) {
         kpanic("failed to enable EFER.NXE");
@@ -171,6 +193,37 @@ void cpu_apply_controls(void)
     }
     if (info->has_smap && !active_controls.smap_enabled) {
         kpanic("failed to enable CR4.SMAP");
+    }
+    if ((info->has_cet_ss || info->has_cet_ibt) &&
+        !active_controls.cet_enabled) {
+        kpanic("failed to enable CR4.CET");
+    }
+    if (info->has_cet_ibt && !active_controls.kernel_ibt_enabled) {
+        kpanic("failed to enable supervisor CET IBT");
+    }
+}
+
+/*
+ * Called once ring-3 support is ready. IA32_U_CET is per-thread state, but
+ * this kernel uses one CET policy for every user process: SHSTK is enabled and
+ * WRSS remains disabled, so user code cannot arbitrarily rewrite its shadow
+ * stack. The per-process SSP is installed immediately before every ring-3
+ * entry and restored by the scheduler.
+ */
+void cpu_enable_user_shstk(void)
+{
+    const struct cpu_info *info = cpu_get_info();
+
+    if (!info->has_cet_ss || !active_controls.cet_enabled) {
+        active_controls.user_shstk_enabled = false;
+        return;
+    }
+
+    cpu_write_msr(MSR_IA32_U_CET, CET_SHSTK_EN);
+    active_controls.user_shstk_enabled =
+        (cpu_read_msr(MSR_IA32_U_CET) & CET_SHSTK_EN) != 0;
+    if (!active_controls.user_shstk_enabled) {
+        kpanic("failed to enable user CET shadow stacks");
     }
 }
 
@@ -199,6 +252,9 @@ void cpu_report(void)
             cpu_bool_string(info->has_nx), cpu_bool_string(info->has_smep),
             cpu_bool_string(info->has_smap), cpu_bool_string(info->has_la57),
             cpu_bool_string(info->has_rdtscp), cpu_bool_string(info->has_tsc_deadline));
+    pr_info("cpu: cet_ss=%s cet_ibt=%s",
+            cpu_bool_string(info->has_cet_ss),
+            cpu_bool_string(info->has_cet_ibt));
 
     if (info->tsc_frequency != 0) {
         pr_info("cpu: tsc_frequency=%llu Hz", (unsigned long long)info->tsc_frequency);
@@ -206,12 +262,15 @@ void cpu_report(void)
         pr_warn("cpu: TSC frequency unavailable");
     }
 
-    pr_info("cpu: controls nx=%s wp=%s pge=%s smep=%s smap=%s",
+    pr_info("cpu: controls nx=%s wp=%s pge=%s smep=%s smap=%s cet=%s ibt=%s shstk=%s",
             cpu_bool_string(controls->nx_enabled),
             cpu_bool_string(controls->wp_enabled),
             cpu_bool_string(controls->pge_enabled),
             cpu_bool_string(controls->smep_enabled),
-            cpu_bool_string(controls->smap_enabled));
+            cpu_bool_string(controls->smap_enabled),
+            cpu_bool_string(controls->cet_enabled),
+            cpu_bool_string(controls->kernel_ibt_enabled),
+            cpu_bool_string(controls->user_shstk_enabled));
     pr_info("cpu: cr0=0x%llx cr2=0x%llx cr3=0x%llx cr4=0x%llx efer=0x%llx",
             (unsigned long long)cpu_read_cr0(),
             (unsigned long long)cpu_read_cr2(),
