@@ -756,6 +756,7 @@ static int sched_create_internal(const char *name, void (*entry)(void *),
 
     cpu_state = &cpu_states[cpu_index];
     if (!sched_rq_enqueue(cpu_state, thread)) {
+        stack_protector_retire_guard(&thread->canary);
         thread->state = THREAD_UNUSED;
         spinlock_unlock_irqrestore(&sched_lock, flags);
         return -1;
@@ -806,6 +807,12 @@ void sched_release_thread(int id)
     flags = spinlock_lock_irqsave(&sched_lock);
     if (id != cpu_states[percpu_index()].current &&
         sched_thread_state(&threads[id]) == THREAD_FINISHED) {
+        /*
+         * A finished thread never resumes. Rotate its guard before the slot
+         * can be reused so a stale value does not outlive the thread; the
+         * scheduler lock keeps a new allocation from racing the write.
+         */
+        stack_protector_retire_guard(&threads[id].canary);
         atomic_store_release(&threads[id].state, THREAD_UNUSED);
         threads[id].process = NULL;
         threads[id].cr3 = 0;

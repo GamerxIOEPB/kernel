@@ -58,6 +58,7 @@ USER_M16_ELF := $(USER_BUILD_DIR)/m16test.elf
 USER_M17_ELF := $(USER_BUILD_DIR)/m17test.elf
 USER_M20_ELF := $(USER_BUILD_DIR)/m20test.elf
 USER_M29_ELF := $(USER_BUILD_DIR)/m29test.elf
+USER_M30_ELF := $(USER_BUILD_DIR)/m30test.elf
 MODULE_DIR := modules
 MODULE_BUILD_DIR := $(BUILD_DIR)/modules
 MODULE_SOURCES := $(sort $(wildcard $(MODULE_DIR)/*.c))
@@ -122,12 +123,12 @@ DEPS          := $(BASE_OBJECTS:.o=.d)
 
 all: $(KERNEL) $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
      $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
-     $(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF) $(MODULE_ELVES) \
-     $(INITRAMFS)
+     $(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF) $(USER_M30_ELF) \
+     $(MODULE_ELVES) $(INITRAMFS)
 
 user: $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
       $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
-      $(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF)
+      $(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF) $(USER_M30_ELF)
 
 # The userland is a completely separate build. It shares only the uapi header
 # with the kernel; no user object is ever linked into kernel.elf. A single
@@ -138,7 +139,7 @@ user-build: $(USER_SOURCES)
 
 $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
 $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
-$(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF): user-build
+$(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF) $(USER_M30_ELF): user-build
 	@test -f $@
 
 # Modules are separately linked ET_REL objects. They are never linked into
@@ -153,11 +154,12 @@ $(MODULE_BUILD_DIR)/%.elf: $(MODULE_BUILD_DIR)/%.o $(MODULE_SIGNER) $(MODULE_SIG
 	$(PYTHON) $(MODULE_SIGNER) sign $(MODULE_SIGN_KEY) $@
 	@echo "built $@"
 
-$(INITRAMFS): $(INITRAMFS_SOURCES) $(USER_M29_ELF)
+$(INITRAMFS): $(INITRAMFS_SOURCES) $(USER_M29_ELF) $(USER_M30_ELF)
 	rm -rf $(INITRAMFS_STAGE_BUILD)
 	cp -a $(INITRAMFS_STAGE) $(INITRAMFS_STAGE_BUILD)
 	mkdir -p $(INITRAMFS_STAGE_BUILD)/bin
 	cp $(USER_M29_ELF) $(INITRAMFS_STAGE_BUILD)/bin/m29test
+	cp $(USER_M30_ELF) $(INITRAMFS_STAGE_BUILD)/bin/m30test
 	tools/make-initramfs.sh $(INITRAMFS_STAGE_BUILD) $@
 
 $(BUILD_DIR)/%.o: %.c
@@ -200,6 +202,7 @@ iso: $(ISO)
 $(ISO): $(KERNEL) $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) \
         $(USER_M11_ELF) $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) \
         $(USER_M16_ELF) $(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF) \
+        $(USER_M30_ELF) \
         $(MODULE_ELVES) $(INITRAMFS) $(LIMINE_CONF) tools/make-iso.sh
 	BUILD_DIR=$(BUILD_DIR) USER_ELF=$(abspath $(USER_ELF)) \
 	    USER_M6_ELF=$(abspath $(USER_M6_ELF)) \

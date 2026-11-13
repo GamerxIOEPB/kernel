@@ -309,7 +309,7 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M29 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M30 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -654,7 +654,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M29 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M30 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -812,6 +812,12 @@ for marker in \
     '^\[INFO\] m29: user shadow-stack workload ' \
     '^\[INFO\] m29: IBT ' \
     '^\[INFO\] m29: syscall table unchanged ' \
+    '^\[INFO\] m30: safe rotation probe ' \
+    '^\[INFO\] m30: ring-3 syscall rotation ' \
+    '^\[INFO\] m30: ring-3 IRQ rotation ' \
+    '^\[INFO\] m30: thread canary lifecycle ' \
+    '^\[INFO\] m30: syscall table unchanged ' \
+    '^\[INFO\] stack: canary rotations=' \
     '^\[INFO\] cet: ss=' \
     '^\[INFO\] kpti: roots created=' \
     '^\[INFO\] pcid: supported='; do

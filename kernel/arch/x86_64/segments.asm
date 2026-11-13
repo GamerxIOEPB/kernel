@@ -68,6 +68,11 @@ gdt_load:
 section .entry.text progbits alloc exec nowrite align=16
 
 extern exception_dispatch
+extern stack_protector_rotate_current
+
+; Keep these in sync with enum stack_rotation_reason.
+%define STACK_ROTATE_IRQ_ENTRY 3
+%define STACK_ROTATE_IRQ_EXIT  4
 
 %macro ISR_NO_ERROR 1
 global isr_%1
@@ -173,6 +178,20 @@ isr_common:
     mov rax, [gs:PERCPU_KERNEL_CR3]
     mov cr3, rax
 
+    ; A user-origin entry has no live instrumented kernel frame yet. Rotate
+    ; the thread guard before the C dispatcher starts; r12 is saved in the
+    ; exception frame and free as scratch.
+    test byte [rsp + 152], 3
+    jz .no_user_entry_rotation
+    mov r12, rsp
+    sub rsp, 16
+    and rsp, -16
+    xor ebp, ebp
+    mov edi, STACK_ROTATE_IRQ_ENTRY
+    call stack_protector_rotate_current
+    mov rsp, r12
+.no_user_entry_rotation:
+
     lea r12, [rsp + 8]
     mov rsp, r12
     ; Keep the call's return address below the saved-CR3 slot. r12 can be
@@ -184,6 +203,21 @@ isr_common:
     mov rdi, r12
     call exception_dispatch
     mov rsp, r12
+
+    ; The dispatcher has returned. A CPL3 destination means every
+    ; instrumented frame is gone, so keep interrupts off and rotate the
+    ; thread guard before restoring the process root and user registers.
+    test byte [rsp + 144], 3
+    jz .no_user_exit_rotation
+    cli
+    mov r12, rsp
+    sub rsp, 16
+    and rsp, -16
+    xor ebp, ebp
+    mov edi, STACK_ROTATE_IRQ_EXIT
+    call stack_protector_rotate_current
+    mov rsp, r12
+.no_user_exit_rotation:
 
     ; Restore the interrupted root. The saved value is directly below the
     ; frame at [rsp - 8]; rax's interrupted value is at [rsp] and is popped

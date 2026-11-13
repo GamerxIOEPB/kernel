@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M29)
+# Stage 1 evidence (M0–M30)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -14,8 +14,9 @@ the `m19-` prefix, M20 files use the `m20-` prefix, M21 files use the
 `m21-` prefix, M22 files use the `m22-` prefix, M23 files use the `m23-`
 prefix, M24 files use the `m24-` prefix, M25 files use the `m25-` prefix, M26
 files use the `m26-` prefix, M27 files use the `m27-` prefix, M28 files use
-the `m28-` prefix, and M29 files use the `m29-` prefix. M0–M28 evidence is
-preserved byte-for-byte; M29 adds only new `m29-` files.
+the `m28-` prefix, M29 files use the `m29-` prefix, and M30 files use the
+`m30-` prefix. M0–M29 evidence is preserved byte-for-byte; M30 adds only new
+`m30-` files.
 
 ## M0 (unchanged)
 
@@ -6332,3 +6333,168 @@ speculation mitigations, secure/measured boot, key
 provisioning/rotation/revocation, or a full exploit-regression suite. The
 supervisor entry pages remain mapped in every user root by design. Stage 11
 remains **PARTIAL**.
+
+## M30
+
+The four positive M30 logs share one frozen self-test build,
+`m30-dev (2026-11-12T17:58:52Z)`. No `make` invocation was run between the
+four boots and the hash capture. All four logs contain
+`[TEST] summary: 259 passed, 0 failed` and `[TEST] exit: PASS`.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m30-bios-tcg.log` | BIOS | QEMU TCG | 259 passed, 0 failed, exit PASS | `c8854a83334e4773b33ead091f5147e52737ee75c408ee7132c60ae27085e733` |
+| `m30-uefi-tcg.log` | UEFI64 | QEMU TCG | 259 passed, 0 failed, exit PASS | `776149c71ef4bd1153b7da86fb457916a766e497677e0c942fe2b23f242f9e7a` |
+| `m30-bios-kvm.log` | BIOS | QEMU KVM | 259 passed, 0 failed, exit PASS | `8b48ecdba2eacf242b61946cb77a792001ceb0d43917df40179ac95575c7fc3e` |
+| `m30-uefi-kvm.log` | UEFI64 | QEMU KVM | 259 passed, 0 failed, exit PASS | `83a1931c8483b6e1fc7db16cabe95636962c070654d713dfcf5a26c89d698ea4` |
+
+Every log reports `kpti: kernel CR3=0x7f000` (BIOS) or `0x2000` (UEFI) or
+`0x4000` (UEFI/KVM), `module: copied=16 capacity=16
+arena=486208/2097152 bytes`, `kmod: signature
+policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1`, `boot: relocatable
+PIE link_base=0x0 runtime_base=0x...`, `syscall: ABI=1..71 count=71`, both TLS
+stack lines, and the retained namespace/IPC/container/VMX/audit/livepatch/
+device/network startup lines. The four runtime bases are distinct:
+`0xffffffffce059000`, `0xffffffffcb6da000`, `0xffffffffbe948000`, and
+`0xffffffffd8405000`. `tools/check-kaslr-logs.py` accepts all four logs as
+`logs=4 distinct_virtual_bases=4`.
+
+Each log reports the final rotation totals
+`stack: canary rotations=... seeds=92 retires=47 syscall_entry=2070
+syscall_exit=2029 irq_entry=... irq_exit=... initial=43 test=3 failures=0`.
+The BIOS/TCG log reports `rotations=4789 ... irq_entry=323 irq_exit=321`; the
+UEFI/TCG log reports `rotations=4819 ... irq_entry=338 irq_exit=336`; the
+BIOS/KVM log reports `rotations=4741 ... irq_entry=299 irq_exit=296`; and the
+UEFI/KVM log reports `rotations=4739 ... irq_entry=298 irq_exit=295`.
+Global entry/exit totals can differ by a few because terminating syscalls and
+user exceptions do not return to CPL3; the M30 tests compare entry and exit
+only inside their own ring-3 windows.
+
+The five new tests are `canary.rotate`, `canary.user_syscalls`,
+`canary.user_irq`, `canary.thread_lifecycle`, and `syscall.m30_table`.
+Expected M30 diagnostics:
+
+```text
+[INFO] m30: safe rotation probe changed=1 bound=1 restored=1 low-byte=0
+[INFO] m30: ring-3 syscall rotation entries=9 exits=8 initial=1 status=0
+[INFO] m30: ring-3 IRQ rotation entries=27 exits=27 status=0
+[INFO] m30: thread canary lifecycle seeds=2 retires=2 distinct=1
+[INFO] m30: syscall table unchanged count=71 abi=71 rotation_reasons=7
+[INFO] stack: canary rotations=4789 seeds=92 retires=47 syscall_entry=2070 syscall_exit=2029 irq_entry=323 irq_exit=321 initial=43 test=3 failures=0
+[TEST] summary: 259 passed, 0 failed
+```
+
+The static `tools/check-kaslr.py` gate still requires ET_DYN, `PT_DYNAMIC`,
+`DF_1_PIE`, no `PT_INTERP`, and only `R_X86_64_RELATIVE` entries: 2,887 in
+the self-test ELF (entry `0x98b20`, linked image `[0x0,0xb12010)`) and 2,456
+in the release ELF (entry `0x50fd0`, linked image `[0x0,0xa78010)`).
+
+### M30 deliberate page-fault panic
+
+`m30-panic-bios-tcg.log` is from `m30-dev (2026-11-12T18:06:07Z)`. It runs all
+259 tests, including the five rotation tests and the final rotation report,
+then arms `panic.injection` and reads `0xffffffff7ffff000`. The log reports a
+vector-14 panic with CR2 `0xffffffff7ffff000`, CR3 `0x7f000`, runtime base
+`0xfffffffff804f000`, a relocated RIP, the trace through `panic_fault_leaf`
+and `m1_panic_injection`, and QEMU exit 35. It contains 259 test PASS lines,
+no FAIL, and SHA-256
+`1b722ad78111a403c2a41af32b4c9c8484efa493b384016e90311f2883e02318`.
+
+### M30 deliberate kernel stack-canary panic
+
+`m30-canary-bios-tcg.log` is from `m30-dev (2026-11-12T18:07:56Z)`. After all
+259 tests it trips the compiler canary in `m23_canary_overflow_probe`; the
+panic reports `stack canary corrupted (return=0xffffffff83ad2b34 failures=1)`
+at runtime base `0xffffffff83a5d000` and a resolved trace through
+`stack_protector_fail` and `m23_canary_panic_probe`. QEMU exit 35, 259 test
+PASS lines, no FAIL. SHA-256
+`01e15634d78736c3bad1d7ff8c0b791bd363d08d3a74c07bdc4586262383365f`.
+
+### M30 deliberate module stack-canary panic
+
+`m30-canary-module-bios-tcg.log` is from `m30-dev (2026-11-12T18:09:39Z)`. It
+runs all 259 tests, loads `m12sample` through the signature-enforcing
+self-test boot entry, and calls the module overflow probe. The panic reports
+`stack canary corrupted (return=0xffffffffb7459276 module=m12sample
+failures=1)` at runtime base `0xffffffff97458000` and a trace through
+`stack_protector_fail`, `kmod_guard_invoke`, and `kmod_call`. QEMU exit 35,
+259 test PASS lines, no FAIL. SHA-256
+`a5d59b345f326ba0d8ff81d06742f174fb5003522a5664902080a28eeaac9299`.
+
+### M30 release rotation and persistence
+
+The release build is `m30-dev (2026-11-12T18:11:21Z)` with `SELFTEST=0`. It was
+booted twice with the same 16 MiB virtio-blk image and ATA KFS image, after
+deleting both `kfs-bios-tcg.img` and `virtio-blk-bios-tcg.img` to force the
+counter to start at 1. Boot 1 formats the image and writes counter 1; boot 2
+reuses it and writes counter 2. Both use the repository `limine.conf`
+(`cmdline: m4`, `kaslr: yes`, sixteen modules) and chose different runtime
+bases. Both report the KPTI boot line, the boot-time `pcid:` fallback, the CET
+fallback report, the M30 rotation report, the M30 idle banner, the signature
+policy, and a verified `m12sample` load.
+
+| Log | Observed result | SHA-256 |
+| --- | --- | --- |
+| `m30-release-boot1.log` | counter 1, audit boot 1 records 3, runtime base `0xffffffff9f2e3000`, 2,034 rotations (no IRQ crossing), verified module load, timeout 124 expected | `d0b0addf4e0c340e73c2e0e267971c35a3ef902db54560364bc9682f9b7c79d4` |
+| `m30-release-boot2.log` | counter 2, audit boot 2 records 3, runtime base `0xffffffff97db5000`, 2,036 rotations (one user-origin IRQ entry/exit), verified module load, timeout 124 expected | `62745395f84c01969f90d5f4208fa19efadb0d1bd85d48392dd5e90d51975214` |
+
+### M30 boot-lockdown gate
+
+The gate uses the same frozen release ELF and `m30-limine-lockdown.conf`, which
+differs from `limine.conf` only by `cmdline: m4 lockdown=integrity` and retains
+`kaslr: yes`. `m30-lockdown.log` reports runtime base
+`0xffffffffcd155000`, `lockdown: level=integrity transitions=1 denials=0
+boot=integrity`, the signature policy,
+`sample module load failed: lockdown denies module loading`, audit boot 1
+records 5, 2,036 rotations, and no successful module load. SHA-256
+`fa6fecaf2c6e814d31e2d816fcdcd9f4e6e43e56a9c5f85de075f0ad0a4e7984`. The
+generated config is 1,122 bytes, SHA-256
+`0cd8a3d83daee805e451456b70686c3fd44caf734ecdf425fa65d348a40d3b25`; the
+lockdown ISO is 17,666,048 bytes, SHA-256
+`f48bc1604c9e0346a0efd89368f491f5616c68df5048b71f258905c96ac59ebf`.
+
+### M30 framebuffer screenshot
+
+`m30-framebuffer.png` is a 1280x800 release capture from the frozen build. It
+shows the M30 build banner, the `kpti: kernel CR3=...` line, the
+`pcid: supported=...` line, the relocated-PIE boot line, the signature policy
+and verified module load, KFS counter 1, ring-3 init output, the rotation
+report, and the M30 idle banner with `TLS stack canaries with
+per-CPU/per-thread guards, per-transition rotation, and userland
+instrumentation active`. It is 39,793 bytes, SHA-256
+`11cb04c84f8859946b88b13a9a6ff5b3f23b922c451b4dc4d6ada856224219f7`.
+The serial capture `m30-framebuffer-serial.log` is 21,486 bytes, SHA-256
+`f1745048e79591fbd3d074799b9d0250ec2ce26dd7d4d59615750600f411f993`.
+The PNG was checked non-black (YMIN=0, YLOW=0, YAVG=51.1723, YHIGH=255,
+YMAX=255).
+
+### M30 environment and artifacts
+
+`m30-environment.txt` is the full M30 record: rotation reasons and boundary
+placement, the safe-point roundtrip, thread seed/retire/reseed lifecycle,
+assembly entry/exit changes, IRQ stack-alignment fix, test descriptions,
+verification matrix, panic/canary/release/lockdown/framebuffer procedures,
+artifact and evidence hashes, toolchain, invariants, and deferred scope.
+
+```text
+build/m30-selftest/kernel.elf            14,406,280 bytes
+  73585cadbb2d7d9f3f956c218c1b07665b297e2cc357a775cdab6774d8d4d27e
+build/m30-selftest/kernel.iso            19,234,816 bytes
+  925aec29461c9f0b2085f5464a25b468a94a2758257202471f84706a750fc2c3
+build/m30-selftest/user/m30test.elf          19,000 bytes
+  ba9b4a79b142e5bba55509b8e251d34c2426a6c34713eca0251294c66fe22cce
+build/m30-selftest/initramfs.cpio            40,960 bytes
+  443c42305c15c8b21f35f255f3d450bff515540312b6a6774f200dbcce41a277
+build/m30-release/kernel.elf             12,838,528 bytes
+  8309f5c3bc94eb4d3c7054c33e633ef75b5e36491b183fe616a2c5066831406d
+build/m30-release/kernel.iso             17,666,048 bytes
+  d2bdabb1f5a9e06dfb6bf3bdc9581375e95f6504ddf8e26c81cd7ab1039b0e71
+build/m30-release/kernel-lockdown.iso    17,666,048 bytes
+  f48bc1604c9e0346a0efd89368f491f5616c68df5048b71f258905c96ac59ebf
+```
+
+M30 does not claim userland canary rotation, per-thread userland cans,
+stack-clash protection, SafeStack, return-address authentication, RDRAND-
+failure fault injection, CFI beyond ENDBR, speculation mitigations,
+secure/measured boot, key provisioning/rotation/revocation, or a full
+exploit-regression suite. Stage 11 remains **PARTIAL**.

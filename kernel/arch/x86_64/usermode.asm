@@ -19,9 +19,15 @@ BITS 64
 %define PERCPU_KPTI_ENTRIES 40
 %define PERCPU_KPTI_RETURNS 48
 
+; Keep these in sync with enum stack_rotation_reason.
+%define STACK_ROTATE_SYSCALL_ENTRY 1
+%define STACK_ROTATE_SYSCALL_EXIT  2
+%define STACK_ROTATE_INITIAL_ENTRY 5
+
 section .entry.text progbits alloc exec nowrite align=16
 
 extern syscall_dispatch
+extern stack_protector_rotate_current
 
 global syscall_entry
 syscall_entry:
@@ -62,6 +68,16 @@ syscall_entry:
     mov cr3, rax
     lock inc qword [gs:PERCPU_KPTI_ENTRIES]
 
+    ; No instrumented C frame is live at a ring-3 entry. Rotate the thread's
+    ; TLS canary before the dispatcher creates its frame; r12 is saved in the
+    ; syscall frame and free as scratch.
+    mov r12, rsp
+    and rsp, -16
+    xor ebp, ebp
+    mov edi, STACK_ROTATE_SYSCALL_ENTRY
+    call stack_protector_rotate_current
+    mov rsp, r12
+
     sti
 
     mov r12, rsp
@@ -69,6 +85,16 @@ syscall_entry:
     xor ebp, ebp
     mov rdi, r12
     call syscall_dispatch
+    mov rsp, r12
+
+    ; The dispatcher and every instrumented caller have returned. Keep
+    ; interrupts off and install a fresh guard before restoring user state.
+    cli
+    mov r12, rsp
+    and rsp, -16
+    xor ebp, ebp
+    mov edi, STACK_ROTATE_SYSCALL_EXIT
+    call stack_protector_rotate_current
     mov rsp, r12
 
     pop r15
@@ -119,6 +145,16 @@ usermode_enter:
     push qword 0x23             ; CS
     push rdx                    ; RIP
 
+    ; This path never returns to its C callers and still runs on the kernel
+    ; root, so a fresh guard can be installed before the final iretq.
+    cli
+    mov r12, rsp
+    and rsp, -16
+    xor ebp, ebp
+    mov edi, STACK_ROTATE_INITIAL_ENTRY
+    call stack_protector_rotate_current
+    mov rsp, r12
+
     ; Park the destination root in r10 until the general registers have been
     ; zeroed; the scheduler published it in the per-CPU slot.
     mov r10, [gs:PERCPU_USER_CR3]
@@ -156,7 +192,17 @@ global usermode_resume
 ; kernel .bss and is not mapped in the process root, so it is copied to the
 ; kernel stack before CR3 changes.
 usermode_resume:
-    mov rdx, rdi
+    ; The caller's C frames are abandoned by iretq, so rotate the forked
+    ; thread's own guard before building the resume frame. rbx holds the
+    ; frame pointer across the call and is reloaded from the frame below.
+    cli
+    mov rbx, rdi
+    sub rsp, 8
+    xor ebp, ebp
+    mov edi, STACK_ROTATE_INITIAL_ENTRY
+    call stack_protector_rotate_current
+    add rsp, 8
+    mov rdx, rbx
 
     mov ax, 0x1B
     mov ds, ax

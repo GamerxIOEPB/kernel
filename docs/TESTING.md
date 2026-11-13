@@ -1,4 +1,4 @@
-# Testing — Stage 11, M29
+# Testing — Stage 11, M30
 
 ## Tested environment
 
@@ -27,7 +27,10 @@ live-patch-design/ABI, audit-ring, lockdown-policy, hardening-test, VMX/EPT
 design, guest-ABI, filesystem-view/chroot design, container-design/ABI,
 tracing-design/ABI, EEVDF-policy/ABI, namespace/IPC-layout, module-ABI,
 module-layout, CET-IBT, CET-SS/shadow-stack, shadow-stack-PTE, SSP-transition,
-#CP-decode, and CET-fallback record for M29 is in
+#CP-decode, CET-fallback, TLS-guard-rotation, rotation-reason, rotation-safe-
+point, thread-guard-seed/retire, and ring-3-rotation record for M30 is in
+[`evidence/stage1/m30-environment.txt`](evidence/stage1/m30-environment.txt).
+The M29 record remains at
 [`evidence/stage1/m29-environment.txt`](evidence/stage1/m29-environment.txt).
 The M28 record remains at
 [`evidence/stage1/m28-environment.txt`](evidence/stage1/m28-environment.txt).
@@ -91,24 +94,24 @@ make BUILD_DIR=build/selftest SELFTEST=1 iso
                          # self-test kernel and hybrid ISO (also builds
                          #   init.elf, m6test.elf, m7test.elf, m11test.elf,
                          #   m13test.elf, m14test.elf, m15test.elf,
-                         #   m16test.elf, m17test.elf, m20test.elf,
-                         #   initramfs.cpio, and the five m12*.elf ET_REL modules)
-make BUILD_DIR=build/m29-panic-test PANIC_TEST=1 iso
+                         #   m16test.elf, m17test.elf, m20test.elf, m29test.elf,
+                         #   m30test.elf, initramfs.cpio, and the five m12*.elf
+                         #   ET_REL modules)
+make BUILD_DIR=build/m30-panic-test PANIC_TEST=1 iso
                          # deliberate page-fault build
-make BUILD_DIR=build/m29-canary-test PANIC_TEST=1 CANARY_TEST=1 iso
+make BUILD_DIR=build/m30-canary-test PANIC_TEST=1 CANARY_TEST=1 iso
                          # deliberate kernel stack-canary corruption build
-make BUILD_DIR=build/m29-canary-module-test PANIC_TEST=1 CANARY_TEST=2 iso
+make BUILD_DIR=build/m30-canary-module-test PANIC_TEST=1 CANARY_TEST=2 iso
                          # deliberate module stack-canary corruption build
-make BUILD_DIR=build/m29-release SELFTEST=0 iso
+make BUILD_DIR=build/m30-release SELFTEST=0 iso
                          # release/idle kernel
 ```
 
 The build is strict: all warnings are errors. Self-test, panic-test,
 canary-test, module-canary-test, and release builds use separate object
 directories and ISO paths, so switching modes cannot reuse a stale image. The
-M29 self-test suite is 254 tests (245 retained plus 9 new CET
-CPUID/control/decode, shadow-stack map/fork-copy, software vector-21,
-ring-3 workload, IBT, and ABI tests). The kernel is
+M30 self-test suite is 259 tests (254 retained plus 5 new safe-rotation,
+ring-3 syscall, ring-3 IRQ, thread-lifecycle, and ABI tests). The kernel is
 a static ET_DYN/PIE executable linked at virtual address 0 and relocated by
 Limine through PT_DYNAMIC and the `.rela.dyn` R_X86_64_RELATIVE table; with
 `kaslr: yes` Limine chooses its base in the topmost 2 GiB. Kernel and module
@@ -126,8 +129,8 @@ loader has no unsigned path.
 `build/<kind>/user/m7test.elf`, `build/<kind>/user/m11test.elf`,
 `build/<kind>/user/m13test.elf`, `build/<kind>/user/m14test.elf`,
 `build/<kind>/user/m15test.elf`, `build/<kind>/user/m16test.elf`,
-`build/<kind>/user/m17test.elf`, `build/<kind>/user/m20test.elf`, and
-`build/<kind>/user/m29test.elf` from
+`build/<kind>/user/m17test.elf`, `build/<kind>/user/m20test.elf`,
+`build/<kind>/user/m29test.elf`, and `build/<kind>/user/m30test.elf` from
 `user/` and `uapi/syscall.h`/`uapi/trace.h`; `tools/make-initramfs.sh` produces
 `build/<kind>/initramfs.cpio` from `user/initramfs/`; no user object or archive
 byte is linked into `kernel.elf`. `tools/make-iso.sh` installs them as
@@ -161,7 +164,12 @@ kernel code, the CPU feature/CR4 setup, the CR3 publication path, and the host
 harness expectations. M29 keeps the ISO at sixteen module paths and adds no
 Limine module: `m29test.elf` is copied into the initramfs as `/bin/m29test`,
 and the kernel adds the nine CET/shadow-stack tests plus the CET control,
-shadow-stack VMA, scheduler-SSP, and user-exception paths.
+shadow-stack VMA, scheduler-SSP, and user-exception paths. M30 likewise keeps
+the ISO at sixteen module paths and adds no Limine module: `m30test.elf` is
+copied into the initramfs as `/bin/m30test`, and the kernel adds the five
+rotation tests plus the TLS-guard rotate/set/retire helpers, syscall and
+user-interrupt rotation points, and initial/fork-resume rotation. The kernel
+command line remains `m4`; no Limine module or module path is added.
 
 The top-level Makefile also compiles every `modules/*.c` with the kernel flags
 plus `-g0` and links it with `ld -r` into a standalone `ET_REL` ELF under
@@ -189,13 +197,14 @@ key kernel symbols, and size. A healthy self-test build has:
 - separate `user/init.elf`, `user/m6test.elf`, `user/m7test.elf`,
   `user/m11test.elf`, `user/m13test.elf`, `user/m14test.elf`,
   `user/m15test.elf`, `user/m16test.elf`, `user/m17test.elf`,
-  `user/m20test.elf`, and `user/m29test.elf` images at
-  `0x400000` with two PT_LOAD segments each, a 22,016-byte newc
-  `initramfs.cpio` containing `/bin/m29test`, and no
+  `user/m20test.elf`, `user/m29test.elf`, and `user/m30test.elf` images at
+  `0x400000` with two PT_LOAD segments each, a 40,960-byte newc
+  `initramfs.cpio` containing `/bin/m29test` and `/bin/m30test`, and no
   `user_main`/`user_start_c`/`init_data_marker`/`m6test`/`m7test`/`m11test`/
   `m13test`/`m14test`/`m15test`/`m16test`/`m17test`/`m18test`/`m19test`/
   `m20test`/`m20_canary_overflow`/`kmod_stack_probe`/`kmod_canary_overflow`/
-  `m29test`/`m29_recurse`/`m29_raise_control_protection`
+  `m29test`/`m29_recurse`/`m29_raise_control_protection`/`m30test`/
+  `m30_data_marker`
   symbol in `kernel.elf`;
 - five separate `ET_REL` `m12*.elf` modules under `build/<kind>/modules/`, each
   with `.kmod_info`, and no `kmod_add`/`kmod_globals`/`kmod_greeting` or other
@@ -209,9 +218,9 @@ first-pass `nm` output and generates assembly for the reserved `.ksymtab`
 region. If the table exceeds 256 KiB, the build fails rather than silently
 truncating symbols. `debug.symbols` checks lookup and formatting at runtime; at
 runtime the table's link-time addresses are translated through the relocated
-`__kernel_start`. The recorded M29 self-test/panic/canary/module-canary links
-carry 2,327 runtime symbols (4,658 total `nm` symbols) and the release link
-carries 1,921 runtime symbols (3,846 total).
+`__kernel_start`. The recorded M30 self-test/panic/canary/module-canary links
+carry 2,355 runtime symbols (4,714 total `nm` symbols) and the release link
+carries 1,933 runtime symbols (3,870 total).
 
 ## Running QEMU
 
@@ -273,7 +282,9 @@ without modifying CR4, and every guest run returns `-ENODEV` while VMX remains
 disabled. The TCG result is a supported negative configuration, not a skipped
 test. `QEMU_CPU` overrides the CPU model for either accelerator (the default
 is `max` for TCG and `host` for KVM); neither model on this host exposes CET,
-so the recorded M29 logs exercise the CET-less fallback. Each run creates a
+so the recorded M29 logs exercise the CET-less fallback. M30 rotation needs no
+optional CPU feature, so the recorded M30 logs exercise rotation on both
+accelerators alongside the PCID-less and CET-less fallbacks. Each run creates a
 fresh 16 MiB raw swap image
 under `build/<kind>/logs/` (or the harness temp directory), so parallel matrix
 runs do not share swap state. The 16 MiB ATA primary-slave KFS image defaults
@@ -341,7 +352,7 @@ pflash drive, so NVRAM state never leaks between runs.
 Each run is killed after 180 seconds by default (`TIMEOUT` overrides this).
 Serial output is captured under
 `build/<kind>/logs/<firmware>-<accel>[-panic|-canary|-canary-module|-release|-lockdown].log`.
-Release mode expects exit 124 after the M29 idle banner and requires the
+Release mode expects exit 124 after the M30 idle banner and requires the
 `boot: relocatable PIE link_base=0x0`, `kpti: kernel CR3=`,
 `kfs: persistent counter=`, `pci: devices=`, `pci: bridge`, `driver: registered=`,
 `display: devices=`, `iommu: DMA translation=`, `m10: hotplug port`,
@@ -350,9 +361,9 @@ device=vda`, `kmod: signature policy=enforce`, `kmod: loaded "m12sample"`, `ns: 
 `container: ready`, `sched: EEVDF initialized`, `trace: events=`,
 `audit: capacity=`, `audit: persist path=/mnt/audit.log boot=`,
 `lockdown: level=none`, `stack: canary armed source=`,
-`stack: guards tls=fs:0x28`, `livepatch: sites=0`,
-`syscall: ABI=1..71 count=71`, `m29: syscall table unchanged count=71 abi=71
-shadow_stack_top=`, the `cet: ss=` line, and `M29 boot complete` markers.
+`stack: guards tls=fs:0x28`, `stack: canary rotations=`, `livepatch: sites=0`,
+`syscall: ABI=1..71 count=71`, `m30: syscall table unchanged count=71 abi=71
+rotation_reasons=7`, the `cet: ss=` line, and `M30 boot complete` markers.
 Lockdown mode
 uses the same idle timeout and additionally requires the applied boot level,
 the module-load denial, the absence of `kmod: loaded "m12sample"`, and the
@@ -367,15 +378,15 @@ fresh build directory rather than `make clean` when earlier evidence artifacts
 must be preserved:
 
 ```bash
-make -j"$(nproc)" BUILD_DIR=build/m29-selftest SELFTEST=1 all iso
+make -j"$(nproc)" BUILD_DIR=build/m30-selftest SELFTEST=1 all iso
 
-BUILD_DIR=build/m29-selftest ISO=build/m29-selftest/kernel.iso TIMEOUT=300 \
+BUILD_DIR=build/m30-selftest ISO=build/m30-selftest/kernel.iso TIMEOUT=300 \
     tools/test-qemu.sh bios tcg
-BUILD_DIR=build/m29-selftest ISO=build/m29-selftest/kernel.iso TIMEOUT=900 \
+BUILD_DIR=build/m30-selftest ISO=build/m30-selftest/kernel.iso TIMEOUT=900 \
     tools/test-qemu.sh uefi tcg
-BUILD_DIR=build/m29-selftest ISO=build/m29-selftest/kernel.iso TIMEOUT=300 \
+BUILD_DIR=build/m30-selftest ISO=build/m30-selftest/kernel.iso TIMEOUT=300 \
     tools/test-qemu.sh bios kvm
-BUILD_DIR=build/m29-selftest ISO=build/m29-selftest/kernel.iso TIMEOUT=300 \
+BUILD_DIR=build/m30-selftest ISO=build/m30-selftest/kernel.iso TIMEOUT=300 \
     tools/test-qemu.sh uefi kvm
 ```
 
@@ -412,7 +423,7 @@ Canary mode is a separate expectation selected with the third harness argument
 It requires QEMU exit 35 **and** all of:
 
 - `[TEST] panic.canary ... ARMED`;
-- 254 test `PASS` lines and no `[TEST] ... FAIL` line;
+- 259 test `PASS` lines and no `[TEST] ... FAIL` line;
 - `*** KERNEL PANIC ***`;
 - `detail: stack canary corrupted (return=`;
 - a `[TRACE]` block that resolves `stack_protector_fail` and
@@ -425,7 +436,7 @@ Module-canary mode is selected with the third harness argument
 `PANIC_TEST=1 CANARY_TEST=2`. It requires QEMU exit 35 **and** all of:
 
 - `[TEST] panic.canary_module ... ARMED`;
-- 254 test `PASS` lines and no `[TEST] ... FAIL` line;
+- 259 test `PASS` lines and no `[TEST] ... FAIL` line;
 - `*** KERNEL PANIC ***`;
 - `detail: stack canary corrupted` and `module=m12sample`;
 - a `[TRACE]` block that resolves `stack_protector_fail`, `kmod_guard_invoke`,
@@ -677,7 +688,13 @@ Expected self-test tail:
 [TEST] shadow_stack.user ... PASS
 [TEST] cet.ibt ... PASS
 [TEST] syscall.m29_table ... PASS
-[TEST] summary: 254 passed, 0 failed
+[INFO] selftest: starting M30 canary-rotation tests
+[TEST] canary.rotate ... PASS
+[TEST] canary.user_syscalls ... PASS
+[TEST] canary.user_irq ... PASS
+[TEST] canary.thread_lifecycle ... PASS
+[TEST] syscall.m30_table ... PASS
+[TEST] summary: 259 passed, 0 failed
 [TEST] exit: PASS
 ```
 
@@ -867,10 +884,26 @@ contents=equal`,
 shadow_stack_top=0x7000004000`. The fallback logs report `ss=no ibt=no`,
 `active=no status=42`, and software vector 21 still proves the status-149
 termination path.
+The M30 section adds the five rotation results listed under
+[M30 test cases](#m30-test-cases); the kernel reports
+`m30: safe rotation probe changed=1 bound=1 restored=1 low-byte=0`,
+`m30: ring-3 syscall rotation entries=... exits=... initial=... status=0`,
+`m30: ring-3 IRQ rotation entries=... exits=... status=0`,
+`m30: thread canary lifecycle seeds=2 retires=2 distinct=1`, and
+`m30: syscall table unchanged count=71 abi=71 rotation_reasons=7`, followed by
+the final rotation report
+`stack: canary rotations=... seeds=... retires=... syscall_entry=...
+syscall_exit=... irq_entry=... irq_exit=... initial=... test=3 failures=0`.
+The four recorded logs report 4,789, 4,819, 4,741, and 4,739 rotations
+respectively, each with 92 seeds and 47 retirements. Global syscall entry and
+exit counts can differ by a few because terminating syscalls and user
+exceptions never return to CPL3; the M30 syscall test asserts the exact
+nine/eight/one counts only inside its own ring-3 window, and the IRQ test
+asserts entry/exit equality only inside its window.
 The M12 mutation tests use the self-test-only unchecked loader entry; all
 other module loads, including the M25 enforcement test and the M24 module
 canary, enforce signatures.
-All 254 tests pass in all four configurations.
+All 259 tests pass in all four configurations.
 
 The normal logs also contain expected negative-path warnings: PMM rejection of
 zero, free+1, and max+1 frame requests; heap rejection of zero size, invalid
@@ -907,20 +940,20 @@ pointer `-EFAULT`. These are test inputs, not regressions.
 
 `tools/make-iso.sh` creates the directory tree, runs `xorriso` with both El
 Torito boot images, then runs `limine bios-install` on the resulting image. The
-image has a protective MBR and a GPT. The recorded M29 self-test ISO is
-19,113,984 bytes with SHA-256
-`df33db6b5881b15257077368a32dc8263b813bf241e86d90fb183bee07239d60`; it
+image has a protective MBR and a GPT. The recorded M30 self-test ISO is
+19,234,816 bytes with SHA-256
+`925aec29461c9f0b2085f5464a25b468a94a2758257202471f84706a750fc2c3`; it
 contains two El Torito boot images (BIOS and UEFI), the separate
 `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`,
 `/boot/m13test.elf`, `/boot/m14test.elf`, `/boot/m15test.elf`,
 `/boot/m16test.elf`, `/boot/m17test.elf`, `/boot/m20test.elf`, and
 `/boot/initramfs.cpio` modules,
 and the five `m12*.elf` ET_REL modules alongside the kernel. M20 added the
-sixteenth module, `m20test.elf`; M21 through M28 added none, and M29 adds none
+sixteenth module, `m20test.elf`; M21 through M29 added none, and M30 adds none
 either, so the copied-module arena is `copied=16 capacity=16
-arena=467232/2097152 bytes`. The M29 workload is not a separate ISO module:
-`m29test.elf` is packed inside `/boot/initramfs.cpio` as `/bin/m29test` and
-loaded through VFS.
+arena=486208/2097152 bytes`. The M30 workload is not a separate ISO module:
+`m30test.elf` is packed inside `/boot/initramfs.cpio` as `/bin/m30test` and
+loaded through VFS, alongside the retained `/bin/m29test`.
 
 ## M0 test cases
 
@@ -1189,6 +1222,18 @@ host has no way to fake those responses without changing the boot image.
 | 221 | `syscall.m24_table` | Pins `UAPI_SYSCALL_MAX == 71`, `UAPI_SYSCALL_M24_MAX == UAPI_SYSCALL_MAX`, and `UAPI_SYSCALL_M22_MAX == UAPI_SYSCALL_MAX`; requires `syscall_count() == 71`, user guard address `0x600000`, and failure status `0x5a`; validates all numbers 1–71 and their nonempty names; requires `audit_stream` to resolve exactly. Observed `count=71 abi=71` |
 | 222 | `user.m24_program` | Requires Limine module 15 to be `/boot/m20test.elf` and loads it at `/m20test`; requires a nonzero low-byte-zero process canary; finds the `0x600000` guard VMA with `UAPI_PROT_READ` and reads it with `vm_copy_from_process()` to confirm the process canary; starts the process, waits up to 30 seconds, requires exit 0, and requires the fork counter to advance by at least 2 and exits by at least 3 (privilege-probe plus deliberate canary-overflow children). Observed `pid=30 exit=0 guard=seeded forks=2 exits=3` |
 
+## M30 test cases
+
+M30 adds tests 255–259. Tests 1–254 and their assertions are unchanged.
+
+| # | Name | Main assertions |
+| ---: | --- | --- |
+| 255 | `canary.rotate` | From a `KERNEL_NO_STACK_PROTECTOR` frame, captures the old guard, rotates with `STACK_ROTATE_TEST`, and requires all eight roundtrip bits: old guard nonzero and low-byte zero; new guard different and low-byte zero; `%fs:0x28` holds the new value; the scheduler slot holds the new value; a canary-instrumented probe returns the value computed from the new guard; restoring the old value updates both `%fs:0x28` and the scheduler slot; and the TEST reason counter advances by exactly one. It also requires the total rotation count to advance by one, the failure count to stay fixed, and the original guard to be restored before returning to instrumented code. Observed `changed=1 bound=1 restored=1 low-byte=0` |
+| 256 | `canary.user_syscalls` | Loads `/bin/m30test` through VFS with argument name `m30test`, starts and waits up to 30 seconds, requires exit 0 and no failed flag, and measures only the ring-3 window. It requires exactly nine SYSCALL_ENTRY rotations (eight returning `getpid` calls plus the non-returning `user_exit` entry), eight SYSCALL_EXIT rotations, and one INITIAL_ENTRY rotation; the failure count stays fixed, and the process thread still has a nonzero low-byte-zero scheduler canary. Observed `entries=9 exits=8 initial=1 status=0` |
+| 257 | `canary.user_irq` | Loads the same `/bin/m30test` image with argument name `m30test-irq`, which spins in user mode without syscalls; requires exit 0 and no failed flag, at least two user-origin `IRQ_ENTRY` rotations, exact `IRQ_EXIT == IRQ_ENTRY` inside the window, and an unchanged failure count. Observed 27/27 (BIOS/TCG), 41/41 (UEFI/TCG), 10/10 (BIOS/KVM), and 10/10 (UEFI/KVM) |
+| 258 | `canary.thread_lifecycle` | Creates a worker on the current CPU and requires exactly one seed, a nonzero low-byte-zero guard, `%fs:0x28` equal to the scheduler slot, and the full roundtrip inside the worker. Releases the finished worker and requires exactly one retirement plus a failed `sched_thread_canary()` lookup. Creates a second worker and requires exactly one new seed, a distinct nonzero low-byte-zero guard, agreement with the scheduler slot, and a second retirement. Observed `seeds=2 retires=2 distinct=1` |
+| 259 | `syscall.m30_table` | Pins `UAPI_SYSCALL_MAX == 71`, `UAPI_SYSCALL_M30_MAX` and `UAPI_SYSCALL_M29_MAX` to the same value, `syscall_count() == 71`, and `STACK_ROTATE_REASON_COUNT == 7`; every number 1–71 is valid and has a nonempty name, and `audit_stream` resolves exactly. Observed `count=71 abi=71 rotation_reasons=7` |
+
 ## M29 test cases
 
 | # | Name | Main assertions |
@@ -1344,6 +1389,45 @@ loader never uses the unchecked entry.
 | 106 | `virtio.input` | The modern virtio keyboard reports key-A support; a QEMU-injected `a` key produces `EV_KEY`/code 30/value 1; the interrupt count advances |
 | 107 | `virtio.net` | virtio-net has a MAC; an ARP request for 10.0.2.2 is sent; a 42+ byte ARP reply arrives with EtherType `0x0806`, opcode 2, and sender 10.0.2.2; the interrupt count advances |
 | 108 | `display.vga` | A display device exists and is bound to the `framebuffer` driver; its physical address, width, height, pitch, and bpp match the Limine framebuffer |
+
+## M30 gate verification
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Safe rotation/restore | **PASS** | `canary.rotate`; the no-canary roundtrip rotates `%fs:0x28`, verifies the new value in both the TLS slot and scheduler slot, passes a canary-instrumented probe that only succeeds with the new guard, restores the old value in both slots, and advances only the TEST reason counter. Observed `changed=1 bound=1 restored=1 low-byte=0` |
+| Real ring-3 syscall rotation | **PASS** | `canary.user_syscalls`; `/bin/m30test` makes eight `getpid` calls and exits 0; the window requires exactly nine SYSCALL_ENTRY rotations, eight SYSCALL_EXIT rotations, one INITIAL_ENTRY rotation, an unchanged failure count, and a valid scheduler canary afterward. Observed `entries=9 exits=8 initial=1 status=0` |
+| Real ring-3 IRQ rotation | **PASS** | `canary.user_irq`; `/bin/m30test-irq` spins without syscalls and exits 0; the window requires at least two user-origin IRQ entries, exact entry/exit equality, and an unchanged failure count. Observed 27/27 (BIOS/TCG), 41/41 (UEFI/TCG), 10/10 (BIOS/KVM), 10/10 (UEFI/KVM) |
+| Thread seed/retire/reseed | **PASS** | `canary.thread_lifecycle`; the first worker receives exactly one fresh guard, agrees with the scheduler slot, and completes the roundtrip; release retires exactly once and removes the lookup; the second worker receives a distinct guard, completes the roundtrip, and is retired. Observed `seeds=2 retires=2 distinct=1` |
+| ABI unchanged | **PASS** | `syscall.m30_table`; `UAPI_SYSCALL_MAX`, `UAPI_SYSCALL_M30_MAX`, and `UAPI_SYSCALL_M29_MAX` are all 71, `syscall_count()` is 71, every name 1–71 resolves, `audit_stream` is exact, and there are seven rotation reasons |
+| Whole-run rotation accounting | **PASS** | final `stack: canary rotations=` line; 4,789 (BIOS/TCG), 4,819 (UEFI/TCG), 4,741 (BIOS/KVM), and 4,739 (UEFI/KVM), each with `seeds=92 retires=47 initial=43 test=3 failures=0`. Global syscall entry/exit totals differ only through non-returning exits and user exceptions |
+| Full matrix | **PASS** | 259/259 on BIOS/UEFI64 with TCG/KVM from one frozen self-test build |
+| Deliberate failure gates after all tests | **PASS** | [`m30-panic-bios-tcg.log`](evidence/stage1/m30-panic-bios-tcg.log), [`m30-canary-bios-tcg.log`](evidence/stage1/m30-canary-bios-tcg.log), and [`m30-canary-module-bios-tcg.log`](evidence/stage1/m30-canary-module-bios-tcg.log); each runs 259 PASS lines with no FAIL, reports the final rotation counters, and exits 35 through its expected panic path |
+| Release persistence | **PASS** | [`m30-release-boot1.log`](evidence/stage1/m30-release-boot1.log) and [`m30-release-boot2.log`](evidence/stage1/m30-release-boot2.log); they report 2,034 and 2,036 rotations respectively with `failures=0`, counters are 1 and 2, audit boots are 1 and 2, the signed module loads, and the runtime bases differ (`0xffffffff9f2e3000`, `0xffffffff97db5000`) |
+| Lockdown ordering | **PASS** | [`m30-lockdown.log`](evidence/stage1/m30-lockdown.log); at generated `cmdline: m4 lockdown=integrity`, the level applies, the denial is `lockdown denies module loading`, no module loads, five records persist, and the release rotation report still shows `failures=0` |
+| Framebuffer output | **PASS** | [`m30-framebuffer.png`](evidence/stage1/m30-framebuffer.png); 1280×800 release capture shows the M30 idle banner with `TLS stack canaries with per-CPU/per-thread guards, per-transition rotation, and userland instrumentation active` |
+| Userland rotation | **NOT CLAIMED** | The M24 user guard at `0x600000` remains one non-rotating value per process; fork inherits it, and only a fresh load reseeds it. There is no user TLS ABI and no per-thread user canary |
+
+All four positive M30 logs report `-smp 4`, `smp: detected=4 online=4`,
+`module: copied=16 capacity=16 arena=486208/2097152 bytes`,
+`kmod: loader ABI=1 export_version=1 exports=7 slots=8 region=0x...`,
+`kpti: kernel CR3=0x7f000 entry_text=[0x...,0x...) idt=0x...`,
+`pcid: supported=... enabled=... kernel_pcid=0 ...`,
+`boot: relocatable PIE link_base=0x0 runtime_base=0x...`,
+`kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1`,
+`audit: capacity=32 sequence=2 overwrites=0`,
+`lockdown: level=none transitions=0 denials=0 boot=default`,
+`stack: canary armed source=rdrand low-byte=zero failures=0`,
+`stack: guards tls=fs:0x28 per-cpu=4 per-thread=1 active=yes`,
+`syscall: ABI=1..71 count=71`, the boot-time/after-test CET lines, the
+retained EEVDF/namespace/IPC/container/VMX/audit/livepatch/device/network
+startup lines, the ring-3 init and workload lines, the five M30 `[TEST]`
+results with their diagnostics, and `[TEST] summary: 259 passed, 0 failed`.
+The four runtime bases are distinct: `0xffffffffce059000` (BIOS/TCG),
+`0xffffffffcb6da000` (UEFI/TCG), `0xffffffffbe948000` (BIOS/KVM), and
+`0xffffffffd8405000` (UEFI/KVM).
+`tools/check-kaslr.py` passes for the self-test ELF with 2,887 RELATIVE
+entries and the release ELF with 2,456; `tools/check-kaslr-logs.py` reports
+four distinct bases.
 
 ## M29 gate verification
 
@@ -2571,6 +2655,72 @@ Limine pointer or a use-after-free remained.
 | Framebuffer output verified | **PASS** | `fb.pixels`, `fb.console`, plus the M1 screenshot |
 
 The M1 evidence is historical and is not rewritten by the M2 or M3 runs.
+
+## M30 panic and canary procedure
+
+The M30 panic build runs all 259 tests, including the five rotation tests and
+the final rotation report, and then executes the deliberate page fault.
+
+```bash
+make -j4 BUILD_DIR=build/m30-panic-test PANIC_TEST=1 all iso
+BUILD_DIR=build/m30-panic-test TIMEOUT=300 \
+    tools/test-qemu.sh bios tcg panic
+```
+
+The recorded panic build is `m30-dev (2026-11-12T18:06:07Z)`. The harness
+requires QEMU exit 35, the ARMED marker, the `*** KERNEL PANIC ***` banner,
+the structured `#PF` report, the page-fault flag decode including the
+`shadow_stack=0` field, a `[TRACE]` block resolving `panic_fault_leaf`, and no
+earlier `FAIL`. The log contains 259 `PASS` lines, the final rotation and
+CET/KPTI/PCID lines, and no summary line because the panic precedes it. The
+fatal record is vector 14 with `error=0x0` at relocated RIP
+`0xfffffffff80bc210` and runtime base `0xfffffffff804f000`.
+Evidence: [`m30-panic-bios-tcg.log`](evidence/stage1/m30-panic-bios-tcg.log),
+55,630 bytes, SHA-256
+`1b722ad78111a403c2a41af32b4c9c8484efa493b384016e90311f2883e02318`.
+
+The kernel-canary build runs the same 259 tests and then deliberately
+corrupts the compiler guard:
+
+```bash
+make -j4 BUILD_DIR=build/m30-canary-test \
+    PANIC_TEST=1 CANARY_TEST=1 all iso
+BUILD_DIR=build/m30-canary-test TIMEOUT=300 \
+    tools/test-qemu.sh bios tcg canary
+```
+
+The recorded kernel-canary build is `m30-dev (2026-11-12T18:07:56Z)`. The
+harness accepts only exit 35, 259 PASS lines, no FAIL, the ARMED marker,
+`detail: stack canary corrupted (return=... failures=1)`, and a trace through
+`stack_protector_fail` and `m23_canary_overflow_probe`. The recorded detail is
+`return=0xffffffff83ad2b34 failures=1` at runtime base `0xffffffff83a5d000`.
+Evidence:
+[`m30-canary-bios-tcg.log`](evidence/stage1/m30-canary-bios-tcg.log), 55,239
+bytes, SHA-256
+`01e15634d78736c3bad1d7ff8c0b791bd363d08d3a74c07bdc4586262383365f`.
+
+The module-canary build runs the same 259 tests, loads `m12sample` through the
+self-test-only loader entry, and calls `kmod_canary_overflow()`:
+
+```bash
+make -j4 BUILD_DIR=build/m30-canary-module-test \
+    PANIC_TEST=1 CANARY_TEST=2 all iso
+BUILD_DIR=build/m30-canary-module-test TIMEOUT=300 \
+    tools/test-qemu.sh bios tcg canary-module
+```
+
+The recorded module-canary build is `m30-dev (2026-11-12T18:09:39Z)`. The
+harness accepts only exit 35, 259 PASS lines, no FAIL, the module ARMED marker,
+`detail: stack canary corrupted (return=... module=m12sample failures=1)`, and
+a trace through `stack_protector_fail`, `kmod_guard_invoke`, and `kmod_call`.
+The recorded detail is
+`return=0xffffffffb7459276 module=m12sample failures=1` at runtime base
+`0xffffffff97458000`. Evidence:
+[`m30-canary-module-bios-tcg.log`](evidence/stage1/m30-canary-module-bios-tcg.log),
+55,499 bytes, SHA-256
+`a5d59b345f326ba0d8ff81d06742f174fb5003522a5664902080a28eeaac9299`. Each
+failure gate was built from the final M30 source, and each log has exactly 259
+test PASS lines with no FAIL.
 
 ## M29 panic and canary procedure
 
@@ -3934,6 +4084,71 @@ tracing is not implemented. Evidence:
 The earlier M6 panic run (`m6-panic-bios-tcg.log`, build `10:44:11Z`, 82
 tests) remains byte-for-byte unchanged as historical evidence.
 
+## M30 release and persistence verification
+
+`make SELFTEST=0 iso` builds a kernel with no test objects linked. The M30
+release build is `m30-dev (2026-11-12T18:11:21Z)`; it initializes KPTI, PCID,
+and CET detection, reports the boot-time fallbacks, prints the M30 rotation
+report, and reaches the M30 idle banner. The recorded release path is BIOS/TCG,
+so it exercises the no-PCID and no-CET fallbacks while proving the diagnostics,
+rotation, and release ordering.
+
+```bash
+make -j4 BUILD_DIR=build/m30-release SELFTEST=0 all iso
+rm -f build/m30-release/virtio-blk-bios-tcg.img \
+      build/m30-release/kfs-bios-tcg.img
+BUILD_DIR=build/m30-release TIMEOUT=60 \
+    tools/test-qemu.sh bios tcg release
+cp build/m30-release/logs/bios-tcg-release.log \
+    docs/evidence/stage1/m30-release-boot1.log
+BUILD_DIR=build/m30-release TIMEOUT=60 \
+    tools/test-qemu.sh bios tcg release
+cp build/m30-release/logs/bios-tcg-release.log \
+    docs/evidence/stage1/m30-release-boot2.log
+```
+
+The release run is intentionally killed after 60 seconds; status 124 is the
+expected result after the M30 idle banner. Boot 1 must print:
+
+```text
+[INFO] kernel: M30 build m30-dev (2026-11-12T18:11:21Z)
+[INFO] kpti: kernel CR3=0x7f000 entry_text=[0xffffffff9f2e4000,0xffffffff9f2e5000) idt=0xffffffff9f351000
+[INFO] pcid: supported=no enabled=no kernel_pcid=0 active=0 allocations=0 releases=0 invalidations=0
+[INFO] boot: relocatable PIE link_base=0x0 runtime_base=0xffffffff9f2e3000
+[INFO] kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=25 exports=10
+[INFO] kmod: active=1/8 loads=1 unloads=0 failures=0 init_failures=0 faults=0 relocations=25 calls=0 signatures_verified=1 signature_failures=0
+[INFO] kfs: fsck errors=0 fixed=0 free_blocks=4051 free_inodes=255
+[INFO] audit: persist path=/mnt/audit.log boot=1 records=3 syncs=1 errors=0 dropped=0 last=3 rotations=0 retired=0
+[INFO] kfs: persistent counter=1
+[INFO] cet: ss=no ibt=no cr4_cet=no kernel_ibt=no user_shstk=no
+[INFO] stack: canary rotations=2034 seeds=6 retires=0 syscall_entry=1017 syscall_exit=1016 irq_entry=0 irq_exit=0 initial=1 test=0 failures=0
+[INFO] kernel: M30 boot complete; ... TLS stack canaries with per-CPU/per-thread guards, per-transition rotation, and userland instrumentation active; ... idling
+```
+
+Boot 2 reuses `build/m30-release/virtio-blk-bios-tcg.img` and reports
+`runtime_base=0xffffffff97db5000`, `kfs: persistent counter=2`,
+`audit: persist path=/mnt/audit.log boot=2 records=3`, and the same verified
+module load with `signatures_verified=1 signature_failures=0`. Its rotation
+report is `stack: canary rotations=2036 seeds=6 retires=0 syscall_entry=1017
+syscall_exit=1016 irq_entry=1 irq_exit=1 initial=1 test=0 failures=0`; the
+extra two rotations are one timer interrupt that crossed the user boundary.
+Both boots report `kfs: fsck errors=0 fixed=0`, the sixteen-module snapshot
+with `arena=486208/2097152 bytes`, the `cet: ss=no ibt=no ... user_shstk=no`
+fallback, and the full M30 idle banner. Evidence:
+[`m30-release-boot1.log`](evidence/stage1/m30-release-boot1.log), 21,627
+bytes, SHA-256
+`d0b0addf4e0c340e73c2e0e267971c35a3ef902db54560364bc9682f9b7c79d4`;
+[`m30-release-boot2.log`](evidence/stage1/m30-release-boot2.log), 21,445
+bytes, SHA-256
+`62745395f84c01969f90d5f4208fa19efadb0d1bd85d48392dd5e90d51975214`.
+The persistent image after the second boot is 16,777,216 bytes, SHA-256
+`e5419073803ba3c70b5dc486123fa929e66c597de54f9216a4bc12f16c1c83a9`. The
+release ELF is `build/m30-release/kernel.elf`, 12,838,528 bytes, SHA-256
+`8309f5c3bc94eb4d3c7054c33e633ef75b5e36491b183fe616a2c5066831406d`;
+the ISO is 17,666,048 bytes, SHA-256
+`d2bdabb1f5a9e06dfb6bf3bdc9581375e95f6504ddf8e26c81cd7ab1039b0e71`.
+
 ## M29 release and persistence verification
 
 `make SELFTEST=0 iso` builds a kernel with no test objects linked. The M29
@@ -4133,6 +4348,47 @@ M25 unsigned/tampered signature-gate evidence remains recorded and unchanged;
 M27 re-exercises mandatory signature enforcement through the in-kernel
 `module.enforce` test and the verified release load rather than rebuilding
 those gate ISOs.
+
+## M30 boot-lockdown gate
+
+The M30 lockdown gate uses a generated alternate Limine configuration that
+changes only the command line to `lockdown=integrity`; `kaslr: yes` and all
+sixteen module paths remain. The repository `limine.conf` stays at
+`cmdline: m4`.
+
+```bash
+sed 's/^    cmdline: m4$/    cmdline: m4 lockdown=integrity/' \
+    limine.conf > docs/evidence/stage1/m30-limine-lockdown.conf
+BUILD_DIR=build/m30-release \
+    LIMINE_CONF=docs/evidence/stage1/m30-limine-lockdown.conf \
+    tools/make-iso.sh build/m30-release/kernel.elf \
+    build/m30-release/kernel-lockdown.iso
+rm -f build/m30-release/virtio-blk-lockdown.img \
+      build/m30-release/kfs-lockdown.img
+BUILD_DIR=build/m30-release ISO=build/m30-release/kernel-lockdown.iso \
+    VIRTIO_BLK_IMAGE=build/m30-release/virtio-blk-lockdown.img \
+    KFS_IMAGE=build/m30-release/kfs-lockdown.img \
+    TIMEOUT=90 tools/test-qemu.sh bios tcg lockdown
+```
+
+The harness requires the idle exit (124), the M30 banner, the KPTI line, the
+boot-time `cet: ss=` fallback line, the relocated-PIE boot line, the 71-call
+ABI, both TLS stack lines, the rotation report, the signature policy line, the
+applied `lockdown=integrity` level, the `lockdown denies module loading`
+denial, and the absence of `kmod: loaded "m12sample"`. The recorded run boots
+at `0xffffffffcd155000`, persists five records at audit boot 1, reports
+`stack: canary rotations=2036 seeds=6 retires=0 syscall_entry=1017
+syscall_exit=1016 irq_entry=1 irq_exit=1 initial=1 test=0 failures=0`, and
+reports `lockdown: level=integrity transitions=1 denials=0 boot=integrity`
+plus `cet: ss=no ibt=no cr4_cet=no kernel_ibt=no user_shstk=no`. The generated
+ISO is 17,666,048 bytes, SHA-256
+`f48bc1604c9e0346a0efd89368f491f5616c68df5048b71f258905c96ac59ebf`.
+Evidence: [`m30-lockdown.log`](evidence/stage1/m30-lockdown.log), 21,280
+bytes, SHA-256
+`fa6fecaf2c6e814d31e2d816fcdcd9f4e6e43e56a9c5f85de075f0ad0a4e7984`;
+[`m30-limine-lockdown.conf`](evidence/stage1/m30-limine-lockdown.conf), 1,122
+bytes, SHA-256
+`0cd8a3d83daee805e451456b70686c3fd44caf734ecdf425fa65d348a40d3b25`.
 
 ## M29 boot-lockdown gate
 
@@ -6660,6 +6916,52 @@ The M1 panic evidence remains in
 [`m1-panic-bios-tcg.log`](evidence/stage1/m1-panic-bios-tcg.log). That run was
 captured from the M1 build and is not replaced by the M8 panic log.
 
+## M30 framebuffer screenshot
+
+`m30-framebuffer.png` is a 1280×800 PNG captured from the M30 release build
+with QEMU's HMP `screendump` command. The visible screen shows the M30 build
+banner, the `kpti: kernel CR3=...` line, the `pcid: supported=...` line, the
+`cet: ss=no ibt=no ...` fallback line, the relocated-PIE boot line, the
+signature policy line, `kmod: loaded "m12sample"`, the kmod active report with
+`signatures_verified=1`, the KFS/audit startup, the rotation report, and the
+M30 idle banner with `TLS stack canaries with per-CPU/per-thread guards,
+per-transition rotation, and userland instrumentation active`, ending in
+`RSA-2048/SHA-256 module signatures enforced; live patching ready; tracing
+ready, idling`. The serial capture is `m30-framebuffer-serial.log`; it records
+build `18:11:21Z`,
+`kpti: kernel CR3=0x7f000 entry_text=[0xffffffffc798d000,0xffffffffc798e000)
+idt=0xffffffffc79fa000`, `module: copied=16 capacity=16
+arena=486208/2097152 bytes`, `boot: relocatable PIE link_base=0x0
+runtime_base=0xffffffffc798c000`, the signature policy, the verified module
+load, KFS `persistent counter=1`, `stack: canary rotations=2036 seeds=6
+retires=0 syscall_entry=1017 syscall_exit=1016 irq_entry=1 irq_exit=1
+initial=1 test=0 failures=0`, and the complete idle banner. The full command is
+recorded in
+[`evidence/stage1/m30-environment.txt`](evidence/stage1/m30-environment.txt);
+it used `build/m30-release/kernel.iso`, a fresh virtio-blk image under
+`build/m30-framebuffer`, the `/tmp/opencode/m30-framebuffer*` paths, and a wait
+for `M30 boot complete` before:
+
+```bash
+(echo 'screendump /tmp/opencode/m30-framebuffer.ppm'; sleep 2) | \
+    timeout 15 socat - \
+    UNIX-CONNECT:build/m30-framebuffer/logs/monitor-bios-tcg-release.sock
+ffmpeg -y -loglevel error -i /tmp/opencode/m30-framebuffer.ppm \
+    docs/evidence/stage1/m30-framebuffer.png
+```
+
+The PNG was checked as non-black before being copied into evidence
+(`ffprobe` signalstats: YMIN=0, YLOW=0, YAVG=51.1723, YHIGH=255, YMAX=255).
+It is 39,793 bytes, SHA-256
+`11cb04c84f8859946b88b13a9a6ff5b3f23b922c451b4dc4d6ada856224219f7`; the
+serial log is 21,486 bytes, SHA-256
+`f1745048e79591fbd3d074799b9d0250ec2ce26dd7d4d59615750600f411f993`.
+The in-kernel `fb.pixels`, `fb.console`, and `display.vga` tests satisfy the
+framebuffer gate independently in all four configurations. The screenshot is a
+BIOS/TCG release boot, so it shows the unsupported VMX line, the no-PCID
+fallback, and the no-CET fallback; VMX and PCID execution evidence is the KVM
+self-test matrix, and rotation is exercised on both accelerators.
+
 ## M29 framebuffer screenshot
 
 `m29-framebuffer.png` is a 1280×800 PNG captured from the M29 release build
@@ -6855,6 +7157,104 @@ The in-kernel `fb.pixels`, `fb.console`, and `display.vga` tests satisfy the
 framebuffer gate independently in all four configurations. The screenshot is a
 BIOS/TCG release boot, so it shows the unsupported VMX line; VMX execution
 evidence is the KVM self-test matrix.
+
+## Recorded M30 matrix
+
+Self-test build: `m30-dev (2026-11-12T17:58:52Z)`. Every boot used `-smp 4`,
+the harness ATA swap disk, the 16 MiB ATA primary-slave KFS image, a fresh
+16 MiB virtio-blk image, the M9 `pci-bridge`/e1000/ivshmem topology, a
+`virtio-keyboard-pci` device, a `virtio-net-pci` device on QEMU user-mode
+networking, an `intel-iommu` with `intremap=on`, a `pcie-root-port` at
+`00:07.0`, an `e1000` behind it, and an `e1000e` at `00:08.0`. The bridge
+e1000 (`net1`) carried host-forwarded TCP 39004 and UDP 39005. TCG used plain
+`-M q35 -accel tcg,thread=single -cpu max`; KVM used
+`-M q35,kernel-irqchip=split -accel kvm -cpu host` so VT-d interrupt remapping
+works and VMX/PCID are exposed. The harness injected `sendkey a` after
+`m8: input waiting`, removed and re-added `hot0` at the hotplug request points,
+injected the two AER errors at the AER request points, and started
+`tools/m11-peer.py` on host TCP 39001, UDP 39002, and DNS 39003. M30 adds no
+Limine module and no harness injection; the sixteen modules are unchanged and
+`/bin/m30test` is already inside the initramfs. BIOS/TCG, BIOS/KVM, and
+UEFI/KVM used `TIMEOUT=300`; UEFI/TCG used `TIMEOUT=900` because the
+firmware-plus-TCG run is slow. All four boots used one frozen ISO. No `make`
+invocation ran between the four boots and the hash capture.
+
+| Firmware | Acceleration | Result | Log | SHA-256 |
+| --- | --- | --- | --- | --- |
+| BIOS | TCG | PASS, 259/259 | [`m30-bios-tcg.log`](evidence/stage1/m30-bios-tcg.log) | `c8854a83334e4773b33ead091f5147e52737ee75c408ee7132c60ae27085e733` |
+| UEFI64 | TCG | PASS, 259/259 | [`m30-uefi-tcg.log`](evidence/stage1/m30-uefi-tcg.log) | `776149c71ef4bd1153b7da86fb457916a766e497677e0c942fe2b23f242f9e7a` |
+| BIOS | KVM | PASS, 259/259 | [`m30-bios-kvm.log`](evidence/stage1/m30-bios-kvm.log) | `8b48ecdba2eacf242b61946cb77a792001ceb0d43917df40179ac95575c7fc3e` |
+| UEFI64 | KVM | PASS, 259/259 | [`m30-uefi-kvm.log`](evidence/stage1/m30-uefi-kvm.log) | `83a1931c8483b6e1fc7db16cabe95636962c070654d713dfcf5a26c89d698ea4` |
+
+The logs report `[INFO] kernel: M30 build m30-dev (2026-11-12T17:58:52Z)`,
+`[TEST] summary: 259 passed, 0 failed`, and `[TEST] exit: PASS`. The M30
+startup lines are `module: copied=16 capacity=16 arena=486208/2097152 bytes`,
+`kmod: loader ABI=1 export_version=1 exports=7 slots=8 region=0x...`,
+`kpti: kernel CR3=0x7f000 entry_text=[0x...,0x...) idt=0x...`,
+`pcid: supported=... enabled=... kernel_pcid=0 ...`,
+`boot: relocatable PIE link_base=0x0 runtime_base=0x...`,
+`kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1`,
+`audit: capacity=32 sequence=2 overwrites=0`,
+`lockdown: level=none transitions=0 denials=0 boot=default`,
+`stack: canary armed source=rdrand low-byte=zero failures=0`,
+`stack: guards tls=fs:0x28 per-cpu=4 per-thread=1 active=yes`, and
+`livepatch: sites=0 applied=0 capacity=4 text=0x...`. The KVM logs report the
+supported `vmx:` line and execute the three guests; the TCG logs report the
+unsupported line and exercise the clean `-ENODEV` path. All four logs contain
+260 `[TEST] ... PASS` lines (259 tests plus the exit line) and no FAIL lines.
+The M30 diagnostics are:
+`m30: safe rotation probe changed=1 bound=1 restored=1 low-byte=0`,
+`m30: ring-3 syscall rotation entries=9 exits=8 initial=1 status=0`,
+`m30: ring-3 IRQ rotation entries=27 exits=27 status=0` (BIOS/TCG),
+`entries=41 exits=41` (UEFI/TCG), and `entries=10 exits=10` in both KVM cells,
+`m30: thread canary lifecycle seeds=2 retires=2 distinct=1`, and
+`m30: syscall table unchanged count=71 abi=71 rotation_reasons=7`. The final
+rotation reports are `stack: canary rotations=4789 seeds=92 retires=47
+syscall_entry=2070 syscall_exit=2029 irq_entry=323 irq_exit=321 initial=43
+test=3 failures=0` (BIOS/TCG), `rotations=4819 ... irq_entry=338 irq_exit=336`
+(UEFI/TCG), `rotations=4741 ... syscall_exit=2030 irq_entry=299 irq_exit=296`
+(BIOS/KVM), and `rotations=4739 ... syscall_exit=2030 irq_entry=298
+irq_exit=295` (UEFI/KVM). The final KPTI line is
+`kpti: roots created=65 destroyed=65 supervisor_pages=15210 user_pages=154
+user_entries=2393 user_returns=2393` on BIOS/TCG and
+`... entries=2408 returns=2408` on UEFI/TCG, or
+`roots created=66 destroyed=66 supervisor_pages=15444 user_pages=155` with
+`entries=2369 returns=2369` on BIOS/KVM and `2368/2368` on UEFI/KVM. The final
+PCID line is `pcid: supported=yes enabled=yes kernel_pcid=0 active=0
+allocations=53 releases=53 invalidations=55` on both KVM boots and all zeros
+on both TCG boots. The final CET line is
+`cet: maps=3 pages=11 forks=1 ss_faults=1 user_cp=6 ret=1 iret=1 endbr=1
+other=3` in all four logs. The four runtime bases are distinct:
+`0xffffffffce059000`, `0xffffffffcb6da000`, `0xffffffffbe948000`, and
+`0xffffffffd8405000`.
+
+Supplementary runs:
+
+| Kind | Build | Result | Log/image | SHA-256 |
+| --- | --- | --- | --- | --- |
+| Deliberate `#PF` panic | `18:06:07Z` | 259 PASS lines, no FAIL, QEMU exit 35, structured page-fault flags including `shadow_stack=0`, final rotation/CET/KPTI/PCID counters, relocated RIP/stack, resolved trace | [`m30-panic-bios-tcg.log`](evidence/stage1/m30-panic-bios-tcg.log) | `1b722ad78111a403c2a41af32b4c9c8484efa493b384016e90311f2883e02318` |
+| Deliberate kernel canary corruption | `18:07:56Z` | 259 PASS lines, no FAIL, QEMU exit 35, `detail: stack canary corrupted (return=0xffffffff83ad2b34 failures=1)`, resolved trace through `m23_canary_overflow_probe` | [`m30-canary-bios-tcg.log`](evidence/stage1/m30-canary-bios-tcg.log) | `01e15634d78736c3bad1d7ff8c0b791bd363d08d3a74c07bdc4586262383365f` |
+| Deliberate module canary corruption | `18:09:39Z` | 259 PASS lines, no FAIL, QEMU exit 35, `detail: stack canary corrupted (return=0xffffffffb7459276 module=m12sample failures=1)`, `kmod_guard_invoke`/`kmod_call` trace | [`m30-canary-module-bios-tcg.log`](evidence/stage1/m30-canary-module-bios-tcg.log) | `a5d59b345f326ba0d8ff81d06742f174fb5003522a5664902080a28eeaac9299` |
+| Release persistence boot 1 | `18:11:21Z` | timeout 124 expected, CET/PCID fallback reports, formats `vda`, `persistent counter=1`, audit boot 1 records 3, fsck clean, signed sample module loaded with 25 relocations/10 exports, `signatures_verified=1 signature_failures=0`, runtime base `0xffffffff9f2e3000`, 2,034 rotations, lockdown `NONE`, both TLS stack lines, ABI 71 | [`m30-release-boot1.log`](evidence/stage1/m30-release-boot1.log) | `d0b0addf4e0c340e73c2e0e267971c35a3ef902db54560364bc9682f9b7c79d4` |
+| Release persistence boot 2 | `18:11:21Z` | same virtio-blk image, timeout 124 expected, `persistent counter=2`, audit boot 2 records 3, fsck clean, signed sample module loaded, `signatures_verified=1 signature_failures=0`, runtime base `0xffffffff97db5000`, 2,036 rotations, lockdown `NONE`, both TLS stack lines, ABI 71 | [`m30-release-boot2.log`](evidence/stage1/m30-release-boot2.log) | `62745395f84c01969f90d5f4208fa19efadb0d1bd85d48392dd5e90d51975214` |
+| Boot lockdown gate | `18:11:21Z` | timeout 124 expected, generated `cmdline: m4 lockdown=integrity`, runtime base `0xffffffffcd155000`, module load denied by lockdown before signature verification, audit boot 1 records 5, fresh KFS counter 1, 2,036 rotations, CET fallback line present | [`m30-lockdown.log`](evidence/stage1/m30-lockdown.log) | `fa6fecaf2c6e814d31e2d816fcdcd9f4e6e43e56a9c5f85de075f0ad0a4e7984` |
+| Framebuffer screenshot | release ISO | 1280×800 PNG, build banner, KPTI/PCID/CET boot lines, relocated-PIE boot line, signature policy, verified module load, `signatures_verified=1`, rotation report, and idle banner with `TLS stack canaries with per-CPU/per-thread guards, per-transition rotation, and userland instrumentation active` | [`m30-framebuffer.png`](evidence/stage1/m30-framebuffer.png) | `11cb04c84f8859946b88b13a9a6ff5b3f23b922c451b4dc4d6ada856224219f7` |
+| Framebuffer serial | release ISO | build banner, `kpti: kernel CR3=0x7f000 ...`, `cet: ss=no ibt=no ...`, `boot: relocatable PIE link_base=0x0 runtime_base=0xffffffffc798c000`, `module: copied=16`, `arena=486208/2097152`, signature policy, verified module load, KFS counter=1, rotation report, M30 idle banner | [`m30-framebuffer-serial.log`](evidence/stage1/m30-framebuffer-serial.log) | `f1745048e79591fbd3d074799b9d0250ec2ce26dd7d4d59615750600f411f993` |
+
+The release image after boot 2 is 16,777,216 bytes with SHA-256
+`e5419073803ba3c70b5dc486123fa929e66c597de54f9216a4bc12f16c1c83a9`; the
+lockdown images were ephemeral and are not retained. The M30 self-test ELF is
+14,406,280 bytes, SHA-256
+`73585cadbb2d7d9f3f956c218c1b07665b297e2cc357a775cdab6774d8d4d27e`;
+the self-test ISO is 19,234,816 bytes, SHA-256
+`925aec29461c9f0b2085f5464a25b468a94a2758257202471f84706a750fc2c3`;
+the release ELF is 12,838,528 bytes, SHA-256
+`8309f5c3bc94eb4d3c7054c33e633ef75b5e36491b183fe616a2c5066831406d`;
+the release ISO is 17,666,048 bytes, SHA-256
+`d2bdabb1f5a9e06dfb6bf3bdc9581375e95f6504ddf8e26c81cd7ab1039b0e71`;
+and the lockdown ISO is 17,666,048 bytes, SHA-256
+`f48bc1604c9e0346a0efd89368f491f5616c68df5048b71f258905c96ac59ebf`.
+The M29 matrix remains recorded at 254/254 with its evidence unchanged.
 
 ## Recorded M29 matrix
 

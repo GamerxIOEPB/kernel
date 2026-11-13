@@ -30,6 +30,17 @@ static volatile uint64_t canary_failures;
 static uint64_t canary_sequence;
 static const char *canary_source = "uninitialized";
 
+/*
+ * Rotation accounting. Only the TLS guard is rotated; the legacy global stays
+ * at the bootstrap value for older global-guard modules. Rotation happens at
+ * ring-3 boundaries or on a thread that is no longer runnable, never under a
+ * live instrumented frame.
+ */
+static uint64_t canary_rotations;
+static uint64_t canary_seeds;
+static uint64_t canary_retires;
+static uint64_t canary_reason_counts[STACK_ROTATE_REASON_COUNT];
+
 static KERNEL_NO_STACK_PROTECTOR uint64_t canary_mix(uint64_t value)
 {
     value ^= value >> 30;
@@ -173,6 +184,26 @@ void stack_protector_topology_report(void)
             stack_protector_ready() ? "yes" : "no");
 }
 
+void stack_protector_rotation_report(void)
+{
+    struct stack_rotation_stats stats;
+
+    stack_protector_rotation_snapshot(&stats);
+    pr_info("stack: canary rotations=%llu seeds=%llu retires=%llu "
+            "syscall_entry=%llu syscall_exit=%llu irq_entry=%llu "
+            "irq_exit=%llu initial=%llu test=%llu failures=%llu",
+            (unsigned long long)stats.total,
+            (unsigned long long)stats.seeds,
+            (unsigned long long)stats.retires,
+            (unsigned long long)stats.reasons[STACK_ROTATE_SYSCALL_ENTRY],
+            (unsigned long long)stats.reasons[STACK_ROTATE_SYSCALL_EXIT],
+            (unsigned long long)stats.reasons[STACK_ROTATE_IRQ_ENTRY],
+            (unsigned long long)stats.reasons[STACK_ROTATE_IRQ_EXIT],
+            (unsigned long long)stats.reasons[STACK_ROTATE_INITIAL_ENTRY],
+            (unsigned long long)stats.reasons[STACK_ROTATE_TEST],
+            (unsigned long long)stack_protector_fail_count());
+}
+
 bool stack_protector_ready(void)
 {
     return __atomic_load_n(&canary_ready, __ATOMIC_ACQUIRE);
@@ -220,7 +251,65 @@ uint64_t stack_protector_cpu_base(uint32_t cpu)
 
 uint64_t stack_protector_next_canary(void)
 {
+    __atomic_add_fetch(&canary_seeds, 1u, __ATOMIC_RELAXED);
     return canary_generate();
+}
+
+KERNEL_NOINLINE KERNEL_NO_STACK_PROTECTOR
+uint64_t stack_protector_rotate_current(uint32_t reason)
+{
+    uint64_t value = canary_generate();
+
+    /*
+     * The TLS slot is the thread's own scheduler canary. Writing through
+     * %fs:0x28 updates both the active guard and, for a scheduled thread,
+     * the value the scheduler will rebind on the next switch. A ring-3
+     * boundary has no live instrumented kernel frame, so no saved canary
+     * can still be checked against the old value.
+     */
+    __asm__ volatile("movq %0, %%fs:0x28" : : "r"(value) : "memory");
+
+    if (reason >= STACK_ROTATE_REASON_COUNT) {
+        reason = 0;
+    }
+    __atomic_add_fetch(&canary_rotations, 1u, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&canary_reason_counts[reason], 1u, __ATOMIC_RELAXED);
+    return value;
+}
+
+KERNEL_NOINLINE KERNEL_NO_STACK_PROTECTOR
+void stack_protector_set_current_guard(uint64_t value)
+{
+    __asm__ volatile("movq %0, %%fs:0x28" : : "r"(value) : "memory");
+}
+
+KERNEL_NOINLINE KERNEL_NO_STACK_PROTECTOR
+void stack_protector_retire_guard(uint64_t *guard_address)
+{
+    uint64_t value;
+
+    if (guard_address == NULL) {
+        return;
+    }
+
+    value = canary_generate();
+    __atomic_store_n(guard_address, value, __ATOMIC_RELEASE);
+    __atomic_add_fetch(&canary_retires, 1u, __ATOMIC_RELAXED);
+}
+
+void stack_protector_rotation_snapshot(struct stack_rotation_stats *stats)
+{
+    if (stats == NULL) {
+        return;
+    }
+
+    stats->total = __atomic_load_n(&canary_rotations, __ATOMIC_RELAXED);
+    stats->seeds = __atomic_load_n(&canary_seeds, __ATOMIC_RELAXED);
+    stats->retires = __atomic_load_n(&canary_retires, __ATOMIC_RELAXED);
+    for (uint32_t reason = 0; reason < STACK_ROTATE_REASON_COUNT; reason++) {
+        stats->reasons[reason] =
+            __atomic_load_n(&canary_reason_counts[reason], __ATOMIC_RELAXED);
+    }
 }
 
 uint64_t stack_protector_fail_count(void)

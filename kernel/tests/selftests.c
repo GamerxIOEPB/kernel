@@ -31,8 +31,10 @@
 #include <kernel/m27_tests.h>
 #include <kernel/m28_tests.h>
 #include <kernel/m29_tests.h>
+#include <kernel/m30_tests.h>
 #include <kernel/cet.h>
 #include <kernel/paging.h>
+#include <kernel/stack_protector.h>
 #include <kernel/trace.h>
 #include <kernel/tests.h>
 
@@ -351,9 +353,18 @@ void kernel_selftests_run(void)
     ktest_run("shadow_stack.user", m29_test_shadow_stack_user);
     ktest_run("cet.ibt", m29_test_ibt);
     ktest_run("syscall.m29_table", m29_test_syscall_table);
+
+    pr_info("selftest: starting M30 canary-rotation tests");
+    ktest_run("canary.rotate", m30_test_canary_rotate);
+    ktest_run("canary.user_syscalls", m30_test_canary_user_syscalls);
+    ktest_run("canary.user_irq", m30_test_canary_user_irq);
+    ktest_run("canary.thread_lifecycle", m30_test_canary_thread_lifecycle);
+    ktest_run("syscall.m30_table", m30_test_syscall_table);
+
     paging_report_kpti();
     paging_report_pcid();
     cet_report();
+    stack_protector_rotation_report();
 
     trace_report();
 
