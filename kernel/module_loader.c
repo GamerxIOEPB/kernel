@@ -15,6 +15,7 @@
 #include <kernel/log.h>
 #include <kernel/mm.h>
 #include <kernel/module.h>
+#include <kernel/module_keyring.h>
 #include <kernel/module_loader.h>
 #include <kernel/module_signature.h>
 #include <kernel/paging.h>
@@ -1214,7 +1215,7 @@ static int kmod_load_internal(const char *source, const void *data, size_t size,
             loader_stats.signature_failures++;
             spinlock_unlock_irqrestore(&loader_lock, flags);
             (void)audit_emit(AUDIT_TYPE_MODULE_SIGNATURE, status, size,
-                             kmod_signature_key_id());
+                             kmod_signature_peek_key_id(data, size));
             return kmod_error(error,
                               signature_error != NULL
                                   ? signature_error
@@ -1651,6 +1652,7 @@ void kmod_loader_init(void)
     memset(&recovery, 0, sizeof(recovery));
     loader_stats.capacity = KMOD_MAX_MODULES;
     loader_initialized = true;
+    module_keyring_init();
 
     pr_info("kmod: loader ABI=%u export_version=%u exports=%u slots=%u region=0x%llx",
             KMOD_ABI_VERSION, KMOD_EXPORT_VERSION,
@@ -1689,4 +1691,6 @@ void kmod_loader_report(void)
                 loaded_modules[i].refcount,
                 loaded_modules[i].fault_count);
     }
+
+    module_keyring_report();
 }

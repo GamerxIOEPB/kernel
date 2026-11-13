@@ -376,12 +376,28 @@ void m24_test_user_program(void)
 KERNEL_NORETURN void m24_module_canary_panic_probe(void)
 {
     const char *error = NULL;
+    const struct kernel_module *module =
+        module_find("/boot/m12sample.elf");
     uint64_t value = 0;
 
     pr_info("[TEST] panic.canary_module ... ARMED");
     if (!kmod_is_loaded("m12sample")) {
-        int status = kmod_load_boot_selftest("/boot/m12sample.elf", &error);
+        /*
+         * M31's revocation test deliberately leaves no trusted key at the end
+         * of the suite, so the verified loader would correctly reject this
+         * fixture before the probe could exercise its canary. This probe tests
+         * stack-canary instrumentation, not signature enforcement, and the M31
+         * tests already prove revoked keys deny both verification and loading.
+         * Use the self-test-only unchecked loader; it is absent from release
+         * builds and never exported to modules.
+         */
+        int status;
 
+        if (module == NULL || module->data == NULL) {
+            kpanic("module canary probe could not find m12sample");
+        }
+        status = kmod_load_selftest_unchecked(
+            "/boot/m12sample.elf", module->data, module->size, &error);
         if (status != 0) {
             kpanic("module canary probe could not load m12sample: %s",
                    error != NULL ? error : "unknown error");

@@ -4,6 +4,7 @@
 
 #include <uapi/syscall.h>
 
+#include <kernel/module_keyring.h>
 #include <kernel/module_signature.h>
 #include <kernel/module_signature_key.h>
 #include <kernel/rsa.h>
@@ -32,15 +33,30 @@ bool kmod_signature_present(const void *data, size_t size)
                   kmod_signature_magic, sizeof(kmod_signature_magic)) == 0;
 }
 
+uint32_t kmod_signature_peek_key_id(const void *data, size_t size)
+{
+    struct kmod_signature_trailer trailer;
+
+    if (!kmod_signature_present(data, size)) {
+        return 0;
+    }
+    memcpy(&trailer,
+           (const uint8_t *)data + size - KMOD_SIGNATURE_TRAILER_SIZE,
+           sizeof(trailer));
+    return trailer.key_id;
+}
+
 int kmod_signature_verify(const void *data, size_t size,
                           struct kmod_signature_info *info,
                           const char **error)
 {
     const uint8_t *payload = (const uint8_t *)data;
     struct kmod_signature_trailer trailer;
+    struct module_key_material material;
     struct rsa2048_public_key key;
     struct kmod_signature_info local_info;
     uint8_t digest[32];
+    int status;
 
     if (error != NULL) {
         *error = NULL;
@@ -59,7 +75,6 @@ int kmod_signature_verify(const void *data, size_t size,
     }
     if (trailer.version != KMOD_SIGNATURE_VERSION ||
         trailer.algorithm != KMOD_SIGNATURE_ALGORITHM_RSA2048_SHA256 ||
-        trailer.key_id != MODULE_SIGNATURE_KEY_ID ||
         trailer.reserved != 0 ||
         trailer.signed_size != (uint64_t)(size - KMOD_SIGNATURE_TRAILER_SIZE)) {
         return kmod_signature_error(error,
@@ -74,13 +89,21 @@ int kmod_signature_verify(const void *data, size_t size,
                                     -UAPI_EACCES);
     }
 
-    key.modulus = module_signature_modulus;
+    status = module_keyring_acquire(trailer.key_id, &material, error);
+    if (status != 0) {
+        module_keyring_record_verification(false);
+        return status;
+    }
+
+    key.modulus = material.modulus;
     key.exponent = 65537u;
     if (!rsa2048_verify_pkcs1_sha256(&key, digest, trailer.signature)) {
+        module_keyring_record_verification(false);
         return kmod_signature_error(error,
                                     "module signature verification failed",
                                     -UAPI_EACCES);
     }
+    module_keyring_record_verification(true);
 
     local_info.version = trailer.version;
     local_info.algorithm = trailer.algorithm;

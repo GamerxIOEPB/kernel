@@ -309,7 +309,7 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M30 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M31 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -377,6 +377,11 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
         fi
         if ! grep -q 'signatures_verified=1 signature_failures=0' "$log"; then
             echo "FAIL: module signature success accounting missing; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+        if ! grep -q '^\[INFO\] module-key: keyring capacity=8 trusted=1 revoked=0 provisions=1 rotations=0 revocations=0 verifications=1 failures=0' "$log"; then
+            echo "FAIL: module key lifecycle accounting missing; log: $log" >&2
             tail -n 100 "$log" >&2 || true
             exit 1
         fi
@@ -654,7 +659,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M30 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M31 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -666,6 +671,11 @@ if [[ "$expect" == "lockdown" ]]; then
     fi
     if ! grep -q '^\[INFO\] kmod: signature policy=enforce ' "$log"; then
         echo "FAIL: lockdown module signature policy marker missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] module-key: keyring capacity=8 trusted=1 revoked=0' "$log"; then
+        echo "FAIL: lockdown module keyring marker missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
@@ -817,6 +827,13 @@ for marker in \
     '^\[INFO\] m30: ring-3 IRQ rotation ' \
     '^\[INFO\] m30: thread canary lifecycle ' \
     '^\[INFO\] m30: syscall table unchanged ' \
+    '^\[INFO\] m31: key provisioning ' \
+    '^\[INFO\] m31: multi-key verification ' \
+    '^\[INFO\] m31: tampered key-2 module denied ' \
+    '^\[INFO\] m31: key rotation ' \
+    '^\[INFO\] m31: key revocation ' \
+    '^\[INFO\] m31: syscall table unchanged ' \
+    '^\[INFO\] module-key: keyring capacity=8 ' \
     '^\[INFO\] stack: canary rotations=' \
     '^\[INFO\] cet: ss=' \
     '^\[INFO\] kpti: roots created=' \

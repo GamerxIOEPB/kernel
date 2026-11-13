@@ -1,4 +1,4 @@
-# Architecture — Stage 11, M30
+# Architecture — Stage 11, M31
 
 ## Scope
 
@@ -511,13 +511,51 @@ Five tests (255–259) cover the safe roundtrip, real ring-3 syscall and IRQ
 transitions, thread seed/retire/reseed, and the unchanged ABI. Rotation needs
 no optional CPU feature, so both accelerators execute it.
 
-M19–M30 still **do not** deliver the rest of Stage 11. Hardware-verified CET
+M31 adds the module-signing key lifecycle. The fixed compiled-in key becomes an
+eight-slot RSA-2048 keyring in `kernel/module_keyring.c`, protected by one
+IRQ-safe spinlock. Each slot stores an id, a state (`EMPTY`, `TRUSTED`, or
+`REVOKED`), a 256-byte big-endian modulus, and a 32-byte SHA-256 fingerprint.
+`struct module_key_material` is a copied snapshot returned after the lock is
+dropped, so verification never holds keyring state while doing RSA. The loader
+initializes the keyring from the compiled-in M25 anchor as id 1 on every boot.
+Provisioning validates that the modulus is exactly 256 bytes, nonzero, and has
+its top bit set, recomputes SHA-256 over the modulus, and rejects a fingerprint
+mismatch, id 0, a duplicate id, a duplicate fingerprint, or any id or
+fingerprint that was ever revoked. Revoked slots are never reused or cleared,
+which is what makes revocation permanent for the boot without a separate
+tombstone table. Rotation from the current trusted key to another trusted key
+moves the old key to `REVOKED` and publishes the next key as trusted in one
+locked step; rotating from a revoked key, to a revoked key, to itself, or to an
+unknown id fails. Revocation changes a trusted slot to permanent `REVOKED` and
+returns `EACCES` on a second attempt. `kmod_signature_verify()` reads the
+trailer key id, acquires that key's material under lock, and runs the existing
+RSA-2048/PKCS#1 v1.5/SHA-256 check: an unknown id is `EINVAL`, a revoked id is
+`EACCES`, and digest/signature mismatches remain `EACCES`.
+`kmod_signature_peek_key_id()` exposes the trailer id before RSA so a denial
+audit can name the offending id. Audit types 33–36 record provision, rotation,
+revocation, and denial, and module-signature denials now carry the trailer key
+id. The keyring counters cover provisions, rotations, revocations,
+verifications, and verification failures, plus trusted/revoked gauges; the
+report prints a summary and one line per occupied slot with the hex
+fingerprint. The key-2 fixture is signed with `certs/m31-test-key.json` and
+packed into the initramfs as `/bin/m31module`, not passed as a Limine module.
+Six tests (260–265) cover boot and key-2 provisioning with every rejection
+path, two-key verification, tamper denial, rotation, permanent revocation and
+reuse denial, and the unchanged 71-call ABI. The tests are one-shot per boot:
+tests 263 and 264 leave every key revoked, so later tests cannot verify through
+the keyring. The M24 module-canary probe uses the self-test-only unchecked
+loader for that reason; the verified loader is still proved to deny revoked
+keys by tests 263 and 264.
+
+M19–M31 still **do not** deliver the rest of Stage 11. Hardware-verified CET
 execution is absent on the recording host, and there is no control-flow
 integrity beyond ENDBR,
 speculation mitigation (IBRS/IBPB/STIBP/SSBD, retpoline, MDS/TAA/L1TF), or
-secure/measured boot. Module signatures cover only ET_REL modules at load time
-with one fixed test key: key provisioning, rotation, revocation, expiry,
-multiple trusted keys, and signed kernel/initramfs/userland remain deferred.
+secure/measured boot. Module signatures cover only ET_REL modules at load time;
+the keyring is volatile and rebuilt from the compiled-in anchor on every boot,
+with no persistence, expiry, certificate chain, threshold signature, key-usage
+constraint, hardware trust root, or user-visible provisioning/rotation/
+revocation ABI, and signed kernel/initramfs/userland remain deferred.
 KPTI uses one global kernel root. M28 tags user roots when PCID and INVPCID
 are both present, but there is no targeted remote PCID shootdown, no ASID
 support beyond x86 PCID, no per-process kernel-half randomization or
@@ -541,7 +579,7 @@ limit. Lockdown has a public
 getter, a privileged setter, and a boot command-line parameter applied once,
 but no sysctl/file interface, runtime re-parse, signed policy, or per-container
 policy, and is enforced only at module load and live-patch apply. The seccomp
-filter remains two 32-bit words; M20–M30 fail closed above 63 but add no
+filter remains two 32-bit words; M20–M31 fail closed above 63 but add no
 argument filtering or wider mask. The stack canary is now per-CPU and
 per-thread for the kernel with M30 ring-3 rotation, but userland has one
 per-process guard inherited by fork and no rotation, and there is no user TLS
@@ -559,7 +597,8 @@ execution is not available on the recording host, so the M29 shadow-stack and
 IBT paths beyond the software vector-21 probe remain unexercised. Hardening is
 a self-test over mechanisms that predate M19 plus the recorded M23/M24 canary
 scope, the M25 signature scope, the M26 KASLR scope, the M27 KPTI scope, the
-M28 PCID scope, the M29 CET scope, and the M30 rotation scope, not a claim
+M28 PCID scope, the M29 CET scope, the M30 rotation scope, and the M31
+key-lifecycle scope, not a claim
 over all of Stage 11, and
 there is no reproducible exploit-regression suite.
 
@@ -667,12 +706,14 @@ makes the kernel a relocated PIE whose runtime base is chosen by Limine,
 M27 adds KPTI with a full kernel root and minimal per-process user roots,
 M28 adds dual-feature-gated PCID tagging with per-process identifiers and
 INVPCID invalidation, M29 adds supervisor CET-IBT and per-process user
-CET shadow stacks with a tested no-CET fallback, and M30 rotates the TLS
-kernel stack guard at ring-3 boundaries with thread seed/retire lifecycle.
+CET shadow stacks with a tested no-CET fallback, M30 rotates the TLS
+kernel stack guard at ring-3 boundaries with thread seed/retire lifecycle, and
+M31 adds the eight-slot module-signing keyring with fingerprint-validated
+provisioning, atomic rotation, and permanent per-boot revocation.
 Hardware-verified CET
 execution, CFI beyond ENDBR, targeted remote PCID shootdowns, speculation
-mitigations, secure/measured boot, module key
-provisioning/rotation/revocation, time-based or
+mitigations, secure/measured boot, persistent module keys or certificate
+chains, time-based or
 configurable rotation, per-thread userland canaries, compressed/remote audit
 sinks, patch modules, and an
 exploit-regression suite remain
@@ -697,7 +738,7 @@ BIOS or UEFI firmware
                           +-- entry.asm: cli, cld, lea rsp, [rel kernel_stack_top]
                           +-- kmain:
                                 serial_init
-                                print the M30 build banner, KPTI/PCID/CET lines, rotation report, and runtime base
+                                print the M31 build banner, KPTI/PCID/CET/keyring lines, rotation report, and runtime base
                                 validate Limine base revision 6
                                 boot_snapshot (copy and detach Limine data)
                                 symbols_init (generated .ksymtab)
@@ -712,7 +753,7 @@ BIOS or UEFI firmware
                                 vm_init + vm_report
                                 swap_init + swap_report
                                 module_init + module_report (sixteen modules)
-                                kmod_loader_init
+                                kmod_loader_init + module_keyring_init
                                 ns_init + ns_report
                                 ipc_report
                                 container_init + container_report
@@ -790,7 +831,7 @@ immediately. The menu is still available by holding a key during boot.
 
 The kernel is a static ET_DYN/PIE ELF64 executable linked at link-time virtual
 address 0. Limine loads it at a randomized page-aligned base in the topmost
-2 GiB and applies the `.rela.dyn` relative relocations. The recorded M30
+2 GiB and applies the `.rela.dyn` relative relocations. The recorded M31
 self-test build has this link-time layout; runtime addresses add that boot's
 randomized base:
 
@@ -798,24 +839,24 @@ randomized base:
 | --- | --- | ---: | --- | --- |
 | `0x0` | `.limine_requests` | `0x370` | RW | Base revision, markers, twelve requests |
 | `0x1000` | `.text` (entry page) | `0x1000` | RX | Page-aligned first `.text` page holding the `.entry.text` input section: all 256 ISR stubs, `isr_common`, `syscall_entry`, `usermode_enter`, `usermode_resume`; `__entry_text_start`/`__entry_text_end` bound it |
-| `0x2000` | `.text` (remainder) | `0x96d1c` | RX | CPU and CET control, memory, interrupt, SMP, EEVDF and scheduler, tracing, audit/lockdown/livepatch, boot lockdown parser, persistent audit sync/rotation/streaming, TLS stack-guard binding, rotation, and failure path, PCID allocator/invalidation/report, shadow-stack VMA and SSP handling, containers, VM, VFS/filesystem, namespaces/IPC, PCI bridge/resource/ACPI routing, PCIe hotplug/AER, VT-d, driver/virtio, networking, module loader, user/syscall code, VMX/EPT, KASLR/KPTI/PCID/CET/rotation tests, tests |
-| `0x99000` | `.rodata` | `0x2d6cc` | R | Strings, tables, constant data |
-| `0xd8000` | `.dynamic` | `0x130` | RW | `PT_DYNAMIC` metadata: `.rela.dyn`, hash/string/symbol tables, `DF_1_PIE` |
-| `0xd8140` | `.data` | `0xe70` | RW | Initialized writable state, RIP-relative pointers, per-CPU stack guards, rotation counters, and the legacy `__stack_chk_guard` |
-| `0xd9000` | `.bss` | `0x9f9010` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, VFS/tmpfs/KFS pools, chroot anchors, namespace/IPC pools, container objects/namespaces, EEVDF run queues/entities, tracing rings, audit ring and persistent-log state, live-patch registry, lockdown state, PCI bridge/resource/ACPI-route/DMA/driver state, IOMMU tables/domains/IRT/QI, network state, module arena and loader state, VMX state, PCID bitmap/statistics, CET/shadow-stack accounting, rotation statistics, per-CPU state, stacks, GDT/IDT/TSS |
-| `0xad2010` | `.ksymtab` | `0x40000` | RW | Fixed-size runtime symbol table with link-time addresses |
-| `0xb12010` | `__kernel_end` | — | — | End of the loaded image |
+| `0x2000` | `.text` (remainder) | `0x9a5ec` | RX | CPU and CET control, memory, interrupt, SMP, EEVDF and scheduler, tracing, audit/lockdown/livepatch, boot lockdown parser, persistent audit sync/rotation/streaming, TLS stack-guard binding, rotation, and failure path, PCID allocator/invalidation/report, shadow-stack VMA and SSP handling, containers, VM, VFS/filesystem, namespaces/IPC, PCI bridge/resource/ACPI routing, PCIe hotplug/AER, VT-d, driver/virtio, networking, module loader and keyring, user/syscall code, VMX/EPT, KASLR/KPTI/PCID/CET/rotation/key-lifecycle tests, tests |
+| `0x9d000` | `.rodata` | `0x2fb0c` | R | Strings, tables, constant data |
+| `0xde000` | `.dynamic` | `0x130` | RW | `PT_DYNAMIC` metadata: `.rela.dyn`, hash/string/symbol tables, `DF_1_PIE` |
+| `0xde140` | `.data` | `0xe70` | RW | Initialized writable state, RIP-relative pointers, per-CPU stack guards, rotation counters, and the legacy `__stack_chk_guard` |
+| `0xdf000` | `.bss` | `0xa0a010` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, VFS/tmpfs/KFS pools, chroot anchors, namespace/IPC pools, container objects/namespaces, EEVDF run queues/entities, tracing rings, audit ring and persistent-log state, live-patch registry, lockdown state, PCI bridge/resource/ACPI-route/DMA/driver state, IOMMU tables/domains/IRT/QI, network state, module arena and loader state, keyring slots, VMX state, PCID bitmap/statistics, CET/shadow-stack accounting, rotation statistics, per-CPU state, stacks, GDT/IDT/TSS |
+| `0xae9010` | `.ksymtab` | `0x40000` | RW | Fixed-size runtime symbol table with link-time addresses |
+| `0xb29010` | `__kernel_end` | — | — | End of the loaded image |
 
 `__kernel_start` is the runtime load base, and the recorded self-test entry
-point is at link-time offset `0x98b20` (`_start`); `__text_end` is
-`0x98d1c`. The physical load address is chosen by Limine at boot. Release
+point is at link-time offset `0x9c3f0` (`_start`); `__text_end` is
+`0x9c5ec`. The physical load address is chosen by Limine at boot. Release
 builds omit the test objects, so their section sizes and offsets differ: the
-recorded release entry is `0x50fd0`, `__text_end` is `0x5117c`,
-`__kernel_end` is `0xa78010`, and the fixed `.ksymtab` reservation and layout
+recorded release entry is `0x51dd0`, `__text_end` is `0x51f7c`,
+`__kernel_end` is `0xa79010`, and the fixed `.ksymtab` reservation and layout
 rules are the same.
 
-The linker script defines `__bss_start` at `__data_end` (`0xd8fb0`), while the
-`.bss` output section begins at the next 4 KiB boundary, `0xd9000`. The
+The linker script defines `__bss_start` at `__data_end` (`0xdefb0`), while the
+`.bss` output section begins at the next 4 KiB boundary, `0xdf000`. The
 0x50-byte gap is inside the RW segment and is covered by the zero-filled BSS
 mapping. The five program headers separate the request block (writable because
 Limine stores response pointers there), executable text, read-only data plus
@@ -1000,7 +1041,7 @@ for a thread switch. Kernel threads carry `cr3 = 0`; their returns never
 activate a user root. User threads are created with `sched_create_user()` and
 released with `sched_release_thread()` after reaping. User processes are still
 pinned to the BSP in this milestone, but the CR3 transition path is exercised
-by the M6, M7, M27, M28, M29, M30, and ring-3 workload tests. The scheduler also
+by the M6, M7, M27, M28, M29, M30, M31, and ring-3 workload tests. The scheduler also
 saves each thread's `user_ssp` and reloads `IA32_PL3_SSP` on the next resume
 when user CET shadow stacks are active.
 
@@ -2030,7 +2071,7 @@ offset  size  field
 0x000      8  magic "KMODSIG1"
 0x008      4  version 1
 0x00c      4  algorithm 1 (RSA-2048 PKCS#1 v1.5 + SHA-256)
-0x010      4  key_id 1
+0x010      4  key_id (1 for the boot anchor; 2 for the M31 fixture)
 0x014      4  reserved 0
 0x018      8  signed_size
 0x020     32  SHA-256(payload)
@@ -2038,14 +2079,18 @@ offset  size  field
 0x140          end
 ```
 
-`include/kernel/module_signature_key.h` holds the public modulus and its
-fingerprint; the private exponent exists only in the test certificate for
-reproducible fixtures. `kmod_signature_present()` checks the magic at the end
+`include/kernel/module_signature_key.h` holds the id-1 boot-anchor modulus and
+fingerprint plus the id-2 fixture modulus and fingerprint, and the test
+certificates hold the matching private exponents for reproducible fixtures.
+M31 resolves the trailer's key id through the in-kernel keyring instead of
+assuming key 1.
+`kmod_signature_present()` checks the magic at the end
 of the file, and `kmod_signature_verify()` validates the header, payload
 length, digest, PKCS#1 v1.5 padding, DigestInfo prefix, and RSA public
 operation. A bad magic or missing trailer returns `module is not signed`; a
-bad version, algorithm, key id, reserved field, or size returns `module
-signature header is invalid`; a digest mismatch returns `module signature
+bad version, algorithm, unknown key id, reserved field, or size returns `module
+signature header is invalid`; a revoked key returns `module signing key is
+revoked`; a digest mismatch returns `module signature
 digest mismatch`; and a bad RSA signature or padding returns `module signature
 verification failed`.
 
@@ -2057,13 +2102,16 @@ or mapped executable. Success increments `signatures_verified`; failure
 increments `failures` and `signature_failures`, emits audit type 32 with the
 negative status, image size, and key id, and returns the specific diagnostic.
 The loader startup line reports
-`kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1`.
+`kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1`, and
+`module-key: keyring` lines report the keyring state before and after boot
+module loading.
 
 Release builds have no way to disable enforcement. Self-test builds add three
 entries: `kmod_load_selftest_verified()` and `kmod_load_boot_selftest()` skip
 the M19 lockdown but still enforce signatures, and
 `kmod_load_selftest_unchecked()` bypasses both and is used only by the M12
-mutation tests. `CONFIG_SELFTEST` compiles all three; release builds compile
+mutation tests and the M24/M31 module-canary probes after the keyring suite
+revokes every key. `CONFIG_SELFTEST` compiles all three; release builds compile
 none. Lockdown remains an earlier, independent gate, so a lockdown denial is
 reported before signature verification.
 
@@ -2279,7 +2327,7 @@ M22 extends it to 71 entries:
 71 audit_stream
 ```
 
-M25, M26, M27, M28, M29, and M30 add no syscall, so the table remains 71
+M25, M26, M27, M28, M29, M30, and M31 add no syscall, so the table remains 71
 entries. `syscall_count()` returns
 `UAPI_SYSCALL_MAX` (71); call 72 is invalid and
 returns `-ENOSYS`, and the M13, M14, M15, M16, M17, M20, and M21 maximums remain
@@ -2505,7 +2553,7 @@ emits `AUDIT_TYPE_LOCKDOWN_BOOT` (23); a downgrade is rejected with `-EPERM`.
 The policy still has no sysctl or file interface, no runtime re-parse, no
 signed policy, and no enforcement points beyond module load and patch apply.
 `container_syscall_allowed()` now treats syscall numbers at or
-above 64 as denied when a seccomp filter is active, so the M20–M30 ABI
+above 64 as denied when a seccomp filter is active, so the M20–M31 ABI
 additions cannot bypass the two-word mask; an unfiltered process still reaches
 every call, and the install interface is unchanged.
 
@@ -2522,13 +2570,15 @@ userland instrumentation, and an exercised module canary, M25 adds
 mandatory RSA-2048/SHA-256 module signatures with pre-parse loader enforcement,
 M26 adds kernel-image KASLR through Limine relocation of the PIE image,
 M27 adds KPTI, M28 adds dual-feature-gated PCID tagging, M29 adds
-supervisor CET-IBT and per-process user CET shadow stacks, and M30 adds
-ring-3 TLS guard rotation with thread seed/retire; this M19
+supervisor CET-IBT and per-process user CET shadow stacks, M30 adds
+ring-3 TLS guard rotation with thread seed/retire, and M31 adds the volatile
+module-signing keyring with provisioning, rotation, and permanent per-boot
+revocation; this M19
 self-test
 still does not cover CFI beyond ENDBR,
 per-thread userland canaries or a user TLS ABI, stack-clash protection,
-speculation mitigations, secure/measured boot, module key
-provisioning/rotation/revocation, KASLR entropy or physical/userland
+speculation mitigations, secure/measured boot, persistent module keys or
+certificate chains, KASLR entropy or physical/userland
 randomization, or an
 exploit-regression suite. Hardware-verified CET execution is also absent on
 the recording host.
@@ -2797,7 +2847,7 @@ periodic bit, and marks the timer started. M5–M14 inherit the per-CPU timer
 startup through `timer_start_ap()`. The release build starts the BSP timer,
 adopts the BSP boot context, starts every AP timer as the AP enters the
 scheduler, executes `sti`, starts the separate ring-3 init process, waits for
-it to exit with status 0, prints `M30 boot complete; KASLR-relocated PIE
+it to exit with status 0, prints `M31 boot complete; KASLR-relocated PIE
 kernel active; kernel page-table isolation active; PCID/INVPCID tagging active
 where supported; supervisor CET-IBT and user CET shadow stacks active where
 supported; ring-3 init exited
@@ -3138,7 +3188,7 @@ stored per
 process (the low 32 bits of each 64-bit word cover syscalls 0–31 and 32–63),
 starts all ones, and can only be narrowed. Mask bits use syscall
 number 0–31 for word 0 and 32–63 for word 1; numbers at or above 64 are
-outside the mask, so when a filter is active the M17 and M20–M30 calls 64–71
+outside the mask, so when a filter is active the M17 and M20–M31 calls 64–71
 fail closed, and with no filter installed they dispatch normally. Numbers above
 `UAPI_SYSCALL_MAX` (71) follow the normal `-ENOSYS` path.
 
@@ -3168,7 +3218,8 @@ The top-level build produces `build/<kind>/user/init.elf`,
 `build/<kind>/user/m16test.elf`, `build/<kind>/user/m17test.elf`,
 `build/<kind>/user/m20test.elf`, `build/<kind>/user/m29test.elf`, and
 `build/<kind>/user/m30test.elf`, plus `build/<kind>/initramfs.cpio` from
-`tools/make-initramfs.sh`, which stages `/bin/m29test` and `/bin/m30test`.
+`tools/make-initramfs.sh`, which stages `/bin/m29test`, `/bin/m30test`, and the
+key-2-signed `/bin/m31module` fixture.
 It also builds every `modules/*.c` into a
 `build/<kind>/modules/*.elf` ET_REL object. `tools/make-iso.sh` installs the
 user programs as `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`,
@@ -3335,7 +3386,7 @@ cannot mistake the CPU for a nested exception.
 `user_process_wait()` spins with interrupts enabled until the thread is
 finished and the process completed, with a TSC deadline. The release path
 waits up to 30 seconds and panics unless init exits with status 0, prints
-`M30 boot complete; KASLR-relocated PIE kernel active; kernel page-table
+`M31 boot complete; KASLR-relocated PIE kernel active; kernel page-table
 isolation active; PCID/INVPCID tagging active where supported; supervisor
 CET-IBT and user CET shadow stacks active where supported; ring-3 init
 exited status=0; user/mount/PID/network/UTS/IPC
@@ -3347,7 +3398,8 @@ audit/lockdown policy active; user-visible audit/lockdown ABI active; boot
 lockdown parameters and persistent audit log active; log rotation and streaming
 active; TLS stack canaries with per-CPU/per-thread guards, per-transition
 rotation, and userland
-instrumentation active; RSA-2048/SHA-256 module signatures enforced; live
+instrumentation active; RSA-2048/SHA-256 module signatures and key
+provisioning/rotation/revocation enforced; live
 patching ready; tracing ready, idling`, and
 enters
 the idle loop. The
@@ -3391,7 +3443,12 @@ as `/bin/m29test`; its nine tests cover CET CPUID gating, control/MSR setup,
 the ring-3 workload, IBT target behavior, and the unchanged ABI. M30 adds no
 Limine module and installs `m30test.elf` as `/bin/m30test`; its five tests
 cover the safe rotation roundtrip, ring-3 syscall rotation, user-origin IRQ
-rotation, thread seed/retire/reseed, and the unchanged ABI. The M8, M9,
+rotation, thread seed/retire/reseed, and the unchanged ABI. M31 adds no Limine
+module; it signs `modules/m31sample.c` separately with
+`certs/m31-test-key.json`, installs it as `/bin/m31module` inside the
+initramfs, and its six tests cover anchor and key-2 provisioning with every
+rejection path, two-key verification, tamper denial, atomic rotation,
+permanent revocation with reuse denial, and the unchanged ABI. The M8, M9,
 M10, and M12 tests do
 not add a userland program; M12 loads separate ET_REL modules through the
 kernel loader instead.
@@ -3422,15 +3479,15 @@ address is resolved through the generated symbol table. The build uses
 3. The second link fills the reservation. Because the reservation size is
    fixed, no code or data address moves.
 
-The recorded M30 self-test table is at link-time `0xad2010`, size `0x40000`;
-`__kernel_end` is `0xb12010`. First-pass and final addresses match
+The recorded M31 self-test table is at link-time `0xae9010`, size `0x40000`;
+`__kernel_end` is `0xb29010`. First-pass and final addresses match
 for `__kernel_start`, `__kernel_end`, `__ksymtab_start`, `__ksymtab_end`,
 `_start`, and `kmain`. The table stores link-time addresses; `symbols_init()`
 computes the runtime bias from the relocated `__kernel_start`, and lookup adds
 that bias before returning an address. `symbols_init()` validates ordering,
-names, and the terminator; lookup is a binary search. The table holds 2,355
-runtime symbols in self-test/panic/canary/module-canary builds and 1,933 in
-release builds (4,714/3,870 total `nm` symbols respectively). The
+names, and the terminator; lookup is a binary search. The table holds 2,389
+runtime symbols in self-test/panic/canary/module-canary builds and 1,953 in
+release builds (4,782/3,910 total `nm` symbols respectively). The
 exact M1 link values remain in the M1 evidence record.
 
 The unwinder is frame-pointer-only and covers only the main kernel stack. It
@@ -3554,7 +3611,8 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/livepatch.c` | Five-byte entry live-patch registry, validated apply/rollback, AP quiescence, stats |
 | `kernel/module.c` | Limine module snapshot into a static 2 MiB arena |
 | `kernel/module_loader.c` | ET_REL parse/layout/relocations, export table, slots, W^X, lifecycle, fault recovery, mandatory signature enforcement, selftest-only verified/unchecked entries, and lock-free module ownership lookup |
-| `kernel/module_signature.c` | 320-byte trailer parsing and RSA-2048 PKCS#1 v1.5 + SHA-256 verification |
+| `kernel/module_signature.c` | 320-byte trailer parsing, keyring-mediated key acquisition, and RSA-2048 PKCS#1 v1.5 + SHA-256 verification |
+| `kernel/module_keyring.c` | Eight-slot RSA-2048 signing keyring: fingerprint-validated provisioning, atomic rotation, permanent revocation, verification accounting, audit, and report |
 | `kernel/crypto/sha256.c` | One-shot and streaming SHA-256 |
 | `kernel/crypto/rsa.c` | Public-only 2048-bit RSA and strict PKCS#1 v1.5 verification |
 | `kernel/ns.c` | Namespace registry/proxies, initial namespaces, unshare, user UID/GID mapping, stats |
@@ -3571,7 +3629,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/lib/string.c` | Freestanding memory/string routines |
 | `kernel/lib/printf.c` | Formatter |
 | `kernel/tests/ktest.c` | Test registration, reporting, exit |
-| `kernel/tests/selftests.c` | M0–M30 test order and panic injection hook |
+| `kernel/tests/selftests.c` | M0–M31 test order and panic injection hook |
 | `kernel/tests/m0_tests.c` | Thirteen M0 boot/library tests |
 | `kernel/tests/m1_tests.c` | Fifteen M1 CPU/exception/diagnostic tests |
 | `kernel/tests/m2_tests.c` | Nineteen PMM/paging/heap/slab tests |
@@ -3603,13 +3661,14 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/tests/m28_tests.c` | Six PCID feature-gating, allocator, tagged-CR3, transition, invalidation/fallback, and ABI tests |
 | `kernel/tests/m29_tests.c` | Nine CET CPUID/control/decode, shadow-stack map/fork-copy, software vector-21, ring-3 workload, IBT, and ABI tests |
 | `kernel/tests/m30_tests.c` | Five rotation roundtrip, ring-3 syscall, user-origin IRQ, thread seed/retire/reseed, and ABI tests |
+| `kernel/tests/m31_tests.c` | Six keyring boot/key-2 provisioning, multi-key verification, tamper denial, atomic rotation, permanent revocation, and ABI tests plus the keyring report/audit diagnostics |
 | `kernel/stack_protector.c` | TLS guard generation, per-CPU/BSP/thread FS binding, ring-3 rotation with reason counters, thread seed/retire, check API, failure attribution, and fail-closed failure path |
 | `kernel/tests/m19_livepatch_targets.asm` | Self-test-only five-byte NOP-sled patch targets; excluded from release builds |
 | `kernel/tests/m29_cet_targets.asm` | Self-test-only ENDBR-valid/invalid indirect targets and the no-error vector-21 test stub; excluded from release builds |
 | `kernel/container.c` | Container pool, namespace composition, private tmpfs root, rootfs seeding, accounting, capabilities, seccomp |
 | `kernel/net/` | Packet buffers, checksums, Ethernet/ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, sockets, DHCP, DNS, and the device/route core |
 | `kernel/drivers/e1000.c` | Polled Intel 82540EM e1000 network driver |
-| `kernel/main.c` | Boot orchestration, first-statement stack-guard initialization and later BSP rebind, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, virtualization initialization, audit/lockdown/live-patch initialization, boot lockdown application, persistent audit sync/rotation/streaming, loadable-module initialization, CET user-shadow-stack enablement, rotation report, and M30 ordering |
+| `kernel/main.c` | Boot orchestration, first-statement stack-guard initialization and later BSP rebind, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, virtualization initialization, audit/lockdown/live-patch initialization, boot lockdown application, persistent audit sync/rotation/streaming, loadable-module and keyring initialization, CET user-shadow-stack enablement, rotation report, and M31 ordering |
 | `kernel/linker.lds` | Base-0 PIE layout, page-aligned `.entry.text`, `PT_DYNAMIC`, `.dynamic` before `.data`, `.got` inputs in `.data`, `__ksymtab` reservation |
 | `tools/gen-symbols.py` | Two-pass link-time runtime symbol table generator |
 | `tools/make-initramfs.sh` | Reproducible newc cpio initramfs builder |
@@ -3617,15 +3676,16 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `tools/sign-module.py` | Deterministic RSA-2048/SHA-256 module signer, verifier, and stripper |
 | `tools/make-signature-gate.sh` | Builds unsigned or tampered release-like ISOs by replacing only `/boot/m12sample.elf` |
 | `certs/m25-test-key.json` | Committed test-only RSA key for reproducible module fixtures; not a production trust anchor |
+| `certs/m31-test-key.json` | Committed test-only RSA key-2 rotation/revocation fixture; not a production trust anchor |
 | `tools/check-kaslr.py` | Static ET_DYN/PT_DYNAMIC/RELATIVE/DF_1_PIE gate |
 | `tools/check-kaslr-logs.py` | Multi-log distinct-base and plus-or-minus module-arena gate |
 | `tools/m11-peer.py` | Host TCP/UDP echo and DNS peer for the M11 live tests |
-| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M30 module paths, KASLR ELF/log gates, KPTI entry/transition, PCID, CET, and rotation markers, `QEMU_CPU` override, VMX capability checks, audit/lockdown/livepatch/TLS-canary/signature release markers, persistent-audit, rotation/streaming, canary, module-canary, boot-lockdown, and unsigned/tampered signature gates, input/hotplug/AER monitor injection, result-marker validation |
+| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M31 module paths, KASLR ELF/log gates, KPTI entry/transition, PCID, CET, rotation, and keyring markers, `QEMU_CPU` override, VMX capability checks, audit/lockdown/livepatch/TLS-canary/signature release markers, persistent-audit, rotation/streaming, canary, module-canary, boot-lockdown, key-lifecycle, and unsigned/tampered signature gates, input/hotplug/AER monitor injection, result-marker validation |
 | `include/` | Kernel headers and freestanding C headers |
 | `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland |
 | `uapi/trace.h` | Shared tracing record/category/statistics/control ABI |
 | `uapi/kmod.h` | Shared loadable-module ABI and metadata |
-| `modules/` | Five separate ET_REL modules plus shared metadata/API headers |
+| `modules/` | Five separate ET_REL modules, the key-2-signed M31 initramfs fixture, plus shared metadata/API headers |
 | `user/Makefile` | Separate freestanding userland build |
 | `user/entry.asm` | User `_start`, argc/argv handoff |
 | `user/start.c` | Calls `user_main`, exits through the ABI, and provides the userland `__stack_chk_fail` status-`0x5a` exit |
@@ -3647,7 +3707,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `third_party/limine/limine.h` | Pinned 0BSD Limine protocol header |
 | `third_party/fonts/font8x8_basic.h` | Pinned public-domain 8×8 font |
 
-## Ownership boundary after M30
+## Ownership boundary after M31
 
 The kernel owns:
 
@@ -3689,12 +3749,17 @@ The kernel owns:
   `/boot/initramfs.cpio`, `/boot/m11test.elf`, `/boot/m13test.elf`,
   `/boot/m14test.elf`, `/boot/m15test.elf`, `/boot/m16test.elf`,
   `/boot/m17test.elf`, `/boot/m20test.elf`, `/boot/initramfs.cpio` with
-  `/bin/m29test` and `/bin/m30test`, and the five
+  `/bin/m29test`, `/bin/m30test`, and the key-2-signed `/bin/m31module`, and
+  the five
   `/boot/m12*.elf` module images;
 - the loadable-module region at its boot-time plus-or-minus 512 MiB anchor,
   its eight slots and
   guard pages, the loader/export tables, per-module refcounts and statistics,
   the guarded-call recovery state, and every mapped module page;
+- the eight-slot module-signing keyring, including every slot's id, state,
+  modulus, and fingerprint, the trusted/revoked gauges, the
+  provision/rotation/revocation/verification counters, and the key-lifecycle
+  audit records;
 - the 16-entry process table, per-process PML4s and user page-table
   hierarchies, VMA arrays, descriptor tables, COW/fork state, and
   `waitpid` lifecycle;
@@ -3766,12 +3831,13 @@ e1000 test uses GSI 21. `exec`, signals, multi-threaded processes, SMP
 user execution, ACPI PCI hotplug, dynamic resource rebalancing, per-bridge
 `_PRT`, GSI sharing, interrupt affinity, streaming DMA/scatter-gather,
 bind mounts, overlays, `pivot_root`, and complete container isolation are later
-work. The M19–M30 security controls are likewise scoped: hardware-verified
+work. The M19–M31 security controls are likewise scoped: hardware-verified
 CET execution on this host, CFI beyond ENDBR, targeted remote PCID shootdowns,
 per-process kernel-half randomization,
 per-thread userland canaries or a
 user TLS ABI, stack-clash protection, speculation mitigations,
-secure/measured boot, module key provisioning/rotation/revocation, signed
+secure/measured boot, persistent module keys, certificate chains, or a
+user-visible key-lifecycle ABI, signed
 boot policy, KASLR entropy guarantees, physical/userland/stack randomization,
 time-based or configurable audit rotation, compressed/remote audit sinks,
 integrity chaining or signatures, secure deletion, partial-rotation repair,
@@ -3806,8 +3872,10 @@ canary scope, M25 adds mandatory RSA-2048/SHA-256 module signatures, M26
 adds kernel-image KASLR through a relocated PIE, M27 adds KPTI with
 minimal per-process user roots, M28 adds dual-feature-gated PCID tagging, M29
 adds supervisor CET-IBT and per-process user CET shadow stacks with a tested
-no-CET fallback, and M30 adds ring-3 TLS guard rotation with thread
-seed/retire lifecycle; Stage 11 remains **partial**
+no-CET fallback, M30 adds ring-3 TLS guard rotation with thread
+seed/retire lifecycle, and M31 adds the volatile module-signing keyring with
+provisioning, atomic rotation, and permanent per-boot revocation; Stage 11
+remains **partial**
 until the deferred hardening items are implemented and evidenced.
 Modules
 execute in ring 0 and

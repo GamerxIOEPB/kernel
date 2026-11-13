@@ -1,4 +1,4 @@
-# Testing — Stage 11, M30
+# Testing — Stage 11, M31
 
 ## Tested environment
 
@@ -28,7 +28,12 @@ design, guest-ABI, filesystem-view/chroot design, container-design/ABI,
 tracing-design/ABI, EEVDF-policy/ABI, namespace/IPC-layout, module-ABI,
 module-layout, CET-IBT, CET-SS/shadow-stack, shadow-stack-PTE, SSP-transition,
 #CP-decode, CET-fallback, TLS-guard-rotation, rotation-reason, rotation-safe-
-point, thread-guard-seed/retire, and ring-3-rotation record for M30 is in
+point, thread-guard-seed/retire, ring-3-rotation, module-keyring-slot/state,
+fingerprint-validated-provisioning, atomic-rotation, permanent-revocation,
+key-reuse-denial, verification-accounting, key-lifecycle-audit, and
+key-2-fixture record for M31 is in
+[`evidence/stage1/m31-environment.txt`](evidence/stage1/m31-environment.txt).
+The M30 record remains at
 [`evidence/stage1/m30-environment.txt`](evidence/stage1/m30-environment.txt).
 The M29 record remains at
 [`evidence/stage1/m29-environment.txt`](evidence/stage1/m29-environment.txt).
@@ -96,22 +101,22 @@ make BUILD_DIR=build/selftest SELFTEST=1 iso
                          #   m13test.elf, m14test.elf, m15test.elf,
                          #   m16test.elf, m17test.elf, m20test.elf, m29test.elf,
                          #   m30test.elf, initramfs.cpio, and the five m12*.elf
-                         #   ET_REL modules)
-make BUILD_DIR=build/m30-panic-test PANIC_TEST=1 iso
+                         #   ET_REL modules plus the key-2-signed m31sample.elf)
+make BUILD_DIR=build/m31-panic-test PANIC_TEST=1 iso
                          # deliberate page-fault build
-make BUILD_DIR=build/m30-canary-test PANIC_TEST=1 CANARY_TEST=1 iso
+make BUILD_DIR=build/m31-canary-test PANIC_TEST=1 CANARY_TEST=1 iso
                          # deliberate kernel stack-canary corruption build
-make BUILD_DIR=build/m30-canary-module-test PANIC_TEST=1 CANARY_TEST=2 iso
+make BUILD_DIR=build/m31-canary-module-test PANIC_TEST=1 CANARY_TEST=2 iso
                          # deliberate module stack-canary corruption build
-make BUILD_DIR=build/m30-release SELFTEST=0 iso
+make BUILD_DIR=build/m31-release SELFTEST=0 iso
                          # release/idle kernel
 ```
 
 The build is strict: all warnings are errors. Self-test, panic-test,
 canary-test, module-canary-test, and release builds use separate object
 directories and ISO paths, so switching modes cannot reuse a stale image. The
-M30 self-test suite is 259 tests (254 retained plus 5 new safe-rotation,
-ring-3 syscall, ring-3 IRQ, thread-lifecycle, and ABI tests). The kernel is
+M31 self-test suite is 265 tests (259 retained plus 6 new key-provisioning,
+multi-key, tamper, rotation, revocation, and ABI tests). The kernel is
 a static ET_DYN/PIE executable linked at virtual address 0 and relocated by
 Limine through PT_DYNAMIC and the `.rela.dyn` R_X86_64_RELATIVE table; with
 `kaslr: yes` Limine chooses its base in the topmost 2 GiB. Kernel and module
@@ -122,7 +127,11 @@ corrupted canary panics fail-closed. User programs build with
 `-fstack-protector-strong` against a global guard at `0x600000`; a corrupted
 userland canary exits with status `0x5a`. Every ET_REL module is signed after
 `ld -r` with a 320-byte RSA-2048 PKCS#1 v1.5 + SHA-256 trailer, and the normal
-loader has no unsigned path.
+loader has no unsigned path. M31 resolves the trailer's key id through an
+eight-slot in-kernel RSA-2048 keyring; the id-1 anchor is provisioned on every
+boot, and the self-tests provision key 2 from
+`include/kernel/module_signature_key.h` after checking its SHA-256
+fingerprint.
 
 `make iso` builds the separate userland first. `user/Makefile` produces
 `build/<kind>/user/init.elf`, `build/<kind>/user/m6test.elf`,
@@ -168,7 +177,13 @@ shadow-stack VMA, scheduler-SSP, and user-exception paths. M30 likewise keeps
 the ISO at sixteen module paths and adds no Limine module: `m30test.elf` is
 copied into the initramfs as `/bin/m30test`, and the kernel adds the five
 rotation tests plus the TLS-guard rotate/set/retire helpers, syscall and
-user-interrupt rotation points, and initial/fork-resume rotation. The kernel
+user-interrupt rotation points, and initial/fork-resume rotation. M31 keeps the
+ISO at sixteen module paths and adds no Limine module: `modules/m31sample.c`
+is signed separately with `certs/m31-test-key.json` and copied into the
+initramfs as `/bin/m31module`; it is excluded from the five Limine module
+payloads. The kernel adds the six keyring tests plus the keyring state,
+provisioning/rotation/revocation API, key-2 fixture material, and loader audit
+integration. The kernel
 command line remains `m4`; no Limine module or module path is added.
 
 The top-level Makefile also compiles every `modules/*.c` with the kernel flags
@@ -176,7 +191,9 @@ plus `-g0` and links it with `ld -r` into a standalone `ET_REL` ELF under
 `build/<kind>/modules/`. `tools/make-iso.sh` installs the five test modules as
 `/boot/m12sample.elf`, `/boot/m12fault.elf`, `/boot/m12undef.elf`,
 `/boot/m12badver.elf`, and `/boot/m12fail.elf`, and `limine.conf` lists all
-sixteen module paths. No module object or module symbol is linked into
+sixteen module paths. The M31 fixture is a separate `ET_REL` link under
+`build/<kind>/modules/m31sample.elf`, signed with
+`certs/m31-test-key.json`; it is not one of the sixteen Limine modules. No module object or module symbol is linked into
 `kernel.elf`, and the loader consumes the kernel-owned boot copies rather than
 filesystem files. The kernel command line intentionally remains `m4` because
 the frozen M2 `boot.snapshot` test asserts that exact string.
@@ -198,16 +215,18 @@ key kernel symbols, and size. A healthy self-test build has:
   `user/m11test.elf`, `user/m13test.elf`, `user/m14test.elf`,
   `user/m15test.elf`, `user/m16test.elf`, `user/m17test.elf`,
   `user/m20test.elf`, `user/m29test.elf`, and `user/m30test.elf` images at
-  `0x400000` with two PT_LOAD segments each, a 40,960-byte newc
-  `initramfs.cpio` containing `/bin/m29test` and `/bin/m30test`, and no
+  `0x400000` with two PT_LOAD segments each, a 43,520-byte newc
+  `initramfs.cpio` containing `/bin/m29test`, `/bin/m30test`, and the
+  key-2-signed `/bin/m31module`, and no
   `user_main`/`user_start_c`/`init_data_marker`/`m6test`/`m7test`/`m11test`/
   `m13test`/`m14test`/`m15test`/`m16test`/`m17test`/`m18test`/`m19test`/
   `m20test`/`m20_canary_overflow`/`kmod_stack_probe`/`kmod_canary_overflow`/
   `m29test`/`m29_recurse`/`m29_raise_control_protection`/`m30test`/
-  `m30_data_marker`
+  `m30_data_marker`/`m31sample`
   symbol in `kernel.elf`;
-- five separate `ET_REL` `m12*.elf` modules under `build/<kind>/modules/`, each
-  with `.kmod_info`, and no `kmod_add`/`kmod_globals`/`kmod_greeting` or other
+- five separate `ET_REL` `m12*.elf` modules plus the key-2-signed
+  `m31sample.elf` under `build/<kind>/modules/`, each with `.kmod_info`, and
+  no `kmod_add`/`kmod_globals`/`kmod_greeting` or other
   module symbol in `kernel.elf`. The kernel does contain the seven loader
   exports `kmod_print`, `kmod_alloc`, `kmod_free`, `kmod_ticks`,
   `kmod_syscalls`, `__stack_chk_guard`, and `__stack_chk_fail`, because the
@@ -218,9 +237,9 @@ first-pass `nm` output and generates assembly for the reserved `.ksymtab`
 region. If the table exceeds 256 KiB, the build fails rather than silently
 truncating symbols. `debug.symbols` checks lookup and formatting at runtime; at
 runtime the table's link-time addresses are translated through the relocated
-`__kernel_start`. The recorded M30 self-test/panic/canary/module-canary links
-carry 2,355 runtime symbols (4,714 total `nm` symbols) and the release link
-carries 1,933 runtime symbols (3,870 total).
+`__kernel_start`. The recorded M31 self-test/panic/canary/module-canary links
+carry 2,389 runtime symbols (4,782 total `nm` symbols) and the release link
+carries 1,953 runtime symbols (3,910 total).
 
 ## Running QEMU
 
@@ -284,7 +303,9 @@ test. `QEMU_CPU` overrides the CPU model for either accelerator (the default
 is `max` for TCG and `host` for KVM); neither model on this host exposes CET,
 so the recorded M29 logs exercise the CET-less fallback. M30 rotation needs no
 optional CPU feature, so the recorded M30 logs exercise rotation on both
-accelerators alongside the PCID-less and CET-less fallbacks. Each run creates a
+accelerators alongside the PCID-less and CET-less fallbacks. M31 key lifecycle
+also needs no optional CPU feature; the recorded M31 logs exercise the keyring
+on both accelerators alongside the same fallbacks. Each run creates a
 fresh 16 MiB raw swap image
 under `build/<kind>/logs/` (or the harness temp directory), so parallel matrix
 runs do not share swap state. The 16 MiB ATA primary-slave KFS image defaults
@@ -352,18 +373,19 @@ pflash drive, so NVRAM state never leaks between runs.
 Each run is killed after 180 seconds by default (`TIMEOUT` overrides this).
 Serial output is captured under
 `build/<kind>/logs/<firmware>-<accel>[-panic|-canary|-canary-module|-release|-lockdown].log`.
-Release mode expects exit 124 after the M30 idle banner and requires the
+Release mode expects exit 124 after the M31 idle banner and requires the
 `boot: relocatable PIE link_base=0x0`, `kpti: kernel CR3=`,
 `kfs: persistent counter=`, `pci: devices=`, `pci: bridge`, `driver: registered=`,
 `display: devices=`, `iommu: DMA translation=`, `m10: hotplug port`,
 `m10: aer device`, `net: stack ready`, `e1000: eth`, `kfs: persistent storage
-device=vda`, `kmod: signature policy=enforce`, `kmod: loaded "m12sample"`, `ns: initial`, `ipc: ready=`,
+device=vda`, `kmod: signature policy=enforce`, `kmod: loaded "m12sample"`,
+`module-key: keyring capacity=8`, `ns: initial`, `ipc: ready=`,
 `container: ready`, `sched: EEVDF initialized`, `trace: events=`,
 `audit: capacity=`, `audit: persist path=/mnt/audit.log boot=`,
 `lockdown: level=none`, `stack: canary armed source=`,
 `stack: guards tls=fs:0x28`, `stack: canary rotations=`, `livepatch: sites=0`,
-`syscall: ABI=1..71 count=71`, `m30: syscall table unchanged count=71 abi=71
-rotation_reasons=7`, the `cet: ss=` line, and `M30 boot complete` markers.
+`syscall: ABI=1..71 count=71`, `m31: syscall table unchanged count=71 abi=71
+keyring=8`, the `cet: ss=` line, and `M31 boot complete` markers.
 Lockdown mode
 uses the same idle timeout and additionally requires the applied boot level,
 the module-load denial, the absence of `kmod: loaded "m12sample"`, and the
@@ -378,15 +400,15 @@ fresh build directory rather than `make clean` when earlier evidence artifacts
 must be preserved:
 
 ```bash
-make -j"$(nproc)" BUILD_DIR=build/m30-selftest SELFTEST=1 all iso
+make -j"$(nproc)" BUILD_DIR=build/m31-selftest SELFTEST=1 all iso
 
-BUILD_DIR=build/m30-selftest ISO=build/m30-selftest/kernel.iso TIMEOUT=300 \
+BUILD_DIR=build/m31-selftest ISO=build/m31-selftest/kernel.iso TIMEOUT=300 \
     tools/test-qemu.sh bios tcg
-BUILD_DIR=build/m30-selftest ISO=build/m30-selftest/kernel.iso TIMEOUT=900 \
+BUILD_DIR=build/m31-selftest ISO=build/m31-selftest/kernel.iso TIMEOUT=900 \
     tools/test-qemu.sh uefi tcg
-BUILD_DIR=build/m30-selftest ISO=build/m30-selftest/kernel.iso TIMEOUT=300 \
+BUILD_DIR=build/m31-selftest ISO=build/m31-selftest/kernel.iso TIMEOUT=300 \
     tools/test-qemu.sh bios kvm
-BUILD_DIR=build/m30-selftest ISO=build/m30-selftest/kernel.iso TIMEOUT=300 \
+BUILD_DIR=build/m31-selftest ISO=build/m31-selftest/kernel.iso TIMEOUT=300 \
     tools/test-qemu.sh uefi kvm
 ```
 
@@ -423,7 +445,7 @@ Canary mode is a separate expectation selected with the third harness argument
 It requires QEMU exit 35 **and** all of:
 
 - `[TEST] panic.canary ... ARMED`;
-- 259 test `PASS` lines and no `[TEST] ... FAIL` line;
+- 265 test `PASS` lines and no `[TEST] ... FAIL` line;
 - `*** KERNEL PANIC ***`;
 - `detail: stack canary corrupted (return=`;
 - a `[TRACE]` block that resolves `stack_protector_fail` and
@@ -436,7 +458,7 @@ Module-canary mode is selected with the third harness argument
 `PANIC_TEST=1 CANARY_TEST=2`. It requires QEMU exit 35 **and** all of:
 
 - `[TEST] panic.canary_module ... ARMED`;
-- 259 test `PASS` lines and no `[TEST] ... FAIL` line;
+- 265 test `PASS` lines and no `[TEST] ... FAIL` line;
 - `*** KERNEL PANIC ***`;
 - `detail: stack canary corrupted` and `module=m12sample`;
 - a `[TRACE]` block that resolves `stack_protector_fail`, `kmod_guard_invoke`,
@@ -694,7 +716,14 @@ Expected self-test tail:
 [TEST] canary.user_irq ... PASS
 [TEST] canary.thread_lifecycle ... PASS
 [TEST] syscall.m30_table ... PASS
-[TEST] summary: 259 passed, 0 failed
+[INFO] selftest: starting M31 module-key-lifecycle tests
+[TEST] module_key.provision ... PASS
+[TEST] module_key.multi ... PASS
+[TEST] module_key.tamper ... PASS
+[TEST] module_key.rotation ... PASS
+[TEST] module_key.revoke ... PASS
+[TEST] syscall.m31_table ... PASS
+[TEST] summary: 265 passed, 0 failed
 [TEST] exit: PASS
 ```
 
@@ -900,10 +929,24 @@ exit counts can differ by a few because terminating syscalls and user
 exceptions never return to CPL3; the M30 syscall test asserts the exact
 nine/eight/one counts only inside its own ring-3 window, and the IRQ test
 asserts entry/exit equality only inside its window.
-The M12 mutation tests use the self-test-only unchecked loader entry; all
-other module loads, including the M25 enforcement test and the M24 module
-canary, enforce signatures.
-All 259 tests pass in all four configurations.
+The M31 section adds the six key-lifecycle results listed under
+[M31 test cases](#m31-test-cases); the kernel reports
+`m31: key provisioning trusted=2 revoked=0 duplicates=2 invalid=3`,
+`m31: multi-key verification key1=1 key2=2 unknown=denied verified=27`,
+`m31: tampered key-2 module denied payload=1 signature=1`,
+`m31: key rotation current=1 next=2 trusted=1 revoked=1 old=denied`,
+`m31: key revocation trusted=0 revoked=2 reuse=denied`, and
+`m31: syscall table unchanged count=71 abi=71 keyring=8`, followed by the
+final keyring report
+`module-key: keyring capacity=8 trusted=0 revoked=2 provisions=2 rotations=1
+revocations=1 verifications=28 failures=10` and one slot line per occupied key.
+The four recorded M31 logs report identical keyring accounting. The M31 suite
+is one-shot per boot: tests 263 and 264 permanently revoke both keys, so the
+M24 module-canary probe uses the self-test-only unchecked loader entry.
+The M12 mutation tests also use that entry; all other module loads, including
+the M25 enforcement test and the M31 multi-key/rotation tests, enforce
+signatures.
+All 265 tests pass in all four configurations.
 
 The normal logs also contain expected negative-path warnings: PMM rejection of
 zero, free+1, and max+1 frame requests; heap rejection of zero size, invalid
@@ -940,20 +983,21 @@ pointer `-EFAULT`. These are test inputs, not regressions.
 
 `tools/make-iso.sh` creates the directory tree, runs `xorriso` with both El
 Torito boot images, then runs `limine bios-install` on the resulting image. The
-image has a protective MBR and a GPT. The recorded M30 self-test ISO is
-19,234,816 bytes with SHA-256
-`925aec29461c9f0b2085f5464a25b468a94a2758257202471f84706a750fc2c3`; it
+image has a protective MBR and a GPT. The recorded M31 self-test ISO is
+19,388,416 bytes with SHA-256
+`8c509576e7753659e6dd8571e928dd459e95cd94be78a294f9026ca471cd2440`; it
 contains two El Torito boot images (BIOS and UEFI), the separate
 `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`,
 `/boot/m13test.elf`, `/boot/m14test.elf`, `/boot/m15test.elf`,
 `/boot/m16test.elf`, `/boot/m17test.elf`, `/boot/m20test.elf`, and
 `/boot/initramfs.cpio` modules,
 and the five `m12*.elf` ET_REL modules alongside the kernel. M20 added the
-sixteenth module, `m20test.elf`; M21 through M29 added none, and M30 adds none
+sixteenth module, `m20test.elf`; M21 through M30 added none, and M31 adds none
 either, so the copied-module arena is `copied=16 capacity=16
-arena=486208/2097152 bytes`. The M30 workload is not a separate ISO module:
-`m30test.elf` is packed inside `/boot/initramfs.cpio` as `/bin/m30test` and
-loaded through VFS, alongside the retained `/bin/m29test`.
+arena=488768/2097152 bytes`. The M31 key-2 fixture is not a separate ISO
+module: `m31sample.elf` is packed inside `/boot/initramfs.cpio` as
+`/bin/m31module` and loaded through VFS, alongside the retained
+`/bin/m29test` and `/bin/m30test`.
 
 ## M0 test cases
 
@@ -1222,6 +1266,21 @@ host has no way to fake those responses without changing the boot image.
 | 221 | `syscall.m24_table` | Pins `UAPI_SYSCALL_MAX == 71`, `UAPI_SYSCALL_M24_MAX == UAPI_SYSCALL_MAX`, and `UAPI_SYSCALL_M22_MAX == UAPI_SYSCALL_MAX`; requires `syscall_count() == 71`, user guard address `0x600000`, and failure status `0x5a`; validates all numbers 1–71 and their nonempty names; requires `audit_stream` to resolve exactly. Observed `count=71 abi=71` |
 | 222 | `user.m24_program` | Requires Limine module 15 to be `/boot/m20test.elf` and loads it at `/m20test`; requires a nonzero low-byte-zero process canary; finds the `0x600000` guard VMA with `UAPI_PROT_READ` and reads it with `vm_copy_from_process()` to confirm the process canary; starts the process, waits up to 30 seconds, requires exit 0, and requires the fork counter to advance by at least 2 and exits by at least 3 (privilege-probe plus deliberate canary-overflow children). Observed `pid=30 exit=0 guard=seeded forks=2 exits=3` |
 
+## M31 test cases
+
+M31 adds tests 260–265. Tests 1–259 and their assertions are unchanged, but the
+suite is one-shot per boot because tests 263 and 264 permanently revoke every
+key.
+
+| # | Name | Main assertions |
+| ---: | --- | --- |
+| 260 | `module_key.provision` | Requires an initialized eight-slot keyring with exactly one trusted key, id 1, matching the compiled-in boot fingerprint and a copyable 256-byte modulus; key id 2 is absent and id 0 is invalid. Provisions key 2 from `module_signature_m31_modulus` with its SHA-256 fingerprint, then requires exactly two trusted keys and a matching fingerprint lookup. Rejects duplicate id 1, duplicate key-2 fingerprint under id 3, a corrupted fingerprint, a zero modulus, and id 0 with stable error strings and matching PROVISION/DENIED audit records. Observed `trusted=2 revoked=0 duplicates=2 invalid=3` |
+| 261 | `module_key.multi` | Reads and verifies `/bin/m31module` under key 2, loads it, checks its exported marker, and unloads it; re-reads and verifies the key-1 `/boot/m12sample.elf`, loads and unloads it, and requires both keys to remain usable. Rewrites one trailer key id to unknown id 3 and requires `EINVAL` with `module signing key is not provisioned` through both direct verification and the enforcing loader, with the loaded count unchanged. Observed `key1=1 key2=2 unknown=denied verified=27` |
+| 262 | `module_key.tamper` | Flips one payload byte and requires `EACCES` with `module signature digest mismatch`; flips one signature byte and requires `EACCES` with `module signature verification failed`; repeats both through the verified loader and requires the same diagnostics and no loaded-count change, while the verification-failure counter advances. Observed `payload=1 signature=1` |
+| 263 | `module_key.rotation` | Rotates key 1 to key 2 and requires exactly one trusted and one revoked key, a moved trusted modulus, denial of the old key with `EACCES` for both verification and loading, and continued key-2 usability. Rejects rotation from a revoked key, to itself, to a revoked key, and to an unknown id; requires exactly one ROTATE audit with subject 2 and matching DENIED records. Observed `current=1 next=2 trusted=1 revoked=1 old=denied` |
+| 264 | `module_key.revoke` | Revokes key 2 and requires zero trusted and two revoked keys, denial of a second revoke with `EACCES` and `module signing key is already revoked`, denial of key-2 verification and loading, and refusal to re-provision the revoked id or its fingerprint. Requires REVOKE and DENIED audit records. Observed `trusted=0 revoked=2 reuse=denied` |
+| 265 | `syscall.m31_table` | Pins `UAPI_SYSCALL_MAX`, `UAPI_SYSCALL_M31_MAX`, and every older maximum to 71; requires `syscall_count() == 71`, every number 1–71 valid and named, keyring capacity 8, modulus size 256, fingerprint size 32, the compiled-in boot key id 1, and the M31 fixture id 2. Observed `count=71 abi=71 keyring=8` |
+
 ## M30 test cases
 
 M30 adds tests 255–259. Tests 1–254 and their assertions are unchanged.
@@ -1389,6 +1448,50 @@ loader never uses the unchecked entry.
 | 106 | `virtio.input` | The modern virtio keyboard reports key-A support; a QEMU-injected `a` key produces `EV_KEY`/code 30/value 1; the interrupt count advances |
 | 107 | `virtio.net` | virtio-net has a MAC; an ARP request for 10.0.2.2 is sent; a 42+ byte ARP reply arrives with EtherType `0x0806`, opcode 2, and sender 10.0.2.2; the interrupt count advances |
 | 108 | `display.vga` | A display device exists and is bound to the `framebuffer` driver; its physical address, width, height, pitch, and bpp match the Limine framebuffer |
+
+## M31 gate verification
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Boot-anchor keyring | **PASS** | `module_key.provision`; initialization leaves capacity 8 with exactly one trusted key, id 1, the boot fingerprint, and a copyable 256-byte modulus; key id 2 is not provisioned; observed `trusted=2 revoked=0 duplicates=2 invalid=3` after the accepted key-2 provisioning in the same test |
+| Fingerprint-validated provisioning | **PASS** | `module_key.provision`; key 2 is added with a SHA-256 fingerprint recomputed by the kernel, while duplicate id 1, duplicate key-2 fingerprint under id 3, a corrupted fingerprint, a zero modulus, and id 0 are all rejected with stable error strings; exactly one PROVISION audit and matching DENIED records are required |
+| Multi-key verification | **PASS** | `module_key.multi`; the key-2-signed `/bin/m31module` and the key-1-signed `/boot/m12sample.elf` both verify, load, export their markers, and unload under two trusted keys; a trailer rewritten to unknown id 3 fails `EINVAL` with `module signing key is not provisioned`; observed `key1=1 key2=2 unknown=denied verified=27` |
+| Tamper denial | **PASS** | `module_key.tamper`; a flipped payload byte fails the digest check and a flipped signature byte fails RSA, both through direct verification and the verified loader, with the loaded count unchanged; observed `payload=1 signature=1` |
+| Atomic rotation | **PASS** | `module_key.rotation`; rotating 1 to 2 leaves one trusted key and one revoked key, denies the old key with `EACCES` for both verification and loading, keeps the key-2 module usable, and rejects rotation from a revoked key, to itself, to a revoked key, or to an unknown id; exactly one ROTATE audit with subject 2; observed `current=1 next=2 trusted=1 revoked=1 old=denied` |
+| Permanent revocation | **PASS** | `module_key.revoke`; revoking key 2 leaves no trusted keys, a second revoke fails `EACCES` with `module signing key is already revoked`, verification and loading of the key-2 module are denied, and the id and fingerprint cannot be re-provisioned; observed `trusted=0 revoked=2 reuse=denied` |
+| Unchanged syscall ABI | **PASS** | `syscall.m31_table`; `UAPI_SYSCALL_MAX`, `UAPI_SYSCALL_M31_MAX`, and all older maxima are 71, `syscall_count()` is 71, every number 1–71 is valid and named, keyring capacity is 8, modulus size is 256, fingerprint size is 32, and the compiled-in signature key id is 1; observed `count=71 abi=71 keyring=8` |
+| Whole-run keyring accounting | **PASS** | final `module-key: keyring` report; identical in all four cells: `capacity=8 trusted=0 revoked=2 provisions=2 rotations=1 revocations=1 verifications=28 failures=10` |
+| Full matrix | **PASS** | 265/265 on BIOS/UEFI64 with TCG/KVM from one frozen self-test build |
+| Deliberate failure gates after all tests | **PASS** | [`m31-panic-bios-tcg.log`](evidence/stage1/m31-panic-bios-tcg.log), [`m31-canary-bios-tcg.log`](evidence/stage1/m31-canary-bios-tcg.log), and [`m31-canary-module-bios-tcg.log`](evidence/stage1/m31-canary-module-bios-tcg.log); each runs 265 PASS lines with no FAIL, reports the final keyring/rotation counters, and exits 35 through its expected panic path |
+| Release key lifecycle and persistence | **PASS** | [`m31-release-boot1.log`](evidence/stage1/m31-release-boot1.log) and [`m31-release-boot2.log`](evidence/stage1/m31-release-boot2.log); the same virtio-blk image boots at `0xffffffffe7611000` and `0xffffffffb387e000`, each boot re-provisions only key id 1, reports one verification from the signed `m12sample` load with zero rotations/revocations, and increments the persistent counter and audit boot id from 1 to 2 |
+| Lockdown ordering | **PASS** | [`m31-lockdown.log`](evidence/stage1/m31-lockdown.log); at generated `cmdline: m4 lockdown=integrity`, the release ELF boots at `0xffffffffed465000`, prints the boot-anchor keyring line with `verifications=0`, applies the denial `lockdown denies module loading`, loads no module, and persists five records |
+| Framebuffer output | **PASS** | [`m31-framebuffer.png`](evidence/stage1/m31-framebuffer.png); 1280×800 release capture shows the M31 idle banner with `RSA-2048/SHA-256 module signatures and key provisioning/rotation/revocation enforced` and the key-lifecycle report |
+| Key persistence, expiry, and certificate chains | **NOT CLAIMED** | The keyring is volatile and rebuilt from the compiled-in anchor on every boot; there is no user-visible provisioning/rotation/revocation syscall, no expiry, key-usage constraints, certificate chain, threshold signature, or hardware trust root, and the committed private keys remain test-only |
+
+All four positive M31 logs report `-smp 4`, `smp: detected=4 online=4`,
+`module: copied=16 capacity=16 arena=488768/2097152 bytes`,
+`kmod: loader ABI=1 export_version=1 exports=7 slots=8 region=0x...`,
+`kpti: kernel CR3=0x7f000 entry_text=[0x...,0x...) idt=0x...`,
+`pcid: supported=... enabled=... kernel_pcid=0 ...`,
+`boot: relocatable PIE link_base=0x0 runtime_base=0x...`,
+`module-key: keyring capacity=8 trusted=1 revoked=0 provisions=1 rotations=0
+revocations=0 verifications=0 failures=0` before module loading and the same
+line with `verifications=1` after the verified load,
+`kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1`,
+`audit: capacity=32 sequence=2 overwrites=0`,
+`lockdown: level=none transitions=0 denials=0 boot=default`,
+`stack: canary armed source=rdrand low-byte=zero failures=0`,
+`stack: guards tls=fs:0x28 per-cpu=4 per-thread=1 active=yes`,
+`syscall: ABI=1..71 count=71`, the boot-time/after-test CET lines, the
+retained EEVDF/namespace/IPC/container/VMX/audit/livepatch/device/network
+startup lines, the ring-3 init and workload lines, the six M31 `[TEST]`
+results with their diagnostics, and `[TEST] summary: 265 passed, 0 failed`.
+The four runtime bases are distinct: `0xffffffffc1ea7000` (BIOS/TCG),
+`0xffffffffc1d18000` (UEFI/TCG), `0xffffffffd8f47000` (BIOS/KVM), and
+`0xffffffff8540d000` (UEFI/KVM).
+`tools/check-kaslr.py` passes for the self-test ELF with 2,921 RELATIVE
+entries and the release ELF with 2,476; `tools/check-kaslr-logs.py` reports
+four distinct bases.
 
 ## M30 gate verification
 
@@ -2655,6 +2758,76 @@ Limine pointer or a use-after-free remained.
 | Framebuffer output verified | **PASS** | `fb.pixels`, `fb.console`, plus the M1 screenshot |
 
 The M1 evidence is historical and is not rewritten by the M2 or M3 runs.
+
+## M31 panic and canary procedure
+
+The M31 panic build runs all 265 tests, including the six key-lifecycle tests
+and the final keyring/rotation reports, and then executes the deliberate page
+fault.
+
+```bash
+make -j4 BUILD_DIR=build/m31-panic-test PANIC_TEST=1 all iso
+BUILD_DIR=build/m31-panic-test TIMEOUT=300 \
+    tools/test-qemu.sh bios tcg panic
+```
+
+The recorded panic build is `m31-dev (2026-11-13T09:35:05Z)`. The harness
+requires QEMU exit 35, the ARMED marker, the `*** KERNEL PANIC ***` banner,
+the structured `#PF` report, the page-fault flag decode including the
+`shadow_stack=0` field, a `[TRACE]` block resolving `panic_fault_leaf`, and no
+earlier `FAIL`. The log contains 265 `PASS` lines, the final keyring and
+CET/KPTI/PCID lines, and no summary line because the panic precedes it. The
+final keyring report is `capacity=8 trusted=0 revoked=2 provisions=2 rotations=1
+revocations=1 verifications=28 failures=10`. The fatal record is vector 14
+with `error=0x0` at relocated RIP `0xffffffff8234d010` and runtime base
+`0xffffffff822df000`.
+Evidence: [`m31-panic-bios-tcg.log`](evidence/stage1/m31-panic-bios-tcg.log),
+57,210 bytes, SHA-256
+`9c4f1ab1fede26535256a73b13c62cba51efa4700545fa78f29aab8c67284656`.
+
+The kernel-canary build runs the same 265 tests and then deliberately
+corrupts the compiler guard:
+
+```bash
+make -j4 BUILD_DIR=build/m31-canary-test \
+    PANIC_TEST=1 CANARY_TEST=1 all iso
+BUILD_DIR=build/m31-canary-test TIMEOUT=300 \
+    tools/test-qemu.sh bios tcg canary
+```
+
+The recorded kernel-canary build is `m31-dev (2026-11-13T09:35:19Z)`. The
+harness accepts only exit 35, 265 PASS lines, no FAIL, the ARMED marker,
+`detail: stack canary corrupted (return=... failures=1)`, and a trace through
+`stack_protector_fail` and `m23_canary_overflow_probe`. The recorded detail is
+`return=0xffffffff85433934 failures=1` at runtime base `0xffffffff853bd000`.
+Evidence:
+[`m31-canary-bios-tcg.log`](evidence/stage1/m31-canary-bios-tcg.log), 56,818
+bytes, SHA-256
+`21cf7f085c19ed9af17ab1d217439313da0d9bc3bffad6319f0beefe8fd0bc4a`.
+
+The module-canary build runs the same 265 tests, loads `m12sample` through the
+self-test-only unchecked loader entry because the M31 suite ends with every key
+revoked, and calls `kmod_canary_overflow()`:
+
+```bash
+make -j4 BUILD_DIR=build/m31-canary-module-test \
+    PANIC_TEST=1 CANARY_TEST=2 all iso
+BUILD_DIR=build/m31-canary-module-test TIMEOUT=300 \
+    tools/test-qemu.sh bios tcg canary-module
+```
+
+The recorded module-canary build is `m31-dev (2026-11-13T09:35:34Z)`. The
+harness accepts only exit 35, 265 PASS lines, no FAIL, the module ARMED marker,
+`detail: stack canary corrupted (return=... module=m12sample failures=1)`, and
+a trace through `stack_protector_fail`, `kmod_guard_invoke`, and `kmod_call`.
+The recorded detail is
+`return=0xffffffffc3113276 module=m12sample failures=1` at runtime base
+`0xffffffffe3112000`. Evidence:
+[`m31-canary-module-bios-tcg.log`](evidence/stage1/m31-canary-module-bios-tcg.log),
+57,052 bytes, SHA-256
+`04b31235083def66e278b18b461ca7a4023454d1e2832fbaae969ac8eb1de6c4`. Each
+failure gate was built from the final M31 source, and each log has exactly 265
+test PASS lines with no FAIL.
 
 ## M30 panic and canary procedure
 
@@ -4084,6 +4257,78 @@ tracing is not implemented. Evidence:
 The earlier M6 panic run (`m6-panic-bios-tcg.log`, build `10:44:11Z`, 82
 tests) remains byte-for-byte unchanged as historical evidence.
 
+## M31 release and persistence verification
+
+`make SELFTEST=0 iso` builds a kernel with no test objects linked. The M31
+release build is `m31-dev (2026-11-13T09:35:49Z)`; it initializes KPTI, PCID,
+CET detection, and the module keyring, reports the boot-time fallbacks, prints
+the M31 rotation report and the boot-anchor keyring line, and reaches the M31
+idle banner. The recorded release path is BIOS/TCG, so it exercises the no-PCID
+and no-CET fallbacks while proving the diagnostics, keyring, rotation, and
+release ordering.
+
+```bash
+make -j4 BUILD_DIR=build/m31-final-release SELFTEST=0 all iso
+rm -f build/m31-final-release/virtio-blk-bios-tcg.img \
+      build/m31-final-release/kfs-bios-tcg.img
+BUILD_DIR=build/m31-final-release TIMEOUT=60 \
+    tools/test-qemu.sh bios tcg release
+cp build/m31-final-release/logs/bios-tcg-release.log \
+    docs/evidence/stage1/m31-release-boot1.log
+BUILD_DIR=build/m31-final-release TIMEOUT=60 \
+    tools/test-qemu.sh bios tcg release
+cp build/m31-final-release/logs/bios-tcg-release.log \
+    docs/evidence/stage1/m31-release-boot2.log
+```
+
+The release run is intentionally killed after 60 seconds; status 124 is the
+expected result after the M31 idle banner. Boot 1 must print:
+
+```text
+[INFO] kernel: M31 build m31-dev (2026-11-13T09:35:49Z)
+[INFO] kpti: kernel CR3=0x7f000 entry_text=[0xffffffffe7612000,0xffffffffe7613000) idt=0xffffffffe767f000
+[INFO] pcid: supported=no enabled=no kernel_pcid=0 active=0 allocations=0 releases=0 invalidations=0
+[INFO] module-key: keyring capacity=8 trusted=1 revoked=0 provisions=1 rotations=0 revocations=0 verifications=0 failures=0
+[INFO] boot: relocatable PIE link_base=0x0 runtime_base=0xffffffffe7611000
+[INFO] kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=25 exports=10
+[INFO] kmod: active=1/8 loads=1 unloads=0 failures=0 init_failures=0 faults=0 relocations=25 calls=0 signatures_verified=1 signature_failures=0
+[INFO] module-key: keyring capacity=8 trusted=1 revoked=0 provisions=1 rotations=0 revocations=0 verifications=1 failures=0
+[INFO] kfs: fsck errors=0 fixed=0 free_blocks=4051 free_inodes=255
+[INFO] audit: persist path=/mnt/audit.log boot=1 records=3 syncs=1 errors=0 dropped=0 last=3 rotations=0 retired=0
+[INFO] kfs: persistent counter=1
+[INFO] cet: ss=no ibt=no cr4_cet=no kernel_ibt=no user_shstk=no
+[INFO] stack: canary rotations=2034 seeds=6 retires=0 syscall_entry=1017 syscall_exit=1016 irq_entry=0 irq_exit=0 initial=1 test=0 failures=0
+[INFO] kernel: M31 boot complete; ... RSA-2048/SHA-256 module signatures and key provisioning/rotation/revocation enforced; ... idling
+```
+
+Boot 2 reuses `build/m31-final-release/virtio-blk-bios-tcg.img` and reports
+`runtime_base=0xffffffffb387e000`, `kfs: persistent counter=2`,
+`audit: persist path=/mnt/audit.log boot=2 records=3`, and the same verified
+module load with `signatures_verified=1 signature_failures=0`. Both boots
+re-provision only the compiled-in key-id-1 anchor and report
+`capacity=8 trusted=1 revoked=0 provisions=1 rotations=0 revocations=0`
+with `verifications=0` before and `verifications=1` after the signed load; no
+rotation or revocation occurs. Boot 2's rotation
+report is `stack: canary rotations=2036 seeds=6 retires=0 syscall_entry=1017
+syscall_exit=1016 irq_entry=1 irq_exit=1 initial=1 test=0 failures=0`; the
+extra two rotations are one timer interrupt that crossed the user boundary.
+Both boots report `kfs: fsck errors=0 fixed=0`, the sixteen-module snapshot
+with `arena=488768/2097152 bytes`, the `cet: ss=no ibt=no ... user_shstk=no`
+fallback, and the full M31 idle banner. Evidence:
+[`m31-release-boot1.log`](evidence/stage1/m31-release-boot1.log), 22,158
+bytes, SHA-256
+`e969b8d9fc3c2cb080da8ddac469e0b00174b091b34f10367eceee64400a52bd`;
+[`m31-release-boot2.log`](evidence/stage1/m31-release-boot2.log), 22,117
+bytes, SHA-256
+`76efad7dfabf76b0720cd12d1279238fbcec98cb8ff28adf3b26888ddaf47cea`.
+The persistent image after the second boot is 16,777,216 bytes, SHA-256
+`e5419073803ba3c70b5dc486123fa929e66c597de54f9216a4bc12f16c1c83a9`. The
+release ELF is `build/m31-final-release/kernel.elf`, 12,871,424 bytes, SHA-256
+`6e0e7a6db9f74c93d66a09c460d6f3b5d6cd3c45636405a0ca97aa39afc24b34`;
+the ISO is 17,702,912 bytes, SHA-256
+`e9809f04e0d5cb8c55674cb7e50de3fa3a57b29a8d1d502a4c78434b66e4452c`.
+
 ## M30 release and persistence verification
 
 `make SELFTEST=0 iso` builds a kernel with no test objects linked. The M30
@@ -4348,6 +4593,50 @@ M25 unsigned/tampered signature-gate evidence remains recorded and unchanged;
 M27 re-exercises mandatory signature enforcement through the in-kernel
 `module.enforce` test and the verified release load rather than rebuilding
 those gate ISOs.
+
+## M31 boot-lockdown gate
+
+The M31 lockdown gate uses a generated alternate Limine configuration that
+changes only the command line to `lockdown=integrity`; `kaslr: yes` and all
+sixteen module paths remain. The repository `limine.conf` stays at
+`cmdline: m4`.
+
+```bash
+sed 's/^    cmdline: m4$/    cmdline: m4 lockdown=integrity/' \
+    limine.conf > build/m31-final-release/m31-limine-lockdown.conf
+BUILD_DIR=build/m31-final-release \
+    LIMINE_CONF=build/m31-final-release/m31-limine-lockdown.conf \
+    tools/make-iso.sh build/m31-final-release/kernel.elf \
+    build/m31-final-release/kernel-lockdown.iso
+rm -f build/m31-final-release/virtio-blk-lockdown.img \
+      build/m31-final-release/kfs-lockdown.img
+BUILD_DIR=build/m31-final-release ISO=build/m31-final-release/kernel-lockdown.iso \
+    VIRTIO_BLK_IMAGE=build/m31-final-release/virtio-blk-lockdown.img \
+    KFS_IMAGE=build/m31-final-release/kfs-lockdown.img \
+    TIMEOUT=90 tools/test-qemu.sh bios tcg lockdown
+```
+
+The harness requires the idle exit (124), the M31 banner, the KPTI line, the
+boot-time `cet: ss=` fallback line, the relocated-PIE boot line, the 71-call
+ABI, both TLS stack lines, the rotation report, the boot-anchor keyring line,
+the signature policy line, the applied `lockdown=integrity` level, the
+`lockdown denies module loading` denial, and the absence of
+`kmod: loaded "m12sample"`. The recorded run boots at
+`0xffffffffed465000`, prints
+`module-key: keyring capacity=8 trusted=1 revoked=0 provisions=1 rotations=0
+revocations=0 verifications=0 failures=0`, persists five records at audit boot
+1, reports `stack: canary rotations=2034 seeds=6 retires=0 syscall_entry=1017
+syscall_exit=1016 irq_entry=0 irq_exit=0 initial=1 test=0 failures=0`, and
+reports `lockdown: level=integrity transitions=1 denials=0 boot=integrity`
+plus `cet: ss=no ibt=no cr4_cet=no kernel_ibt=no user_shstk=no`. The generated
+ISO is 17,702,912 bytes, SHA-256
+`09606a04f72affe99ddcabf76d25f4e35ec11b59c5627a182880e6ff88e8223a`.
+Evidence: [`m31-lockdown.log`](evidence/stage1/m31-lockdown.log), 21,566
+bytes, SHA-256
+`cb74bc114ab5d1719721e7a333edbff9ac0653f95c952b77a32ad7b737bb0eaa`;
+[`m31-limine-lockdown.conf`](evidence/stage1/m31-limine-lockdown.conf), 1,122
+bytes, SHA-256
+`0cd8a3d83daee805e451456b70686c3fd44caf734ecdf425fa65d348a40d3b25`.
 
 ## M30 boot-lockdown gate
 
@@ -6916,6 +7205,53 @@ The M1 panic evidence remains in
 [`m1-panic-bios-tcg.log`](evidence/stage1/m1-panic-bios-tcg.log). That run was
 captured from the M1 build and is not replaced by the M8 panic log.
 
+## M31 framebuffer screenshot
+
+`m31-framebuffer.png` is a 1280×800 PNG captured from the M31 release build
+with QEMU's HMP `screendump` command. The visible screen shows the M31 build
+banner, the `kpti: kernel CR3=...` line, the `pcid: supported=...` line, the
+`cet: ss=no ibt=no ...` fallback line, the relocated-PIE boot line, the keyring
+summary and boot-anchor slot lines, the signature policy line,
+`kmod: loaded "m12sample"`, the kmod active report with `signatures_verified=1`,
+the KFS/audit startup, the rotation report, and the M31 idle banner with
+`RSA-2048/SHA-256 module signatures and key provisioning/rotation/revocation
+enforced`, ending in `live patching ready; tracing ready, idling`. The serial
+capture is `m31-framebuffer-serial.log`; it records
+build `09:35:49Z`,
+`kpti: kernel CR3=0x7f000 entry_text=[0xffffffffbe137000,0xffffffffbe138000)
+idt=0xffffffffbe1a4000`, `module: copied=16 capacity=16
+arena=488768/2097152 bytes`, `boot: relocatable PIE link_base=0x0
+runtime_base=0xffffffffbe136000`, the keyring line before and after the signed
+load, the signature policy, the verified module load, KFS `persistent counter=1`,
+`stack: canary rotations=2034 seeds=6 retires=0 syscall_entry=1017
+syscall_exit=1016 irq_entry=0 irq_exit=0 initial=1 test=0 failures=0`, and the
+complete idle banner. The full command is recorded in
+[`evidence/stage1/m31-environment.txt`](evidence/stage1/m31-environment.txt);
+it used `build/m31-final-release/kernel.iso`, a fresh virtio-blk image under
+`build/m31-final-framebuffer`, the `/tmp/opencode/m31-framebuffer*` paths, and
+a wait for `M31 boot complete` before:
+
+```bash
+(echo 'screendump /tmp/opencode/m31-framebuffer.ppm'; sleep 2) | \
+    timeout 15 socat - \
+    UNIX-CONNECT:build/m31-final-framebuffer/logs/monitor-bios-tcg-release.sock
+ffmpeg -y -loglevel error -i /tmp/opencode/m31-framebuffer.ppm \
+    docs/evidence/stage1/m31-framebuffer.png
+```
+
+The PNG was checked as non-black before being copied into evidence
+(`ffprobe` signalstats: YMIN=0, YLOW=0, YAVG=51.8327, YHIGH=255, YMAX=255).
+It is 40,185 bytes, SHA-256
+`f224023e1fe9c8784a8bf06aa70dfa02ec6e5f59a04a7961f673b4fe84dad8f8`; the
+serial log is 22,158 bytes, SHA-256
+`dae699c31c853b1d90fa8dbaa2a3d29757c03e9e2ccdc5238083b0050772f79b`.
+The in-kernel `fb.pixels`, `fb.console`, and `display.vga` tests satisfy the
+framebuffer gate independently in all four configurations. The screenshot is a
+BIOS/TCG release boot, so it shows the unsupported VMX line, the no-PCID
+fallback, and the no-CET fallback; VMX and PCID execution evidence is the KVM
+self-test matrix, and rotation/key-lifecycle behavior is exercised on both
+accelerators.
+
 ## M30 framebuffer screenshot
 
 `m30-framebuffer.png` is a 1280×800 PNG captured from the M30 release build
@@ -7157,6 +7493,110 @@ The in-kernel `fb.pixels`, `fb.console`, and `display.vga` tests satisfy the
 framebuffer gate independently in all four configurations. The screenshot is a
 BIOS/TCG release boot, so it shows the unsupported VMX line; VMX execution
 evidence is the KVM self-test matrix.
+
+## Recorded M31 matrix
+
+Self-test build: `m31-dev (2026-11-13T09:34:50Z)`. Every boot used `-smp 4`,
+the harness ATA swap disk, the 16 MiB ATA primary-slave KFS image, a fresh
+16 MiB virtio-blk image, the M9 `pci-bridge`/e1000/ivshmem topology, a
+`virtio-keyboard-pci` device, a `virtio-net-pci` device on QEMU user-mode
+networking, an `intel-iommu` with `intremap=on`, a `pcie-root-port` at
+`00:07.0`, an `e1000` behind it, and an `e1000e` at `00:08.0`. The bridge
+e1000 (`net1`) carried host-forwarded TCP 39004 and UDP 39005. TCG used plain
+`-M q35 -accel tcg,thread=single -cpu max`; KVM used
+`-M q35,kernel-irqchip=split -accel kvm -cpu host` so VT-d interrupt remapping
+works and VMX/PCID are exposed. The harness injected `sendkey a` after
+`m8: input waiting`, removed and re-added `hot0` at the hotplug request points,
+injected the two AER errors at the AER request points, and started
+`tools/m11-peer.py` on host TCP 39001, UDP 39002, and DNS 39003. M31 adds no
+Limine module and no harness injection; the sixteen modules are unchanged and
+`/bin/m31module` is already inside the initramfs. BIOS/TCG, BIOS/KVM, and
+UEFI/KVM used `TIMEOUT=300`; UEFI/TCG used `TIMEOUT=900` because the
+firmware-plus-TCG run is slow. All four boots used one frozen ISO. No `make`
+invocation ran between the four boots and the hash capture.
+
+| Firmware | Acceleration | Result | Log | SHA-256 |
+| --- | --- | --- | --- | --- |
+| BIOS | TCG | PASS, 265/265 | [`m31-bios-tcg.log`](evidence/stage1/m31-bios-tcg.log) | `46dc8a114354f0fe67bdbcb25ece8abcda4d0b9570f5451f65905337a837315f` |
+| UEFI64 | TCG | PASS, 265/265 | [`m31-uefi-tcg.log`](evidence/stage1/m31-uefi-tcg.log) | `9e2f27c5ce5638a46072595cb0a70a1c41adf9514583c790e9ef6763c2c31a2d` |
+| BIOS | KVM | PASS, 265/265 | [`m31-bios-kvm.log`](evidence/stage1/m31-bios-kvm.log) | `a3ede2d8d747d54c374b2fe8b9bdaa8be36f0937c2bdb256f4c7ef6732177802` |
+| UEFI64 | KVM | PASS, 265/265 | [`m31-uefi-kvm.log`](evidence/stage1/m31-uefi-kvm.log) | `4c9085a24f3bcb55c05a2bd914c0cbd30a6f8cba9ab6754d2f8a0541f7f90d4b` |
+
+The logs report `[INFO] kernel: M31 build m31-dev (2026-11-13T09:34:50Z)`,
+`[TEST] summary: 265 passed, 0 failed`, and `[TEST] exit: PASS`. The M31
+startup lines are `module: copied=16 capacity=16 arena=488768/2097152 bytes`,
+`kmod: loader ABI=1 export_version=1 exports=7 slots=8 region=0x...`,
+`kpti: kernel CR3=0x7f000 entry_text=[0x...,0x...) idt=0x...`,
+`pcid: supported=... enabled=... kernel_pcid=0 ...`,
+`module-key: keyring capacity=8 trusted=1 revoked=0 provisions=1 rotations=0
+revocations=0 verifications=0 failures=0` before module loading,
+`boot: relocatable PIE link_base=0x0 runtime_base=0x...`,
+`kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1`,
+`kmod: active=1/8 loads=1 ... signatures_verified=1 signature_failures=0`,
+the same keyring line with `verifications=1` after the load,
+`audit: capacity=32 sequence=2 overwrites=0`,
+`lockdown: level=none transitions=0 denials=0 boot=default`,
+`stack: canary armed source=rdrand low-byte=zero failures=0`,
+`stack: guards tls=fs:0x28 per-cpu=4 per-thread=1 active=yes`, and
+`livepatch: sites=0 applied=0 capacity=4 text=0x...`. The KVM logs report the
+supported `vmx:` line and execute the three guests; the TCG logs report the
+unsupported line and exercise the clean `-ENODEV` path. All four logs contain
+266 `[TEST] ... PASS` lines (265 tests plus the exit line) and no FAIL lines.
+The M31 diagnostics are:
+`m31: key provisioning trusted=2 revoked=0 duplicates=2 invalid=3`,
+`m31: multi-key verification key1=1 key2=2 unknown=denied verified=27`,
+`m31: tampered key-2 module denied payload=1 signature=1`,
+`m31: key rotation current=1 next=2 trusted=1 revoked=1 old=denied`,
+`m31: key revocation trusted=0 revoked=2 reuse=denied`, and
+`m31: syscall table unchanged count=71 abi=71 keyring=8`. The final keyring
+report is identical in all four logs:
+`module-key: keyring capacity=8 trusted=0 revoked=2 provisions=2 rotations=1
+revocations=1 verifications=28 failures=10`. The final rotation reports are
+`stack: canary rotations=4769 seeds=92 retires=47 syscall_entry=2070
+syscall_exit=2029 irq_entry=313 irq_exit=311 initial=43 test=3 failures=0`
+(BIOS/TCG), `rotations=4771 ... irq_entry=314 irq_exit=312` (UEFI/TCG),
+`rotations=4737 ... syscall_exit=2030 irq_entry=297 irq_exit=294` (BIOS/KVM),
+and the same 4,737 report on UEFI/KVM. The final KPTI line is
+`kpti: roots created=65 destroyed=65 supervisor_pages=15210 user_pages=154
+user_entries=2383 user_returns=2383` on BIOS/TCG and
+`... entries=2384 returns=2384` on UEFI/TCG, or
+`roots created=66 destroyed=66 supervisor_pages=15444 user_pages=155` with
+`entries=2367 returns=2367` on both KVM boots. The final
+PCID line is `pcid: supported=yes enabled=yes kernel_pcid=0 active=0
+allocations=53 releases=53 invalidations=55` on both KVM boots and all zeros
+on both TCG boots. The final CET line is
+`cet: maps=3 pages=11 forks=1 ss_faults=1 user_cp=6 ret=1 iret=1 endbr=1
+other=3` in all four logs. The four runtime bases are distinct:
+`0xffffffffc1ea7000`, `0xffffffffc1d18000`, `0xffffffffd8f47000`, and
+`0xffffffff8540d000`.
+
+Supplementary runs:
+
+| Kind | Build | Result | Log/image | SHA-256 |
+| --- | --- | --- | --- | --- |
+| Deliberate `#PF` panic | `09:35:05Z` | 265 PASS lines, no FAIL, QEMU exit 35, structured page-fault flags including `shadow_stack=0`, final keyring/rotation/CET/KPTI/PCID counters, relocated RIP/stack, resolved trace | [`m31-panic-bios-tcg.log`](evidence/stage1/m31-panic-bios-tcg.log) | `9c4f1ab1fede26535256a73b13c62cba51efa4700545fa78f29aab8c67284656` |
+| Deliberate kernel canary corruption | `09:35:19Z` | 265 PASS lines, no FAIL, QEMU exit 35, `detail: stack canary corrupted (return=0xffffffff85433934 failures=1)`, resolved trace through `m23_canary_overflow_probe` | [`m31-canary-bios-tcg.log`](evidence/stage1/m31-canary-bios-tcg.log) | `21cf7f085c19ed9af17ab1d217439313da0d9bc3bffad6319f0beefe8fd0bc4a` |
+| Deliberate module canary corruption | `09:35:34Z` | 265 PASS lines, no FAIL, QEMU exit 35, `detail: stack canary corrupted (return=0xffffffffc3113276 module=m12sample failures=1)`, `kmod_guard_invoke`/`kmod_call` trace | [`m31-canary-module-bios-tcg.log`](evidence/stage1/m31-canary-module-bios-tcg.log) | `04b31235083def66e278b18b461ca7a4023454d1e2832fbaae969ac8eb1de6c4` |
+| Release persistence boot 1 | `09:35:49Z` | timeout 124 expected, CET/PCID fallback reports, boot-anchor keyring with `verifications=0` then `verifications=1`, formats `vda`, `persistent counter=1`, audit boot 1 records 3, fsck clean, signed sample module loaded with 25 relocations/10 exports, `signatures_verified=1 signature_failures=0`, runtime base `0xffffffffe7611000`, 2,034 rotations, lockdown `NONE`, both TLS stack lines, ABI 71 | [`m31-release-boot1.log`](evidence/stage1/m31-release-boot1.log) | `e969b8d9fc3c2cb080da8ddac469e0b00174b091b34f10367eceee64400a52bd` |
+| Release persistence boot 2 | `09:35:49Z` | same virtio-blk image, timeout 124 expected, boot-anchor keyring with one verification, `persistent counter=2`, audit boot 2 records 3, fsck clean, signed sample module loaded, `signatures_verified=1 signature_failures=0`, runtime base `0xffffffffb387e000`, 2,036 rotations, lockdown `NONE`, both TLS stack lines, ABI 71 | [`m31-release-boot2.log`](evidence/stage1/m31-release-boot2.log) | `76efad7dfabf76b0720cd12d1279238fbcec98cb8ff28adf3b26888ddaf47cea` |
+| Boot lockdown gate | `09:35:49Z` | timeout 124 expected, generated `cmdline: m4 lockdown=integrity`, runtime base `0xffffffffed465000`, boot-anchor keyring with `verifications=0`, module load denied by lockdown before signature verification, audit boot 1 records 5, fresh KFS counter 1, 2,034 rotations, CET fallback line present | [`m31-lockdown.log`](evidence/stage1/m31-lockdown.log) | `cb74bc114ab5d1719721e7a333edbff9ac0653f95c952b77a32ad7b737bb0eaa` |
+| Framebuffer screenshot | release ISO | 1280×800 PNG, build banner, KPTI/PCID/CET boot lines, relocated-PIE boot line, keyring summary and boot-anchor slot, signature policy, verified module load, `signatures_verified=1`, rotation report, and idle banner with `RSA-2048/SHA-256 module signatures and key provisioning/rotation/revocation enforced` | [`m31-framebuffer.png`](evidence/stage1/m31-framebuffer.png) | `f224023e1fe9c8784a8bf06aa70dfa02ec6e5f59a04a7961f673b4fe84dad8f8` |
+| Framebuffer serial | release ISO | build banner, `kpti: kernel CR3=0x7f000 ...`, `cet: ss=no ibt=no ...`, `boot: relocatable PIE link_base=0x0 runtime_base=0xffffffffbe136000`, `module: copied=16`, `arena=488768/2097152`, keyring lines, signature policy, verified module load, KFS counter=1, rotation report, M31 idle banner | [`m31-framebuffer-serial.log`](evidence/stage1/m31-framebuffer-serial.log) | `dae699c31c853b1d90fa8dbaa2a3d29757c03e9e2ccdc5238083b0050772f79b` |
+
+The release image after boot 2 is 16,777,216 bytes with SHA-256
+`e5419073803ba3c70b5dc486123fa929e66c597de54f9216a4bc12f16c1c83a9`; the
+lockdown images were ephemeral and are not retained. The M31 self-test ELF is
+14,555,976 bytes, SHA-256
+`7f0268c50a80d2bb764704a5c53bc56d81692d6cceb61ea5b49083c109719f74`;
+the self-test ISO is 19,388,416 bytes, SHA-256
+`8c509576e7753659e6dd8571e928dd459e95cd94be78a294f9026ca471cd2440`;
+the release ELF is 12,871,424 bytes, SHA-256
+`6e0e7a6db9f74c93d66a09c460d6f3b5d6cd3c45636405a0ca97aa39afc24b34`;
+the release ISO is 17,702,912 bytes, SHA-256
+`e9809f04e0d5cb8c55674cb7e50de3fa3a57b29a8d1d502a4c78434b66e4452c`;
+and the lockdown ISO is 17,702,912 bytes, SHA-256
+`09606a04f72affe99ddcabf76d25f4e35ec11b59c5627a182880e6ff88e8223a`.
+The M30 matrix remains recorded at 259/259 with its evidence unchanged.
 
 ## Recorded M30 matrix
 

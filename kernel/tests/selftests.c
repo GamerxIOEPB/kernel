@@ -32,7 +32,9 @@
 #include <kernel/m28_tests.h>
 #include <kernel/m29_tests.h>
 #include <kernel/m30_tests.h>
+#include <kernel/m31_tests.h>
 #include <kernel/cet.h>
+#include <kernel/module_keyring.h>
 #include <kernel/paging.h>
 #include <kernel/stack_protector.h>
 #include <kernel/trace.h>
@@ -361,10 +363,19 @@ void kernel_selftests_run(void)
     ktest_run("canary.thread_lifecycle", m30_test_canary_thread_lifecycle);
     ktest_run("syscall.m30_table", m30_test_syscall_table);
 
+    pr_info("selftest: starting M31 module-key lifecycle tests");
+    ktest_run("module_key.provision", m31_test_key_provision);
+    ktest_run("module_key.multi", m31_test_key_multi);
+    ktest_run("module_key.tamper", m31_test_key_tamper);
+    ktest_run("module_key.rotation", m31_test_key_rotation);
+    ktest_run("module_key.revoke", m31_test_key_revoke);
+    ktest_run("syscall.m31_table", m31_test_syscall_table);
+
     paging_report_kpti();
     paging_report_pcid();
     cet_report();
     stack_protector_rotation_report();
+    module_keyring_report();
 
     trace_report();
 

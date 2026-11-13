@@ -42,6 +42,9 @@ struct kmod_signature_info {
 
 bool kmod_signature_present(const void *data, size_t size);
 
+/* Best-effort key id from the trailer, or 0 when no trailer is present. */
+uint32_t kmod_signature_peek_key_id(const void *data, size_t size);
+
 /*
  * Verify a signed module. Returns 0 on success. An absent trailer, malformed
  * header, digest mismatch, or RSA failure returns a negative UAPI error and

@@ -26,6 +26,7 @@ PYTHON   ?= python3
 LIMINE_DIR ?= /usr/share/limine
 LIMINE_CONF ?= limine.conf
 MODULE_SIGN_KEY ?= certs/m25-test-key.json
+M31_MODULE_SIGN_KEY ?= certs/m31-test-key.json
 MODULE_SIGNER ?= tools/sign-module.py
 
 SELFTEST ?= 1
@@ -61,10 +62,12 @@ USER_M29_ELF := $(USER_BUILD_DIR)/m29test.elf
 USER_M30_ELF := $(USER_BUILD_DIR)/m30test.elf
 MODULE_DIR := modules
 MODULE_BUILD_DIR := $(BUILD_DIR)/modules
-MODULE_SOURCES := $(sort $(wildcard $(MODULE_DIR)/*.c))
+MODULE_SOURCES := $(sort $(filter-out $(MODULE_DIR)/m31sample.c,$(wildcard $(MODULE_DIR)/*.c)))
 MODULE_OBJECTS := $(patsubst $(MODULE_DIR)/%.c,$(MODULE_BUILD_DIR)/%.o,$(MODULE_SOURCES))
 MODULE_ELVES := $(patsubst $(MODULE_DIR)/%.c,$(MODULE_BUILD_DIR)/%.elf,$(MODULE_SOURCES))
-MODULE_DEPS := $(MODULE_OBJECTS:.o=.d)
+M31_MODULE_OBJECT := $(MODULE_BUILD_DIR)/m31sample.o
+M31_MODULE := $(MODULE_BUILD_DIR)/m31sample.elf
+MODULE_DEPS := $(MODULE_OBJECTS:.o=.d) $(M31_MODULE_OBJECT:.o=.d)
 INITRAMFS_STAGE := $(USER_DIR)/initramfs
 INITRAMFS_STAGE_BUILD := $(BUILD_DIR)/initramfs-stage
 INITRAMFS := $(BUILD_DIR)/initramfs.cpio
@@ -154,12 +157,21 @@ $(MODULE_BUILD_DIR)/%.elf: $(MODULE_BUILD_DIR)/%.o $(MODULE_SIGNER) $(MODULE_SIG
 	$(PYTHON) $(MODULE_SIGNER) sign $(MODULE_SIGN_KEY) $@
 	@echo "built $@"
 
-$(INITRAMFS): $(INITRAMFS_SOURCES) $(USER_M29_ELF) $(USER_M30_ELF)
+# The M31 rotation fixture is signed by the second test key and packed into the
+# initramfs. It is not a Limine module, so the boot module list stays fixed.
+$(M31_MODULE): $(M31_MODULE_OBJECT) $(MODULE_SIGNER) $(M31_MODULE_SIGN_KEY)
+	@mkdir -p $(dir $@)
+	$(LD) -m elf_x86_64 -r -o $@ $<
+	$(PYTHON) $(MODULE_SIGNER) sign $(M31_MODULE_SIGN_KEY) $@
+	@echo "built $@"
+
+$(INITRAMFS): $(INITRAMFS_SOURCES) $(USER_M29_ELF) $(USER_M30_ELF) $(M31_MODULE)
 	rm -rf $(INITRAMFS_STAGE_BUILD)
 	cp -a $(INITRAMFS_STAGE) $(INITRAMFS_STAGE_BUILD)
 	mkdir -p $(INITRAMFS_STAGE_BUILD)/bin
 	cp $(USER_M29_ELF) $(INITRAMFS_STAGE_BUILD)/bin/m29test
 	cp $(USER_M30_ELF) $(INITRAMFS_STAGE_BUILD)/bin/m30test
+	cp $(M31_MODULE) $(INITRAMFS_STAGE_BUILD)/bin/m31module
 	tools/make-initramfs.sh $(INITRAMFS_STAGE_BUILD) $@
 
 $(BUILD_DIR)/%.o: %.c
