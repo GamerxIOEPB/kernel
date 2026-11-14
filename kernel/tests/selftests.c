@@ -33,6 +33,7 @@
 #include <kernel/m29_tests.h>
 #include <kernel/m30_tests.h>
 #include <kernel/m31_tests.h>
+#include <kernel/m32_tests.h>
 #include <kernel/cet.h>
 #include <kernel/module_keyring.h>
 #include <kernel/paging.h>
@@ -370,6 +371,14 @@ void kernel_selftests_run(void)
     ktest_run("module_key.rotation", m31_test_key_rotation);
     ktest_run("module_key.revoke", m31_test_key_revoke);
     ktest_run("syscall.m31_table", m31_test_syscall_table);
+
+    pr_info("selftest: starting M32 speculation tests");
+    ktest_run("spec.detection", m32_test_detection);
+    ktest_run("spec.retpoline", m32_test_retpoline);
+    ktest_run("spec.controls", m32_test_controls);
+    ktest_run("spec.ibpb", m32_test_ibpb);
+    ktest_run("spec.buffer_clear", m32_test_buffer_clear);
+    ktest_run("syscall.m32_table", m32_test_syscall_table);
 
     paging_report_kpti();
     paging_report_pcid();

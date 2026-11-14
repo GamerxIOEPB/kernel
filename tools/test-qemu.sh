@@ -309,7 +309,7 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M31 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M32 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -341,6 +341,21 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
     fi
     if ! grep -q '^\[INFO\] syscall: ABI=1..71 count=71 ' "$log"; then
         echo "FAIL: release syscall ABI marker missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] spec: features ' "$log"; then
+        echo "FAIL: release speculation feature report missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] spec: policy spectre_v2=retpoline' "$log"; then
+        echo "FAIL: release retpoline policy marker missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] spec: controls ' "$log"; then
+        echo "FAIL: release speculation control report missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
@@ -659,7 +674,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M31 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M32 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -834,6 +849,15 @@ for marker in \
     '^\[INFO\] m31: key revocation ' \
     '^\[INFO\] m31: syscall table unchanged ' \
     '^\[INFO\] module-key: keyring capacity=8 ' \
+    '^\[INFO\] m32: detection ' \
+    '^\[INFO\] m32: retpoline thunks=15 ' \
+    '^\[INFO\] m32: controls ' \
+    '^\[INFO\] m32: ibpb ' \
+    '^\[INFO\] m32: buffers ' \
+    '^\[INFO\] m32: syscall table unchanged ' \
+    '^\[INFO\] spec: features ' \
+    '^\[INFO\] spec: policy spectre_v2=retpoline' \
+    '^\[INFO\] spec: controls ' \
     '^\[INFO\] stack: canary rotations=' \
     '^\[INFO\] cet: ss=' \
     '^\[INFO\] kpti: roots created=' \

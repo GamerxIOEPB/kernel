@@ -28,6 +28,7 @@ section .entry.text progbits alloc exec nowrite align=16
 
 extern syscall_dispatch
 extern stack_protector_rotate_current
+extern speculation_user_exit
 
 global syscall_entry
 syscall_entry:
@@ -97,6 +98,14 @@ syscall_entry:
     call stack_protector_rotate_current
     mov rsp, r12
 
+    ; The last kernel operation before returning to ring 3 is the M32 buffer
+    ; clear. It runs with the fresh guard installed and interrupts off.
+    mov r12, rsp
+    and rsp, -16
+    xor ebp, ebp
+    call speculation_user_exit
+    mov rsp, r12
+
     pop r15
     pop r14
     pop r13
@@ -155,6 +164,12 @@ usermode_enter:
     call stack_protector_rotate_current
     mov rsp, r12
 
+    mov r12, rsp
+    and rsp, -16
+    xor ebp, ebp
+    call speculation_user_exit
+    mov rsp, r12
+
     ; Park the destination root in r10 until the general registers have been
     ; zeroed; the scheduler published it in the per-CPU slot.
     mov r10, [gs:PERCPU_USER_CR3]
@@ -202,6 +217,13 @@ usermode_resume:
     mov edi, STACK_ROTATE_INITIAL_ENTRY
     call stack_protector_rotate_current
     add rsp, 8
+
+    mov r12, rsp
+    and rsp, -16
+    xor ebp, ebp
+    call speculation_user_exit
+    mov rsp, r12
+
     mov rdx, rbx
 
     mov ax, 0x1B

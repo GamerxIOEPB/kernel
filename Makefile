@@ -86,6 +86,7 @@ CFLAGS := \
     -fno-omit-frame-pointer -fno-asynchronous-unwind-tables -fno-unwind-tables \
     -fno-optimize-sibling-calls \
     -fcf-protection=branch \
+    -mindirect-branch=thunk-extern -mindirect-branch-register \
     -mcmodel=small -mno-red-zone -mno-sse -mno-mmx -mno-80387 \
     -Wall -Wextra -Werror -Wformat=2 -Wmissing-prototypes \
     -Wstrict-prototypes -Wold-style-definition -Wvla -Wpointer-arith \
@@ -149,7 +150,7 @@ $(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF) $(USER_M30_ELF): user-build
 # kernel.elf; the kernel consumes them as Limine modules.
 $(MODULE_BUILD_DIR)/%.o: $(MODULE_DIR)/%.c
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -g0 -MMD -MP -c $< -o $@
+	$(CC) $(CFLAGS) -mindirect-branch=thunk-inline -g0 -MMD -MP -c $< -o $@
 
 $(MODULE_BUILD_DIR)/%.elf: $(MODULE_BUILD_DIR)/%.o $(MODULE_SIGNER) $(MODULE_SIGN_KEY)
 	@mkdir -p $(dir $@)

@@ -1,4 +1,4 @@
-# Architecture — Stage 11, M31
+# Architecture — Stage 11, M32
 
 ## Scope
 
@@ -547,11 +547,88 @@ the keyring. The M24 module-canary probe uses the self-test-only unchecked
 loader for that reason; the verified loader is still proved to deny revoked
 keys by tests 263 and 264.
 
-M19–M31 still **do not** deliver the rest of Stage 11. Hardware-verified CET
+M32 adds speculative-execution mitigations in `kernel/speculation.c`,
+`include/kernel/speculation.h`, and `kernel/arch/x86_64/retpoline.asm`. The
+indirect-branch baseline is unconditional: the Makefile builds kernel C objects
+with `-mindirect-branch=thunk-extern -mindirect-branch-register`, and the
+assembly file defines fifteen global register thunks
+`__x86_indirect_thunk_{rax,rbx,rcx,rdx,rsi,rdi,rbp,r8,r9,r10,r11,r12,r13,r14,r15}`.
+Each thunk is a call into a two-part sequence: the call pushes the target as a
+return address, a `pause`/`lfence` trap never falls through, and the capture
+path replaces the return-address slot with the real target before `ret`. Module
+objects build with `-mindirect-branch=thunk-inline` so they carry their own
+thunks and do not consume a slot in the seven-symbol kernel export whitelist.
+The thunk address table used by the retpoline test is writable `.data`; a const
+table would leave `R_X86_64_64` relocations in `.rodata` and force `DT_TEXTREL`
+in the relocated PIE image.
+
+Detection runs once on the BSP in `speculation_init()`. It reads CPUID leaf 7
+subleaf 0 for MD_CLEAR, IBRS/IBPB, STIBP, L1D_FLUSH, ARCH_CAPABILITIES, SSBD,
+and RTM, and, when ARCH_CAPABILITIES is reported, reads
+`IA32_ARCH_CAPABILITIES` for RDCL_NO, IBRS_ALL, SSB_NO, MDS_NO, TAA_NO, and
+TSX_CTRL. The policy is conservative: without a capability bit that proves the
+CPU is unaffected, the matching vulnerability is treated as present. Thus
+`mds_vulnerable = !MDS_NO`, `l1tf_vulnerable = !RDCL_NO`,
+`ssb_vulnerable = !SSB_NO`, and `taa_vulnerable = !TAA_NO && RTM`. Controls are
+enabled only when the CPUID feature exists: IBRS/IBPB and STIBP when
+enumerated, SSBD when enumerated and SSB-vulnerable, TSX disable when TAA
+applies and TSX_CTRL exists, VERW when MD_CLEAR exists and either MDS is
+possible or TAA remains possible after the TSX decision, and L1D flush when
+L1TF is possible and L1D_FLUSH is enumerated. The detection and applied policy
+are reported separately, so a KVM host can print `m32: detection ...
+mds=vulnerable` while `spec: policy` says `mds=clear` because the mitigation is
+active.
+
+`speculation_apply_controls()` is called from `cpu_apply_controls()` on the
+BSP and every AP after the per-CPU feature setup. It writes `IA32_SPEC_CTRL`
+once with the enabled IBRS/STIBP/SSBD bits, reads it back, writes
+`IA32_TSX_CTRL` when the TAA policy requires it, and refines `verw_on` from the
+observed TSX state. The report's `cpus_configured` must equal the online CPU
+count. Policy is detected once on the BSP and applied uniformly; there is no
+heterogeneous per-CPU detection. The scheduler calls
+`speculation_context_switch(old->process, next->process)` after the CR3
+decision and before the incoming thread resumes; IBPB is issued only when the
+process pointers differ and IBRS/IBPB is enumerated, so kernel-only thread
+switches do not pay for it.
+
+The ring-3 buffer-clear hook runs from four entry points:
+`speculation_user_exit()` in `syscall_entry` after the final M30 canary
+rotation, in `usermode_enter()` before the user frame is built, in
+`usermode_resume()` before the resume frame is built, and in `isr_common` only
+when the interrupted context was CPL3. When `verw_on` is set the hook executes
+VERW immediately before the return to CPL3 and increments the flushed counter;
+otherwise it increments the skipped counter. The interrupt path executes
+`sub rsp, 16`, aligns `rsp` down, clears `ebp`, calls the hook, and restores the
+original `rsp`, so the hook's return address sits below the saved-CR3 slot and
+the M27/M28 return path still finds the correct root. `speculation_l1tf_vm_entry()`
+runs immediately before `vmx_launch()` after interrupts are disabled and writes
+`IA32_FLUSH_CMD` when L1TF is possible and L1D_FLUSH is enumerated, otherwise
+it records a skip.
+
+Five `spec:` lines report features, architectural capabilities, applied
+policy, controls, and cumulative counters (SPEC_CTRL writes, per-control
+writes, IBPB requests and process-changing switches, TSX writes, L1D requests
+and skips, buffer-clear calls/VERW/skips, and ring-3 exits). Six tests (266–271)
+cover detection/policy consistency and per-CPU application, thunk shape plus a
+text call-site scan, control-bit writability and restoration, IBPB accounting
+across a real ring-3 process switch, one buffer-clear decision per ring-3 exit
+plus the VM-entry flush, and the unchanged 71-call ABI. Tests 269 and 270 reuse
+`/bin/m30test` as the ring-3 workload. M32 adds no syscall, Limine module, or
+user program.
+
+M19–M32 still **do not** deliver the rest of Stage 11. Hardware-verified CET
 execution is absent on the recording host, and there is no control-flow
-integrity beyond ENDBR,
-speculation mitigation (IBRS/IBPB/STIBP/SSBD, retpoline, MDS/TAA/L1TF), or
-secure/measured boot. Module signatures cover only ET_REL modules at load time;
+integrity beyond ENDBR, or
+secure/measured boot. Speculation coverage beyond retpoline and the enumerated
+MSR policy is not claimed: there is no RSB filling, BHI mitigation, microcode
+loading or revision check, AMD-specific alternative, SMT topology validation,
+per-thread STIBP, heterogeneous per-CPU detection, performance measurement,
+side-channel regression suite, user-visible control ABI, or persistent policy.
+QEMU TCG exposes none of the optional speculation MSRs on the recording host,
+so the TCG cells exercise retpoline plus the fallback and accounting paths;
+KVM executes the control writes, IBPB, VERW, and L1D flush. Neither cell proves
+that a specific transient-execution attack is blocked. Module signatures cover
+only ET_REL modules at load time;
 the keyring is volatile and rebuilt from the compiled-in anchor on every boot,
 with no persistence, expiry, certificate chain, threshold signature, key-usage
 constraint, hardware trust root, or user-visible provisioning/rotation/
@@ -579,7 +656,7 @@ limit. Lockdown has a public
 getter, a privileged setter, and a boot command-line parameter applied once,
 but no sysctl/file interface, runtime re-parse, signed policy, or per-container
 policy, and is enforced only at module load and live-patch apply. The seccomp
-filter remains two 32-bit words; M20–M31 fail closed above 63 but add no
+filter remains two 32-bit words; M20–M32 fail closed above 63 but add no
 argument filtering or wider mask. The stack canary is now per-CPU and
 per-thread for the kernel with M30 ring-3 rotation, but userland has one
 per-process guard inherited by fork and no rotation, and there is no user TLS
@@ -597,8 +674,8 @@ execution is not available on the recording host, so the M29 shadow-stack and
 IBT paths beyond the software vector-21 probe remain unexercised. Hardening is
 a self-test over mechanisms that predate M19 plus the recorded M23/M24 canary
 scope, the M25 signature scope, the M26 KASLR scope, the M27 KPTI scope, the
-M28 PCID scope, the M29 CET scope, the M30 rotation scope, and the M31
-key-lifecycle scope, not a claim
+M28 PCID scope, the M29 CET scope, the M30 rotation scope, the M31
+key-lifecycle scope, and the M32 retpoline/MSR speculation scope, not a claim
 over all of Stage 11, and
 there is no reproducible exploit-regression suite.
 
@@ -707,12 +784,17 @@ M27 adds KPTI with a full kernel root and minimal per-process user roots,
 M28 adds dual-feature-gated PCID tagging with per-process identifiers and
 INVPCID invalidation, M29 adds supervisor CET-IBT and per-process user
 CET shadow stacks with a tested no-CET fallback, M30 rotates the TLS
-kernel stack guard at ring-3 boundaries with thread seed/retire lifecycle, and
+kernel stack guard at ring-3 boundaries with thread seed/retire lifecycle,
 M31 adds the eight-slot module-signing keyring with fingerprint-validated
-provisioning, atomic rotation, and permanent per-boot revocation.
+provisioning, atomic rotation, and permanent per-boot revocation, and M32 adds
+retpoline indirect branches plus CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX
+disable, VERW buffer clearing, and L1TF VM-entry flushes.
 Hardware-verified CET
-execution, CFI beyond ENDBR, targeted remote PCID shootdowns, speculation
-mitigations, secure/measured boot, persistent module keys or certificate
+execution, CFI beyond ENDBR, targeted remote PCID shootdowns, RSB filling,
+BHI mitigation, microcode loading, AMD-specific alternatives, per-thread
+STIBP, heterogeneous per-CPU speculation detection, a speculation
+side-channel regression suite, secure/measured boot, persistent module keys or
+certificate
 chains, time-based or
 configurable rotation, per-thread userland canaries, compressed/remote audit
 sinks, patch modules, and an
@@ -738,7 +820,7 @@ BIOS or UEFI firmware
                           +-- entry.asm: cli, cld, lea rsp, [rel kernel_stack_top]
                           +-- kmain:
                                 serial_init
-                                print the M31 build banner, KPTI/PCID/CET/keyring lines, rotation report, and runtime base
+                                print the M32 build banner, KPTI/PCID/CET/keyring/speculation lines, rotation report, and runtime base
                                 validate Limine base revision 6
                                 boot_snapshot (copy and detach Limine data)
                                 symbols_init (generated .ksymtab)
@@ -831,7 +913,7 @@ immediately. The menu is still available by holding a key during boot.
 
 The kernel is a static ET_DYN/PIE ELF64 executable linked at link-time virtual
 address 0. Limine loads it at a randomized page-aligned base in the topmost
-2 GiB and applies the `.rela.dyn` relative relocations. The recorded M31
+2 GiB and applies the `.rela.dyn` relative relocations. The recorded M32
 self-test build has this link-time layout; runtime addresses add that boot's
 randomized base:
 
@@ -839,24 +921,24 @@ randomized base:
 | --- | --- | ---: | --- | --- |
 | `0x0` | `.limine_requests` | `0x370` | RW | Base revision, markers, twelve requests |
 | `0x1000` | `.text` (entry page) | `0x1000` | RX | Page-aligned first `.text` page holding the `.entry.text` input section: all 256 ISR stubs, `isr_common`, `syscall_entry`, `usermode_enter`, `usermode_resume`; `__entry_text_start`/`__entry_text_end` bound it |
-| `0x2000` | `.text` (remainder) | `0x9a5ec` | RX | CPU and CET control, memory, interrupt, SMP, EEVDF and scheduler, tracing, audit/lockdown/livepatch, boot lockdown parser, persistent audit sync/rotation/streaming, TLS stack-guard binding, rotation, and failure path, PCID allocator/invalidation/report, shadow-stack VMA and SSP handling, containers, VM, VFS/filesystem, namespaces/IPC, PCI bridge/resource/ACPI routing, PCIe hotplug/AER, VT-d, driver/virtio, networking, module loader and keyring, user/syscall code, VMX/EPT, KASLR/KPTI/PCID/CET/rotation/key-lifecycle tests, tests |
-| `0x9d000` | `.rodata` | `0x2fb0c` | R | Strings, tables, constant data |
-| `0xde000` | `.dynamic` | `0x130` | RW | `PT_DYNAMIC` metadata: `.rela.dyn`, hash/string/symbol tables, `DF_1_PIE` |
-| `0xde140` | `.data` | `0xe70` | RW | Initialized writable state, RIP-relative pointers, per-CPU stack guards, rotation counters, and the legacy `__stack_chk_guard` |
-| `0xdf000` | `.bss` | `0xa0a010` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, VFS/tmpfs/KFS pools, chroot anchors, namespace/IPC pools, container objects/namespaces, EEVDF run queues/entities, tracing rings, audit ring and persistent-log state, live-patch registry, lockdown state, PCI bridge/resource/ACPI-route/DMA/driver state, IOMMU tables/domains/IRT/QI, network state, module arena and loader state, keyring slots, VMX state, PCID bitmap/statistics, CET/shadow-stack accounting, rotation statistics, per-CPU state, stacks, GDT/IDT/TSS |
-| `0xae9010` | `.ksymtab` | `0x40000` | RW | Fixed-size runtime symbol table with link-time addresses |
-| `0xb29010` | `__kernel_end` | — | — | End of the loaded image |
+| `0x2000` | `.text` (remainder) | `0x9cb6c` | RX | CPU/CET/speculation control, memory, interrupt, SMP, EEVDF and scheduler, tracing, audit/lockdown/livepatch, boot lockdown parser, persistent audit sync/rotation/streaming, TLS stack-guard binding, rotation, and failure path, PCID allocator/invalidation/report, shadow-stack VMA and SSP handling, retpoline thunks, containers, VM, VFS/filesystem, namespaces/IPC, PCI bridge/resource/ACPI routing, PCIe hotplug/AER, VT-d, driver/virtio, networking, module loader and keyring, user/syscall code, VMX/EPT, KASLR/KPTI/PCID/CET/rotation/key-lifecycle/speculation tests, tests |
+| `0x9f000` | `.rodata` | `0x306ec` | R | Strings, tables, constant data |
+| `0xe2000` | `.dynamic` | `0x130` | RW | `PT_DYNAMIC` metadata: `.rela.dyn`, hash/string/symbol tables, `DF_1_PIE` |
+| `0xe2140` | `.data` | `0xf78` | RW | Initialized writable state, RIP-relative pointers, per-CPU stack guards, rotation counters, the speculation thunk-address table, and the legacy `__stack_chk_guard` |
+| `0xe4000` | `.bss` | `0xa1b010` | RW, NOBITS | Zeroed state, PMM bitmaps, heap/slab, VM descriptors/page cache, VFS/tmpfs/KFS pools, chroot anchors, namespace/IPC pools, container objects/namespaces, EEVDF run queues/entities, tracing rings, audit ring and persistent-log state, live-patch registry, lockdown state, PCI bridge/resource/ACPI-route/DMA/driver state, IOMMU tables/domains/IRT/QI, network state, module arena and loader state, keyring slots, VMX state, PCID bitmap/statistics, CET/shadow-stack accounting, rotation statistics, speculation policy/control/counter state, per-CPU state, stacks, GDT/IDT/TSS |
+| `0xaff010` | `.ksymtab` | `0x40000` | RW | Fixed-size runtime symbol table with link-time addresses |
+| `0xb3f010` | `__kernel_end` | — | — | End of the loaded image |
 
 `__kernel_start` is the runtime load base, and the recorded self-test entry
-point is at link-time offset `0x9c3f0` (`_start`); `__text_end` is
-`0x9c5ec`. The physical load address is chosen by Limine at boot. Release
+point is at link-time offset `0x9e870` (`_start`); `__text_end` is
+`0x9eb6c`. The physical load address is chosen by Limine at boot. Release
 builds omit the test objects, so their section sizes and offsets differ: the
-recorded release entry is `0x51dd0`, `__text_end` is `0x51f7c`,
-`__kernel_end` is `0xa79010`, and the fixed `.ksymtab` reservation and layout
+recorded release entry is `0x52a80`, `__text_end` is `0x52d2c`,
+`__kernel_end` is `0xa7a010`, and the fixed `.ksymtab` reservation and layout
 rules are the same.
 
-The linker script defines `__bss_start` at `__data_end` (`0xdefb0`), while the
-`.bss` output section begins at the next 4 KiB boundary, `0xdf000`. The
+The linker script defines `__bss_start` at `__data_end` (`0xe30b8`), while the
+`.bss` output section begins at the next 4 KiB boundary, `0xe4000`. The
 0x50-byte gap is inside the RW segment and is covered by the zero-filled BSS
 mapping. The five program headers separate the request block (writable because
 Limine stores response pointers there), executable text, read-only data plus
@@ -1041,7 +1123,7 @@ for a thread switch. Kernel threads carry `cr3 = 0`; their returns never
 activate a user root. User threads are created with `sched_create_user()` and
 released with `sched_release_thread()` after reaping. User processes are still
 pinned to the BSP in this milestone, but the CR3 transition path is exercised
-by the M6, M7, M27, M28, M29, M30, M31, and ring-3 workload tests. The scheduler also
+by the M6, M7, M27, M28, M29, M30, M31, M32, and ring-3 workload tests. The scheduler also
 saves each thread's `user_ssp` and reloads `IA32_PL3_SSP` on the next resume
 when user CET shadow stacks are active.
 
@@ -2327,7 +2409,7 @@ M22 extends it to 71 entries:
 71 audit_stream
 ```
 
-M25, M26, M27, M28, M29, M30, and M31 add no syscall, so the table remains 71
+M25, M26, M27, M28, M29, M30, M31, and M32 add no syscall, so the table remains 71
 entries. `syscall_count()` returns
 `UAPI_SYSCALL_MAX` (71); call 72 is invalid and
 returns `-ENOSYS`, and the M13, M14, M15, M16, M17, M20, and M21 maximums remain
@@ -2553,7 +2635,7 @@ emits `AUDIT_TYPE_LOCKDOWN_BOOT` (23); a downgrade is rejected with `-EPERM`.
 The policy still has no sysctl or file interface, no runtime re-parse, no
 signed policy, and no enforcement points beyond module load and patch apply.
 `container_syscall_allowed()` now treats syscall numbers at or
-above 64 as denied when a seccomp filter is active, so the M20–M31 ABI
+above 64 as denied when a seccomp filter is active, so the M20–M32 ABI
 additions cannot bypass the two-word mask; an unfiltered process still reaches
 every call, and the install interface is unchanged.
 
@@ -2571,15 +2653,18 @@ mandatory RSA-2048/SHA-256 module signatures with pre-parse loader enforcement,
 M26 adds kernel-image KASLR through Limine relocation of the PIE image,
 M27 adds KPTI, M28 adds dual-feature-gated PCID tagging, M29 adds
 supervisor CET-IBT and per-process user CET shadow stacks, M30 adds
-ring-3 TLS guard rotation with thread seed/retire, and M31 adds the volatile
+ring-3 TLS guard rotation with thread seed/retire, M31 adds the volatile
 module-signing keyring with provisioning, rotation, and permanent per-boot
-revocation; this M19
+revocation, and M32 adds retpoline plus the CPUID/MSR-gated speculation
+controls; this M19
 self-test
 still does not cover CFI beyond ENDBR,
 per-thread userland canaries or a user TLS ABI, stack-clash protection,
-speculation mitigations, secure/measured boot, persistent module keys or
+secure/measured boot, persistent module keys or
 certificate chains, KASLR entropy or physical/userland
-randomization, or an
+randomization, RSB filling, BHI mitigation, microcode loading,
+AMD-specific alternatives, per-thread STIBP, heterogeneous per-CPU
+speculation detection, a side-channel regression suite, or an
 exploit-regression suite. Hardware-verified CET execution is also absent on
 the recording host.
 
@@ -2847,7 +2932,7 @@ periodic bit, and marks the timer started. M5–M14 inherit the per-CPU timer
 startup through `timer_start_ap()`. The release build starts the BSP timer,
 adopts the BSP boot context, starts every AP timer as the AP enters the
 scheduler, executes `sti`, starts the separate ring-3 init process, waits for
-it to exit with status 0, prints `M31 boot complete; KASLR-relocated PIE
+it to exit with status 0, prints `M32 boot complete; KASLR-relocated PIE
 kernel active; kernel page-table isolation active; PCID/INVPCID tagging active
 where supported; supervisor CET-IBT and user CET shadow stacks active where
 supported; ring-3 init exited
@@ -3188,7 +3273,7 @@ stored per
 process (the low 32 bits of each 64-bit word cover syscalls 0–31 and 32–63),
 starts all ones, and can only be narrowed. Mask bits use syscall
 number 0–31 for word 0 and 32–63 for word 1; numbers at or above 64 are
-outside the mask, so when a filter is active the M17 and M20–M31 calls 64–71
+outside the mask, so when a filter is active the M17 and M20–M32 calls 64–71
 fail closed, and with no filter installed they dispatch normally. Numbers above
 `UAPI_SYSCALL_MAX` (71) follow the normal `-ENOSYS` path.
 
@@ -3386,7 +3471,7 @@ cannot mistake the CPU for a nested exception.
 `user_process_wait()` spins with interrupts enabled until the thread is
 finished and the process completed, with a TSC deadline. The release path
 waits up to 30 seconds and panics unless init exits with status 0, prints
-`M31 boot complete; KASLR-relocated PIE kernel active; kernel page-table
+`M32 boot complete; KASLR-relocated PIE kernel active; kernel page-table
 isolation active; PCID/INVPCID tagging active where supported; supervisor
 CET-IBT and user CET shadow stacks active where supported; ring-3 init
 exited status=0; user/mount/PID/network/UTS/IPC
@@ -3399,7 +3484,9 @@ lockdown parameters and persistent audit log active; log rotation and streaming
 active; TLS stack canaries with per-CPU/per-thread guards, per-transition
 rotation, and userland
 instrumentation active; RSA-2048/SHA-256 module signatures and key
-provisioning/rotation/revocation enforced; live
+provisioning/rotation/revocation enforced; speculative-execution mitigations
+active (IBRS/IBPB/STIBP/SSBD where enumerated, retpoline indirect branches,
+MDS/TAA/L1TF policy); live
 patching ready; tracing ready, idling`, and
 enters
 the idle loop. The
@@ -3448,7 +3535,13 @@ module; it signs `modules/m31sample.c` separately with
 `certs/m31-test-key.json`, installs it as `/bin/m31module` inside the
 initramfs, and its six tests cover anchor and key-2 provisioning with every
 rejection path, two-key verification, tamper denial, atomic rotation,
-permanent revocation with reuse denial, and the unchanged ABI. The M8, M9,
+permanent revocation with reuse denial, and the unchanged ABI. M32 adds no
+Limine module, user program, or initramfs artifact; its six tests cover
+CPUID/MSR detection and policy consistency, retpoline thunk shape and call
+sites, control-bit writability and restoration, IBPB across a real ring-3
+process switch, one buffer-clear decision per ring-3 exit plus the VM-entry
+L1D flush, and the unchanged ABI, reusing `/bin/m30test` as the ring-3
+workload. The M8, M9,
 M10, and M12 tests do
 not add a userland program; M12 loads separate ET_REL modules through the
 kernel loader instead.
@@ -3479,15 +3572,15 @@ address is resolved through the generated symbol table. The build uses
 3. The second link fills the reservation. Because the reservation size is
    fixed, no code or data address moves.
 
-The recorded M31 self-test table is at link-time `0xae9010`, size `0x40000`;
-`__kernel_end` is `0xb29010`. First-pass and final addresses match
+The recorded M32 self-test table is at link-time `0xaff010`, size `0x40000`;
+`__kernel_end` is `0xb3f010`. First-pass and final addresses match
 for `__kernel_start`, `__kernel_end`, `__ksymtab_start`, `__ksymtab_end`,
 `_start`, and `kmain`. The table stores link-time addresses; `symbols_init()`
 computes the runtime bias from the relocated `__kernel_start`, and lookup adds
 that bias before returning an address. `symbols_init()` validates ordering,
-names, and the terminator; lookup is a binary search. The table holds 2,389
-runtime symbols in self-test/panic/canary/module-canary builds and 1,953 in
-release builds (4,782/3,910 total `nm` symbols respectively). The
+names, and the terminator; lookup is a binary search. The table holds 2,461
+runtime symbols in self-test/panic/canary/module-canary builds and 2,012 in
+release builds (4,926/4,028 total `nm` symbols respectively). The
 exact M1 link values remain in the M1 evidence record.
 
 The unwinder is frame-pointer-only and covers only the main kernel stack. It
@@ -3629,7 +3722,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/lib/string.c` | Freestanding memory/string routines |
 | `kernel/lib/printf.c` | Formatter |
 | `kernel/tests/ktest.c` | Test registration, reporting, exit |
-| `kernel/tests/selftests.c` | M0–M31 test order and panic injection hook |
+| `kernel/tests/selftests.c` | M0–M32 test order and panic injection hook |
 | `kernel/tests/m0_tests.c` | Thirteen M0 boot/library tests |
 | `kernel/tests/m1_tests.c` | Fifteen M1 CPU/exception/diagnostic tests |
 | `kernel/tests/m2_tests.c` | Nineteen PMM/paging/heap/slab tests |
@@ -3662,13 +3755,16 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/tests/m29_tests.c` | Nine CET CPUID/control/decode, shadow-stack map/fork-copy, software vector-21, ring-3 workload, IBT, and ABI tests |
 | `kernel/tests/m30_tests.c` | Five rotation roundtrip, ring-3 syscall, user-origin IRQ, thread seed/retire/reseed, and ABI tests |
 | `kernel/tests/m31_tests.c` | Six keyring boot/key-2 provisioning, multi-key verification, tamper denial, atomic rotation, permanent revocation, and ABI tests plus the keyring report/audit diagnostics |
+| `kernel/tests/m32_tests.c` | Six CPUID/MSR detection and policy, retpoline thunk/call-site, control-writability, IBPB, buffer-clear/VM-entry-flush, and ABI tests plus the speculation diagnostics |
+| `kernel/speculation.c` | CPUID/IA32_ARCH_CAPABILITIES detection, conservative vulnerability policy, per-CPU IA32_SPEC_CTRL/IA32_TSX_CTRL programming, IBPB, VERW exit hooks, L1TF VM-entry flush, counters, and report |
+| `kernel/arch/x86_64/retpoline.asm` | Fifteen register-specific retpoline thunks for the `-mindirect-branch=thunk-extern` kernel build |
 | `kernel/stack_protector.c` | TLS guard generation, per-CPU/BSP/thread FS binding, ring-3 rotation with reason counters, thread seed/retire, check API, failure attribution, and fail-closed failure path |
 | `kernel/tests/m19_livepatch_targets.asm` | Self-test-only five-byte NOP-sled patch targets; excluded from release builds |
 | `kernel/tests/m29_cet_targets.asm` | Self-test-only ENDBR-valid/invalid indirect targets and the no-error vector-21 test stub; excluded from release builds |
 | `kernel/container.c` | Container pool, namespace composition, private tmpfs root, rootfs seeding, accounting, capabilities, seccomp |
 | `kernel/net/` | Packet buffers, checksums, Ethernet/ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, sockets, DHCP, DNS, and the device/route core |
 | `kernel/drivers/e1000.c` | Polled Intel 82540EM e1000 network driver |
-| `kernel/main.c` | Boot orchestration, first-statement stack-guard initialization and later BSP rebind, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, virtualization initialization, audit/lockdown/live-patch initialization, boot lockdown application, persistent audit sync/rotation/streaming, loadable-module and keyring initialization, CET user-shadow-stack enablement, rotation report, and M31 ordering |
+| `kernel/main.c` | Boot orchestration, first-statement stack-guard initialization and later BSP rebind, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, virtualization initialization, audit/lockdown/live-patch initialization, boot lockdown application, persistent audit sync/rotation/streaming, loadable-module and keyring initialization, speculation initialization and reporting, CET user-shadow-stack enablement, rotation report, and M32 ordering |
 | `kernel/linker.lds` | Base-0 PIE layout, page-aligned `.entry.text`, `PT_DYNAMIC`, `.dynamic` before `.data`, `.got` inputs in `.data`, `__ksymtab` reservation |
 | `tools/gen-symbols.py` | Two-pass link-time runtime symbol table generator |
 | `tools/make-initramfs.sh` | Reproducible newc cpio initramfs builder |
@@ -3680,7 +3776,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `tools/check-kaslr.py` | Static ET_DYN/PT_DYNAMIC/RELATIVE/DF_1_PIE gate |
 | `tools/check-kaslr-logs.py` | Multi-log distinct-base and plus-or-minus module-arena gate |
 | `tools/m11-peer.py` | Host TCP/UDP echo and DNS peer for the M11 live tests |
-| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M31 module paths, KASLR ELF/log gates, KPTI entry/transition, PCID, CET, rotation, and keyring markers, `QEMU_CPU` override, VMX capability checks, audit/lockdown/livepatch/TLS-canary/signature release markers, persistent-audit, rotation/streaming, canary, module-canary, boot-lockdown, key-lifecycle, and unsigned/tampered signature gates, input/hotplug/AER monitor injection, result-marker validation |
+| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M32 module paths, KASLR ELF/log gates, KPTI entry/transition, PCID, CET, rotation, keyring, and speculation markers, `QEMU_CPU` override, VMX capability checks, audit/lockdown/livepatch/TLS-canary/signature release markers, persistent-audit, rotation/streaming, canary, module-canary, boot-lockdown, key-lifecycle, speculation-policy, and unsigned/tampered signature gates, input/hotplug/AER monitor injection, result-marker validation |
 | `include/` | Kernel headers and freestanding C headers |
 | `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland |
 | `uapi/trace.h` | Shared tracing record/category/statistics/control ABI |
@@ -3707,7 +3803,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `third_party/limine/limine.h` | Pinned 0BSD Limine protocol header |
 | `third_party/fonts/font8x8_basic.h` | Pinned public-domain 8×8 font |
 
-## Ownership boundary after M31
+## Ownership boundary after M32
 
 The kernel owns:
 
@@ -3728,6 +3824,10 @@ The kernel owns:
 - the per-CPU and per-thread stack-guard values, each CPU's active FS base,
   the legacy global guard, the ring-3 rotation counters and reasons, the
   thread seed/retire state, and each process's user canary page at `0x600000`;
+- the speculation feature/capability snapshot, the derived vulnerability and
+  control policy, each CPU's applied `IA32_SPEC_CTRL`/`IA32_TSX_CTRL` state,
+  the buffer-clear and VM-entry flush decisions, the retpoline thunk text, and
+  the IBPB/VERW/flush/control counters;
 - the VMX capability snapshot, the VMXON frame and CR4.VMXE state, each run's
   16-entry frame tracker with its VMCS/EPT/guest frames, the VMX exit
   statistics, and the CR0/CR4 restoration rules, including leaving VMX enabled
@@ -3831,11 +3931,15 @@ e1000 test uses GSI 21. `exec`, signals, multi-threaded processes, SMP
 user execution, ACPI PCI hotplug, dynamic resource rebalancing, per-bridge
 `_PRT`, GSI sharing, interrupt affinity, streaming DMA/scatter-gather,
 bind mounts, overlays, `pivot_root`, and complete container isolation are later
-work. The M19–M31 security controls are likewise scoped: hardware-verified
+work. The M19–M32 security controls are likewise scoped: hardware-verified
 CET execution on this host, CFI beyond ENDBR, targeted remote PCID shootdowns,
 per-process kernel-half randomization,
 per-thread userland canaries or a
-user TLS ABI, stack-clash protection, speculation mitigations,
+user TLS ABI, stack-clash protection, RSB filling, BHI mitigation, microcode
+loading, AMD-specific alternatives, per-thread STIBP, heterogeneous per-CPU
+speculation detection, speculation performance measurement, a side-channel
+regression suite, a user-visible speculation-control ABI, persistent
+speculation policy,
 secure/measured boot, persistent module keys, certificate chains, or a
 user-visible key-lifecycle ABI, signed
 boot policy, KASLR entropy guarantees, physical/userland/stack randomization,
@@ -3873,8 +3977,10 @@ adds kernel-image KASLR through a relocated PIE, M27 adds KPTI with
 minimal per-process user roots, M28 adds dual-feature-gated PCID tagging, M29
 adds supervisor CET-IBT and per-process user CET shadow stacks with a tested
 no-CET fallback, M30 adds ring-3 TLS guard rotation with thread
-seed/retire lifecycle, and M31 adds the volatile module-signing keyring with
-provisioning, atomic rotation, and permanent per-boot revocation; Stage 11
+seed/retire lifecycle, M31 adds the volatile module-signing keyring with
+provisioning, atomic rotation, and permanent per-boot revocation, and M32 adds
+retpoline indirect branches with CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX
+disable, VERW buffer clearing, and L1TF VM-entry flushes; Stage 11
 remains **partial**
 until the deferred hardening items are implemented and evidenced.
 Modules

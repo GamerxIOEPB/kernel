@@ -11,6 +11,7 @@
 #include <kernel/paging.h>
 #include <kernel/percpu.h>
 #include <kernel/pmm.h>
+#include <kernel/speculation.h>
 #include <kernel/string.h>
 #include <kernel/vmx.h>
 
@@ -798,6 +799,7 @@ long vmx_run_guest(uint32_t kind, struct vmx_guest_result *result)
      */
     rflags_before = cpu_read_rflags();
     interrupts_disable();
+    speculation_l1tf_vm_entry();
     (void)vmx_launch(&context);
     if ((rflags_before & 0x200ull) != 0) {
         interrupts_enable();

@@ -18,6 +18,7 @@
 #include <kernel/printf.h>
 #include <kernel/sched.h>
 #include <kernel/smp.h>
+#include <kernel/speculation.h>
 #include <kernel/spinlock.h>
 #include <kernel/stack_protector.h>
 #include <kernel/string.h>
@@ -693,6 +694,14 @@ static void sched_schedule(bool preempted)
     if (cpu_read_cr3() != kernel_cr3) {
         cpu_write_cr3(kernel_cr3);
     }
+
+    /*
+     * M32: a switch to a different user process is an address-space boundary,
+     * so discharge the branch predictor with IBPB before the next context can
+     * run. Kernel-only threads keep the current predictor state.
+     */
+    speculation_context_switch(old != NULL ? old->process : NULL,
+                               next->process);
 
     /*
      * Interrupts stay disabled through the switch. They are restored from the

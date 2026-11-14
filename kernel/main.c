@@ -38,6 +38,7 @@
 #include <kernel/sched.h>
 #include <kernel/serial.h>
 #include <kernel/smp.h>
+#include <kernel/speculation.h>
 #include <kernel/stack_protector.h>
 #include <kernel/swap.h>
 #include <kernel/symbols.h>
@@ -162,7 +163,7 @@ KERNEL_NO_STACK_PROTECTOR void kmain(void)
     stack_protector_init();
     serial_init();
 
-    pr_info("kernel: M31 build %s (%s)", kernel_build_id(), kernel_build_date());
+    pr_info("kernel: M32 build %s (%s)", kernel_build_id(), kernel_build_date());
     pr_info("kernel: entered on the bootstrap processor");
     stack_protector_report();
 
@@ -353,6 +354,7 @@ KERNEL_NO_STACK_PROTECTOR void kmain(void)
         kpanic("SMP bring-up failed");
     }
     smp_report();
+    speculation_report();
     stack_protector_topology_report();
 
     /*
@@ -406,7 +408,7 @@ KERNEL_NO_STACK_PROTECTOR void kmain(void)
     cet_report();
     trace_report();
     stack_protector_rotation_report();
-    pr_info("kernel: M31 boot complete; KASLR-relocated PIE kernel active; kernel page-table isolation active; PCID/INVPCID tagging active where supported; supervisor CET-IBT and user CET shadow stacks active where supported; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on %u CPUs; container core ready; per-process chroot and container rootfs seeding active; VMX/EPT virtualization initialized; audit/lockdown policy active; user-visible audit/lockdown ABI active; boot lockdown parameters and persistent audit log active; log rotation and streaming active; TLS stack canaries with per-CPU/per-thread guards, per-transition rotation, and userland instrumentation active; RSA-2048/SHA-256 module signatures and key provisioning/rotation/revocation enforced; live patching ready; tracing ready, idling",
+    pr_info("kernel: M32 boot complete; KASLR-relocated PIE kernel active; kernel page-table isolation active; PCID/INVPCID tagging active where supported; supervisor CET-IBT and user CET shadow stacks active where supported; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on %u CPUs; container core ready; per-process chroot and container rootfs seeding active; VMX/EPT virtualization initialized; audit/lockdown policy active; user-visible audit/lockdown ABI active; boot lockdown parameters and persistent audit log active; log rotation and streaming active; TLS stack canaries with per-CPU/per-thread guards, per-transition rotation, and userland instrumentation active; RSA-2048/SHA-256 module signatures and key provisioning/rotation/revocation enforced; speculative-execution mitigations active (IBRS/IBPB/STIBP/SSBD where enumerated, retpoline indirect branches, MDS/TAA/L1TF policy); live patching ready; tracing ready, idling",
             (unsigned int)percpu_online_count());
     sched_enter_idle();
 #endif

@@ -69,6 +69,7 @@ section .entry.text progbits alloc exec nowrite align=16
 
 extern exception_dispatch
 extern stack_protector_rotate_current
+extern speculation_user_exit
 
 ; Keep these in sync with enum stack_rotation_reason.
 %define STACK_ROTATE_IRQ_ENTRY 3
@@ -216,6 +217,16 @@ isr_common:
     xor ebp, ebp
     mov edi, STACK_ROTATE_IRQ_EXIT
     call stack_protector_rotate_current
+    mov rsp, r12
+
+    ; M32 buffer clear immediately before this interrupt returns to ring 3.
+    ; Keep the return address below the saved-CR3 slot at [rsp - 8], exactly
+    ; as the rotation call above does.
+    mov r12, rsp
+    sub rsp, 16
+    and rsp, -16
+    xor ebp, ebp
+    call speculation_user_exit
     mov rsp, r12
 .no_user_exit_rotation:
 

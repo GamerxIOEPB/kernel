@@ -5,6 +5,7 @@
 #include <kernel/cpu.h>
 #include <kernel/log.h>
 #include <kernel/panic.h>
+#include <kernel/speculation.h>
 #include <kernel/string.h>
 
 static struct cpu_info detected_cpu;
@@ -201,6 +202,14 @@ void cpu_apply_controls(void)
     if (info->has_cet_ibt && !active_controls.kernel_ibt_enabled) {
         kpanic("failed to enable supervisor CET IBT");
     }
+
+    /*
+     * Apply the M32 speculation policy on every CPU. The first call detects
+     * the architectural features; later AP calls repeat the per-CPU MSR
+     * programming because IA32_SPEC_CTRL and IA32_TSX_CTRL are not guaranteed
+     * to be shared across cores.
+     */
+    speculation_apply_controls();
 }
 
 /*

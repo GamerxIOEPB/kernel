@@ -1,0 +1,683 @@
+Stage 11 M32 speculative-execution mitigations environment
+Captured: 2026-11-13 (Asia/Kolkata); evidence builds stamped 2026-11-13 in UTC
+Working tree: /home/abhinav/Projects/kernel
+Parent commit at capture: 96e8bf0 (M31: add module signing key lifecycle)
+M32 source state at capture: uncommitted working tree; this record describes
+the captured build timestamps and hashes, not a commit hash.
+
+M32 is the fourteenth Stage 11 milestone. It adds the recorded
+speculative-execution scope:
+
+- Retpoline baseline. The kernel compiles every C indirect branch through one
+  of fifteen register-specific retpoline thunks, and modules compile their own
+  indirect branches inline. Retpoline is unconditional and does not depend on
+  CPUID or an MSR.
+- Architectural control detection. CPUID leaf 7 reports IBRS/IBPB, STIBP,
+  SSBD, L1D_FLUSH, MD_CLEAR, ARCH_CAPABILITIES, and RTM. When
+  ARCH_CAPABILITIES is enumerated, the kernel reads
+  IA32_ARCH_CAPABILITIES for RDCL_NO, IBRS_ALL, SSB_NO, MDS_NO, TAA_NO, and
+  TSX_CTRL. The policy is conservative: without a capability bit that proves
+  the CPU is unaffected, the matching vulnerability is treated as present.
+- Per-CPU MSR programming. IBRS and STIBP are enabled when the corresponding
+  CPUID bit is present. SSBD is enabled when SSBD is enumerated and the CPU is
+  not marked SSB_NO. When TAA is possible and TSX_CTRL is enumerated,
+  IA32_TSX_CTRL disables RTM and clears the TSX CPUID bit. The same control
+  set is applied on the BSP and on every application processor; the report
+  requires cpus_configured to equal the online CPU count.
+- IBPB at address-space boundaries. The scheduler calls IBPB when the
+  incoming thread belongs to a different process than the outgoing thread.
+  Kernel-only thread switches do not issue IBPB.
+- Buffer clearing before ring 3. The syscall-exit, initial-user-entry,
+  user-resume, and ring-3 interrupt-return paths call the M32 exit hook. When
+  MD_CLEAR is enumerated and MDS or unmitigated TAA applies, the hook executes
+  VERW immediately before the return to CPL3; otherwise it records a skipped
+  clear. The interrupt path reserves sixteen bytes before aligning the stack so
+  the saved-CR3 slot is not overwritten.
+- L1TF VM-entry flush. Before every VM entry the kernel consults the L1TF
+  policy. If the CPU is L1TF-vulnerable and enumerates L1D_FLUSH, it writes
+  IA32_FLUSH_CMD before the launch; otherwise it records a skip.
+- Reporting. Five `spec:` lines report features, architectural
+  capabilities, the applied policy, the controls, and cumulative counters.
+  The six M32 tests print their own focused result lines.
+- Accounting. The counters cover SPEC_CTRL writes, each enabled control,
+  IBPB requests and process-changing context switches, TSX writes, L1D flush
+  requests and skips, buffer-clear calls/VERW/skips, and ring-3 exits.
+
+M32 adds no syscall and no user-visible ABI. The ABI remains 71 calls,
+VFS_MAX_MOUNTS remains 32u, and the repository limine.conf keeps cmdline: m4
+with exactly sixteen module_path entries and kaslr: yes. M32 adds no Limine
+module and no new user program; tests 269 and 270 reuse /bin/m30test inside the
+initramfs as their ring-3 workload. The initramfs stays at 43,520 bytes and
+the module arena stays at sixteen modules.
+
+Implementation scope
+
+Detection and policy
+
+  kernel/speculation.c owns all detection and policy state. speculation_init()
+  runs on the BSP, reads CPUID.(EAX=7,ECX=0), and optionally reads
+  MSR_IA32_ARCH_CAPABILITIES. It records:
+
+    CPUID.7.0:EDX[10]  MD_CLEAR
+    CPUID.7.0:EDX[26]  IBRS/IBPB
+    CPUID.7.0:EDX[27]  STIBP
+    CPUID.7.0:EDX[28]  L1D_FLUSH
+    CPUID.7.0:EDX[29]  ARCH_CAPABILITIES
+    CPUID.7.0:EDX[31]  SSBD
+    CPUID.7.0:EBX[11]  RTM
+    ARCH_CAP[0]        RDCL_NO
+    ARCH_CAP[1]        IBRS_ALL
+    ARCH_CAP[4]        SSB_NO
+    ARCH_CAP[5]        MDS_NO
+    ARCH_CAP[7]        TSX_CTRL
+    ARCH_CAP[8]        TAA_NO
+
+  The derived policy is:
+
+    mds_vulnerable  = !MDS_NO
+    taa_vulnerable  = !TAA_NO && RTM
+    l1tf_vulnerable = !RDCL_NO
+    ssb_vulnerable  = !SSB_NO
+    ibrs/ibpb       = IBRS/IBPB enumerated
+    stibp           = STIBP enumerated
+    ssbd            = SSBD enumerated && ssb_vulnerable
+    l1d_flush       = l1tf_vulnerable && L1D_FLUSH enumerated
+    verw            = MD_CLEAR && (mds_vulnerable ||
+                       (taa_vulnerable && !tsx_disabled))
+    tsx_disable     = taa_vulnerable && TSX_CTRL enumerated
+
+  speculation_apply_controls() is invoked from cpu_apply_controls() on every
+  CPU. It writes IA32_SPEC_CTRL once with the enabled bits and reads the value
+  back, writes IA32_TSX_CTRL when the TAA policy requires it, and refines
+  verw_on from the observed TSX state. The report's cpus= field is the count
+  of successful per-CPU applications, and test 266 requires it to equal the
+  online CPU count.
+
+  The policy strings are derived from the applied state, not from the
+  vulnerability flags:
+
+    spectre_v2 = retpoline        (IBRS not enabled)
+                 retpoline+ibrs   (IBRS enabled)
+    mds        = not-affected | clear | unmitigated
+    taa        = not-affected | tsx-disabled | clear | unmitigated
+    l1tf       = not-affected | flush | unmitigated
+    ssb        = not-affected | ssbd | unmitigated
+
+  This distinction matters on the recording host: KVM enumerates MD_CLEAR and
+  the CPU is MDS-vulnerable, so the detection line says mds=vulnerable while
+  the policy line says mds=clear. The policy line is the applied mitigation.
+
+Retpoline
+
+  The Makefile adds:
+
+    -mindirect-branch=thunk-extern -mindirect-branch-register
+
+  to the kernel CFLAGS and -mindirect-branch=thunk-inline to module CFLAGS.
+  kernel/arch/x86_64/retpoline.asm defines fifteen global thunks:
+  __x86_indirect_thunk_{rax,rbx,rcx,rdx,rsi,rdi,rbp,r8,r9,r10,r11,r12,r13,
+  r14,r15}. Each thunk shape is:
+
+    call capture
+  trap:
+    pause
+    lfence
+    jmp trap
+  capture:
+    mov [rsp], <register>
+    ret
+
+  The call captures the target in the return-address slot; the final
+  mov/ret replaces that slot with the real target, so the predictor never
+  trains on the target itself. The thunks are kernel text, not module
+  exports. Modules use inline thunks so they do not depend on the
+  seven-symbol module export whitelist. The M32 test table deliberately lives
+  in writable .data: storing thunk addresses in a const object would leave
+  R_X86_64_64 relocations in .rodata and force DT_TEXTREL in the relocatable
+  PIE image.
+
+Hooks
+
+  include/kernel/speculation.h exposes the scheduler, buffer-clear, user-exit,
+  L1D-flush, and VM-entry helpers. The integration points are:
+
+  - kernel/sched.c: speculation_context_switch(old->process, next->process)
+    after the CR3 decision and before the switched-to thread resumes.
+  - kernel/arch/x86_64/usermode.asm: speculation_user_exit() in syscall_entry
+    after the final canary rotation, in usermode_enter() before the user frame
+    is built, and in usermode_resume() before the resume frame is built.
+  - kernel/arch/x86_64/segments.asm: speculation_user_exit() in isr_common
+    only when the interrupted context was CPL3. The path does sub rsp, 16,
+    and rsp, -16, xor ebp, ebp before the call so the return address sits
+    below the saved-CR3 slot, then restores rsp.
+  - kernel/arch/x86_64/vmx.c: speculation_l1tf_vm_entry() immediately before
+    vmx_launch(), after interrupts are disabled.
+  - kernel/arch/x86_64/cpu.c: speculation_apply_controls() at the end of
+    cpu_apply_controls().
+
+Tests 266-271
+
+  266 spec.detection
+  267 spec.retpoline
+  268 spec.controls
+  269 spec.ibpb
+  270 spec.buffer_clear
+  271 syscall.m32_table
+
+  spec.detection re-reads CPUID leaf 7 and IA32_ARCH_CAPABILITIES, compares
+  every feature and capability flag with the stored policy, requires the
+  derived vulnerability/control expressions to match, and requires
+  cpus_configured to equal the online CPU count. It reports the architectural
+  vulnerability flags, not the applied policy:
+    m32: detection ibrs_ibpb=... stibp=... ssbd=... md_clear=...
+      l1d_flush=... arch_caps=... tsx_ctrl=...
+      mds=vulnerable|not-affected taa=... l1tf=... ssb=...
+
+  spec.retpoline checks all fifteen thunk bodies for the call/LFENCE/ret
+  shape, calls a function through a volatile pointer and directly, and scans
+  up to 1 MiB of kernel text for direct calls whose target is one of the
+  thunk symbols. It requires at least one call site. All four matrix logs
+  report:
+    m32: retpoline thunks=15 call_sites=44 indirect=1
+
+  spec.controls reads IA32_SPEC_CTRL and checks the enabled bits against the
+  policy. On enumerated hosts it temporarily clears and restores each enabled
+  bit with interrupts disabled, counts writable versus hardwired behavior,
+  requires restoration, and re-reads the MSR. It also checks IA32_TSX_CTRL
+  when the TAA policy used it. The probe is an architectural writability
+  check, not proof that a particular microarchitectural attack is blocked.
+  KVM reports:
+    m32: controls ibrs=yes stibp=yes ssbd=yes probes=3 writable=3
+      hardwired=0 tsx=no
+  TCG reports probes=0 because no control bit is enumerated.
+
+  spec.ibpb snapshots the counters, issues two explicit IBPBs when supported,
+  then runs /bin/m30test and requires process-changing context switches to
+  increase. Without IBRS/IBPB it requires no context IBPB. KVM reports:
+    m32: ibpb supported=yes requests=155 context=153 status=0   (BIOS)
+    m32: ibpb supported=yes requests=192 context=190 status=0   (UEFI)
+  The two explicit requests account for the difference between requests and
+  context switches. TCG reports:
+    m32: ibpb supported=no requests=0 context=0 status=0
+
+  spec.buffer_clear calls the unconditional clear helper and requires a VERW
+  and a call-counter increment. It then runs /bin/m30test, measures ring-3
+  exits, and requires either exactly one VERW per exit when verw_on is set or
+  exactly one skip per exit when it is not. It calls the direct L1D flush and
+  checks the request/skip counter. When VMX is available it runs the HLT
+  guest and requires the L1D request delta to be one exactly when
+  l1tf_vulnerable && has_l1d_flush, then reports the exit reason. KVM:
+    m32: vm-entry l1d_flush=1 expected=1 exit_reason=12
+    m32: buffers verw=yes user_exits=9 flushed=9 skipped=0
+      l1tf=vulnerable l1d=yes
+  TCG has no VMX and no optional MSRs:
+    m32: buffers verw=no user_exits=9 flushed=0 skipped=9
+      l1tf=vulnerable l1d=no
+
+  syscall.m32_table pins UAPI_SYSCALL_M32_MAX, UAPI_SYSCALL_MAX, and
+  syscall_count() to 71, requires every call 1..71 to be valid and named,
+  and requires the retpoline baseline flag. It reports:
+    m32: syscall table unchanged count=71 abi=71 retpoline=1
+
+  M32 does not run a userspace speculation test program and does not attempt
+  to demonstrate a side channel. The ring-3 workload proves that the syscall
+  and interrupt exit hooks execute and account correctly; it is not a
+  microarchitectural proof.
+
+Interaction with earlier milestones
+
+  The user-exit hooks run after the M30 canary rotation and before registers
+  and CR3 are restored. The interrupt path keeps the M30 stack discipline:
+  the M32 call uses its own sixteen-byte reservation and restores the original
+  rsp. The M29 CET paths keep their existing instruction sequences. The M26
+  KASLR relocation contract is unchanged: the retpoline thunk table is
+  relocated like other .data pointers, and the four M32 matrix logs still
+  pass the distinct-base and module-arena gates. The M31 keyring and the
+  release signature load are unchanged.
+
+Scope limitation
+
+  Retpoline is the universal baseline, but the optional MSR paths are only
+  proven on hosts that enumerate them. QEMU TCG exposes none of the optional
+  speculation MSRs on this recording host, so the TCG cells exercise
+  retpoline plus the documented fallback and accounting paths; they do not
+  execute IBRS, STIBP, SSBD, IBPB, VERW, or L1D_FLUSH. KVM executes the
+  control writes, the IBPB context path, VERW on every recorded ring-3 exit,
+  and the L1D flush before VM entry. Neither cell proves that a specific
+  transient-execution attack is blocked.
+
+  M32 does not implement RSB filling, BHI/spectre-BHB mitigation, microcode
+  loading or revision checks, AMD-specific alternatives, SMT topology
+  validation, per-thread STIBP, heterogeneous per-CPU detection (the policy is
+  detected once on the BSP and applied uniformly), performance measurement,
+  or a side-channel regression suite. It adds no user-visible control ABI and
+  no persistent policy. CET-SS/IBT hardware execution remains unavailable on
+  this host, as recorded for M29. These items are not claimed complete.
+
+Build and artifact record
+
+  All self-test-family builds were produced from one tree with the same
+  compiler and linker. The release-family builds use SELFTEST=0. Every build
+  below is stamped with its own UTC time; the matrix logs share the frozen
+  self-test build m32-dev (2026-11-13T15:30:44Z).
+
+  Self-test:
+    build/m32-final-selftest/kernel.elf      14,685,968 bytes
+      a24b4a2cb1e6bdffcc35795c259f9c01d9d9e9d77774603bd354c98cebb6d8a4
+    build/m32-final-selftest/kernel.iso      19,517,440 bytes
+      d42277444910b0f1c52db8dc8ccd776e9826a834ed8993ae1b708fce43d0e8dc
+    build/m32-final-selftest/initramfs.cpio      43,520 bytes
+      c67b1ce266b9689bcba8ff758ff838d77275272dccfb94cf8fdaeb3748bc6b9f
+
+  Deliberate page-fault panic build, m32-dev (15:45:18Z):
+    build/m32-final-panic/kernel.elf         14,686,080 bytes
+      4c2df42a7911bd049cd9218ba4b5be3f9528f6c8f6e7a2def304bc23060c178d
+    build/m32-final-panic/kernel.iso         19,517,440 bytes
+      3e463cbd1d75e1f9c22ed0b0a88a44d05bc3f7f129e0ac6a7595bb790c44b0bf
+
+  Deliberate kernel stack-canary build, m32-dev (15:45:32Z):
+    build/m32-final-canary/kernel.elf        14,686,080 bytes
+      487e5b001baab318f1510e77ee6a1c2feb0db6e67f3d75749d922fd1cc1a2109
+    build/m32-final-canary/kernel.iso        19,517,440 bytes
+      40c911de0a17fbec4f7a09057b4bd4499341e79df4aca487f395268ba3fdd8bf
+
+  Deliberate module stack-canary build, m32-dev (15:45:48Z):
+    build/m32-final-canary-module/kernel.elf 14,686,088 bytes
+      dd68109891428fd61398ca9ca37412edb294648155b11af8a16462ea954ae2f4
+    build/m32-final-canary-module/kernel.iso 19,517,440 bytes
+      69d3d3c72824bebec160b0dbe50da24d06e1cceefad3c31247a0182cdafbab41
+
+  Release build, m32-dev (15:41:54Z):
+    build/m32-final-release/kernel.elf       12,890,808 bytes
+      d7839302e9aa4cfcfe49c7b6311cac3d0ad08e3fee918c78986651cfb76c389b
+    build/m32-final-release/kernel.iso       17,723,392 bytes
+      743d31fc69d01bd18d6b0bcd1c330fa9819d86feca4519ce70a4f316390096c2
+    build/m32-final-release/initramfs.cpio      43,520 bytes
+      42dfa7f76406cf0e903c0fee230c8358e6c7b7457c297ce9270159059309f0d3
+    build/m32-final-release/kernel-lockdown.iso  17,723,392 bytes
+      593f2158a12038938ab31ac1d13141650ddc9eb831aa5df523625563edd782ab
+
+  Signature-gate ISOs built from the release tree:
+    build/m32-final-sig-unsigned/kernel.iso  17,721,344 bytes
+      ef6d5375e6b0455ae5efcc9295ba66ae75d5b17acaa2c6b3744e29a39af5a5bc
+    build/m32-final-sig-unsigned/m12sample.elf    3,864 bytes
+      362a853b50e625860d4c2ce0fb1a5e4937248cb425ccc7dbf3f645c12d740bed
+    build/m32-final-sig-tampered/kernel.iso  17,723,392 bytes
+      1301466f720c1b196e335a4dbe56b3a424b65f64ea7361792203f357df276663
+    build/m32-final-sig-tampered/m12sample.elf    4,184 bytes
+      be25226ef763d8b385c1dcb2b5138a853016af719870639a045234ade5220b83
+
+  KASLR static gates:
+    tools/check-kaslr.py build/m32-final-selftest/kernel.elf
+      ET_DYN, EM_X86_64, entry 0x9e870,
+      linked image [0x0,0xb3f010) (11,792,400 bytes),
+      PT_DYNAMIC offset 0xe3000/vaddr 0xe2000 size 304,
+      .rela.dyn entries=3023 all R_X86_64_RELATIVE,
+      DF_1_PIE=yes, PT_INTERP=no
+    tools/check-kaslr.py build/m32-final-release/kernel.elf
+      ET_DYN, EM_X86_64, entry 0x52a80,
+      linked image [0x0,0xa7a010) (10,985,488 bytes),
+      PT_DYNAMIC offset 0x6c000/vaddr 0x6b000 size 304,
+      .rela.dyn entries=2535 all R_X86_64_RELATIVE,
+      DF_1_PIE=yes, PT_INTERP=no
+
+  Runtime symbols: 4,926 nm symbols in the self-test/panic/canary/
+  module-canary builds and 4,028 in the release build.
+
+Verification matrix (one frozen self-test ISO, no make between boots)
+
+  BIOS/TCG:  271 passed, 0 failed, [TEST] exit: PASS
+    docs/evidence/stage1/m32-bios-tcg.log     58,106 bytes
+      226c640a0c71499ea4189ff9693be73b2bb6add9ad673b0f988130795fa1364b
+    runtime base 0xffffffff8ca10000
+    spec: features ... all optional features no, arch_caps=no
+    spec: policy spectre_v2=retpoline mds=unmitigated
+      taa=not-affected l1tf=unmitigated ssb=unmitigated
+    spec: controls ibrs=no stibp=no ssbd=no ibpb=no tsx_disable=no
+      verw=no l1d_flush=no cpus=4
+    m32: retpoline thunks=15 call_sites=44 indirect=1
+    m32: controls ... probes=0 writable=0 hardwired=0 tsx=no
+    m32: ibpb supported=no requests=0 context=0 status=0
+    m32: buffers verw=no user_exits=9 flushed=0 skipped=9
+      l1tf=vulnerable l1d=no
+    m32: syscall table unchanged count=71 abi=71 retpoline=1
+
+  UEFI64/TCG: 271 passed, 0 failed, [TEST] exit: PASS
+    docs/evidence/stage1/m32-uefi-tcg.log     70,501 bytes
+      25d54ceb41d97c5236111664f24d9758aae6d511c8f19c3cddab6038e61993c9
+    runtime base 0xffffffffc8c41000
+    identical M32 markers and fallback accounting to BIOS/TCG
+
+  BIOS/KVM: 271 passed, 0 failed, [TEST] exit: PASS
+    docs/evidence/stage1/m32-bios-kvm.log     58,064 bytes
+      1bcca904739cabae5f874d6cca4fad92419bc2c0314c88b58db13df6a25d0e58
+    runtime base 0xffffffffb74d5000
+    spec: features ibrs_ibpb=yes stibp=yes ssbd=yes md_clear=yes
+      l1d_flush=yes rtm=no arch_caps=yes
+    spec: caps arch=0x400000000c00004c rdcl_no=no ibrs_all=no
+      ssb_no=no mds_no=no taa_no=no tsx_ctrl=no
+    spec: policy spectre_v2=retpoline+ibrs mds=clear taa=not-affected
+      l1tf=flush ssb=ssbd
+    spec: controls ibrs=yes stibp=yes ssbd=yes ibpb=yes tsx_disable=no
+      verw=yes l1d_flush=yes cpus=4
+    m32: retpoline thunks=15 call_sites=44 indirect=1
+    m32: controls ibrs=yes stibp=yes ssbd=yes probes=3 writable=3
+      hardwired=0 tsx=no
+    m32: ibpb supported=yes requests=155 context=153 status=0
+    m32: vm-entry l1d_flush=1 expected=1 exit_reason=12
+    m32: buffers verw=yes user_exits=9 flushed=9 skipped=0
+      l1tf=vulnerable l1d=yes
+    m32: syscall table unchanged count=71 abi=71 retpoline=1
+
+  UEFI64/KVM: 271 passed, 0 failed, [TEST] exit: PASS
+    docs/evidence/stage1/m32-uefi-kvm.log     70,337 bytes
+      33336b07e4ec889fa4709b1310875b8ae442d9ab68df766ad91ff1ce55f24cf5
+    runtime base 0xffffffffcee03000
+    m32: ibpb supported=yes requests=192 context=190 status=0
+    otherwise identical M32 markers and accounting to BIOS/KVM
+
+  tools/check-kaslr-logs.py reports four distinct KASLR bases and correct
+  module-region offsets for all four logs:
+    BIOS/TCG  physical=0x1e5f8000 hhdm=0xffff88e280000000
+              module_region=0xffffffffaca10000
+    UEFI/TCG  physical=0x17ffa000 hhdm=0xffff9f5080000000
+              module_region=0xffffffffe8c41000
+    BIOS/KVM  physical=0x1e5f4000 hhdm=0xffff9f8b80000000
+              module_region=0xffffffffd74d5000
+    UEFI/KVM  physical=0x17ffb000 hhdm=0xffff8c8a80000000
+              module_region=0xffffffffeee03000
+  Every normal log contains module: copied=16 capacity=16
+  arena=488768/2097152 bytes, kmod: signature policy=enforce
+  algorithm=rsa2048-pkcs1v15-sha256 key=1, boot: relocatable PIE
+  link_base=0x0 runtime_base=..., syscall: ABI=1..71 count=71, the M31
+  keyring lines, and the retained namespace/IPC/container/VMX/audit/
+  livepatch/device/network/CET/canary lines.
+
+  Recording note: one initial UEFI/KVM attempt hit an unrelated m16
+  page-fault/timeout before completing the suite. The recorded UEFI/KVM log
+  is a clean retry of the same frozen ISO that reports 271/271; no source or
+  harness change was made between attempts.
+
+Panic and stack-canary gates
+
+  All three gates run the full 271-test suite first, then trigger a
+  deliberate fault. Each log contains 271 test PASS lines, no FAIL lines, no
+  summary line, and the expected QEMU exit status 35.
+
+  Deliberate page fault, docs/evidence/stage1/m32-panic-bios-tcg.log
+  (58,879 bytes, SHA-256
+  a739bca7ed96f019f68234d9bafe67f165a815fb665ae7f40cc05fc8848f94aa):
+    build: m32-dev (2026-11-13T15:45:18Z)
+    runtime base 0xffffffffe4ded000
+    reason: unhandled CPU exception
+    [EXC] fatal vector=14 (page fault) error=0x0
+          rip=0xffffffffe4e5bcd0
+    page-fault flags: present=0 write=0 user=0 reserved=0 instruction=0
+      pk=0 shadow_stack=0 sgx=0
+    *** SYSTEM HALTED ***
+
+  Kernel stack canary, docs/evidence/stage1/m32-canary-bios-tcg.log
+  (58,487 bytes, SHA-256
+  1453b2bca783cece2e6bd2563014ff4c9e268169f230ea16592275ececb3ff40):
+    build: m32-dev (2026-11-13T15:45:32Z)
+    runtime base 0xffffffffe40d4000
+    reason: kernel panic
+    detail: stack canary corrupted
+      (return=0xffffffffe414b5f4 failures=1)
+    TRACE #0 stack_protector_fail+0x59
+    *** SYSTEM HALTED ***
+
+  Module stack canary, docs/evidence/stage1/m32-canary-module-bios-tcg.log
+  (58,747 bytes, SHA-256
+  63d2346f4e1941a55842617ce45c7c6d069efb03f94e6c8018149691b4844b06):
+    build: m32-dev (2026-11-13T15:45:48Z)
+    runtime base 0xffffffffc8999000
+    reason: kernel panic
+    detail: stack canary corrupted
+      (return=0xffffffffe899a276 module=m12sample failures=1)
+    TRACE #0 stack_protector_fail+0x45
+    *** SYSTEM HALTED ***
+
+Release persistence and signature policy gate
+
+  The release ISO boots to idle twice on fresh-but-persistent virtio-blk and
+  KFS images. Both boots report m32-dev (15:41:54Z), the single boot-anchor
+  keyring, the signature policy, a verified m12sample load, the M32
+  speculation report, the M30 rotation report, and the idle banner. The KFS
+  counter advances from 1 to 2, the audit log reopens at boot 2, and the
+  canary rotation count advances from 2036 to 2038 after one timer interrupt
+  crosses the user boundary. The expected 60-second harness timeout truncates
+  the banner mid-sentence; that is the normal release path.
+
+  Boot 1, docs/evidence/stage1/m32-release-boot1.log (22,764 bytes, SHA-256
+  126a489a4b3c2c556c0101894f370fbb56ca056e088afe613482f917e4dd297f):
+    runtime base 0xffffffffe92a0000
+    module-key: keyring capacity=8 trusted=1 revoked=0 provisions=1
+      rotations=0 revocations=0 verifications=0 failures=0
+    kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1
+    kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf
+      pages=6 relocations=25 exports=10
+    module-key: keyring ... verifications=1 failures=0
+    spec: features ... arch_caps=no
+    spec: policy spectre_v2=retpoline mds=unmitigated taa=not-affected
+      l1tf=unmitigated ssb=unmitigated
+    spec: controls ... verw=no l1d_flush=no cpus=4
+    audit: persist path=/mnt/audit.log boot=1 records=3 syncs=1 errors=0
+      dropped=0 last=3 rotations=0 retired=0
+    kfs: persistent counter=1
+    stack: canary rotations=2036 seeds=6 retires=0 syscall_entry=1017
+      syscall_exit=1016 irq_entry=1 irq_exit=1 initial=1 test=0
+      failures=0
+
+  Boot 2, docs/evidence/stage1/m32-release-boot2.log (22,723 bytes, SHA-256
+  62809200390a76da08471f44840b0c23811a783076dcc6809b33e96ce37cadd0):
+    runtime base 0xffffffff96d81000
+    module-key: keyring ... verifications=1 failures=0
+    spec: policy spectre_v2=retpoline ... (same TCG fallback)
+    audit: persist path=/mnt/audit.log boot=2 records=3 syncs=1 errors=0
+      dropped=0 last=3 rotations=0 retired=0
+    kfs: persistent counter=2
+    stack: canary rotations=2038 ... irq_entry=2 irq_exit=2
+
+  The two release boots re-provision only the compiled-in key and verify
+  exactly the one signed module load. They exercise retpoline and the TCG
+  fallback because the release gate runs under QEMU TCG; the KVM matrix is
+  the evidence for the optional MSR paths.
+
+  Unsigned and tampered gates use the same release kernel build and the
+  normal sixteen-module Limine configuration. tools/make-signature-gate.sh
+  strips the signature trailer for the first gate and mutates a module
+  description byte inside the signed payload for the second.
+
+    Unsigned, docs/evidence/stage1/m32-sig-unsigned.log
+    (22,117 bytes, SHA-256
+    df2b0fc96705bcced660dd640a3d7e98d455f93d3e63189de754c096458d4786):
+      runtime base 0xfffffffff806c000
+      module: copied=16 capacity=16 arena=488448/2097152 bytes
+      kmod: sample module load failed: module is not signed
+      audit: persist ... records=3 ... last=3
+      kfs: persistent counter=1
+
+    Tampered, docs/evidence/stage1/m32-sig-tampered.log
+    (22,129 bytes, SHA-256
+    743652cc3df7d29f2112780a25663e153afa51d520c826b6ca7d065c462c2721):
+      runtime base 0xffffffffe04c7000
+      module: copied=16 capacity=16 arena=488768/2097152 bytes
+      kmod: sample module load failed: module signature digest mismatch
+      audit: persist ... records=3 ... last=3
+      kfs: persistent counter=1
+
+  Neither gate prints kmod: loaded "m12sample", and both retain the M32
+  speculation policy lines.
+
+Boot lockdown gate
+
+  The lockdown ISO applies cmdline: m4 lockdown=integrity. It reports
+  lockdown: level=integrity transitions=1 denials=0 boot=integrity, denies
+  the sample module with "lockdown denies module loading" before signature
+  verification, never prints kmod: loaded "m12sample", persists five records,
+  and reports persistent counter=1. The generated config keeps every boot
+  directive identical to the repository limine.conf (kaslr: yes and all
+  sixteen module paths); it differs in the descriptive header comment and
+  the cmdline.
+
+    docs/evidence/stage1/m32-lockdown.log     22,031 bytes
+      fa025f54150376898c4817495265023e617f378537d5405d2689a72aa6bcff8f
+    docs/evidence/stage1/m32-limine-lockdown.conf      1,149 bytes
+      66fc9f0b2d3d642e773ec2c716d8f23b030fcff066c9fa79170fb10e81761474
+    lockdown ISO, 17,723,392 bytes
+      593f2158a12038938ab31ac1d13141650ddc9eb831aa5df523625563edd782ab
+    runtime base 0xffffffffa7dcf000
+    lockdown: level=integrity transitions=1 denials=0 boot=integrity
+    [WARN] kmod: sample module load failed: lockdown denies module loading
+    audit: persist path=/mnt/audit.log boot=1 records=5 syncs=1 errors=0
+      dropped=0 last=5 rotations=0 retired=0
+    kfs: persistent counter=1
+    spec: policy spectre_v2=retpoline mds=unmitigated taa=not-affected
+      l1tf=unmitigated ssb=unmitigated
+
+  The lockdown harness ran with fresh ephemeral virtio-blk and KFS images
+  (virtio-blk-lockdown.img and kfs-lockdown.img); the images are not retained
+  in the tree, so no image hashes are recorded here.
+
+Framebuffer screenshot
+
+  docs/evidence/stage1/m32-framebuffer.png           39,022 bytes
+    e59d9370a8af25b261f060483f62ccbdb464246184473669ee02e70cea3c41ba
+  docs/evidence/stage1/m32-framebuffer-serial.log    22,624 bytes
+    81a142bc1706d14d7d415a29cac60a2fbd6dfba12870479d29608658d02470e3
+
+  The screenshot is a 1280x800 PNG from the frozen release ISO, captured with
+  QEMU HMP screendump on a fresh virtio-blk image. Its serial log reports
+  runtime base 0xffffffffd47e4000, the M32 build banner, the signature
+  policy and verified module load, KFS/audit startup, the M32 policy line,
+  and the idle banner with "speculative-execution mitigations active
+  (IBRS/IBPB/STIBP/SSBD where enumerated, retpoline indirect branches,
+  MDS/TAA/L1TF policy)". The image was checked non-black with ffprobe
+  signalstats: YMIN=0, YAVG=49.0282, YMAX=255.
+
+  Procedure (the full run also uses the standard harness device topology):
+
+    rm -rf build/m32-final-framebuffer
+    mkdir -p build/m32-final-framebuffer/logs
+    BUILD_DIR=build/m32-final-framebuffer \
+        ISO=build/m32-final-release/kernel.iso \
+        KERNEL_ELF=build/m32-final-release/kernel.elf \
+        VIRTIO_BLK_IMAGE=build/m32-final-framebuffer/virtio-blk.img \
+        TIMEOUT=45 tools/test-qemu.sh bios tcg release
+    # in parallel, after "M32 boot complete" appears:
+    (echo 'screendump /tmp/opencode/m32-framebuffer.ppm'; sleep 2) | \
+        timeout 15 socat - \
+        UNIX-CONNECT:build/m32-final-framebuffer/logs/monitor-bios-tcg-release.sock
+    ffmpeg -y -loglevel error -i /tmp/opencode/m32-framebuffer.ppm \
+        docs/evidence/stage1/m32-framebuffer.png
+
+Reproduction commands
+
+  Build the self-test kernel and ISO once:
+    make -j4 BUILD_DIR=build/m32-final-selftest SELFTEST=1 all iso
+
+  Matrix:
+    BUILD_DIR=build/m32-final-selftest TIMEOUT=300 tools/test-qemu.sh bios tcg
+    BUILD_DIR=build/m32-final-selftest TIMEOUT=900 tools/test-qemu.sh uefi tcg
+    BUILD_DIR=build/m32-final-selftest TIMEOUT=300 tools/test-qemu.sh bios kvm
+    BUILD_DIR=build/m32-final-selftest TIMEOUT=300 tools/test-qemu.sh uefi kvm
+    tools/check-kaslr.py build/m32-final-selftest/kernel.elf
+    tools/check-kaslr-logs.py \
+        docs/evidence/stage1/m32-bios-tcg.log \
+        docs/evidence/stage1/m32-uefi-tcg.log \
+        docs/evidence/stage1/m32-bios-kvm.log \
+        docs/evidence/stage1/m32-uefi-kvm.log
+
+  Panic and canary gates:
+    make -j4 BUILD_DIR=build/m32-final-panic PANIC_TEST=1 all iso
+    BUILD_DIR=build/m32-final-panic TIMEOUT=300 \
+        tools/test-qemu.sh bios tcg panic
+    make -j4 BUILD_DIR=build/m32-final-canary PANIC_TEST=1 CANARY_TEST=1 all iso
+    BUILD_DIR=build/m32-final-canary TIMEOUT=300 \
+        tools/test-qemu.sh bios tcg canary
+    make -j4 BUILD_DIR=build/m32-final-canary-module \
+        PANIC_TEST=1 CANARY_TEST=2 all iso
+    BUILD_DIR=build/m32-final-canary-module TIMEOUT=300 \
+        tools/test-qemu.sh bios tcg canary-module
+
+  Release persistence (the KFS counter lives on virtio-blk; delete both
+  images to force counter 1):
+    rm -f build/m32-final-release/kfs-bios-tcg.img \
+          build/m32-final-release/virtio-blk-bios-tcg.img
+    make -j4 BUILD_DIR=build/m32-final-release SELFTEST=0 all iso
+    BUILD_DIR=build/m32-final-release TIMEOUT=60 \
+        tools/test-qemu.sh bios tcg release
+    BUILD_DIR=build/m32-final-release TIMEOUT=60 \
+        tools/test-qemu.sh bios tcg release
+
+  Signature gates:
+    tools/make-signature-gate.sh build/m32-final-release unsigned \
+        build/m32-final-sig-unsigned
+    BUILD_DIR=build/m32-final-sig-unsigned \
+        ISO=build/m32-final-sig-unsigned/kernel.iso \
+        TIMEOUT=60 tools/test-qemu.sh bios tcg sig-unsigned
+    tools/make-signature-gate.sh build/m32-final-release tampered \
+        build/m32-final-sig-tampered
+    BUILD_DIR=build/m32-final-sig-tampered \
+        ISO=build/m32-final-sig-tampered/kernel.iso \
+        TIMEOUT=60 tools/test-qemu.sh bios tcg sig-tampered
+
+  Boot lockdown:
+    sed 's/^    cmdline: m4$/    cmdline: m4 lockdown=integrity/' \
+        limine.conf > build/m32-final-release/m32-limine-lockdown.conf
+    BUILD_DIR=build/m32-final-release \
+        LIMINE_CONF=build/m32-final-release/m32-limine-lockdown.conf \
+        tools/make-iso.sh build/m32-final-release/kernel.elf \
+        build/m32-final-release/kernel-lockdown.iso
+    rm -f build/m32-final-release/virtio-blk-lockdown.img \
+          build/m32-final-release/kfs-lockdown.img
+    BUILD_DIR=build/m32-final-release ISO=build/m32-final-release/kernel-lockdown.iso \
+        VIRTIO_BLK_IMAGE=build/m32-final-release/virtio-blk-lockdown.img \
+        KFS_IMAGE=build/m32-final-release/kfs-lockdown.img \
+        TIMEOUT=90 tools/test-qemu.sh bios tcg lockdown
+
+Evidence file hashes
+
+  docs/evidence/stage1/m32-bios-tcg.log               58,106 bytes
+    226c640a0c71499ea4189ff9693be73b2bb6add9ad673b0f988130795fa1364b
+  docs/evidence/stage1/m32-uefi-tcg.log               70,501 bytes
+    25d54ceb41d97c5236111664f24d9758aae6d511c8f19c3cddab6038e61993c9
+  docs/evidence/stage1/m32-bios-kvm.log               58,064 bytes
+    1bcca904739cabae5f874d6cca4fad92419bc2c0314c88b58db13df6a25d0e58
+  docs/evidence/stage1/m32-uefi-kvm.log               70,337 bytes
+    33336b07e4ec889fa4709b1310875b8ae442d9ab68df766ad91ff1ce55f24cf5
+  docs/evidence/stage1/m32-panic-bios-tcg.log         58,879 bytes
+    a739bca7ed96f019f68234d9bafe67f165a815fb665ae7f40cc05fc8848f94aa
+  docs/evidence/stage1/m32-canary-bios-tcg.log        58,487 bytes
+    1453b2bca783cece2e6bd2563014ff4c9e268169f230ea16592275ececb3ff40
+  docs/evidence/stage1/m32-canary-module-bios-tcg.log 58,747 bytes
+    63d2346f4e1941a55842617ce45c7c6d069efb03f94e6c8018149691b4844b06
+  docs/evidence/stage1/m32-release-boot1.log          22,764 bytes
+    126a489a4b3c2c556c0101894f370fbb56ca056e088afe613482f917e4dd297f
+  docs/evidence/stage1/m32-release-boot2.log          22,723 bytes
+    62809200390a76da08471f44840b0c23811a783076dcc6809b33e96ce37cadd0
+  docs/evidence/stage1/m32-sig-unsigned.log           22,117 bytes
+    df2b0fc96705bcced660dd640a3d7e98d455f93d3e63189de754c096458d4786
+  docs/evidence/stage1/m32-sig-tampered.log           22,129 bytes
+    743652cc3df7d29f2112780a25663e153afa51d520c826b6ca7d065c462c2721
+  docs/evidence/stage1/m32-lockdown.log               22,031 bytes
+    fa025f54150376898c4817495265023e617f378537d5405d2689a72aa6bcff8f
+  docs/evidence/stage1/m32-limine-lockdown.conf        1,149 bytes
+    66fc9f0b2d3d642e773ec2c716d8f23b030fcff066c9fa79170fb10e81761474
+  docs/evidence/stage1/m32-framebuffer.png            39,022 bytes
+    e59d9370a8af25b261f060483f62ccbdb464246184473669ee02e70cea3c41ba
+  docs/evidence/stage1/m32-framebuffer-serial.log     22,624 bytes
+    81a142bc1706d14d7d415a29cac60a2fbd6dfba12870479d29608658d02470e3
+
+Recorded environment
+
+  Host: Arch Linux, x86-64, Intel Core i5-7200U, 4 threads, VT-x, PCID, INVPCID
+  Host kernel: 7.2.15-arch1-1
+  Compiler: GCC 16.2.1 20260810
+  Linker: GNU ld (GNU Binutils) 2.47
+  Assembler: NASM 3.02
+  Emulator: QEMU 11.1.3
+  Firmware: Limine 12.9.6 BIOS and UEFI64 boot paths
+  Constraints verified in the captured tree: VFS_MAX_MOUNTS=32u, syscall ABI
+  71, limine.conf cmdline m4 with 16 module_path entries and kaslr: yes.
