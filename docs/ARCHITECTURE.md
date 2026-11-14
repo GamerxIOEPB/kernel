@@ -1,4 +1,4 @@
-# Architecture — Stage 11, M32
+# Architecture — Stage 11, M33
 
 ## Scope
 
@@ -616,10 +616,45 @@ plus the VM-entry flush, and the unchanged 71-call ABI. Tests 269 and 270 reuse
 `/bin/m30test` as the ring-3 workload. M32 adds no syscall, Limine module, or
 user program.
 
-M19–M32 still **do not** deliver the rest of Stage 11. Hardware-verified CET
-execution is absent on the recording host, and there is no control-flow
-integrity beyond ENDBR, or
-secure/measured boot. Speculation coverage beyond retpoline and the enumerated
+M33 adds forward-edge CFI in `kernel/cfi.c` and `include/kernel/cfi.h`. This
+is a typed target registry, not a linker-collected table: the syscall table,
+module loader, live-patch layer, and self-tests explicitly register indirect
+targets. Each of 512 records stores a canonical address, a 32-bit interface
+type, flags, and a 48-byte name; up to 32 executable ranges describe kernel
+text and mapped module text. `cfi_init()` installs the permanent kernel range
+from `__text_start` to `__text_end` before any syscall registration.
+`cfi_register_range()` adds module text, and `cfi_unregister_range()` plus
+`cfi_unregister_targets()` remove it only after module teardown. A target is
+accepted only if it lies in a registered range, starts with `f3 0f 1e fa`
+(ENDBR64), and has a non-zero type and name. Registration is idempotent for
+the same address/type pair and bounded by `CFI_REGISTRY_CAPACITY`.
+
+`cfi_check(target, type)` increments the check counter and then, under the
+registry lock, revalidates the same properties at call time: non-zero canonical
+address, registered executable range, an exact address/type record, and the
+current ENDBR64 bytes. The registry distinguishes invalid argument, outside
+text, unregistered target, wrong type, missing ENDBR, and full registry
+reasons. A denial increments the total and per-reason counters and emits
+`AUDIT_TYPE_CFI_DENIED` with the target in `subject` and requested type in
+`detail`. Syscall initialization registers all 71 handlers as
+`CFI_TYPE_SYSCALL` and `syscall_invoke_counted()` checks before dispatch.
+Module loading registers its mapped text range, init/exit as
+`CFI_TYPE_MODULE_ENTRY`, and every export as `CFI_TYPE_MODULE_EXPORT`;
+`kmod_guard_invoke()` checks the expected type before every init, exit, or
+export call, and `kmod_unload` removes the range and all target records.
+Live-patch registration requires the replacement to be in text and registers
+it as `CFI_TYPE_LIVEPATCH`; `livepatch_apply()` rechecks it before writing the
+five-byte jump. Five tests (272–276) cover registry semantics and audit,
+all 71 syscall targets plus 71 deliberate wrong-type checks, both live-patch
+replacements, a real module's 12 init/export records and their removal on
+unload, and the unchanged ABI. This is software CFI layered on the
+architectural ENDBR marker. It does not prove hardware CET-IBT is active, does
+not protect backward edges, and does not cover every indirect branch in the
+kernel; the retpoline baseline remains the branch-predictor mitigation.
+
+M19–M33 still **do not** deliver the rest of Stage 11. Hardware-verified CET
+execution is absent on the recording host, and secure/measured boot remains
+deferred. Speculation coverage beyond retpoline and the enumerated
 MSR policy is not claimed: there is no RSB filling, BHI mitigation, microcode
 loading or revision check, AMD-specific alternative, SMT topology validation,
 per-thread STIBP, heterogeneous per-CPU detection, performance measurement,
@@ -788,9 +823,11 @@ kernel stack guard at ring-3 boundaries with thread seed/retire lifecycle,
 M31 adds the eight-slot module-signing keyring with fingerprint-validated
 provisioning, atomic rotation, and permanent per-boot revocation, and M32 adds
 retpoline indirect branches plus CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX
-disable, VERW buffer clearing, and L1TF VM-entry flushes.
+disable, VERW buffer clearing, and L1TF VM-entry flushes, and M33 adds typed
+forward-edge CFI for syscall, module, and live-patch indirect targets.
 Hardware-verified CET
-execution, CFI beyond ENDBR, targeted remote PCID shootdowns, RSB filling,
+execution, backward-edge CFI, coverage of every indirect branch, targeted
+remote PCID shootdowns, RSB filling,
 BHI mitigation, microcode loading, AMD-specific alternatives, per-thread
 STIBP, heterogeneous per-CPU speculation detection, a speculation
 side-channel regression suite, secure/measured boot, persistent module keys or
@@ -820,7 +857,7 @@ BIOS or UEFI firmware
                           +-- entry.asm: cli, cld, lea rsp, [rel kernel_stack_top]
                           +-- kmain:
                                 serial_init
-                                print the M32 build banner, KPTI/PCID/CET/keyring/speculation lines, rotation report, and runtime base
+                                print the M33 build banner, CFI/KPTI/PCID/CET/keyring/speculation lines, rotation report, and runtime base
                                 validate Limine base revision 6
                                 boot_snapshot (copy and detach Limine data)
                                 symbols_init (generated .ksymtab)

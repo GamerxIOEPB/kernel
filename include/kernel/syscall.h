@@ -69,6 +69,7 @@ struct syscall_stats {
     uint64_t sockets;
     uint64_t binds;
     uint64_t connects;
+    uint64_t cfi_denials;
     uint64_t listens;
     uint64_t accepts;
     uint64_t sendtos;
@@ -120,6 +121,8 @@ void syscall_dispatch(struct syscall_frame *frame);
 uint32_t syscall_count(void);
 bool syscall_is_valid(uint64_t number);
 const char *syscall_name(uint64_t number);
+/* Internal CFI/test accessor: handler address, or 0 for an invalid number. */
+uint64_t syscall_handler_address(uint64_t number);
 long syscall_invoke(uint64_t number, uint64_t arg1, uint64_t arg2,
                     uint64_t arg3, uint64_t arg4, uint64_t arg5,
                     uint64_t arg6);

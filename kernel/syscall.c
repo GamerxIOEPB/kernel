@@ -7,6 +7,7 @@
 #include <kernel/audit.h>
 #include <kernel/block.h>
 #include <kernel/boot.h>
+#include <kernel/cfi.h>
 #include <kernel/compiler.h>
 #include <kernel/console.h>
 #include <kernel/container.h>
@@ -2583,6 +2584,7 @@ static long syscall_invoke_counted(uint64_t number, uint64_t arg1,
                                    uint64_t arg6)
 {
     syscall_handler_t handler = syscall_handler(number);
+    enum cfi_denial cfi_reason = CFI_OK;
 
     statistics.calls++;
     if (handler == NULL || syscall_table[number].name == NULL) {
@@ -2590,6 +2592,15 @@ static long syscall_invoke_counted(uint64_t number, uint64_t arg1,
         trace_record(UAPI_TRACE_CAT_SYSCALL, UAPI_TRACE_SYSCALL_UNKNOWN,
                      number, 0);
         return -UAPI_ENOSYS;
+    }
+    if (cfi_check((uint64_t)(uintptr_t)handler, CFI_TYPE_SYSCALL,
+                  &cfi_reason) != 0) {
+        statistics.cfi_denials++;
+        trace_record(UAPI_TRACE_CAT_SYSCALL, UAPI_TRACE_SYSCALL_UNKNOWN,
+                     number, (uint64_t)cfi_reason);
+        pr_warn("syscall: CFI denied number=%llu reason=%s",
+                (unsigned long long)number, cfi_denial_name(cfi_reason));
+        return -UAPI_EACCES;
     }
     if (!container_syscall_allowed(user_current_process(), number)) {
         trace_record(UAPI_TRACE_CAT_SYSCALL, UAPI_TRACE_SYSCALL_UNKNOWN,
@@ -2637,6 +2648,22 @@ bool syscall_init(void)
     uint64_t star = ((uint64_t)GDT_KERNEL_CODE_SELECTOR << 32) |
                     ((uint64_t)GDT_KERNEL_DATA_SELECTOR << 48);
 
+    if (!cfi_init()) {
+        pr_error("syscall: CFI registry initialization failed");
+        return false;
+    }
+    for (uint32_t number = 0; number <= UAPI_SYSCALL_MAX; number++) {
+        syscall_handler_t handler = syscall_table[number].handler;
+
+        if (handler != NULL &&
+            cfi_register((uint64_t)(uintptr_t)handler, CFI_TYPE_SYSCALL,
+                         syscall_table[number].name) != 0) {
+            pr_error("syscall: CFI registration failed for %s",
+                     syscall_table[number].name);
+            return false;
+        }
+    }
+
     if ((efer & EFER_SCE) == 0) {
         cpu_write_msr(MSR_EFER, efer | EFER_SCE);
     }
@@ -2675,6 +2702,11 @@ uint32_t syscall_count(void)
 bool syscall_is_valid(uint64_t number)
 {
     return syscall_handler(number) != NULL;
+}
+
+uint64_t syscall_handler_address(uint64_t number)
+{
+    return (uint64_t)(uintptr_t)syscall_handler(number);
 }
 
 const char *syscall_name(uint64_t number)

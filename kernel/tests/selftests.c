@@ -34,7 +34,9 @@
 #include <kernel/m30_tests.h>
 #include <kernel/m31_tests.h>
 #include <kernel/m32_tests.h>
+#include <kernel/m33_tests.h>
 #include <kernel/cet.h>
+#include <kernel/cfi.h>
 #include <kernel/module_keyring.h>
 #include <kernel/paging.h>
 #include <kernel/stack_protector.h>
@@ -380,9 +382,17 @@ void kernel_selftests_run(void)
     ktest_run("spec.buffer_clear", m32_test_buffer_clear);
     ktest_run("syscall.m32_table", m32_test_syscall_table);
 
+    pr_info("selftest: starting M33 control-flow-integrity tests");
+    ktest_run("cfi.targets", m33_test_targets);
+    ktest_run("cfi.syscalls", m33_test_syscall_targets);
+    ktest_run("cfi.livepatch", m33_test_livepatch);
+    ktest_run("cfi.module", m33_test_module);
+    ktest_run("syscall.m33_table", m33_test_syscall_table);
+
     paging_report_kpti();
     paging_report_pcid();
     cet_report();
+    cfi_report();
     stack_protector_rotation_report();
     module_keyring_report();
 

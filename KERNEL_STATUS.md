@@ -10,11 +10,11 @@
 **Stage 8: COMPLETE (M15) — loadable ET_REL modules, six namespace types and SysV-style message queues, a per-CPU EEVDF scheduler, and per-CPU overwrite-ring tracing**
 **Stage 9: COMPLETE (M17) — container lifecycle API, six-namespace composition, a private tmpfs mount root, per-process chroot, container rootfs seeding, a capability bitmap, CPU/memory/I/O/PID limits, and monotonic seccomp-style filtering**
 **Stage 10: COMPLETE (M18) — Intel VT-x/EPT detection and enablement, VMCS lifecycle, a four-level EPT, three 64-bit guest images, VM exits for HLT/EPT violation/VMCALL, guest isolation, and host resource reclamation**
-**Stage 11: PARTIAL (M32) — live patching with atomic apply/rollback and safety checks, a 32-record audit ring, a monotonic lockdown policy with a boot-time parameter, persistent audit storage with bounded rotation/retention and streaming retrieval, hardening self-tests, a user-visible audit/lockdown syscall ABI with privileged sync/stream, compiler stack canaries with TLS per-CPU/per-thread guards, per-process userland instrumentation, an exercised module canary, per-transition TLS kernel guard rotation at ring-3 boundaries with thread-lifecycle seed and retirement, mandatory RSA-2048/SHA-256 module-signature verification with unsigned/tampered/malformed denial, an eight-slot module-signing keyring with fingerprint-validated provisioning, atomic rotation, permanent revocation, reuse denial, verification accounting, and key-lifecycle audit records, a fail-closed seccomp boundary above syscall 63, kernel-image KASLR through a relocated static ET_DYN/PIE image with a rebased symbol table and a KASLR-aware module arena, kernel page-table isolation with a full kernel root, per-process minimal user roots, and CR3 switches confined to ring-3 entry/return assembly, PCID/INVPCID tagging gated on both features with per-process identifiers, single-context invalidation, and a tested no-PCID fallback, supervisor CET-IBT plus per-process user CET shadow stacks with fork deep-copy, scheduler SSP restore, #CP accounting, and a tested no-CET fallback, and retpoline indirect branches with CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, VERW buffer clearing, and L1D flush before VM entry; CFI beyond ENDBR, secure boot, measured boot, key persistence/expiry/certificate chains, exhaustive instrumentation, and a reproducible exploit-regression suite remain deferred**
-**Next: further Stage 11 hardening milestones**
+**Stage 11: PARTIAL (M33) — typed forward-edge control-flow integrity for syscall, module, and live-patch indirect targets, live patching with atomic apply/rollback and safety checks, a 32-record audit ring, a monotonic lockdown policy with a boot-time parameter, persistent audit storage with bounded rotation/retention and streaming retrieval, hardening self-tests, a user-visible audit/lockdown syscall ABI with privileged sync/stream, compiler stack canaries with TLS per-CPU/per-thread guards, per-process userland instrumentation, an exercised module canary, per-transition TLS kernel guard rotation at ring-3 boundaries with thread-lifecycle seed and retirement, mandatory RSA-2048/SHA-256 module-signature verification with unsigned/tampered/malformed denial, an eight-slot module-signing keyring with fingerprint-validated provisioning, atomic rotation, permanent revocation, reuse denial, verification accounting, and key-lifecycle audit records, a fail-closed seccomp boundary above syscall 63, kernel-image KASLR through a relocated static ET_DYN/PIE image with a rebased symbol table and a KASLR-aware module arena, kernel page-table isolation with a full kernel root, per-process minimal user roots, and CR3 switches confined to ring-3 entry/return assembly, PCID/INVPCID tagging gated on both features with per-process identifiers, single-context invalidation, and a tested no-PCID fallback, supervisor CET-IBT plus per-process user CET shadow stacks with fork deep-copy, scheduler SSP restore, #CP accounting, and a tested no-CET fallback, and retpoline indirect branches with CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, VERW buffer clearing, and L1D flush before VM entry; secure boot, measured boot, key persistence/expiry/certificate chains, exhaustive instrumentation, and a reproducible exploit-regression suite remain deferred**
+**Next: M34 secure boot**
 
-Last verified: 2026-11-13 (Asia/Kolkata); the M32 evidence builds are stamped
-2026-11-13 in UTC.
+Last verified: 2026-11-14 (Asia/Kolkata); the M33 evidence builds are stamped
+2026-11-14 in UTC.
 
 This is a living status document. A feature is listed as **complete** only
 when it is implemented in this tree and has executable evidence. A successful
@@ -137,14 +137,28 @@ and call-site presence, control-bit writability and restoration, IBPB
 accounting across a real ring-3 process switch, one buffer-clear decision per
 ring-3 exit plus the VM-entry flush, and the unchanged 71-call ABI. M32 adds
 no syscall, Limine module, or user program; its ring-3 workload reuses
-`/bin/m30test`. Stage 11 remains **PARTIAL**; the deferred hardening items are
-listed explicitly and are not claimed.
+`/bin/m30test`. M33 is the fifteenth Stage 11 portion for the recorded
+forward-edge CFI scope: a typed target registry adds the interface dimension
+that ENDBR64 cannot express. Every syscall handler is registered as
+`CFI_TYPE_SYSCALL`; module init/exit and exports register as
+`CFI_TYPE_MODULE_ENTRY` and `CFI_TYPE_MODULE_EXPORT` when their text range is
+mapped and are removed before unmapping; live-patch replacements register as
+`CFI_TYPE_LIVEPATCH`. A branch is allowed only when the runtime target is
+canonical kernel/module text, still begins with ENDBR64, and is registered for
+the type requested by the call site. Wrong-type, unregistered, out-of-range,
+and invalid-argument targets are denied, counted by reason, and audited as
+`AUDIT_TYPE_CFI_DENIED`. Five M33 tests cover registry semantics and audit,
+all 71 syscall targets, both live-patch replacements, module init/export
+registration plus unload removal, and the unchanged 71-call ABI. M33 adds no
+syscall, Limine module, initramfs file, or user program. Stage 11 remains
+**PARTIAL**; the deferred hardening items are listed explicitly and are not
+claimed.
 
 ## Current snapshot
 
 | Item | Value |
 | --- | --- |
-| Architecture | x86-64, 4-level paging; static ET_DYN/PIE kernel linked at 0 and relocated by Limine with KASLR; one full kernel PML4 plus per-process minimal user PML4s with private upper-level tables; PCID/INVPCID tagging where supported; supervisor CET-IBT and user CET shadow stacks where supported; per-transition TLS canary rotation at ring-3 boundaries; an eight-slot RSA-2048 module-signing keyring with provisioning, rotation, and permanent revocation; retpoline indirect branches with CPUID/MSR-gated speculation controls; 4 CPUs tested, 8-CPU static limit; xAPIC with one I/O APIC; Intel VMX/EPT with three 64-bit guests under QEMU KVM |
+| Architecture | x86-64, 4-level paging; static ET_DYN/PIE kernel linked at 0 and relocated by Limine with KASLR; typed forward-edge CFI registry for syscall, module, and live-patch indirect targets; one full kernel PML4 plus per-process minimal user PML4s with private upper-level tables; PCID/INVPCID tagging where supported; supervisor CET-IBT and user CET shadow stacks where supported; per-transition TLS canary rotation at ring-3 boundaries; an eight-slot RSA-2048 module-signing keyring with provisioning, rotation, and permanent revocation; retpoline indirect branches with CPUID/MSR-gated speculation controls; 4 CPUs tested, 8-CPU static limit; xAPIC with one I/O APIC; Intel VMX/EPT with three 64-bit guests under QEMU KVM |
 | Bootloader | Limine 12.9.6, Limine boot protocol base revision 6, Limine MP request with x2APIC disabled, Limine module request in `limine.conf` order: `init.elf`, `m6test.elf`, `m7test.elf`, `initramfs.cpio`, `m11test.elf`, the five M12 module ELFs, `m13test.elf`, `m14test.elf`, `m15test.elf`, `m16test.elf`, `m17test.elf`, and `m20test.elf`; `cmdline: m4`, `kaslr: yes`, sixteen module paths |
 | KASLR | Kernel image is ET_DYN/PIE with `PT_DYNAMIC`, 3,023 self-test or 2,535 release `R_X86_64_RELATIVE` entries, `DF_1_PIE`, and no `PT_INTERP`; Limine chooses a page-aligned base in the topmost 2 GiB and applies the relocations; runtime symbols rebase through `__kernel_start`; the module arena is plus or minus 512 MiB from the image |
 | Firmware | x86 BIOS and UEFI64 |
@@ -217,7 +231,7 @@ listed explicitly and are not claimed.
 | Release build | `m32-dev`, `2026-11-13T15:41:54Z` |
 | Release kernel | `build/m32-final-release/kernel.elf`, 12,890,808 bytes |
 | Release ISO | `build/m32-final-release/kernel.iso`, 17,723,392 bytes |
-| In-kernel tests | 271 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19 + 5 M20 + 4 M21 + 4 M22 + 2 M23 + 5 M24 + 5 M25 + 6 M26 + 6 M27 + 6 M28 + 9 M29 + 5 M30 + 6 M31 + 6 M32) |
+| In-kernel tests | 276 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19 + 5 M20 + 4 M21 + 4 M22 + 2 M23 + 5 M24 + 5 M25 + 6 M26 + 6 M27 + 6 M28 + 9 M29 + 5 M30 + 6 M31 + 6 M32 + 5 M33) |
 | Runtime symbols | 4,926 in self-test/panic/canary/module-canary builds; 4,028 in release builds |
 
 The self-test ELF and ISO hashes for the recorded matrix are:

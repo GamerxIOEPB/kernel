@@ -6,6 +6,7 @@
 
 #include <kernel/atomic.h>
 #include <kernel/audit.h>
+#include <kernel/cfi.h>
 #include <kernel/cpu.h>
 #include <kernel/livepatch.h>
 #include <kernel/lockdown.h>
@@ -292,6 +293,11 @@ long livepatch_register(const char *name, void *target, void *replacement)
         spinlock_unlock_irqrestore(&livepatch_lock, flags);
         return result;
     }
+    if (cfi_register(replacement_address, CFI_TYPE_LIVEPATCH, name) != 0) {
+        statistics.failures++;
+        spinlock_unlock_irqrestore(&livepatch_lock, flags);
+        return -UAPI_EACCES;
+    }
 
     memset(&sites[slot], 0, sizeof(sites[slot]));
     strlcpy(sites[slot].name, name, sizeof(sites[slot].name));
@@ -313,6 +319,7 @@ long livepatch_apply(uint32_t id)
     uint8_t jump[LIVEPATCH_PATCH_SIZE];
     bool written;
     uint64_t flags;
+    enum cfi_denial cfi_reason = CFI_OK;
 
     if (id >= LIVEPATCH_MAX_SITES) {
         return -UAPI_EINVAL;
@@ -336,6 +343,17 @@ long livepatch_apply(uint32_t id)
         statistics.failures++;
         spinlock_unlock_irqrestore(&livepatch_lock, flags);
         return -UAPI_EBUSY;
+    }
+    if (cfi_check(site->replacement, CFI_TYPE_LIVEPATCH, &cfi_reason) != 0) {
+        statistics.denials++;
+        statistics.failures++;
+        (void)audit_emit(AUDIT_TYPE_LIVEPATCH_DENIED, -UAPI_EACCES,
+                         (uint64_t)id, site->replacement);
+        pr_warn("livepatch: CFI denied replacement=0x%llx reason=%s",
+                (unsigned long long)site->replacement,
+                cfi_denial_name(cfi_reason));
+        spinlock_unlock_irqrestore(&livepatch_lock, flags);
+        return -UAPI_EACCES;
     }
     if (!livepatch_bytes_equal(site->target, site->original)) {
         statistics.failures++;

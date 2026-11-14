@@ -1,4 +1,4 @@
-# x86-64 Kernel — Stage 11 (M32)
+# x86-64 Kernel — Stage 11 (M33)
 
 A freestanding monolithic x86-64 kernel built from scratch. The current
 milestone, **M32**, boots through Limine 12.9.6 under BIOS and UEFI64, owns its
@@ -133,12 +133,17 @@ program IA32_SPEC_CTRL when the features are enumerated, TAA disables TSX when
 TSX_CTRL exists, the scheduler issues IBPB when the next thread belongs to a
 different process, VERW runs immediately before ring-3 return when the MDS/TAA
 policy requires it, and L1D is flushed before VM entry when L1TF and L1D_FLUSH
-apply. Unsupported hosts keep retpoline and record the documented fallback. It
-runs
-271 in-kernel self-tests and drives both a serial console and a framebuffer
-console.
+apply. Unsupported hosts keep retpoline and record the documented fallback.
+M33 adds typed forward-edge control-flow integrity beyond ENDBR64: a bounded
+target registry records the interface type of every legitimate syscall
+handler, module entry/export, and live-patch replacement; indirect calls pass
+through a check that requires a canonical, currently mapped text range, a
+live ENDBR64 prologue, and the exact type requested by the call site. Wrong
+types, unregistered functions, data pointers, and invalid arguments are
+denied, counted by reason, and audited. It runs 276 in-kernel self-tests and
+drives both a serial console and a framebuffer console.
 
-**Status:** M0 through M32 are delivered and tested under BIOS/UEFI64 with QEMU
+**Status:** M0 through M33 are delivered and tested under BIOS/UEFI64 with QEMU
 TCG and KVM, using four emulated CPUs. Stages 1–8 are complete. Stage 6
 delivers PCI, the driver core, MSI/MSI-X, DMA, virtio, display, bridge-aware
 resource assignment, ACPI INTx routing, PCIe native hotplug, VT-d
@@ -169,8 +174,9 @@ boundary plus thread seed/retire lifecycle, M31 adds a fingerprint-validated
 module-signing keyring with atomic rotation, permanent revocation, and
 key-lifecycle auditing, and M32 adds retpoline indirect branches with
 CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, process-boundary IBPB, VERW
-buffer clearing before ring 3, and L1D flush before VM entry; Stage 11 remains
-**partial**
+buffer clearing before ring 3, L1D flush before VM entry, and M33 adds typed
+forward-edge CFI for syscall, module, and live-patch indirect targets; Stage 11
+remains **partial**
 until the remaining deferred hardening items are implemented. See
 [`KERNEL_STATUS.md`](KERNEL_STATUS.md)
 for the living status, limitations, roadmap, and evidence.
@@ -194,12 +200,13 @@ deliberate canary-overflow child in M24. M29 adds no Limine module and adds
 adds `m30test.elf` only inside the initramfs, selecting its IRQ-spin mode by
 argv[0]; M31 adds no Limine module and adds only the key-2-signed initramfs
 fixture; M32 adds no Limine module, no user program, and no workload, reusing
-`/bin/m30test` for its ring-3 probes. The four
+`/bin/m30test` for its ring-3 probes; M33 likewise adds no Limine module, no
+user program, no initramfs file, and no workload. The four
 lockdown/audit-persistence tests, four rotation/streaming tests, five M24
 stack-canary tests, five M25 signature tests, six M26 KASLR tests, six M27
 KPTI tests, six M28 PCID tests, nine M29 CET/shadow-stack tests, five M30
-rotation tests, six M31 key-lifecycle tests, and six M32
-speculation/ABI tests are
+rotation tests, six M31 key-lifecycle tests, six M32
+speculation/ABI tests, and five M33 CFI/ABI tests are
 kernel-only except for those ring-3 workloads, and
 the M19 patch targets exist only in self-test builds. The M12 mutation tests
 use the selftest-only unchecked loader entry because they deliberately rewrite
@@ -456,8 +463,9 @@ makes the persistence check observable.
   6 M28 feature/allocator/tagged-CR3/transition/invalidation/ABI tests,
   9 M29 CPUID/controls/decode/map/fork-copy/vector-21/workload/IBT/ABI tests,
   5 M30 rotation/ring-3-syscall/ring-3-IRQ/thread-lifecycle/ABI tests,
-  6 M31 key-provisioning/multi-key/tamper/rotation/revocation/ABI tests, and
-  6 M32 detection/retpoline/control/IBPB/buffer-clear/ABI tests.
+  6 M31 key-provisioning/multi-key/tamper/rotation/revocation/ABI tests,
+  6 M32 detection/retpoline/control/IBPB/buffer-clear/ABI tests, and
+  5 M33 typed-target/syscall-target/livepatch/module/ABI tests.
   Pass writes `0x10` to QEMU port `0x501` (exit 33); failure or panic writes
   `0x11` (exit 35).
 - M8 adds a 64-device static PCI registry scanned through ACPI MCFG ECAM with
@@ -1099,6 +1107,29 @@ makes the persistence check observable.
   AMD-specific alternatives, per-thread STIBP, heterogeneous per-CPU
   detection, performance measurement, and a side-channel regression suite are
   not claimed.
+- M33 adds typed CFI. `kernel/cfi.c` maintains 512 typed target records and 32
+  executable ranges. Registration is restricted to canonical kernel addresses,
+  requires an ENDBR64 prologue, and is idempotent for the same
+  address/type pair. `cfi_init()` permanently records `__text_start` through
+  `__text_end`; syscall initialization registers every handler as
+  `CFI_TYPE_SYSCALL`; module mapping registers its text range plus
+  `CFI_TYPE_MODULE_ENTRY` init/exit and `CFI_TYPE_MODULE_EXPORT` exports, and
+  unmapping removes both range and targets; live-patch registration adds the
+  replacement as `CFI_TYPE_LIVEPATCH`. `cfi_check()` revalidates the canonical
+  address, registered range, exact type, and current ENDBR64 bytes inside the
+  registry lock, so a target whose text was replaced after registration is
+  denied. Denials increment total and per-reason counters, emit
+  `AUDIT_TYPE_CFI_DENIED` with the target and requested type, and return
+  `EACCES`. Five tests cover registry acceptance/rejection and audit, all 71
+  syscall targets including a wrong-type check for each, both live-patch
+  replacements, a real module's init/exports plus removal on unload, and the
+  unchanged 71-call ABI. The recorded final line is `cfi: targets=73 ranges=1
+  checks=... allowed=... denied=92 unregistered=1 type=87 range=2 endbr=0`.
+  This is software forward-edge CFI layered on ENDBR64, not a claim of
+  hardware CET-IBT execution, backward-edge protection, or coverage of every
+  indirect branch in the kernel. The retpoline transformation still protects
+  the branch target prediction path, and hardware CET-IBT remains unavailable
+  on the recorded TCG and i5-7200U hosts.
 - Binds PCI class `0x03` to the Limine framebuffer through a display driver
   that records the physical address, geometry, pitch, and bits per pixel; the
   M1 framebuffer console remains the output path.
@@ -1117,8 +1148,9 @@ makes the persistence check observable.
   live patching with zero sites, enable
   interrupts, launch the separate init module, wait for status 0, sync the
   audit ring to `/mnt/audit.log`, print
-  `M32 boot complete; KASLR-relocated PIE kernel active; kernel page-table
-  isolation active; PCID/INVPCID tagging active where supported; supervisor
+  `M33 boot complete; KASLR-relocated PIE kernel active; typed forward-edge
+  CFI active for syscall, module, and live-patch indirect targets; kernel
+  page-table isolation active; PCID/INVPCID tagging active where supported; supervisor
   CET-IBT and user CET shadow stacks active where supported; ring-3 init
   exited
   status=0; user/mount/PID/network/UTS/IPC
@@ -1142,8 +1174,8 @@ makes the persistence check observable.
   `m16test.elf`, `m17test.elf`, or `m20test.elf`; those are exercised by the
   self-test suite,
   and the seven M18, nine M19, five M20, four M21, four M22, two M23, five
-  M24, five M25, six M26, six M27, six M28, nine M29, five M30, six M31, and
-  six M32
+  M24, five M25, six M26, six M27, six M28, nine M29, five M30, six M31, six
+  M32, and five M33
   tests are
   kernel-only
   (except for the reused M20 ring-3 workload and the M29/M30 `/bin` ring-3

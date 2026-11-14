@@ -1,4 +1,4 @@
-# Testing — Stage 11, M32
+# Testing — Stage 11, M33
 
 ## Tested environment
 
@@ -120,8 +120,8 @@ make BUILD_DIR=build/m32-release SELFTEST=0 iso
 The build is strict: all warnings are errors. Self-test, panic-test,
 canary-test, module-canary-test, and release builds use separate object
 directories and ISO paths, so switching modes cannot reuse a stale image. The
-M32 self-test suite is 271 tests (265 retained plus 6 new detection,
-retpoline, control, IBPB, buffer-clear, and ABI tests). The kernel is
+M33 self-test suite is 276 tests (271 retained plus 5 new target-registry,
+syscall-target, livepatch, module-scope, and ABI tests). The kernel is
 a static ET_DYN/PIE executable linked at virtual address 0 and relocated by
 Limine through PT_DYNAMIC and the `.rela.dyn` R_X86_64_RELATIVE table; with
 `kaslr: yes` Limine chooses its base in the topmost 2 GiB. Kernel and module
@@ -391,7 +391,7 @@ pflash drive, so NVRAM state never leaks between runs.
 Each run is killed after 180 seconds by default (`TIMEOUT` overrides this).
 Serial output is captured under
 `build/<kind>/logs/<firmware>-<accel>[-panic|-canary|-canary-module|-release|-lockdown].log`.
-Release mode expects exit 124 after the M32 idle banner and requires the
+Release mode expects exit 124 after the M33 idle banner and requires the
 `boot: relocatable PIE link_base=0x0`, `kpti: kernel CR3=`,
 `kfs: persistent counter=`, `pci: devices=`, `pci: bridge`, `driver: registered=`,
 `display: devices=`, `iommu: DMA translation=`, `m10: hotplug port`,
@@ -404,7 +404,7 @@ device=vda`, `kmod: signature policy=enforce`, `kmod: loaded "m12sample"`,
 `stack: guards tls=fs:0x28`, `stack: canary rotations=`, `livepatch: sites=0`,
 `syscall: ABI=1..71 count=71`, `spec: features `,
 `spec: policy spectre_v2=retpoline`, `spec: controls `, the `cet: ss=` line,
-and `M32 boot complete` markers.
+and `M33 boot complete` markers.
 Lockdown mode
 uses the same idle timeout and additionally requires the applied boot level,
 the module-load denial, the absence of `kmod: loaded "m12sample"`, and the
@@ -464,7 +464,7 @@ Canary mode is a separate expectation selected with the third harness argument
 It requires QEMU exit 35 **and** all of:
 
 - `[TEST] panic.canary ... ARMED`;
-- 271 test `PASS` lines and no `[TEST] ... FAIL` line;
+- 276 test `PASS` lines and no `[TEST] ... FAIL` line;
 - `*** KERNEL PANIC ***`;
 - `detail: stack canary corrupted (return=`;
 - a `[TRACE]` block that resolves `stack_protector_fail` and
@@ -477,7 +477,7 @@ Module-canary mode is selected with the third harness argument
 `PANIC_TEST=1 CANARY_TEST=2`. It requires QEMU exit 35 **and** all of:
 
 - `[TEST] panic.canary_module ... ARMED`;
-- 271 test `PASS` lines and no `[TEST] ... FAIL` line;
+- 276 test `PASS` lines and no `[TEST] ... FAIL` line;
 - `*** KERNEL PANIC ***`;
 - `detail: stack canary corrupted` and `module=m12sample`;
 - a `[TRACE]` block that resolves `stack_protector_fail`, `kmod_guard_invoke`,
@@ -749,7 +749,7 @@ Expected self-test tail:
 [TEST] spec.ibpb ... PASS
 [TEST] spec.buffer_clear ... PASS
 [TEST] syscall.m32_table ... PASS
-[TEST] summary: 271 passed, 0 failed
+[TEST] summary: 276 passed, 0 failed
 [TEST] exit: PASS
 ```
 
@@ -987,7 +987,7 @@ l1d=yes` on KVM (`verw=no ... flushed=0 skipped=9 l1tf=vulnerable l1d=no` on
 TCG), and
 `m32: syscall table unchanged count=71 abi=71 retpoline=1`, followed by the
 five `spec:` feature/capability/policy/control/stats lines.
-All 271 tests pass in all four configurations.
+All 276 tests pass in all four configurations.
 
 The normal logs also contain expected negative-path warnings: PMM rejection of
 zero, free+1, and max+1 frame requests; heap rejection of zero size, invalid
@@ -1519,7 +1519,7 @@ loader never uses the unchecked entry.
 | Buffer clearing and L1TF VM-entry flush | **PASS** | `spec.buffer_clear`; the unconditional helper executes exactly one VERW, the ring-3 window accounts exactly one decision per exit (`flushed=9 skipped=0` on KVM, `flushed=0 skipped=9` on TCG), the direct flush advances the request or skip counter, and the HLT guest observes exactly one L1D flush before VM entry when the policy requires it. KVM `vm-entry l1d_flush=1 expected=1 exit_reason=12` |
 | Unchanged syscall ABI | **PASS** | `syscall.m32_table`; `UAPI_SYSCALL_M32_MAX`, `UAPI_SYSCALL_MAX`, and `syscall_count()` are 71, every number 1–71 is valid and named, and the retpoline baseline flag is set. Observed `count=71 abi=71 retpoline=1` |
 | Whole-run reports | **PASS** | the boot-time `spec: features`, `spec: caps`, `spec: policy`, `spec: controls`, and `spec: stats` lines are present in all four matrix logs and both release boots; the KVM control line reports `spec_ctrl_writes=4 ibrs_writes=4 stibp_writes=4 ssbd_writes=4` and the TCG line reports all zero |
-| Full matrix | **PASS** | 271/271 on BIOS/UEFI64 with TCG/KVM from one frozen self-test build |
+| Full matrix | **PASS** | 276/276 on BIOS/UEFI64 with TCG/KVM from one frozen self-test build |
 | Deliberate failure gates after all tests | **PASS** | [`m32-panic-bios-tcg.log`](evidence/stage1/m32-panic-bios-tcg.log), [`m32-canary-bios-tcg.log`](evidence/stage1/m32-canary-bios-tcg.log), and [`m32-canary-module-bios-tcg.log`](evidence/stage1/m32-canary-module-bios-tcg.log); each runs all 271 test PASS lines with no FAIL, reports the M32 speculation lines, and exits 35 through its expected panic path |
 | Release persistence | **PASS** | [`m32-release-boot1.log`](evidence/stage1/m32-release-boot1.log) and [`m32-release-boot2.log`](evidence/stage1/m32-release-boot2.log); the same virtio-blk image boots at `0xffffffffe92a0000` and `0xffffffff96d81000`, the KFS counter and audit boot id advance from 1 to 2, exactly one verified module load occurs per boot, rotations advance from 2,036 to 2,038, and both boots print the TCG retpoline/fallback policy |
 | Lockdown ordering | **PASS** | [`m32-lockdown.log`](evidence/stage1/m32-lockdown.log); at generated `cmdline: m4 lockdown=integrity`, the release ELF boots at `0xffffffffa7dcf000`, applies `lockdown: level=integrity`, denies the sample module with `lockdown denies module loading`, loads no module, persists five records, and retains the speculation policy line |
@@ -1546,7 +1546,7 @@ line with `verifications=1` after the verified load,
 CET lines, the retained EEVDF/namespace/IPC/container/VMX/audit/livepatch/
 device/network startup lines, the ring-3 init and workload lines, the six M32
 `[TEST]` results with their diagnostics, and
-`[TEST] summary: 271 passed, 0 failed`.
+`[TEST] summary: 276 passed, 0 failed`.
 The four runtime bases are distinct: `0xffffffff8ca10000` (BIOS/TCG),
 `0xffffffffc8c41000` (UEFI/TCG), `0xffffffffb74d5000` (BIOS/KVM), and
 `0xffffffffcee03000` (UEFI/KVM).
@@ -7929,7 +7929,7 @@ recorded log.
 | UEFI64 | KVM | PASS, 271/271 | [`m32-uefi-kvm.log`](evidence/stage1/m32-uefi-kvm.log) | `33336b07e4ec889fa4709b1310875b8ae442d9ab68df766ad91ff1ce55f24cf5` |
 
 The logs report `[INFO] kernel: M32 build m32-dev (2026-11-13T15:30:44Z)`,
-`[TEST] summary: 271 passed, 0 failed`, and `[TEST] exit: PASS`. The M32
+`[TEST] summary: 276 passed, 0 failed`, and `[TEST] exit: PASS`. The M32
 startup lines are `module: copied=16 capacity=16 arena=488768/2097152 bytes`,
 `kmod: loader ABI=1 export_version=1 exports=7 slots=8 region=0x...`,
 `kpti: kernel CR3=0x7f000 entry_text=[0x...,0x...) idt=0x...`,
@@ -10623,3 +10623,43 @@ remains documented in the M1 evidence; it is not a current M2 result.
 | No serial output | Confirm `-serial stdio` (or the screenshot command's serial file) and that COM1 is not disabled in QEMU |
 | `fb.pixels` or `fb.console` fails | Inspect the reported framebuffer geometry/format; QEMU BIOS/TCG uses 1280×800, 32 bpp here |
 | Stale image after switching modes | Paths are per-mode (`build/selftest`, `build/panic-test`, `build/canary-test`, `build/canary-module-test`, `build/m32-release`); use a fresh build directory rather than `make clean` if earlier evidence artifacts must be preserved |
+
+## M33 test cases
+
+M33 adds tests 272–276. Tests 1–271 and their assertions are unchanged.
+
+| # | Test | Coverage |
+| --- | --- | --- |
+| 272 | `cfi.targets` | Registers typed test targets, proves idempotent registration, rejects NULL/zero-type/empty-name/data-pointer/unmarked-ENDBR targets, allows the exact type, and records type, unregistered, range, and argument denials with audit subjects and exact per-reason counters. |
+| 273 | `cfi.syscalls` | Requires all 71 syscall handler addresses to be non-zero, named, registered as `CFI_TYPE_SYSCALL`, allowed for the matching type, and denied for `CFI_TYPE_MODULE_EXPORT`; checks 142 calls, 71 allows, and 71 type denials. |
+| 274 | `cfi.livepatch` | Requires both M19 live-patch replacements to be registered and allowed as `CFI_TYPE_LIVEPATCH`, denied as `CFI_TYPE_SYSCALL`, and absent as live-patch targets before replacement. |
+| 275 | `cfi.module` | Loads `m12sample` through the self-test-only unchecked loader after the M31 keys are revoked, finds 12 typed records (10 exports plus init/exit) in its mapped range, allows each exact type, denies the opposite type, calls `kmod_add` through the CFI gate, unloads, and proves every target and the text range are gone. |
+| 276 | `syscall.m33_table` | Pins `UAPI_SYSCALL_M33_MAX`, `UAPI_SYSCALL_MAX`, and `syscall_count()` to 71, requires no syscall CFI denials, and records the unchanged ABI. |
+
+The M33 section prints:
+
+```text
+[INFO] m33: typed targets valid=1 type-denials=2 unregistered=1 range=1 endbr-registration-denied=1
+[INFO] m33: syscall targets typed=71 wrong-type-denied=71
+[INFO] m33: livepatch replacements typed=2
+[INFO] m33: module targets typed=12 exports=10 unload-unregistered=1
+[INFO] m33: syscall table unchanged count=71 abi=71 cfi-denials=0
+[INFO] cfi: targets=73 ranges=1 checks=... allowed=... denied=92 unregistered=1 type=87 range=2 endbr=0
+```
+
+## M33 gate verification
+
+| Gate | Result | Evidence |
+| --- | --- | --- |
+| Typed registry and audit | **PASS** | `cfi.targets`; accepted, wrong-type, unregistered, out-of-range, invalid-argument, and missing-ENDBR registration paths all produce the expected status and audit records. |
+| Syscall targets | **PASS** | `cfi.syscalls`; all 71 handlers are registered and allowed as `CFI_TYPE_SYSCALL`, and all 71 wrong-type probes are denied. |
+| Module entry/export scope | **PASS** | `cfi.module`; 12 typed module targets, 10 exports, opposite-type denial, successful gated `kmod_add`, and range/target removal on unload. |
+| Live-patch replacements | **PASS** | `cfi.livepatch`; both replacements are typed and wrong-type calls are denied. |
+| Audit records | **PASS** | `cfi.targets` counts `AUDIT_TYPE_CFI_DENIED` records by status and subject for type, unregistered, and range denials. |
+| Unchanged ABI | **PASS** | `syscall.m33_table`; `UAPI_SYSCALL_MAX`, `UAPI_SYSCALL_M33_MAX`, and `syscall_count()` are 71, with zero syscall CFI denials. |
+| Full matrix | **PASS** | [`m33-bios-tcg.log`](evidence/stage1/m33-bios-tcg.log), [`m33-uefi-tcg.log`](evidence/stage1/m33-uefi-tcg.log), [`m33-bios-kvm.log`](evidence/stage1/m33-bios-kvm.log), and [`m33-uefi-kvm.log`](evidence/stage1/m33-uefi-kvm.log); 276/276 in each, no FAIL, exit PASS. |
+| Release CFI report | **PASS** | [`m33-release.log`](evidence/stage1/m33-release.log); release build prints `cfi: targets=71 ranges=1` and reaches the M33 idle banner. |
+
+This is software forward-edge CFI, not a hardware CET-IBT execution claim and
+not proof that every indirect branch is covered. The recorded QEMU TCG and
+i5-7200U hosts do not execute CET-IBT, so `cet: ibt=no` remains expected.

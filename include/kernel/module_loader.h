@@ -28,6 +28,8 @@ struct kmod_stats {
     uint64_t symbols_resolved;
     uint64_t signatures_verified;
     uint64_t signature_failures;
+    uint64_t cfi_registrations;
+    uint64_t cfi_denials;
     uint64_t last_fault_rip;
     uint64_t last_fault_cr2;
     uint32_t active;

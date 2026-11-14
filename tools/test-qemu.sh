@@ -309,7 +309,7 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M32 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M33 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -341,6 +341,11 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
     fi
     if ! grep -q '^\[INFO\] syscall: ABI=1..71 count=71 ' "$log"; then
         echo "FAIL: release syscall ABI marker missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] cfi: targets=' "$log"; then
+        echo "FAIL: release CFI report missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
@@ -674,7 +679,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M32 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M33 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -855,6 +860,12 @@ for marker in \
     '^\[INFO\] m32: ibpb ' \
     '^\[INFO\] m32: buffers ' \
     '^\[INFO\] m32: syscall table unchanged ' \
+    '^\[INFO\] m33: typed targets ' \
+    '^\[INFO\] m33: syscall targets typed=71 ' \
+    '^\[INFO\] m33: livepatch replacements typed=' \
+    '^\[INFO\] m33: module targets typed=' \
+    '^\[INFO\] m33: syscall table unchanged ' \
+    '^\[INFO\] cfi: targets=' \
     '^\[INFO\] spec: features ' \
     '^\[INFO\] spec: policy spectre_v2=retpoline' \
     '^\[INFO\] spec: controls ' \

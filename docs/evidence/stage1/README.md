@@ -15,10 +15,10 @@ the `m19-` prefix, M20 files use the `m20-` prefix, M21 files use the
 prefix, M24 files use the `m24-` prefix, M25 files use the `m25-` prefix, M26
 files use the `m26-` prefix, M27 files use the `m27-` prefix, M28 files use
 the `m28-` prefix, M29 files use the `m29-` prefix, M30 files use the
-`m30-` prefix, M31 files use the `m31-` prefix, and M32 files use the `m32-`
-prefix. M0–M31 evidence is preserved byte-for-byte, including every M0–M31
-matrix, panic, canary, release, lockdown, signature-gate, and framebuffer
-artifact; M32 adds only new `m32-` files.
+`m30-` prefix, M31 files use the `m31-` prefix, M32 files use the `m32-`
+prefix, and M33 files use the `m33-` prefix. M0–M32 evidence is preserved
+byte-for-byte, including every M0–M32 matrix, panic, canary, release, lockdown,
+signature-gate, and framebuffer artifact; M33 adds only new `m33-` files.
 
 ## M0 (unchanged)
 
@@ -6889,3 +6889,74 @@ fallback and accounting paths and do not execute IBRS, STIBP, SSBD, IBPB,
 VERW, or L1D_FLUSH. Neither cell proves that a specific transient-execution
 attack is blocked. CET-SS/IBT hardware execution remains unavailable on this
 host, as recorded for M29. Stage 11 remains **PARTIAL**.
+
+## M33
+
+The four positive M33 logs share one frozen self-test build,
+`m33-dev (2026-11-14T14:47:26Z)`. BIOS/TCG, BIOS/KVM, and UEFI/KVM used
+`TIMEOUT=300`; UEFI/TCG used `TIMEOUT=900`. M33 adds no Limine module, no
+initramfs file, and no ring-3 workload; it reuses the 16-module
+`limine.conf` and the existing userspace.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m33-bios-tcg.log` | BIOS | QEMU TCG | 276 passed, 0 failed, exit PASS | `ecdd5e38ad42820116cec463ec1785a642e1f0525fb6ce213db431916e539121` |
+| `m33-uefi-tcg.log` | UEFI64 | QEMU TCG | 276 passed, 0 failed, exit PASS | `7b124ec2ab19e1ec18c02086a5e99853e62046bd45e62ebec31d9cfc0fc0005c` |
+| `m33-bios-kvm.log` | BIOS | QEMU KVM | 276 passed, 0 failed, exit PASS | `3212fe795f5faf57ec4668ab40d26d462c89533318da43870bf5ecbf33ab740b` |
+| `m33-uefi-kvm.log` | UEFI64 | QEMU KVM | 276 passed, 0 failed, exit PASS | `9579a122d00a4f24a5d9895e83068a23ded801ed75cdca160c91d808526479db` |
+
+Each log contains 276 test PASS lines, no FAIL, and `[TEST] exit: PASS`.
+The five M33 tests are `cfi.targets`, `cfi.syscalls`, `cfi.livepatch`,
+`cfi.module`, and `syscall.m33_table`. The final report is
+`cfi: targets=73 ranges=1 checks=... allowed=... denied=92 unregistered=1
+type=87 range=2 endbr=0`; the 73 permanent targets are 71 syscall handlers and
+two live-patch replacements. The observed `m33:` lines are:
+
+```text
+[INFO] m33: typed targets valid=1 type-denials=2 unregistered=1 range=1 endbr-registration-denied=1
+[INFO] m33: syscall targets typed=71 wrong-type-denied=71
+[INFO] m33: livepatch replacements typed=2
+[INFO] m33: module targets typed=12 exports=10 unload-unregistered=1
+[INFO] m33: syscall table unchanged count=71 abi=71 cfi-denials=0
+```
+
+The module test loads `m12sample` through the self-test-only unchecked loader
+because the M31 suite ends with every key revoked. This proves the loader's CFI
+registration/removal and the guarded export call path, not signature
+enforcement, which M25/M31 already cover. `cfi.module` proves 12 typed records
+(10 exports plus init/exit), allows each exact type, denies each opposite type,
+calls `kmod_add` through `kmod_guard_invoke()`, and proves the targets and text
+range are removed before the module is unmapped.
+
+### M33 release
+
+`m33-release.log` is from the `SELFTEST=0` release build
+`m33-dev (2026-11-14T14:47:26Z)`, SHA-256
+`3985af7c9f986bbe0fb4fca511eaba5f91c2ff9eb330f6cbf0a2bb32706a968f`. It boots
+the same release image used for the M33 artifact capture, prints
+`cfi: targets=71 ranges=1 checks=0 allowed=0 denied=0 ...` after syscall
+initialization, prints
+`M33 boot complete; KASLR-relocated PIE kernel active; typed forward-edge CFI
+active for syscall, module, and live-patch indirect targets; ...`, and reaches
+the expected idle timeout (exit 124).
+
+### M33 artifacts
+
+```text
+build/m33-final-selftest/kernel.elf      14,786,568 bytes
+  985ecda2ddead4ad1afad3735c50b9b2fb660d68f8e37bdd2c9c5f8ebe0a583b
+build/m33-final-selftest/kernel.iso      19,619,840 bytes
+  9885a49680beded739d0ff237b3892b9f5d305bd695ad32e320596f039dd921d
+build/m33-final-selftest/initramfs.cpio      43,520 bytes
+build/m33-final-release/kernel.elf       12,962,104 bytes
+  93acdafc9d591edfe68c1f9c7bcb47cf1f80004f918df18c191de1b33ced368e
+build/m33-final-release/kernel.iso       17,795,072 bytes
+  021d52be01d7376bd392397df5760d965f58b9c880d808e4513f851ce0dbf1af
+```
+
+M33 is software forward-edge CFI. It does not claim hardware CET-IBT
+execution, backward-edge CFI, coverage of every indirect branch, secure boot,
+measured boot, key persistence/expiry/certificate chains, exhaustive
+instrumentation, or a side-channel regression suite. The QEMU TCG and
+i5-7200U recording hosts do not execute CET-IBT, so `cet: ibt=no` remains the
+expected report. Stage 11 remains **PARTIAL**.

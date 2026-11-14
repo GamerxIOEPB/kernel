@@ -7,6 +7,7 @@
 
 #include <kernel/audit.h>
 #include <kernel/boot.h>
+#include <kernel/cfi.h>
 #include <kernel/compiler.h>
 #include <kernel/cpu.h>
 #include <kernel/exceptions.h>
@@ -194,6 +195,7 @@ struct kmod_loaded {
     uint32_t refcount;
     uint32_t fault_count;
     uint32_t export_count;
+    bool cfi_registered;
     struct kmod_exported_symbol exports[KMOD_MAX_EXPORTS];
 };
 
@@ -1118,10 +1120,64 @@ static struct kmod_loaded *kmod_find_free_slot(uint32_t *slot)
     return NULL;
 }
 
+static int kmod_register_cfi(struct kmod_loaded *module)
+{
+    uint64_t start = module->base;
+    uint64_t end = module->base + module->page_count * KERNEL_PAGE_SIZE;
+
+    if (!cfi_register_range(start, end)) {
+        return -UAPI_ENOMEM;
+    }
+    if (cfi_register(module->init_address, CFI_TYPE_MODULE_ENTRY,
+                     "kmod_init") != 0 ||
+        (module->exit_address != 0 &&
+         cfi_register(module->exit_address, CFI_TYPE_MODULE_ENTRY,
+                      "kmod_exit") != 0)) {
+        (void)cfi_unregister_targets(start, end);
+        (void)cfi_unregister_range(start, end);
+        return -UAPI_EFAULT;
+    }
+    for (uint32_t i = 0; i < module->export_count; i++) {
+        if (cfi_register(module->exports[i].address, CFI_TYPE_MODULE_EXPORT,
+                         module->exports[i].name) != 0) {
+            (void)cfi_unregister_targets(start, end);
+            (void)cfi_unregister_range(start, end);
+            return -UAPI_EFAULT;
+        }
+    }
+    module->cfi_registered = true;
+    return 0;
+}
+
+static void kmod_unregister_cfi(struct kmod_loaded *module)
+{
+    uint64_t start;
+    uint64_t end;
+
+    if (!module->cfi_registered) {
+        return;
+    }
+    start = module->base;
+    end = module->base + module->page_count * KERNEL_PAGE_SIZE;
+    (void)cfi_unregister_targets(start, end);
+    (void)cfi_unregister_range(start, end);
+    module->cfi_registered = false;
+}
+
 static bool kmod_guard_invoke(uint64_t function, uint64_t arg0, uint64_t arg1,
-                              uint32_t argc, uint64_t *result)
+                              uint32_t argc, uint32_t cfi_type,
+                              uint64_t *result)
 {
     uint64_t value = 0;
+    enum cfi_denial reason = CFI_OK;
+
+    if (cfi_check(function, cfi_type, &reason) != 0) {
+        loader_stats.cfi_denials++;
+        pr_warn("kmod: CFI denied target=0x%llx type=0x%x reason=%s",
+                (unsigned long long)function, cfi_type,
+                cfi_denial_name(reason));
+        return false;
+    }
 
     recovery.faulted = false;
     recovery.fault_rip = 0;
@@ -1156,7 +1212,8 @@ static void kmod_unload_slot(struct kmod_loaded *module, bool call_exit)
     if (call_exit && module->exit_address != 0) {
         uint64_t ignored = 0;
 
-        if (!kmod_guard_invoke(module->exit_address, 0, 0, 0, &ignored)) {
+        if (!kmod_guard_invoke(module->exit_address, 0, 0, 0,
+                               CFI_TYPE_MODULE_ENTRY, &ignored)) {
             loader_stats.faults++;
             module->fault_count++;
             pr_warn("kmod: exit fault in module \"%s\" rip=0x%llx cr2=0x%llx",
@@ -1167,6 +1224,7 @@ static void kmod_unload_slot(struct kmod_loaded *module, bool call_exit)
     }
 
     uint32_t slot = (uint32_t)((module - loaded_modules));
+    kmod_unregister_cfi(module);
     kmod_unmap_slot(slot, module->page_count);
     memset(module, 0, sizeof(*module));
     if (loader_stats.active > 0) {
@@ -1304,14 +1362,27 @@ static int kmod_load_internal(const char *source, const void *data, size_t size,
     loader_stats.active++;
 
     kmod_protect_image(&image);
+    status = kmod_register_cfi(module);
+    if (status != 0) {
+        loader_stats.failures++;
+        kmod_unmap_slot(slot, module->page_count);
+        memset(module, 0, sizeof(*module));
+        loader_stats.active--;
+        spinlock_unlock_irqrestore(&loader_lock, flags);
+        return kmod_error(error, "module CFI registration failed", status);
+    }
+    loader_stats.cfi_registrations += module->export_count + 1u +
+        (module->exit_address != 0 ? 1u : 0u);
 
-    if (!kmod_guard_invoke(module->init_address, 0, 0, 0, &init_result)) {
+    if (!kmod_guard_invoke(module->init_address, 0, 0, 0,
+                           CFI_TYPE_MODULE_ENTRY, &init_result)) {
         loader_stats.faults++;
         module->fault_count++;
         pr_warn("kmod: init fault in module \"%s\" rip=0x%llx cr2=0x%llx",
                 module->name,
                 (unsigned long long)loader_stats.last_fault_rip,
                 (unsigned long long)loader_stats.last_fault_cr2);
+        kmod_unregister_cfi(module);
         kmod_unmap_slot(slot, module->page_count);
         memset(module, 0, sizeof(*module));
         loader_stats.active--;
@@ -1322,6 +1393,7 @@ static int kmod_load_internal(const char *source, const void *data, size_t size,
     if ((int64_t)init_result != 0) {
         loader_stats.init_failures++;
         loader_stats.failures++;
+        kmod_unregister_cfi(module);
         kmod_unmap_slot(slot, module->page_count);
         memset(module, 0, sizeof(*module));
         loader_stats.active--;
@@ -1492,7 +1564,8 @@ int kmod_call(const char *name, const char *symbol, uint64_t arg0,
     }
 
     loader_stats.calls++;
-    if (!kmod_guard_invoke(function, arg0, arg1, argc, result)) {
+    if (!kmod_guard_invoke(function, arg0, arg1, argc,
+                           CFI_TYPE_MODULE_EXPORT, result)) {
         loader_stats.faults++;
         module->fault_count++;
         pr_warn("kmod: call fault in module \"%s\" symbol=%s rip=0x%llx cr2=0x%llx",
