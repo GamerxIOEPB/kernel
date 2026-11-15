@@ -324,8 +324,12 @@ void m19_test_audit_ring(void)
     KTEST_ASSERT(latest == before + emitted);
     KTEST_ASSERT(audit_get_stats()->overwrites ==
                  overwrites_before + expected_overwrites);
+    /*
+     * Once the ring is already full every emit overwrites exactly one record;
+     * before it fills, only the excess beyond the free slots overwrites.
+     */
     KTEST_ASSERT(expected_overwrites ==
-                 (before < capacity ? emitted - (capacity - before) : 8u));
+                 (before < capacity ? emitted - (capacity - before) : emitted));
     KTEST_ASSERT(!audit_read(before + 1u, &record));
     KTEST_ASSERT(!audit_read(latest - capacity, &record));
     KTEST_ASSERT(audit_read(latest - capacity + 1u, &record));
@@ -345,25 +349,36 @@ void m19_test_lockdown_transitions(void)
 {
     uint64_t transitions = lockdown_transitions();
     uint64_t denials = lockdown_denials();
+    enum lockdown_level initial = lockdown_get();
     uint64_t sequence;
     struct audit_record record;
 
-    KTEST_ASSERT(lockdown_get() == LOCKDOWN_NONE);
-    KTEST_ASSERT(lockdown_module_load_permitted());
+    /*
+     * UEFI Secure Boot raises lockdown to integrity before the self-tests
+     * run. Accept either boot state; the rest of the test still proves that
+     * transitions are monotonic and audited.
+     */
+    KTEST_ASSERT(initial == LOCKDOWN_NONE || initial == LOCKDOWN_INTEGRITY);
+    KTEST_ASSERT(lockdown_module_load_permitted() ==
+                 (initial < LOCKDOWN_INTEGRITY));
     KTEST_ASSERT(lockdown_livepatch_permitted());
 
     KTEST_ASSERT(lockdown_set(LOCKDOWN_INTEGRITY) == 0);
     KTEST_ASSERT(lockdown_get() == LOCKDOWN_INTEGRITY);
-    KTEST_ASSERT(lockdown_transitions() == transitions + 1u);
+    KTEST_ASSERT(lockdown_transitions() ==
+                 transitions + (initial < LOCKDOWN_INTEGRITY ? 1u : 0u));
     KTEST_ASSERT(!lockdown_module_load_permitted());
     KTEST_ASSERT(lockdown_livepatch_permitted());
-    KTEST_ASSERT(m19_find_audit(AUDIT_TYPE_LOCKDOWN_SET,
-                                LOCKDOWN_INTEGRITY, 0, &record));
+    if (initial < LOCKDOWN_INTEGRITY) {
+        KTEST_ASSERT(m19_find_audit(AUDIT_TYPE_LOCKDOWN_SET,
+                                    LOCKDOWN_INTEGRITY, 0, &record));
+    }
 
     sequence = audit_sequence();
     KTEST_ASSERT(lockdown_set(LOCKDOWN_INTEGRITY) == 0);
     KTEST_ASSERT(audit_sequence() == sequence);
-    KTEST_ASSERT(lockdown_transitions() == transitions + 1u);
+    KTEST_ASSERT(lockdown_transitions() ==
+                 transitions + (initial < LOCKDOWN_INTEGRITY ? 1u : 0u));
 
     KTEST_ASSERT(lockdown_set(LOCKDOWN_NONE) == -UAPI_EPERM);
     KTEST_ASSERT(lockdown_get() == LOCKDOWN_INTEGRITY);

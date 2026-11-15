@@ -12,6 +12,7 @@
 #include <kernel/io.h>
 #include <kernel/irq.h>
 #include <kernel/ktest.h>
+#include <kernel/lockdown.h>
 #include <kernel/log.h>
 #include <kernel/m15_tests.h>
 #include <kernel/module.h>
@@ -597,7 +598,11 @@ void m15_test_kmod(void)
     KTEST_ASSERT(kmod_loaded_count() == 0u);
 
     trace_set_enabled(true);
-    status = kmod_load_boot("/boot/m12sample.elf", &error);
+    if (lockdown_module_load_permitted()) {
+        status = kmod_load_boot("/boot/m12sample.elf", &error);
+    } else {
+        status = kmod_load_boot_selftest("/boot/m12sample.elf", &error);
+    }
     KTEST_ASSERT(status == 0);
     KTEST_ASSERT(error == NULL);
     KTEST_ASSERT(kmod_is_loaded("m12sample"));

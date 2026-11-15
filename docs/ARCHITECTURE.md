@@ -1,4 +1,4 @@
-# Architecture — Stage 11, M33
+# Architecture — Stage 11, M34
 
 ## Scope
 
@@ -652,8 +652,36 @@ architectural ENDBR marker. It does not prove hardware CET-IBT is active, does
 not protect backward edges, and does not cover every indirect branch in the
 kernel; the retpoline baseline remains the branch-predictor mitigation.
 
-M19–M33 still **do not** deliver the rest of Stage 11. Hardware-verified CET
-execution is absent on the recording host, and secure/measured boot remains
+M34 adds Secure Boot discovery in `kernel/secureboot.c` and
+`include/kernel/secureboot.h`. The probe runs from `kmain` after
+`boot_snapshot()` and before `paging_init()`, when the UEFI runtime service
+table supplied through Limine is still reachable. It reads the global
+`SecureBoot` and `SetupMode` variables, treating `EFI_NOT_FOUND` as an
+ordinary inactive UEFI platform, a missing system table or runtime services
+as `unsupported` (BIOS), `SetupMode=1` as `setup`, and `SecureBoot=1` with
+`SetupMode=0` as `active`. The runtime call runs under a temporary page table
+that identity-maps the low 4 GiB, copies the high-half PML4 entries, switches
+CR3, and clears and restores CR4.CET. No runtime service is called after
+paging initialization.
+
+`secureboot_apply_boot()` parses `secureboot=off|detect|require` (default
+`detect`), applies the strictest repeated token, rejects malformed tokens with
+a boot panic, and evaluates a 3×5 state/policy matrix. `require` emits
+`[ERROR] secureboot: denied ...`, records
+`AUDIT_TYPE_SECUREBOOT_DENIED`, and panics with
+`secureboot: require policy but firmware is not in Secure Boot user mode`
+before self-tests or module loading. Every evaluation records
+`AUDIT_TYPE_SECUREBOOT_STATE` with state and policy flags. Active Secure Boot
+raises lockdown to `INTEGRITY`. The test image uses a per-build self-signed
+RSA-2048 certificate, Authenticode-signed Limine and bootstrap, a
+BLAKE2b-512-hashed `limine.conf`, and authenticated db/KEK/PK enrollment with
+PK last. Six tests (277–282) cover parsing, the policy matrix, state
+observation, audit records, the active lockdown transition, and the unchanged
+ABI. Production firmware key management, revocation databases, TPM-backed
+measurement, and hardware attestation are not claimed.
+
+M19–M34 still **do not** deliver the rest of Stage 11. Hardware-verified CET
+execution is absent on the recording host, and measured boot remains
 deferred. Speculation coverage beyond retpoline and the enumerated
 MSR policy is not claimed: there is no RSB filling, BHI mitigation, microcode
 loading or revision check, AMD-specific alternative, SMT topology validation,
@@ -823,14 +851,15 @@ kernel stack guard at ring-3 boundaries with thread seed/retire lifecycle,
 M31 adds the eight-slot module-signing keyring with fingerprint-validated
 provisioning, atomic rotation, and permanent per-boot revocation, and M32 adds
 retpoline indirect branches plus CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX
-disable, VERW buffer clearing, and L1TF VM-entry flushes, and M33 adds typed
-forward-edge CFI for syscall, module, and live-patch indirect targets.
-Hardware-verified CET
+disable, VERW buffer clearing, and L1TF VM-entry flushes, M33 adds typed
+forward-edge CFI for syscall, module, and live-patch indirect targets, and M34
+adds UEFI Secure Boot discovery with a fail-closed require policy and a
+test-signed firmware chain. Hardware-verified CET
 execution, backward-edge CFI, coverage of every indirect branch, targeted
 remote PCID shootdowns, RSB filling,
 BHI mitigation, microcode loading, AMD-specific alternatives, per-thread
 STIBP, heterogeneous per-CPU speculation detection, a speculation
-side-channel regression suite, secure/measured boot, persistent module keys or
+side-channel regression suite, measured boot, persistent module keys or
 certificate
 chains, time-based or
 configurable rotation, per-thread userland canaries, compressed/remote audit
@@ -857,7 +886,7 @@ BIOS or UEFI firmware
                           +-- entry.asm: cli, cld, lea rsp, [rel kernel_stack_top]
                           +-- kmain:
                                 serial_init
-                                print the M33 build banner, CFI/KPTI/PCID/CET/keyring/speculation lines, rotation report, and runtime base
+                                print the M34 build banner, Secure Boot/CFI/KPTI/PCID/CET/keyring/speculation lines, rotation report, and runtime base
                                 validate Limine base revision 6
                                 boot_snapshot (copy and detach Limine data)
                                 symbols_init (generated .ksymtab)

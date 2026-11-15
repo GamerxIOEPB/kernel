@@ -1,4 +1,4 @@
-# Testing — Stage 11, M33
+# Testing — Stage 11, M34
 
 ## Tested environment
 
@@ -120,8 +120,8 @@ make BUILD_DIR=build/m32-release SELFTEST=0 iso
 The build is strict: all warnings are errors. Self-test, panic-test,
 canary-test, module-canary-test, and release builds use separate object
 directories and ISO paths, so switching modes cannot reuse a stale image. The
-M33 self-test suite is 276 tests (271 retained plus 5 new target-registry,
-syscall-target, livepatch, module-scope, and ABI tests). The kernel is
+M34 self-test suite is 282 tests (276 retained plus 6 new Secure Boot
+parse, evaluate, state, audit, lockdown, and ABI tests). The kernel is
 a static ET_DYN/PIE executable linked at virtual address 0 and relocated by
 Limine through PT_DYNAMIC and the `.rela.dyn` R_X86_64_RELATIVE table; with
 `kaslr: yes` Limine chooses its base in the topmost 2 GiB. Kernel and module
@@ -386,12 +386,20 @@ runs do not inject input, hotplug, or errors. If `socat` is unavailable, the
 harness skips injection and the corresponding tests fail.
 
 UEFI runs use a fresh writable copy of the 4 MiB combined OVMF image as a
-pflash drive, so NVRAM state never leaks between runs.
+pflash drive, so NVRAM state never leaks between runs. The `secureboot`
+expectation instead uses the split `OVMF_CODE.secboot.4m.fd` plus a fresh
+copy of `OVMF_VARS.4m.fd`, `-M q35,smm=on`, and secure pflash. It requires the
+bootstrap enrollment lines, `SetupMode=0x0 SecureBoot=0x1`, the signed-Limine
+chainload marker, the kernel's `state=active active=1 setup=0` report, and
+`lockdown: level=integrity`. `secureboot-require` uses ordinary OVMF, requires
+QEMU exit 35, the `[ERROR] secureboot: denied policy=require state=inactive`
+line, the panic banner, and the exact reason, and rejects any
+`[TEST] exit: PASS` marker.
 
 Each run is killed after 180 seconds by default (`TIMEOUT` overrides this).
 Serial output is captured under
 `build/<kind>/logs/<firmware>-<accel>[-panic|-canary|-canary-module|-release|-lockdown].log`.
-Release mode expects exit 124 after the M33 idle banner and requires the
+Release mode expects exit 124 after the M34 idle banner and requires the
 `boot: relocatable PIE link_base=0x0`, `kpti: kernel CR3=`,
 `kfs: persistent counter=`, `pci: devices=`, `pci: bridge`, `driver: registered=`,
 `display: devices=`, `iommu: DMA translation=`, `m10: hotplug port`,
@@ -404,7 +412,7 @@ device=vda`, `kmod: signature policy=enforce`, `kmod: loaded "m12sample"`,
 `stack: guards tls=fs:0x28`, `stack: canary rotations=`, `livepatch: sites=0`,
 `syscall: ABI=1..71 count=71`, `spec: features `,
 `spec: policy spectre_v2=retpoline`, `spec: controls `, the `cet: ss=` line,
-and `M33 boot complete` markers.
+and `M34 boot complete` markers.
 Lockdown mode
 uses the same idle timeout and additionally requires the applied boot level,
 the module-load denial, the absence of `kmod: loaded "m12sample"`, and the
@@ -10663,3 +10671,51 @@ The M33 section prints:
 This is software forward-edge CFI, not a hardware CET-IBT execution claim and
 not proof that every indirect branch is covered. The recorded QEMU TCG and
 i5-7200U hosts do not execute CET-IBT, so `cet: ibt=no` remains expected.
+
+
+## M34 test cases
+
+M34 adds tests 277–282. Tests 1–276 and their assertions are unchanged,
+except that the M12 and M15 loader tests select the signature-preserving
+self-test entry when active Secure Boot has raised lockdown to `INTEGRITY`.
+The M19/M20 lockdown-denial tests still exercise the production
+`kmod_load_boot()` path.
+
+| # | Test | Coverage |
+| --- | --- | --- |
+| 277 | `secureboot.parse` | Parses `off`, `detect`, and `require` case-insensitively, tracks presence, rejects NULL/empty/unknown/oversized tokens with `EINVAL`, and proves repeated tokens select the strictest policy. |
+| 278 | `secureboot.evaluate` | Evaluates all 15 state/policy combinations and requires four `require` denials while `detect` and `off` permit every state. |
+| 279 | `secureboot.state` | Re-reads the observed platform state and checks firmware kind, active/setup bits, variable access, system-table presence, and the compiled policy; BIOS is `unsupported`, ordinary OVMF is `inactive`, and the policy matrix covers `setup` and `active`. |
+| 280 | `secureboot.audit` | Requires one STATE record per evaluation, a DENIED record for a denied `require` evaluation, and exact state/policy subjects and statuses. |
+| 281 | `secureboot.lockdown` | Raises lockdown through the Secure Boot policy, requires `INTEGRITY` on an active platform, and proves module loading is denied while the signature-preserving self-test path remains available. |
+| 282 | `syscall.m34_table` | Pins `UAPI_SYSCALL_M34_MAX`, `UAPI_SYSCALL_MAX`, and `syscall_count()` to 71, requires a contiguous named table, and checks no CFI or Secure Boot denial changed dispatch. |
+
+The M34 section prints:
+
+```text
+[INFO] m34: policy tokens off/detect/require parsed, malformed rejected
+[INFO] m34: policy matrix evaluations=15 required-denials=4
+[INFO] m34: firmware=UEFI64 state=active variables=1 policy=detect
+[INFO] m34: secureboot state audited; require fail-closed path exercised
+[INFO] m34: active Secure Boot raised lockdown to 2
+[INFO] m34: syscall table unchanged count=71 abi=71 secureboot-denials=0
+[INFO] secureboot: firmware=UEFI64 state=active active=1 setup=0 audit=0 deployed=0 variable_access=1 system_table=1 policy=detect checks=1 denials=0
+```
+
+## M34 gate verification
+
+| Gate | Result | Evidence |
+| --- | --- | --- |
+| Policy parsing and matrix | **PASS** | `secureboot.parse` and `secureboot.evaluate`; three valid tokens, malformed rejection, strictest-repeat selection, and 15 evaluated combinations with four require denials. |
+| Firmware state observation | **PASS** | `secureboot.state`; BIOS `unsupported`, ordinary UEFI `inactive`, and policy coverage for `setup` and `active`. |
+| Positive Secure Boot chain | **PASS** | [`m34-secureboot-tcg.log`](evidence/stage1/m34-secureboot-tcg.log) and [`m34-secureboot-kvm.log`](evidence/stage1/m34-secureboot-kvm.log); db/KEK/PK enrollment, `SetupMode=0 SecureBoot=1`, signed Limine chainload, `state=active`, lockdown integrity, 282/282 tests. |
+| Fail-closed require policy | **PASS** | [`m34-secureboot-require.log`](evidence/stage1/m34-secureboot-require.log); inactive state, denial log, panic exit 35, exact reason, no PASS marker. |
+| Audit and lockdown | **PASS** | `secureboot.audit` and `secureboot.lockdown`; STATE/DENIED records and an `INTEGRITY` transition on the active platform. |
+| Unchanged ABI | **PASS** | `syscall.m34_table`; `UAPI_SYSCALL_MAX`, `UAPI_SYSCALL_M34_MAX`, and `syscall_count()` are 71. |
+| Full matrix | **PASS** | [`m34-bios-tcg.log`](evidence/stage1/m34-bios-tcg.log), [`m34-uefi-tcg.log`](evidence/stage1/m34-uefi-tcg.log), [`m34-bios-kvm.log`](evidence/stage1/m34-bios-kvm.log), [`m34-uefi-kvm.log`](evidence/stage1/m34-uefi-kvm.log); 282/282 in each, plus 282/282 in both Secure Boot cells. |
+| Release idle and evidence preservation | **PASS** | [`m34-release.log`](evidence/stage1/m34-release.log); release prints the M34 banner and times out as expected; M0–M33 evidence and `m32-final-*` artifacts are unchanged. |
+
+The Secure Boot certificate and private key are generated per build and are
+not committed. Production key management, firmware update, revocation
+databases, TPM-backed measurement, and hardware attestation are not claimed;
+M35 measured boot is the next milestone.

@@ -3,6 +3,8 @@
 # Common targets:
 #   make                 build the self-test kernel ELF
 #   make iso             build the BIOS/UEFI hybrid ISO
+#   make secureboot-iso  build the M34 Secure Boot test ISO
+#   make require-iso     build a secureboot=require fail-closed test ISO
 #   make test            boot under BIOS and UEFI with QEMU TCG
 #   make test-kvm        boot under BIOS and UEFI with QEMU KVM (if available)
 #   make test-panic      build and boot the deliberate page-fault panic test
@@ -46,6 +48,8 @@ endif
 BUILD_DIR ?= build/$(KERNEL_BUILD_KIND)
 KERNEL    := $(BUILD_DIR)/kernel.elf
 ISO       := $(BUILD_DIR)/kernel.iso
+SECUREBOOT_ISO := $(BUILD_DIR)/kernel-secureboot.iso
+REQUIRE_ISO := $(BUILD_DIR)/kernel-require.iso
 USER_DIR  := user
 USER_BUILD_DIR := $(BUILD_DIR)/user
 USER_ELF  := $(USER_BUILD_DIR)/init.elf
@@ -120,7 +124,8 @@ SYMBOLS_STAGE := $(BUILD_DIR)/generated/kernel.pre-symbols.elf
 OBJECTS       := $(BASE_OBJECTS) $(SYMBOLS_OBJECT)
 DEPS          := $(BASE_OBJECTS:.o=.d)
 
-.PHONY: all user iso test test-bios test-uefi test-kvm test-bios-kvm \
+.PHONY: all user iso secureboot-iso require-iso test test-bios test-uefi \
+        test-kvm test-bios-kvm \
         test-uefi-kvm test-panic test-panic-run test-panic-kvm inspect \
         test-canary test-canary-run test-canary-module \
         test-canary-module-run clean FORCE
@@ -211,6 +216,13 @@ $(KERNEL): $(OBJECTS) kernel/linker.lds
 	@echo "built $@"
 
 iso: $(ISO)
+
+secureboot-iso: $(ISO)
+	BUILD_DIR=$(BUILD_DIR) tools/make-secureboot-image.sh $(KERNEL) $(SECUREBOOT_ISO)
+
+require-iso: $(ISO)
+	BUILD_DIR=$(BUILD_DIR) ISO_VARIANT=require tools/make-variant-iso.sh \
+	    $(KERNEL) $(REQUIRE_ISO) secureboot=require
 
 $(ISO): $(KERNEL) $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) \
         $(USER_M11_ELF) $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) \

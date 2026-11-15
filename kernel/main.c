@@ -37,6 +37,7 @@
 #include <kernel/pmm.h>
 #include <kernel/percpu.h>
 #include <kernel/sched.h>
+#include <kernel/secureboot.h>
 #include <kernel/serial.h>
 #include <kernel/smp.h>
 #include <kernel/speculation.h>
@@ -164,7 +165,7 @@ KERNEL_NO_STACK_PROTECTOR void kmain(void)
     stack_protector_init();
     serial_init();
 
-    pr_info("kernel: M33 build %s (%s)", kernel_build_id(), kernel_build_date());
+    pr_info("kernel: M34 build %s (%s)", kernel_build_id(), kernel_build_date());
     pr_info("kernel: entered on the bootstrap processor");
     stack_protector_report();
 
@@ -224,6 +225,13 @@ KERNEL_NO_STACK_PROTECTOR void kmain(void)
     pic_init();
     pr_info("arch: 8259 PIC remapped to 0x%x/0x%x; all IRQs masked",
             PIC_IRQ_BASE_MASTER, PIC_IRQ_BASE_SLAVE);
+
+    /*
+     * EFI runtime services live at firmware physical addresses and are only
+     * guaranteed reachable while the firmware page tables are active. Sample
+     * Secure Boot state before paging_init() installs kernel-owned tables.
+     */
+    secureboot_probe();
 
     pmm_init();
     pmm_report();
@@ -330,10 +338,21 @@ KERNEL_NO_STACK_PROTECTOR void kmain(void)
      */
     audit_init();
     lockdown_init();
+    {
+        int secureboot_status = secureboot_apply_boot(boot_cmdline());
+
+        if (secureboot_status == -UAPI_EPERM) {
+            kpanic("secureboot: require policy but firmware is not in Secure Boot user mode");
+        }
+        if (secureboot_status != 0) {
+            kpanic("secureboot: invalid boot policy");
+        }
+    }
     (void)lockdown_apply_boot(boot_cmdline());
     livepatch_init();
     audit_report();
     lockdown_report();
+    secureboot_report();
     livepatch_report();
 
     /*
@@ -410,7 +429,7 @@ KERNEL_NO_STACK_PROTECTOR void kmain(void)
     cet_report();
     trace_report();
     stack_protector_rotation_report();
-    pr_info("kernel: M33 boot complete; KASLR-relocated PIE kernel active; typed forward-edge CFI active for syscall, module, and live-patch indirect targets; kernel page-table isolation active; PCID/INVPCID tagging active where supported; supervisor CET-IBT and user CET shadow stacks active where supported; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on %u CPUs; container core ready; per-process chroot and container rootfs seeding active; VMX/EPT virtualization initialized; audit/lockdown policy active; user-visible audit/lockdown ABI active; boot lockdown parameters and persistent audit log active; log rotation and streaming active; TLS stack canaries with per-CPU/per-thread guards, per-transition rotation, and userland instrumentation active; RSA-2048/SHA-256 module signatures and key provisioning/rotation/revocation enforced; speculative-execution mitigations active (IBRS/IBPB/STIBP/SSBD where enumerated, retpoline indirect branches, MDS/TAA/L1TF policy); live patching ready; tracing ready, idling",
+    pr_info("kernel: M34 boot complete; KASLR-relocated PIE kernel active; UEFI Secure Boot detection and fail-closed require policy active; typed forward-edge CFI active for syscall, module, and live-patch indirect targets; kernel page-table isolation active; PCID/INVPCID tagging active where supported; supervisor CET-IBT and user CET shadow stacks active where supported; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on %u CPUs; container core ready; per-process chroot and container rootfs seeding active; VMX/EPT virtualization initialized; audit/lockdown policy active; user-visible audit/lockdown ABI active; boot lockdown parameters and persistent audit log active; log rotation and streaming active; TLS stack canaries with per-CPU/per-thread guards, per-transition rotation, and userland instrumentation active; RSA-2048/SHA-256 module signatures and key provisioning/rotation/revocation enforced; speculative-execution mitigations active (IBRS/IBPB/STIBP/SSBD where enumerated, retpoline indirect branches, MDS/TAA/L1TF policy); live patching ready; tracing ready, idling",
             (unsigned int)percpu_online_count());
     sched_enter_idle();
 #endif

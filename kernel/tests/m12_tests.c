@@ -7,6 +7,7 @@
 
 #include <kernel/heap.h>
 #include <kernel/ktest.h>
+#include <kernel/lockdown.h>
 #include <kernel/log.h>
 #include <kernel/m12_tests.h>
 #include <kernel/mm.h>
@@ -58,10 +59,25 @@ static const struct kernel_module *m12_module(const char *path)
     return module_find(path);
 }
 
+/*
+ * Active Secure Boot raises lockdown to integrity, which forbids module
+ * loading.  The loader tests still need to exercise parsing, relocation, W^X,
+ * and unload, so use the selftest-only entry point that bypasses lockdown
+ * while retaining signature verification.  Lockdown denial itself is covered
+ * by the M19/M20 policy tests using the production kmod_load_boot() path.
+ */
+static int m12_load_path(const char *path, const char **error)
+{
+    if (!lockdown_module_load_permitted()) {
+        return kmod_load_boot_selftest(path, error);
+    }
+    return kmod_load_boot(path, error);
+}
+
 static int m12_load_sample(void)
 {
     const char *error = NULL;
-    int status = kmod_load_boot(M12_SAMPLE_PATH, &error);
+    int status = m12_load_path(M12_SAMPLE_PATH, &error);
 
     return status == 0 && error == NULL ? 0 : -1;
 }
@@ -132,7 +148,7 @@ void m12_test_load(void)
     int status;
 
     KTEST_ASSERT(kmod_loaded_count() == 0);
-    status = kmod_load_boot(M12_SAMPLE_PATH, NULL);
+    status = m12_load_path(M12_SAMPLE_PATH, NULL);
     KTEST_ASSERT(status == 0);
     KTEST_ASSERT(kmod_loaded_count() == 1);
     KTEST_ASSERT(kmod_is_loaded("m12sample"));
@@ -278,7 +294,7 @@ void m12_test_symbol(void)
     uint8_t *copy;
     int status;
 
-    status = kmod_load_boot("/boot/m12undef.elf", &error);
+    status = m12_load_path("/boot/m12undef.elf", &error);
     KTEST_ASSERT(status == -UAPI_ENOENT);
     KTEST_ASSERT(error != NULL);
     KTEST_ASSERT(kmod_loaded_count() == 0);
@@ -322,7 +338,7 @@ void m12_test_fault(void)
      */
     KTEST_ASSERT(!paging_query(0xffffffff7ffff000ull, &query));
     faults = kmod_get_stats()->faults;
-    status = kmod_load_boot("/boot/m12fault.elf", &error);
+    status = m12_load_path("/boot/m12fault.elf", &error);
     KTEST_ASSERT(status == -UAPI_EFAULT);
     KTEST_ASSERT(error != NULL);
     KTEST_ASSERT(kmod_loaded_count() == 0);
@@ -391,7 +407,7 @@ void m12_test_init_fail(void)
     int status;
 
     init_failures = kmod_get_stats()->init_failures;
-    status = kmod_load_boot("/boot/m12fail.elf", &error);
+    status = m12_load_path("/boot/m12fail.elf", &error);
     KTEST_ASSERT(status == -UAPI_EINVAL);
     KTEST_ASSERT(error != NULL);
     KTEST_ASSERT(kmod_loaded_count() == 0);

@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M32)
+# Stage 1 evidence (M0–M34)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -16,9 +16,10 @@ prefix, M24 files use the `m24-` prefix, M25 files use the `m25-` prefix, M26
 files use the `m26-` prefix, M27 files use the `m27-` prefix, M28 files use
 the `m28-` prefix, M29 files use the `m29-` prefix, M30 files use the
 `m30-` prefix, M31 files use the `m31-` prefix, M32 files use the `m32-`
-prefix, and M33 files use the `m33-` prefix. M0–M32 evidence is preserved
-byte-for-byte, including every M0–M32 matrix, panic, canary, release, lockdown,
-signature-gate, and framebuffer artifact; M33 adds only new `m33-` files.
+prefix, M33 files use the `m33-` prefix, and M34 files use the `m34-` prefix.
+M0–M33 evidence is preserved byte-for-byte, including every M0–M33 matrix,
+panic, canary, release, lockdown, signature-gate, and framebuffer artifact;
+M34 adds only new `m34-` files and leaves every `m32-final-*` output intact.
 
 ## M0 (unchanged)
 
@@ -6960,3 +6961,88 @@ measured boot, key persistence/expiry/certificate chains, exhaustive
 instrumentation, or a side-channel regression suite. The QEMU TCG and
 i5-7200U recording hosts do not execute CET-IBT, so `cet: ibt=no` remains the
 expected report. Stage 11 remains **PARTIAL**.
+
+
+## M34
+
+The four ordinary M34 logs and the two positive Secure Boot logs share the
+frozen self-test build `m34-dev (2026-11-15T13:04:45Z)`. The release log uses
+`m34-dev (2026-11-15T13:04:51Z)`. M34 adds no Limine module, initramfs file,
+or ring-3 workload; it reuses the 16-module `limine.conf`, the existing
+userspace, and the same kernel ELF. `m34-environment.txt` records the host,
+firmware, build procedure, and artifact hashes; `m34-manifest.txt` records the
+per-build certificate fingerprint and signed-image digests.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m34-bios-tcg.log` | BIOS | QEMU TCG | 282 passed, 0 failed; Secure Boot unsupported | `823909982e49dd6198e4f530390c71321817696989c55be496ca0e46ec64540c` |
+| `m34-uefi-tcg.log` | UEFI64 | QEMU TCG | 282 passed, 0 failed; Secure Boot inactive | `25fd4e13aaecf0f37dedd23ba02cd9504d99b97d8df0e7787eb622901e3d0132` |
+| `m34-bios-kvm.log` | BIOS | QEMU KVM | 282 passed, 0 failed; Secure Boot unsupported | `91420b627ca3432ce854323232f798f1976ca4d059828c09f030082f182020f5` |
+| `m34-uefi-kvm.log` | UEFI64 | QEMU KVM | 282 passed, 0 failed; Secure Boot inactive | `2e5df43e0709f983508abc6f97b8607b40a9cad9da9f2f97386c7bb7b7d102a8` |
+| `m34-secureboot-tcg.log` | UEFI64 | QEMU TCG | 282 passed, 0 failed; db/KEK/PK enrolled, signed Limine, `state=active` | `ddb6ad63dbdd1a8bb4ceadc0df89043b62f0fd82cffb173a32eee20d54695213` |
+| `m34-secureboot-kvm.log` | UEFI64 | QEMU KVM | 282 passed, 0 failed; db/KEK/PK enrolled, signed Limine, `state=active` | `9a15bec472fd6852c30db6e8545418ea7bc3694721acefec1458c7a5f6211c4b` |
+| `m34-secureboot-require.log` | UEFI64 | QEMU TCG | fail-closed panic, exit 35, inactive firmware | `0e80c7e024877f19a3c730803cf10403fe1752918aefbd294d5229e76621e666` |
+| `m34-release.log` | UEFI64 | QEMU TCG | SELFTEST=0 idle, M34 banner, expected timeout 124 | `ff65ca3ed3fd9f2602816d9b32319a4963b335250b946f90d420401ae22eb3d8` |
+
+Each positive log contains 282 test PASS lines, no FAIL, and
+`[TEST] exit: PASS`. The six M34 tests are `secureboot.parse`,
+`secureboot.evaluate`, `secureboot.state`, `secureboot.audit`,
+`secureboot.lockdown`, and `syscall.m34_table`. The observed M34 lines are:
+
+```text
+[INFO] m34: policy tokens off/detect/require parsed, malformed rejected
+[INFO] m34: policy matrix evaluations=15 required-denials=4
+[INFO] m34: firmware=UEFI64 state=active variables=1 policy=detect
+[INFO] m34: secureboot state audited; require fail-closed path exercised
+[INFO] m34: active Secure Boot raised lockdown to 2
+[INFO] m34: syscall table unchanged count=71 abi=71 secureboot-denials=0
+[INFO] secureboot: firmware=UEFI64 state=active active=1 setup=0 audit=0 deployed=0 variable_access=1 system_table=1 policy=detect checks=1 denials=0
+[INFO] lockdown: level=integrity transitions=1 denials=0 boot=default
+```
+
+The ordinary UEFI cells report `state=inactive active=0 setup=0`; BIOS reports
+`state=unsupported`; the positive cells prove the bootstrap enrolled db, KEK, and PK
+in that order, observed `SetupMode=0x0000000000000000
+SecureBoot=0x0000000000000001`, and chainloaded the signed Limine, which
+enforced the enrolled BLAKE2b-512 `limine.conf` hash on the kernel and all 16
+modules. The require cell uses ordinary OVMF, logs
+`[ERROR] secureboot: denied policy=require state=inactive active=0 setup=0
+variable_access=1`, prints the panic reason
+`secureboot: require policy but firmware is not in Secure Boot user mode`,
+exits 35, and contains no `[TEST] exit: PASS`.
+
+### M34 Secure Boot material
+
+`m34-manifest.txt` records the per-build test certificate fingerprint
+`C6:1C:35:94:98:9D:69:65:7B:A9:FD:05:DE:11:1F:8A:2A:6E:73:77:08:14:2D:DB:A3:11:4E:A7:EF:4E:E4:28`
+and the signed Limine/bootstrap, authenticated PK/KEK/db, EFI image, ISO,
+config, and Authenticode digests. The private key remains under the build
+directory and is never committed. The image uses
+`OVMF_CODE.secboot.4m.fd`, a fresh `OVMF_VARS.4m.fd` copy, `-M q35,smm=on`, and
+secure pflash; the variables are recreated for every run so enrollment is
+reproducible.
+
+### M34 artifacts
+
+```text
+build/m34-final-selftest/kernel.elf             14,867,592 bytes
+  341f3f4dc7cb8a0d24536cdd0a2ef33c784a1305a19cb71aa2fa48d5a6618ce3
+build/m34-final-selftest/kernel.iso              19,699,712 bytes
+  657461b4c1810aeb406b919e74075574ff2f95bc7dd4f4ab20dcf5d484a39c16
+build/m34-final-selftest/kernel-secureboot.iso  120,363,008 bytes
+  b37545a7a4150d2c08b7e403a3abb49c431e5963511255f05d5dde0e31f49a96
+build/m34-final-selftest/kernel-require.iso      19,699,712 bytes
+  18ba15b53dd4d2adc1c4000d3820e38a0179eee7eb0186802e930f96caeb4b0b
+build/m34-final-selftest/initramfs.cpio              43,520 bytes
+  33bbc1c266705868e619e5da0bf55b9fc038c5c791962d010d204e8d2681eb68
+build/m34-final-release/kernel.elf              13,019,056 bytes
+  6c30894c63a342d14ce2e3a7722284c2ebb9826bab114a9ae12ef2135a77653f
+build/m34-final-release/kernel.iso              17,850,368 bytes
+  5a2c0f08a6da8da4c3ef62e6b123d5e86371bb2838e6a9a05a373bff77a828a1
+```
+
+M34 proves firmware Secure Boot state discovery, a test-signed chain accepted
+by OVMF, an active-Secure-Boot lockdown transition, and a fail-closed require
+policy. It does not claim production key management, firmware update,
+revocation databases, TPM-backed measured boot, hardware attestation, or
+measured boot. Stage 11 remains **PARTIAL** until M35–M38 are complete.

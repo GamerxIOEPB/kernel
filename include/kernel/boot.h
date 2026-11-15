@@ -44,6 +44,15 @@ const char *boot_cmdline(void);
 uint64_t boot_hhdm_offset(void);
 uint64_t boot_kernel_physical_base(void);
 uint64_t boot_kernel_virtual_base(void);
+
+/*
+ * UEFI firmware system table captured before bootloader reclamation. The
+ * address is the firmware's physical/identity pointer, valid only while the
+ * firmware page tables are still installed. secureboot_probe() consumes it
+ * before paging_init() builds kernel-owned page tables.
+ */
+bool boot_efi_system_table_available(void);
+uint64_t boot_efi_system_table_address(void);
 uint64_t boot_tsc_frequency(void);
 uint64_t boot_paging_mode(void);
 bool boot_paging_mode_available(void);

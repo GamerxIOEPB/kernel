@@ -1,0 +1,178 @@
+M34 Secure Boot evidence
+========================
+
+Source revision
+---------------
+Git commit before M34: b96ff45 (M33: add typed forward-edge CFI)
+Working tree: M34 implementation, tests, tools, and documentation
+Kernel build ID: m34-dev
+Kernel build date: 2026-11-15T13:04:45Z
+Kernel command line: m4
+Limine: 12.9.6-1
+limine.conf: cmdline: m4, 16 module_path entries, kaslr: yes
+
+Host and toolchain
+------------------
+Host CPU: Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+OS: Arch Linux (rolling)
+QEMU: 11.1.3-1
+edk2-ovmf: 202608-1
+GCC: 16.2.1+r23+gd564253eb6c8-1
+NASM: 3.02-1
+OpenSSL: 4.1.0 (23 Oct 2026)
+Python cryptography: 50.0.2
+efitools: cert-to-efi-sig-list and sign-efi-sig-list
+Limine host utility: /usr/bin/limine
+
+Firmware used
+-------------
+Ordinary combined UEFI:
+  /usr/share/edk2/x64/OVMF.4m.fd
+Secure Boot split firmware:
+  /usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd
+  /usr/share/edk2/x64/OVMF_VARS.4m.fd
+Secure Boot QEMU machine/options:
+  -M q35,smm=on -accel tcg,thread=single -cpu max
+  -drive if=pflash,format=raw,unit=0,readonly=on,file=OVMF_CODE.secboot.4m.fd
+  -drive if=pflash,format=raw,unit=1,file=<fresh OVMF_VARS copy>
+  -global driver=cfi.pflash01,property=secure,value=on
+The variable store is copied from the pristine template for every run, so
+the bootstrap always starts in SetupMode and enrollment is reproducible.
+
+Build procedure
+---------------
+Fresh self-test build (no make clean):
+  make -j"$(nproc)" BUILD_DIR=build/m34-final-selftest iso
+  make BUILD_DIR=build/m34-final-selftest secureboot-iso
+  make BUILD_DIR=build/m34-final-selftest require-iso
+Fresh release build:
+  make -j"$(nproc)" SELFTEST=0 BUILD_DIR=build/m34-final-release iso
+
+The Secure Boot ISO is built by tools/make-secureboot-image.sh. It generates
+a per-build RSA-2048 test key and self-signed certificate, hashes every
+non-EFI limine.conf path with BLAKE2b-512, enrolls the config hash in Limine,
+signs Limine and the enrollment bootstrap with tools/sign-pe.py, creates
+authenticated PK/KEK/db updates with efitools, and packs a 96 MiB FAT32 image
+into an El Torito ISO. The private key and certificate remain in the build
+directory; only fingerprints and hashes are recorded here.
+
+The require ISO is built by tools/make-variant-iso.sh, which appends
+secureboot=require to the canonical command line while preserving all 16
+module_path entries and kaslr: yes.
+
+Test procedure
+--------------
+The four ordinary positive runs used:
+  BUILD_DIR=build/m34-final-selftest TIMEOUT=600 \
+      tools/test-qemu.sh <bios|uefi> <tcg|kvm> normal
+
+The positive Secure Boot runs used:
+  BUILD_DIR=build/m34-final-selftest TIMEOUT=600 \
+      tools/test-qemu.sh uefi <tcg|kvm> secureboot
+
+The fail-closed require run used ordinary OVMF and:
+  BUILD_DIR=build/m34-final-selftest TIMEOUT=600 \
+      tools/test-qemu.sh uefi tcg secureboot-require
+
+The release run used:
+  BUILD_DIR=build/m34-final-release TIMEOUT=25 \
+      tools/test-qemu.sh uefi tcg release
+
+The harness accepts a positive run only when QEMU exits 33 and the log
+contains [TEST] exit: PASS. It accepts the require run only when QEMU exits 35
+with the panic banner and the exact require-policy reason, and it rejects a
+log that contains [TEST] exit: PASS.
+
+Artifacts
+---------
+build/m34-final-selftest/kernel.elf             14,867,592 bytes
+  341f3f4dc7cb8a0d24536cdd0a2ef33c784a1305a19cb71aa2fa48d5a6618ce3
+build/m34-final-selftest/kernel.iso             19,699,712 bytes
+  657461b4c1810aeb406b919e74075574ff2f95bc7dd4f4ab20dcf5d484a39c16
+build/m34-final-selftest/kernel-secureboot.iso 120,363,008 bytes
+  b37545a7a4150d2c08b7e403a3abb49c431e5963511255f05d5dde0e31f49a96
+build/m34-final-selftest/kernel-require.iso     19,699,712 bytes
+  18ba15b53dd4d2adc1c4000d3820e38a0179eee7eb0186802e930f96caeb4b0b
+build/m34-final-selftest/initramfs.cpio            43,520 bytes
+  33bbc1c266705868e619e5da0bf55b9fc038c5c791962d010d204e8d2681eb68
+build/m34-final-release/kernel.elf              13,019,056 bytes
+  6c30894c63a342d14ce2e3a7722284c2ebb9826bab114a9ae12ef2135a77653f
+build/m34-final-release/kernel.iso              17,850,368 bytes
+  5a2c0f08a6da8da4c3ef62e6b123d5e86371bb2838e6a9a05a373bff77a828a1
+
+Secure Boot material (see m34-manifest.txt)
+-------------------------------------------
+Test certificate SHA-256:
+  C6:1C:35:94:98:9D:69:65:7B:A9:FD:05:DE:11:1F:8A:2A:6E:73:77:08:14:2D:DB:A3:11:4E:A7:EF:4E:E4:28
+Test certificate subject:
+  CN=Kernel M34 Test Secure Boot
+Signed Limine SHA-256:
+  fbcf54615f862440ba2524439022870b5666a45444736580237b46d69d467fa9
+Signed bootstrap SHA-256:
+  599a5e04e324c58e4eb56d80c364d1369086d3d58ea68e94364fe9538a59b334
+Enrolled limine.conf BLAKE2b-512:
+  0b31954a1686759b8b248e57cb8e7eb4712d3ede3929dd2bc2f7c6391bc02b7838463cca316d4e7a66600c7577aa135f8a39037430381b644181649aaad72d16
+Authenticode image digest embedded in Limine's signature:
+  c250650e9cead4e372770505c025bebaec9fc60dd68c1725113a97b0c0eef35a
+Authenticode image digest embedded in bootstrap's signature:
+  dfa7689e1b8e05cdf5f886900d5431f773b888cd73a78c52ccfb031ce8fdf902
+
+Logs
+----
+docs/evidence/stage1/m34-bios-tcg.log
+  823909982e49dd6198e4f530390c71321817696989c55be496ca0e46ec64540c
+  282 passed, 0 failed; secureboot: firmware=BIOS state=unsupported
+docs/evidence/stage1/m34-uefi-tcg.log
+  25fd4e13aaecf0f37dedd23ba02cd9504d99b97d8df0e7787eb622901e3d0132
+  282 passed, 0 failed; secureboot: firmware=UEFI64 state=inactive
+docs/evidence/stage1/m34-bios-kvm.log
+  91420b627ca3432ce854323232f798f1976ca4d059828c09f030082f182020f5
+  282 passed, 0 failed; secureboot: firmware=BIOS state=unsupported
+docs/evidence/stage1/m34-uefi-kvm.log
+  2e5df43e0709f983508abc6f97b8607b40a9cad9da9f2f97386c7bb7b7d102a8
+  282 passed, 0 failed; secureboot: firmware=UEFI64 state=inactive
+docs/evidence/stage1/m34-secureboot-tcg.log
+  ddb6ad63dbdd1a8bb4ceadc0df89043b62f0fd82cffb173a32eee20d54695213
+  282 passed, 0 failed; bootstrap enrolled db/KEK/PK; SetupMode=0,
+  SecureBoot=1; signed Limine chainloaded; kernel reported
+  state=active active=1 setup=0 policy=detect; lockdown=integrity.
+docs/evidence/stage1/m34-secureboot-kvm.log
+  9a15bec472fd6852c30db6e8545418ea7bc3694721acefec1458c7a5f6211c4b
+  282 passed, 0 failed; same Secure Boot transition under KVM.
+docs/evidence/stage1/m34-secureboot-require.log
+  0e80c7e024877f19a3c730803cf10403fe1752918aefbd294d5229e76621e666
+  Ordinary OVMF reported state=inactive; policy=require denied the boot;
+  QEMU exit 35; detail: secureboot: require policy but firmware is not in
+  Secure Boot user mode.
+docs/evidence/stage1/m34-release.log
+  ff65ca3ed3fd9f2602816d9b32319a4963b335250b946f90d420401ae22eb3d8
+  SELFTEST=0 UEFI/TCG idle evidence; M34 boot-complete banner and
+  secureboot report present; expected timeout exit 124.
+docs/evidence/stage1/m34-manifest.txt
+  e086f7b0896d15201feb179b4581288418c13334c31c4f50fa7603c0e42ba630
+
+M34 tests (six, all positive configurations)
+--------------------------------------------
+secureboot.parse
+secureboot.evaluate
+secureboot.state
+secureboot.audit
+secureboot.lockdown
+syscall.m34_table
+
+Observed M34 state report in the positive Secure Boot run:
+  secureboot: firmware=UEFI64 state=active active=1 setup=0 audit=0 deployed=0
+              variable_access=1 system_table=1 policy=detect checks=1 denials=0
+  lockdown: level=integrity transitions=1 denials=0 boot=default
+
+Scope and limitations
+---------------------
+The signing key and certificate are test-only material generated per build.
+Production Secure Boot key management, firmware update, revocation databases,
+and hardware-backed key storage are out of scope. The kernel samples the
+firmware variables once during early boot through Limine's EFI system table
+using a temporary identity-mapped page table; it does not call runtime
+services later. The positive path proves the firmware accepted the signed
+Limine and that Limine enforced the enrolled config hash on the kernel and all
+16 modules. The negative path proves the require policy panics closed before
+any self-test runs. Stage 11 remains PARTIAL until M35-M38 are complete.

@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Boot the hybrid ISO in QEMU and validate the kernel self-test result.
 #
-# Usage: test-qemu.sh <bios|uefi> <tcg|kvm> [normal|panic|release|lockdown|sig-unsigned|sig-tampered]
+# Usage: test-qemu.sh <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require]
 # Environment:
 #   BUILD_DIR   build kind directory (default: build/selftest)
 #   ISO         ISO path (default: $BUILD_DIR/kernel.iso)
 #   TIMEOUT     seconds before the run is killed (default: 180)
 #   OVMF_FD     combined OVMF firmware image for UEFI
+#   OVMF_CODE   split Secure Boot firmware code image (secureboot expectation)
+#   OVMF_VARS   split Secure Boot variable-store template (secureboot expectation)
 #   SMP_CPUS    application-processor count (default: 4)
 #   SWAP_IMAGE  ATA swap image path (default: $BUILD_DIR/swap-<mode>-<accel>-<expect>.img)
 #   SWAP_SIZE   swap image size passed to truncate (default: 16M)
@@ -28,7 +30,7 @@
 set -euo pipefail
 
 if [[ $# -lt 2 || $# -gt 3 ]]; then
-    echo "usage: $0 <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered]" >&2
+    echo "usage: $0 <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require]" >&2
     exit 2
 fi
 
@@ -36,9 +38,15 @@ mode=$1
 accel=$2
 expect=${3:-normal}
 build_dir=${BUILD_DIR:-build/selftest}
-iso=${ISO:-$build_dir/kernel.iso}
+case "${3:-normal}" in
+    secureboot) iso=${ISO:-$build_dir/kernel-secureboot.iso} ;;
+    secureboot-require) iso=${ISO:-$build_dir/kernel-require.iso} ;;
+    *) iso=${ISO:-$build_dir/kernel.iso} ;;
+esac
 timeout_seconds=${TIMEOUT:-180}
 ovmf_fd=${OVMF_FD:-/usr/share/edk2/x64/OVMF.4m.fd}
+ovmf_code=${OVMF_CODE:-/usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd}
+ovmf_vars=${OVMF_VARS:-/usr/share/edk2/x64/OVMF_VARS.4m.fd}
 smp_cpus=${SMP_CPUS:-4}
 swap_image=${SWAP_IMAGE:-$build_dir/swap-${mode}-${accel}-${expect}.img}
 swap_size=${SWAP_SIZE:-16M}
@@ -83,6 +91,14 @@ case "$accel" in
         ;;
 esac
 
+if [[ "$expect" == "secureboot" ]]; then
+    if [[ "$accel" == "kvm" ]]; then
+        machine_args=(-M q35,smm=on,kernel-irqchip=split)
+    else
+        machine_args=(-M q35,smm=on)
+    fi
+fi
+
 case "$expect" in
     normal) log_suffix="" ;;
     panic) log_suffix="-panic" ;;
@@ -92,10 +108,18 @@ case "$expect" in
     lockdown) log_suffix="-lockdown" ;;
     sig-unsigned) log_suffix="-sig-unsigned" ;;
     sig-tampered) log_suffix="-sig-tampered" ;;
-    *) echo "error: expectation must be normal, panic, canary, canary-module, release, lockdown, sig-unsigned, or sig-tampered" >&2
+    secureboot) log_suffix="-secureboot" ;;
+    secureboot-require) log_suffix="-secureboot-require" ;;
+    *) echo "error: expectation must be normal, panic, canary, canary-module, release, lockdown, sig-unsigned, sig-tampered, secureboot, or secureboot-require" >&2
        exit 2 ;;
 esac
 monitor_socket=$build_dir/logs/monitor-${mode}-${accel}${log_suffix}.sock
+
+if [[ "$expect" == "secureboot" || "$expect" == "secureboot-require" ]] &&
+   [[ "$mode" != "uefi" ]]; then
+    echo "error: $expect requires uefi mode" >&2
+    exit 2
+fi
 
 if [[ ! -f "$iso" ]]; then
     echo "error: ISO not found: $iso (run make iso first)" >&2
@@ -190,13 +214,29 @@ qemu_args=(
 )
 
 if [[ "$mode" == "uefi" ]]; then
-    if [[ ! -f "$ovmf_fd" ]]; then
-        echo "error: OVMF firmware image not found: $ovmf_fd" >&2
-        exit 1
+    if [[ "$expect" == "secureboot" ]]; then
+        if [[ ! -f "$ovmf_code" || ! -f "$ovmf_vars" ]]; then
+            echo "error: split OVMF Secure Boot firmware not found: $ovmf_code or $ovmf_vars" >&2
+            exit 1
+        fi
+        # Always start from the pristine variable store so the bootstrap sees
+        # SetupMode=1 and the enrollment sequence is reproducible.
+        firmware_vars="$build_dir/ovmf-vars-secureboot-${accel}.fd"
+        cp "$ovmf_vars" "$firmware_vars"
+        qemu_args+=(
+            -drive "if=pflash,format=raw,unit=0,readonly=on,file=$ovmf_code"
+            -drive "if=pflash,format=raw,unit=1,file=$firmware_vars"
+            -global driver=cfi.pflash01,property=secure,value=on
+        )
+    else
+        if [[ ! -f "$ovmf_fd" ]]; then
+            echo "error: OVMF firmware image not found: $ovmf_fd" >&2
+            exit 1
+        fi
+        firmware_copy="$build_dir/ovmf-${accel}.fd"
+        cp "$ovmf_fd" "$firmware_copy"
+        qemu_args+=(-drive "if=pflash,format=raw,file=$firmware_copy")
     fi
-    firmware_copy="$build_dir/ovmf-${accel}.fd"
-    cp "$ovmf_fd" "$firmware_copy"
-    qemu_args+=(-drive "if=pflash,format=raw,file=$firmware_copy")
 fi
 
 # The M8/M9 input test waits for a physical 'a' key press. The M10 tests ask
@@ -309,7 +349,7 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M33 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M34 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -679,7 +719,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M33 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M34 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -750,6 +790,43 @@ if [[ "$expect" == "lockdown" ]]; then
     exit 0
 fi
 
+if [[ "$expect" == "secureboot-require" ]]; then
+    if [[ $rc -ne 35 ]]; then
+        echo "FAIL: expected QEMU exit 35 for the secureboot=require panic, got $rc; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[ERROR\] secureboot: denied policy=require state=inactive active=0 setup=' "$log"; then
+        echo "FAIL: ordinary OVMF was not detected as Secure Boot inactive; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q 'policy=require ' "$log"; then
+        echo "FAIL: require policy was not recorded; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\*\*\* KERNEL PANIC \*\*\*' "$log"; then
+        echo "FAIL: fail-closed panic banner missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^detail: secureboot: require policy but firmware is not in Secure Boot user mode' "$log"; then
+        echo "FAIL: secureboot=require panic reason missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if grep -q '^\[TEST\] exit: PASS' "$log"; then
+        echo "FAIL: secureboot=require boot reached the self-test PASS marker; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    echo "PASS: $mode/$accel secureboot=require fail-closed panic"
+    grep -E '^\[INFO\] (kernel|secureboot|boot)|^\*\*\* KERNEL PANIC|^detail:' "$log" \
+        | tail -n 20 || true
+    exit 0
+fi
+
 if [[ $rc -eq 35 ]]; then
     echo "FAIL: kernel reported a self-test failure (QEMU exit 35); log: $log" >&2
     tail -n 100 "$log" >&2 || true
@@ -766,6 +843,22 @@ if ! grep -q '^\[TEST\] exit: PASS' "$log"; then
     echo "FAIL: QEMU reported success but the kernel log has no PASS marker; log: $log" >&2
     tail -n 100 "$log" >&2 || true
     exit 1
+fi
+
+if [[ "$expect" == "secureboot" ]]; then
+    for marker in \
+        '^bootstrap: M34 enroll/chainload' \
+        '^bootstrap: SetupMode=0x0000000000000000 SecureBoot=0x0000000000000001' \
+        '^bootstrap: starting signed limine' \
+        '^\[INFO\] secureboot: firmware=UEFI64 state=active active=1 setup=0 ' \
+        '^\[INFO\] secureboot: firmware=UEFI64 state=active .* policy=detect ' \
+        '^\[INFO\] lockdown: level=integrity transitions='; do
+        if ! grep -q "$marker" "$log"; then
+            echo "FAIL: Secure Boot evidence marker missing: $marker; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+    done
 fi
 
 for marker in \
@@ -865,6 +958,12 @@ for marker in \
     '^\[INFO\] m33: livepatch replacements typed=' \
     '^\[INFO\] m33: module targets typed=' \
     '^\[INFO\] m33: syscall table unchanged ' \
+    '^\[INFO\] m34: policy tokens off/detect/require parsed, malformed rejected' \
+    '^\[INFO\] m34: policy matrix evaluations=15 required-denials=4' \
+    '^\[INFO\] m34: firmware=' \
+    '^\[INFO\] m34: secureboot state audited; require fail-closed path exercised' \
+    '^\[INFO\] m34: syscall table unchanged count=71 abi=71 cfi-denials=0' \
+    '^\[INFO\] secureboot: firmware=' \
     '^\[INFO\] cfi: targets=' \
     '^\[INFO\] spec: features ' \
     '^\[INFO\] spec: policy spectre_v2=retpoline' \

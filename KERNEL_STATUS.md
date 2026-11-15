@@ -10,11 +10,11 @@
 **Stage 8: COMPLETE (M15) — loadable ET_REL modules, six namespace types and SysV-style message queues, a per-CPU EEVDF scheduler, and per-CPU overwrite-ring tracing**
 **Stage 9: COMPLETE (M17) — container lifecycle API, six-namespace composition, a private tmpfs mount root, per-process chroot, container rootfs seeding, a capability bitmap, CPU/memory/I/O/PID limits, and monotonic seccomp-style filtering**
 **Stage 10: COMPLETE (M18) — Intel VT-x/EPT detection and enablement, VMCS lifecycle, a four-level EPT, three 64-bit guest images, VM exits for HLT/EPT violation/VMCALL, guest isolation, and host resource reclamation**
-**Stage 11: PARTIAL (M33) — typed forward-edge control-flow integrity for syscall, module, and live-patch indirect targets, live patching with atomic apply/rollback and safety checks, a 32-record audit ring, a monotonic lockdown policy with a boot-time parameter, persistent audit storage with bounded rotation/retention and streaming retrieval, hardening self-tests, a user-visible audit/lockdown syscall ABI with privileged sync/stream, compiler stack canaries with TLS per-CPU/per-thread guards, per-process userland instrumentation, an exercised module canary, per-transition TLS kernel guard rotation at ring-3 boundaries with thread-lifecycle seed and retirement, mandatory RSA-2048/SHA-256 module-signature verification with unsigned/tampered/malformed denial, an eight-slot module-signing keyring with fingerprint-validated provisioning, atomic rotation, permanent revocation, reuse denial, verification accounting, and key-lifecycle audit records, a fail-closed seccomp boundary above syscall 63, kernel-image KASLR through a relocated static ET_DYN/PIE image with a rebased symbol table and a KASLR-aware module arena, kernel page-table isolation with a full kernel root, per-process minimal user roots, and CR3 switches confined to ring-3 entry/return assembly, PCID/INVPCID tagging gated on both features with per-process identifiers, single-context invalidation, and a tested no-PCID fallback, supervisor CET-IBT plus per-process user CET shadow stacks with fork deep-copy, scheduler SSP restore, #CP accounting, and a tested no-CET fallback, and retpoline indirect branches with CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, VERW buffer clearing, and L1D flush before VM entry; secure boot, measured boot, key persistence/expiry/certificate chains, exhaustive instrumentation, and a reproducible exploit-regression suite remain deferred**
-**Next: M34 secure boot**
+**Stage 11: PARTIAL (M34) — UEFI Secure Boot discovery and fail-closed policy, typed forward-edge control-flow integrity for syscall, module, and live-patch indirect targets, live patching with atomic apply/rollback and safety checks, a 32-record audit ring, a monotonic lockdown policy with a boot-time parameter, persistent audit storage with bounded rotation/retention and streaming retrieval, hardening self-tests, a user-visible audit/lockdown syscall ABI with privileged sync/stream, compiler stack canaries with TLS per-CPU/per-thread guards, per-process userland instrumentation, an exercised module canary, per-transition TLS kernel guard rotation at ring-3 boundaries with thread-lifecycle seed and retirement, mandatory RSA-2048/SHA-256 module-signature verification with unsigned/tampered/malformed denial, an eight-slot module-signing keyring with fingerprint-validated provisioning, atomic rotation, permanent revocation, reuse denial, verification accounting, and key-lifecycle audit records, a fail-closed seccomp boundary above syscall 63, kernel-image KASLR through a relocated static ET_DYN/PIE image with a rebased symbol table and a KASLR-aware module arena, kernel page-table isolation with a full kernel root, per-process minimal user roots, and CR3 switches confined to ring-3 entry/return assembly, PCID/INVPCID tagging gated on both features with per-process identifiers, single-context invalidation, and a tested no-PCID fallback, supervisor CET-IBT plus per-process user CET shadow stacks with fork deep-copy, scheduler SSP restore, #CP accounting, and a tested no-CET fallback, and retpoline indirect branches with CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, VERW buffer clearing, and L1D flush before VM entry; measured boot, key persistence/expiry/certificate chains, exhaustive instrumentation, and a reproducible exploit-regression suite remain deferred**
+**Next: M35 measured boot**
 
-Last verified: 2026-11-14 (Asia/Kolkata); the M33 evidence builds are stamped
-2026-11-14 in UTC.
+Last verified: 2026-11-15 (Asia/Kolkata); the M34 evidence builds are stamped
+2026-11-15 in UTC.
 
 This is a living status document. A feature is listed as **complete** only
 when it is implemented in this tree and has executable evidence. A successful
@@ -150,15 +150,31 @@ and invalid-argument targets are denied, counted by reason, and audited as
 `AUDIT_TYPE_CFI_DENIED`. Five M33 tests cover registry semantics and audit,
 all 71 syscall targets, both live-patch replacements, module init/export
 registration plus unload removal, and the unchanged 71-call ABI. M33 adds no
-syscall, Limine module, initramfs file, or user program. Stage 11 remains
-**PARTIAL**; the deferred hardening items are listed explicitly and are not
-claimed.
+syscall, Limine module, initramfs file, or user program. M34 is the sixteenth
+Stage 11 portion for the recorded Secure Boot scope: the kernel samples
+`SecureBoot` and `SetupMode` from the UEFI system table before paging
+initialization, while firmware runtime services are still reachable, and
+classifies the platform as unsupported, setup, inactive, active, or error.
+The `secureboot=off|detect|require` boot policy defaults to `detect`;
+`require` panics before any self-test or module load when firmware is not in
+Secure Boot user mode, malformed tokens panic at boot, and repeated tokens
+select the strictest policy. Active Secure Boot raises lockdown to
+`INTEGRITY`. The probe uses a temporary identity-mapped low-4-GiB page table
+with copied high-half entries and disables CR4.CET around the firmware call.
+The M34 test-signed image enrolls a per-build self-signed certificate into
+db, KEK, and PK through a small UEFI bootstrap, chainloads an Authenticode
+signed Limine, and Limine enforces BLAKE2b-512 hashes on the kernel and all
+16 modules. Six M34 tests cover token parsing, the 15-case policy matrix,
+firmware state observation, audit records, the active-Secure-Boot lockdown
+transition, and the unchanged 71-call ABI. M34 adds no syscall, Limine
+module, initramfs file, or user program. Stage 11 remains **PARTIAL**; the
+deferred hardening items are listed explicitly and are not claimed.
 
 ## Current snapshot
 
 | Item | Value |
 | --- | --- |
-| Architecture | x86-64, 4-level paging; static ET_DYN/PIE kernel linked at 0 and relocated by Limine with KASLR; typed forward-edge CFI registry for syscall, module, and live-patch indirect targets; one full kernel PML4 plus per-process minimal user PML4s with private upper-level tables; PCID/INVPCID tagging where supported; supervisor CET-IBT and user CET shadow stacks where supported; per-transition TLS canary rotation at ring-3 boundaries; an eight-slot RSA-2048 module-signing keyring with provisioning, rotation, and permanent revocation; retpoline indirect branches with CPUID/MSR-gated speculation controls; 4 CPUs tested, 8-CPU static limit; xAPIC with one I/O APIC; Intel VMX/EPT with three 64-bit guests under QEMU KVM |
+| Architecture | x86-64, 4-level paging; static ET_DYN/PIE kernel linked at 0 and relocated by Limine with KASLR; UEFI Secure Boot discovery through Limine's EFI system table with a fail-closed boot policy; typed forward-edge CFI registry for syscall, module, and live-patch indirect targets; one full kernel PML4 plus per-process minimal user PML4s with private upper-level tables; PCID/INVPCID tagging where supported; supervisor CET-IBT and user CET shadow stacks where supported; per-transition TLS canary rotation at ring-3 boundaries; an eight-slot RSA-2048 module-signing keyring with provisioning, rotation, and permanent revocation; retpoline indirect branches with CPUID/MSR-gated speculation controls; 4 CPUs tested, 8-CPU static limit; xAPIC with one I/O APIC; Intel VMX/EPT with three 64-bit guests under QEMU KVM |
 | Bootloader | Limine 12.9.6, Limine boot protocol base revision 6, Limine MP request with x2APIC disabled, Limine module request in `limine.conf` order: `init.elf`, `m6test.elf`, `m7test.elf`, `initramfs.cpio`, `m11test.elf`, the five M12 module ELFs, `m13test.elf`, `m14test.elf`, `m15test.elf`, `m16test.elf`, `m17test.elf`, and `m20test.elf`; `cmdline: m4`, `kaslr: yes`, sixteen module paths |
 | KASLR | Kernel image is ET_DYN/PIE with `PT_DYNAMIC`, 3,023 self-test or 2,535 release `R_X86_64_RELATIVE` entries, `DF_1_PIE`, and no `PT_INTERP`; Limine chooses a page-aligned base in the topmost 2 GiB and applies the relocations; runtime symbols rebase through `__kernel_start`; the module arena is plus or minus 512 MiB from the image |
 | Firmware | x86 BIOS and UEFI64 |
@@ -202,9 +218,11 @@ claimed.
 | Heap and slab | 8 MiB first-fit heap at `0xffffc00000000000`; page-backed slab caches |
 | Module storage | Static 2 MiB kernel arena, up to 16 modules; sixteen modules copied before bootloader reclamation (the copied-module arena holds 488,768 of 2,097,152 bytes); not heap-backed |
 | Loadable modules | ET_REL loader with x86-64 relocations, `.kmod_info` metadata, seven versioned kernel exports, load/unload/refcount lifecycle, eight 4 MiB slots anchored plus or minus 512 MiB from the randomized kernel image, per-section W^X, slot guard pages, ring-0 fault recovery during guarded module calls, mandatory RSA-2048 PKCS#1 v1.5 + SHA-256 verification of a 320-byte trailer before parsing, mapping, relocation, or execution, and an eight-slot RSA-2048 keyring that validates key-id/fingerprint provisioning, supports atomic rotation, makes revocation permanent for the boot, and rejects unknown, revoked, duplicate, or reused key material |
-| Self-test build | `m32-dev`, `2026-11-13T15:30:44Z` |
-| Self-test kernel | `build/m32-final-selftest/kernel.elf`, 14,685,968 bytes |
-| Self-test ISO | `build/m32-final-selftest/kernel.iso`, 19,517,440 bytes |
+| Self-test build | `m34-dev`, `2026-11-15T13:04:45Z` |
+| Self-test kernel | `build/m34-final-selftest/kernel.elf`, 14,867,592 bytes |
+| Self-test ISO | `build/m34-final-selftest/kernel.iso`, 19,699,712 bytes |
+| Secure Boot ISO | `build/m34-final-selftest/kernel-secureboot.iso`, 120,363,008 bytes |
+| Require-policy ISO | `build/m34-final-selftest/kernel-require.iso`, 19,699,712 bytes |
 | User init ELF | `build/m32-final-selftest/user/init.elf`, 20,928 bytes; `0x400000`, 2 PT_LOAD segments |
 | User m6test ELF | `build/m32-final-selftest/user/m6test.elf`, 41,152 bytes; `0x400000`, 2 PT_LOAD segments |
 | User m7test ELF | `build/m32-final-selftest/user/m7test.elf`, 41,080 bytes; `0x400000`, 2 PT_LOAD segments |
@@ -228,17 +246,19 @@ claimed.
 | Module-canary-test build | `m32-dev`, `2026-11-13T15:45:48Z` |
 | Module-canary-test kernel | `build/m32-final-canary-module/kernel.elf`, 14,686,088 bytes |
 | Module-canary-test ISO | `build/m32-final-canary-module/kernel.iso`, 19,517,440 bytes |
-| Release build | `m32-dev`, `2026-11-13T15:41:54Z` |
-| Release kernel | `build/m32-final-release/kernel.elf`, 12,890,808 bytes |
-| Release ISO | `build/m32-final-release/kernel.iso`, 17,723,392 bytes |
-| In-kernel tests | 276 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19 + 5 M20 + 4 M21 + 4 M22 + 2 M23 + 5 M24 + 5 M25 + 6 M26 + 6 M27 + 6 M28 + 9 M29 + 5 M30 + 6 M31 + 6 M32 + 5 M33) |
+| Release build | `m34-dev`, `2026-11-15T13:04:51Z` |
+| Release kernel | `build/m34-final-release/kernel.elf`, 13,019,056 bytes |
+| Release ISO | `build/m34-final-release/kernel.iso`, 17,850,368 bytes |
+| In-kernel tests | 282 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19 + 5 M20 + 4 M21 + 4 M22 + 2 M23 + 5 M24 + 5 M25 + 6 M26 + 6 M27 + 6 M28 + 9 M29 + 5 M30 + 6 M31 + 6 M32 + 5 M33 + 6 M34) |
 | Runtime symbols | 4,926 in self-test/panic/canary/module-canary builds; 4,028 in release builds |
 
 The self-test ELF and ISO hashes for the recorded matrix are:
 
 ```text
-ELF  a24b4a2cb1e6bdffcc35795c259f9c01d9d9e9d77774603bd354c98cebb6d8a4
-ISO  d42277444910b0f1c52db8dc8ccd776e9826a834ed8993ae1b708fce43d0e8dc
+ELF  341f3f4dc7cb8a0d24536cdd0a2ef33c784a1305a19cb71aa2fa48d5a6618ce3
+ISO  657461b4c1810aeb406b919e74075574ff2f95bc7dd4f4ab20dcf5d484a39c16
+SB   b37545a7a4150d2c08b7e403a3abb49c431e5963511255f05d5dde0e31f49a96
+REQ  18ba15b53dd4d2adc1c4000d3820e38a0179eee7eb0186802e930f96caeb4b0b
 ```
 
 The separate userland artifacts are
@@ -280,10 +300,10 @@ deliberate page-fault panic build is
 (ISO). The module canary panic build is
 `dd68109891428fd61398ca9ca37412edb294648155b11af8a16462ea954ae2f4`
 (ELF) and `69d3d3c72824bebec160b0dbe50da24d06e1cceefad3c31247a0182cdafbab41`
-(ISO). The release build is
-`d7839302e9aa4cfcfe49c7b6311cac3d0ad08e3fee918c78986651cfb76c389b`
-(ELF) and `743d31fc69d01bd18d6b0bcd1c330fa9819d86feca4519ce70a4f316390096c2`
-(ISO), with the dedicated boot-lockdown ISO
+(ISO). The M34 release build is
+`6c30894c63a342d14ce2e3a7722284c2ebb9826bab114a9ae12ef2135a77653f`
+(ELF) and `5a2c0f08a6da8da4c3ef62e6b123d5e86371bb2838e6a9a05a373bff77a828a1`
+(ISO); the retained M32 boot-lockdown ISO
 `593f2158a12038938ab31ac1d13141650ddc9eb831aa5df523625563edd782ab`
 (`build/m32-final-release/kernel-lockdown.iso`, 17,723,392 bytes). The five signed
 M12 module ELFs are:
@@ -320,6 +340,24 @@ was run between those boots and the hash capture.
 The harness trusts only QEMU exit status **and** a kernel log marker. For a
 normal run it requires exit 33 and `[TEST] exit: PASS`; for a panic run it
 requires exit 35 and the structured panic markers.
+
+### M34 matrix
+
+All M34 self-test cells share the frozen `m34-dev (2026-11-15T13:04:45Z)`
+build; the release cell uses `m34-dev (2026-11-15T13:04:51Z)`.
+
+| Firmware | Acceleration | Result | Evidence |
+| --- | --- | --- | --- |
+| BIOS | QEMU TCG | **PASS**, 282/282, Secure Boot unsupported | [`m34-bios-tcg.log`](docs/evidence/stage1/m34-bios-tcg.log) |
+| UEFI64 | QEMU TCG | **PASS**, 282/282, Secure Boot inactive | [`m34-uefi-tcg.log`](docs/evidence/stage1/m34-uefi-tcg.log) |
+| BIOS | QEMU KVM | **PASS**, 282/282, Secure Boot unsupported | [`m34-bios-kvm.log`](docs/evidence/stage1/m34-bios-kvm.log) |
+| UEFI64 | QEMU KVM | **PASS**, 282/282, Secure Boot inactive | [`m34-uefi-kvm.log`](docs/evidence/stage1/m34-uefi-kvm.log) |
+| UEFI64 | QEMU TCG | **SECURE BOOT PASS**, 282/282, enrolled db/KEK/PK, signed Limine, `state=active` | [`m34-secureboot-tcg.log`](docs/evidence/stage1/m34-secureboot-tcg.log) |
+| UEFI64 | QEMU KVM | **SECURE BOOT PASS**, 282/282, enrolled db/KEK/PK, signed Limine, `state=active` | [`m34-secureboot-kvm.log`](docs/evidence/stage1/m34-secureboot-kvm.log) |
+| UEFI64 | QEMU TCG | **REQUIRE DENIAL PASS**, inactive firmware, panic exit 35, no self-test PASS | [`m34-secureboot-require.log`](docs/evidence/stage1/m34-secureboot-require.log) |
+| UEFI64 | QEMU TCG | **PERSIST**, release SELFTEST=0 idle, M34 banner, timeout 124 expected | [`m34-release.log`](docs/evidence/stage1/m34-release.log) |
+
+### Retained M32 matrix
 
 | Firmware | Acceleration | Result | Evidence |
 | --- | --- | --- | --- |
@@ -757,6 +795,77 @@ the M16 matrix 180/180 from `m16-dev (2026-11-05T10:09:30Z)`, the M15 matrix
 M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13. None of the historical
 matrices is rewritten by M32; see
 [`docs/evidence/stage1/README.md`](docs/evidence/stage1/README.md).
+
+### M34: UEFI Secure Boot detection and fail-closed policy
+
+M34 is the sixteenth Stage 11 portion for the recorded Secure Boot scope. It
+does not manage production platform keys or update firmware databases; it
+observes the platform, applies policy, and proves a real signed chain.
+
+- **Probe:** `secureboot_probe()` runs after `boot_snapshot()` and before
+  `paging_init()` so the UEFI runtime service table is still reachable.
+  `GetVariable` reads the global `SecureBoot` and `SetupMode` variables.
+  `EFI_NOT_FOUND` means an inactive UEFI platform, a missing system table or
+  runtime services means `unsupported`, and any other firmware status is
+  `error`.
+- **Runtime call safety:** the probe builds a temporary page table that
+  identity-maps the low 4 GiB, copies the high-half PML4 entries, switches
+  CR3, clears and restores CR4.CET around the firmware call, and restores the
+  original CR3. This is confined to the pre-paging window.
+- **Classification:** `unsupported` (BIOS), `setup` (`SetupMode=1`),
+  `inactive` (`SecureBoot=0`), and `active` (`SecureBoot=1`,
+  `SetupMode=0`). The report exposes firmware type, state, active/setup
+  bits, audit/deployed mode, variable-access and system-table presence,
+  policy, checks, and denials.
+- **Policy:** `secureboot=off|detect|require`, default `detect`. `off`
+  suppresses enforcement, `detect` records but permits an inactive
+  platform, and `require` denies the boot unless the state is `active`.
+  Malformed tokens panic at boot; repeated tokens select the strictest.
+  A denied `require` boot emits `[ERROR] secureboot: denied ...` and panics
+  with `detail: secureboot: require policy but firmware is not in Secure
+  Boot user mode` before any self-test or module load.
+- **Lockdown:** an active platform raises lockdown to `INTEGRITY`; module
+  loading is consequently denied. The self-test suite uses the
+  signature-preserving `kmod_load_boot_selftest()` path so loader tests still
+  exercise mapping, relocation, and W^X under active Secure Boot, while the
+  M19/M20 tests continue to prove the production lockdown denial.
+- **Audit:** `AUDIT_TYPE_SECUREBOOT_STATE` (38) records every evaluated boot
+  policy with the state flags and selected policy; a denied boot also emits
+  `AUDIT_TYPE_SECUREBOOT_DENIED` (39) with `EPERM`.
+- **Signed test chain:** `tools/make-secureboot-image.sh` generates a
+  per-build RSA-2048 key and self-signed CA certificate, hashes every
+  non-EFI `limine.conf` path with BLAKE2b-512, enrolls the config hash in
+  Limine, signs Limine and the bootstrap with `tools/sign-pe.py`, creates
+  authenticated PK/KEK/db updates with `efitools`, and packs a FAT32 El
+  Torito image. `tools/efi-bootstrap.c` enrolls db, then KEK, then PK (the PK
+  write flips `SetupMode=0` and `SecureBoot=1`) and chainloads signed
+  Limine. The firmware is split `OVMF_CODE.secboot.4m.fd` with a fresh
+  `OVMF_VARS.4m.fd` copy, `-M q35,smm=on`, and secure pflash.
+- **Gates and limits:** six tests (277–282) cover parsing, the 15-case
+  policy matrix, state observation, audit records, the active-Secure-Boot
+  lockdown transition, and the unchanged 71-call ABI. The signing key is
+  test-only and generated per build. Production key management, firmware
+  update, revocation databases, TPM-backed measured boot, and hardware
+  attestation are not claimed.
+- **Harness update:** `secureboot` requires the bootstrap enrollment lines,
+  `state=active active=1 setup=0`, and `lockdown: level=integrity`;
+  `secureboot-require` requires exit 35, the inactive-state denial, the
+  panic banner, the exact reason, and no `[TEST] exit: PASS`. The release
+  and lockdown banners now use the M34 build name.
+
+### M34 gate
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Firmware state discovery | **PASS** | `secureboot.state`; BIOS reports `state=unsupported`, ordinary OVMF reports `state=inactive active=0 setup=0 variable_access=1 system_table=1`, and `secureboot.evaluate` covers the `setup` classification |
+| Positive Secure Boot chain | **PASS** | [`m34-secureboot-tcg.log`](docs/evidence/stage1/m34-secureboot-tcg.log) and [`m34-secureboot-kvm.log`](docs/evidence/stage1/m34-secureboot-kvm.log); the bootstrap enrolls db/KEK/PK, prints `SetupMode=0x0000000000000000 SecureBoot=0x0000000000000001`, chainloads signed Limine, and the kernel reports `state=active active=1 setup=0 policy=detect`; all 282 tests pass under both TCG and KVM |
+| Fail-closed require policy | **PASS** | [`m34-secureboot-require.log`](docs/evidence/stage1/m34-secureboot-require.log); ordinary OVMF reports `state=inactive`, the kernel logs `[ERROR] secureboot: denied policy=require state=inactive active=0 setup=0 variable_access=1`, panics with the exact reason, exits 35, and never reaches `[TEST] exit: PASS` |
+| Policy parsing and matrix | **PASS** | `secureboot.parse` and `secureboot.evaluate`; all three tokens parse case-insensitively, malformed/empty/oversized tokens are rejected, repeated tokens select the strictest, and 15 state/policy combinations produce the expected decision with four required-mode denials |
+| Audit and lockdown | **PASS** | `secureboot.audit` and `secureboot.lockdown`; every evaluated boot policy emits a STATE record and a denied boot emits a DENIED record, while active Secure Boot raises lockdown to `integrity` and denies module loading |
+| Unchanged syscall ABI | **PASS** | `syscall.m34_table`; `UAPI_SYSCALL_M34_MAX`, `UAPI_SYSCALL_MAX`, and `syscall_count()` remain 71 with no CFI or Secure Boot changes to dispatch |
+| Full matrix | **PASS** | 282/282 on BIOS/UEFI64 with TCG/KVM plus 282/282 on the two positive Secure Boot cells from one frozen self-test build |
+| Release and evidence preservation | **PASS** | [`m34-release.log`](docs/evidence/stage1/m34-release.log); release build idles with the M34 banner, and all M0–M33 evidence plus `m32-final-*` artifacts remain byte-for-byte unchanged |
+| Production key management and hardware attestation | **NOT CLAIMED** | The test certificate and private key are generated per build and never committed. Firmware key updates, revocation databases, TPM-backed measurement, and hardware attestation are deferred to M35 and later |
 
 ### M32 gate
 

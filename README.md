@@ -1,7 +1,7 @@
-# x86-64 Kernel — Stage 11 (M33)
+# x86-64 Kernel — Stage 11 (M34)
 
 A freestanding monolithic x86-64 kernel built from scratch. The current
-milestone, **M32**, boots through Limine 12.9.6 under BIOS and UEFI64, owns its
+milestone, **M34**, boots through Limine 12.9.6 under BIOS and UEFI64, owns its
 physical frame allocator, per-process 4-level page tables, heap, and slab
 caches, enforces W^X/NX policy and guard pages, discovers ACPI tables, brings up
 the local APIC, one I/O APIC, and the HPET, dispatches external IRQ vectors, and
@@ -140,10 +140,18 @@ handler, module entry/export, and live-patch replacement; indirect calls pass
 through a check that requires a canonical, currently mapped text range, a
 live ENDBR64 prologue, and the exact type requested by the call site. Wrong
 types, unregistered functions, data pointers, and invalid arguments are
-denied, counted by reason, and audited. It runs 276 in-kernel self-tests and
-drives both a serial console and a framebuffer console.
+denied, counted by reason, and audited. M34 adds UEFI Secure Boot discovery
+and fail-closed policy: the kernel samples the firmware `SecureBoot` and
+`SetupMode` variables before paging initialization, classifies the platform,
+raises lockdown to integrity when Secure Boot is active, and supports
+`secureboot=off|detect|require`, where `require` panics before any test or
+module load on an inactive platform. A per-build test-signed chain enrolls a
+self-signed certificate into db/KEK/PK and chainloads an Authenticode-signed
+Limine that enforces BLAKE2b-512 hashes on the kernel and all sixteen
+modules. It runs 282 in-kernel self-tests and drives both a serial console and
+a framebuffer console.
 
-**Status:** M0 through M33 are delivered and tested under BIOS/UEFI64 with QEMU
+**Status:** M0 through M34 are delivered and tested under BIOS/UEFI64 with QEMU
 TCG and KVM, using four emulated CPUs. Stages 1–8 are complete. Stage 6
 delivers PCI, the driver core, MSI/MSI-X, DMA, virtio, display, bridge-aware
 resource assignment, ACPI INTx routing, PCIe native hotplug, VT-d
@@ -174,9 +182,10 @@ boundary plus thread seed/retire lifecycle, M31 adds a fingerprint-validated
 module-signing keyring with atomic rotation, permanent revocation, and
 key-lifecycle auditing, and M32 adds retpoline indirect branches with
 CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, process-boundary IBPB, VERW
-buffer clearing before ring 3, L1D flush before VM entry, and M33 adds typed
-forward-edge CFI for syscall, module, and live-patch indirect targets; Stage 11
-remains **partial**
+buffer clearing before ring 3, L1D flush before VM entry, M33 adds typed
+forward-edge CFI for syscall, module, and live-patch indirect targets, and M34
+adds UEFI Secure Boot discovery with a fail-closed require policy and a
+test-signed firmware chain; Stage 11 remains **partial**
 until the remaining deferred hardening items are implemented. See
 [`KERNEL_STATUS.md`](KERNEL_STATUS.md)
 for the living status, limitations, roadmap, and evidence.
@@ -201,12 +210,15 @@ adds `m30test.elf` only inside the initramfs, selecting its IRQ-spin mode by
 argv[0]; M31 adds no Limine module and adds only the key-2-signed initramfs
 fixture; M32 adds no Limine module, no user program, and no workload, reusing
 `/bin/m30test` for its ring-3 probes; M33 likewise adds no Limine module, no
-user program, no initramfs file, and no workload. The four
+user program, no initramfs file, and no workload, and M34 adds only the
+Secure Boot test image, its enrollment bootstrap, and signed Limine, with no
+kernel module, user program, initramfs file, or runtime workload. The four
 lockdown/audit-persistence tests, four rotation/streaming tests, five M24
 stack-canary tests, five M25 signature tests, six M26 KASLR tests, six M27
 KPTI tests, six M28 PCID tests, nine M29 CET/shadow-stack tests, five M30
 rotation tests, six M31 key-lifecycle tests, six M32
-speculation/ABI tests, and five M33 CFI/ABI tests are
+speculation/ABI tests, five M33 CFI/ABI tests, and six M34
+Secure-Boot/ABI tests are
 kernel-only except for those ring-3 workloads, and
 the M19 patch targets exist only in self-test builds. The M12 mutation tests
 use the selftest-only unchecked loader entry because they deliberately rewrite
@@ -337,7 +349,7 @@ release path prefers `vda` and falls back to `ata1` only when virtio-blk is
 absent. The virtio-blk image is reused across release boots, which is what
 makes the persistence check observable.
 
-## What M32 actually does
+## What M34 actually does
 
 - Retains the M0–M32 boot snapshot, physical frame allocator, kernel-owned
   4-level page tables, W^X/NX image policy, guard pages, 8 MiB heap, slab
@@ -464,8 +476,9 @@ makes the persistence check observable.
   9 M29 CPUID/controls/decode/map/fork-copy/vector-21/workload/IBT/ABI tests,
   5 M30 rotation/ring-3-syscall/ring-3-IRQ/thread-lifecycle/ABI tests,
   6 M31 key-provisioning/multi-key/tamper/rotation/revocation/ABI tests,
-  6 M32 detection/retpoline/control/IBPB/buffer-clear/ABI tests, and
-  5 M33 typed-target/syscall-target/livepatch/module/ABI tests.
+  6 M32 detection/retpoline/control/IBPB/buffer-clear/ABI tests,
+  5 M33 typed-target/syscall-target/livepatch/module/ABI tests, and
+  6 M34 Secure-Boot parse/evaluate/state/audit/lockdown/ABI tests.
   Pass writes `0x10` to QEMU port `0x501` (exit 33); failure or panic writes
   `0x11` (exit 35).
 - M8 adds a 64-device static PCI registry scanned through ACPI MCFG ECAM with
@@ -1130,6 +1143,24 @@ makes the persistence check observable.
   indirect branch in the kernel. The retpoline transformation still protects
   the branch target prediction path, and hardware CET-IBT remains unavailable
   on the recorded TCG and i5-7200U hosts.
+- M34 adds Secure Boot detection and policy. `secureboot_probe()` runs before
+  `paging_init()` while the UEFI runtime service table is still reachable.
+  It invokes `GetVariable` through a temporary page table that identity-maps
+  the low 4 GiB, copies the high-half PML4 entries, switches CR3, and clears
+  and restores CR4.CET around the call. Missing `SecureBoot`/`SetupMode`
+  variables (`EFI_NOT_FOUND`) classify an ordinary UEFI platform as
+  `inactive`; a missing system table or runtime service classifies BIOS as
+  `unsupported`; `SetupMode=1` is `setup`; and `SecureBoot=1` with
+  `SetupMode=0` is `active`. The boot policy is
+  `secureboot=off|detect|require`, default `detect`; malformed tokens panic,
+  repeated tokens select the strictest, and `require` denies an inactive
+  platform with an audit record and a fail-closed panic before self-tests.
+  Active Secure Boot raises lockdown to `INTEGRITY`. The test chain uses a
+  per-build RSA-2048 self-signed CA, Authenticode-signed Limine and bootstrap,
+  BLAKE2b-512 config hashing, and authenticated db/KEK/PK enrollment with PK
+  last. Six tests cover parsing, a 15-case policy matrix, state observation,
+  audit records, the active lockdown transition, and the unchanged 71-call
+  ABI. The private key is test-only and never leaves the build directory.
 - Binds PCI class `0x03` to the Limine framebuffer through a display driver
   that records the physical address, geometry, pitch, and bits per pixel; the
   M1 framebuffer console remains the output path.
@@ -1148,8 +1179,9 @@ makes the persistence check observable.
   live patching with zero sites, enable
   interrupts, launch the separate init module, wait for status 0, sync the
   audit ring to `/mnt/audit.log`, print
-  `M33 boot complete; KASLR-relocated PIE kernel active; typed forward-edge
-  CFI active for syscall, module, and live-patch indirect targets; kernel
+  `M34 boot complete; KASLR-relocated PIE kernel active; UEFI Secure Boot
+  detection and fail-closed require policy active; typed forward-edge CFI
+  active for syscall, module, and live-patch indirect targets; kernel
   page-table isolation active; PCID/INVPCID tagging active where supported; supervisor
   CET-IBT and user CET shadow stacks active where supported; ring-3 init
   exited
@@ -1175,13 +1207,13 @@ makes the persistence check observable.
   self-test suite,
   and the seven M18, nine M19, five M20, four M21, four M22, two M23, five
   M24, five M25, six M26, six M27, six M28, nine M29, five M30, six M31, six
-  M32, and five M33
+  M32, five M33, and six M34
   tests are
   kernel-only
   (except for the reused M20 ring-3 workload and the M29/M30 `/bin` ring-3
   workloads; M32 reuses `/bin/m30test`).
 
-## What M32 does not do
+## What M34 does not do
 
 Legacy INTx routing is limited to the root `_PRT`/`PRTA` table. Per-bridge
 `_PRT` tables are not parsed, GSI sharing is unsupported, and INTx has only
@@ -1264,8 +1296,8 @@ interrupts, or hang a CPU. References are explicit, with no automatic reference
 from descriptors, devices, or callbacks, and there is no unload-while-busy
 queue or per-module load-address randomization. M25 verifies a 320-byte trailer at load
 time with one fixed RSA-2048 test key; key provisioning, rotation, revocation,
-expiry, multiple trusted keys or key ids, revocation lists, secure/measured
-boot, signed kernel/initramfs/userland, detached or ELF-section signatures,
+expiry, multiple trusted keys or key ids, revocation lists, measured boot,
+signed kernel/initramfs/userland, detached or ELF-section signatures,
 alternate algorithms, and rollback protection are not implemented, and the
 signature covers only the five ET_REL modules loaded through this loader. Stage
 8 is complete for
@@ -1456,12 +1488,14 @@ adds supervisor CET-IBT and per-process user CET shadow stacks, M30 adds
 ring-3 TLS guard rotation, M31 adds volatile per-boot module-key
 provisioning, rotation, and revocation, and M32 adds retpoline indirect
 branches plus CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, VERW buffer
-clearing, and L1TF VM-entry flushes,
+clearing, and L1TF VM-entry flushes, M33 adds typed forward-edge CFI beyond
+ENDBR for syscall, module, and live-patch targets, and M34 adds UEFI Secure
+Boot discovery with a fail-closed require policy and a test-signed chain,
 but not hardware-verified CET
-execution, control-flow
-integrity beyond ENDBR,
+execution, coverage of every indirect branch,
 per-thread userland canaries or a user TLS ABI, stack-clash protection,
-secure/measured boot, persistent module keys or
+measured boot, production Secure Boot key management or firmware update,
+persistent module keys or
 certificate chains, a reproducible exploit-regression suite, RSB filling, BHI
 mitigation, microcode loading, AMD-specific alternatives, SMT topology
 validation, per-thread STIBP, heterogeneous per-CPU detection, speculation
@@ -1851,7 +1885,7 @@ M5 72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13.
 ## Documentation
 
 - [`KERNEL_STATUS.md`](KERNEL_STATUS.md) — implemented / partial / planned
-  status, M32 and retained M31–M1 gates, M0–M32 test matrix, Stage 1–11
+  status, M34 and retained M32–M1 gates, M0–M34 test matrix, Stage 1–11
   roadmap, and evidence rules.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — boot flow, linker layout,
   boot snapshot, PMM, per-process page tables, VMAs, page cache, COW, reclaim,
@@ -1960,7 +1994,7 @@ kernel/drivers/           framebuffer console, ATA PIO disk, virtio PCI transpor
                           virtio-blk, virtio-net, virtio-input, and e1000
 kernel/debug/             logging, console lock, panic, symbols, unwinder
 kernel/lib/               string/memory and formatter
-kernel/tests/             in-kernel test framework, M0–M32 tests
+kernel/tests/             in-kernel test framework, M0–M34 tests
 kernel/boot.c             Limine requests, boot snapshot, MP snapshot, report
 kernel/acpi.c             RSDP/RSDT/XSDT/FADT/MADT/HPET/DMAR discovery
 kernel/acpi_pci.c         root _PRT/PRTA parsing and GSI-link resolution

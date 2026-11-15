@@ -97,6 +97,12 @@ static volatile struct limine_mp_request mp_request
         .flags = 0, /* M4 requires xAPIC; do not enable x2APIC. */
 };
 
+static volatile struct limine_efi_system_table_request efi_system_table_request
+    KERNEL_SECTION(".limine_requests") = {
+        .id = LIMINE_EFI_SYSTEM_TABLE_REQUEST_ID,
+        .revision = 0,
+};
+
 /*
  * Bootloader responses point into bootloader-reclaimable memory. This snapshot
  * is in .bss and is the only boot data the rest of the kernel may dereference
@@ -120,6 +126,8 @@ static struct limine_rsdp_response rsdp_copy;
 static bool rsdp_valid;
 static struct limine_framebuffer framebuffer_copy;
 static bool framebuffer_valid;
+static bool efi_system_table_valid;
+static uint64_t efi_system_table_address;
 static bool snapshot_ready;
 
 static struct boot_mp_info mp_copy;
@@ -169,6 +177,13 @@ void boot_snapshot(void)
     const struct limine_tsc_frequency_response *tsc =
         tsc_frequency_request.response;
     tsc_frequency = tsc != NULL ? tsc->frequency : 0;
+
+    const struct limine_efi_system_table_response *efi_system_table =
+        efi_system_table_request.response;
+    efi_system_table_valid = efi_system_table != NULL &&
+                             efi_system_table->address != NULL;
+    efi_system_table_address = efi_system_table_valid ?
+        (uint64_t)(uintptr_t)efi_system_table->address : 0u;
 
     const struct limine_paging_mode_response *mode =
         paging_mode_request.response;
@@ -299,6 +314,7 @@ void boot_snapshot(void)
     rsdp_request.response = NULL;
     framebuffer_request.response = NULL;
     tsc_frequency_request.response = NULL;
+    efi_system_table_request.response = NULL;
 }
 
 bool boot_protocol_supported(void)
@@ -359,6 +375,16 @@ const char *boot_cmdline(void)
 uint64_t boot_hhdm_offset(void)
 {
     return hhdm_offset;
+}
+
+bool boot_efi_system_table_available(void)
+{
+    return efi_system_table_valid;
+}
+
+uint64_t boot_efi_system_table_address(void)
+{
+    return efi_system_table_valid ? efi_system_table_address : 0u;
 }
 
 uint64_t boot_kernel_physical_base(void)

@@ -35,6 +35,7 @@
 #include <kernel/m31_tests.h>
 #include <kernel/m32_tests.h>
 #include <kernel/m33_tests.h>
+#include <kernel/m34_tests.h>
 #include <kernel/cet.h>
 #include <kernel/cfi.h>
 #include <kernel/module_keyring.h>
@@ -388,6 +389,14 @@ void kernel_selftests_run(void)
     ktest_run("cfi.livepatch", m33_test_livepatch);
     ktest_run("cfi.module", m33_test_module);
     ktest_run("syscall.m33_table", m33_test_syscall_table);
+
+    pr_info("selftest: starting M34 secure-boot tests");
+    ktest_run("secureboot.parse", m34_test_parse);
+    ktest_run("secureboot.evaluate", m34_test_evaluate);
+    ktest_run("secureboot.state", m34_test_state);
+    ktest_run("secureboot.audit", m34_test_audit);
+    ktest_run("secureboot.lockdown", m34_test_lockdown);
+    ktest_run("syscall.m34_table", m34_test_syscall_table);
 
     paging_report_kpti();
     paging_report_pcid();
