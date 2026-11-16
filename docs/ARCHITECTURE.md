@@ -1,4 +1,4 @@
-# Architecture — Stage 11, M34
+# Architecture — Stage 11, M35
 
 ## Scope
 
@@ -680,9 +680,60 @@ observation, audit records, the active lockdown transition, and the unchanged
 ABI. Production firmware key management, revocation databases, TPM-backed
 measurement, and hardware attestation are not claimed.
 
-M19–M34 still **do not** deliver the rest of Stage 11. Hardware-verified CET
-execution is absent on the recording host, and measured boot remains
-deferred. Speculation coverage beyond retpoline and the enumerated
+M35 adds measured boot in `kernel/tpm.c` and `include/kernel/tpm.h`, with the
+Limine event-log snapshot in `kernel/boot.c`. `tpm_probe()` scans ACPI for the
+`TPM2` table, requires start method 7 (CRB), rejects a control address outside
+the direct map, and derives the CRB head page as `control_address - 0x40`.
+It checks the CRB interface ID selector and capability bits, requests
+locality 0, waits for `CMD_READY` with bounded polling, sends
+`TPM2_Startup(CLEAR)` and `TPM2_SelfTest(fullTest=1)` (accepting
+`TPM_RC_INITIALIZE` when firmware already started the TPM), and records every
+command, failure, read, and extend. Command headers, sizes, response tags,
+and response codes are validated before parameters are parsed.
+
+`tpm_pcr_read()` issues `TPM2_PCR_Read`, checks the returned selection echo,
+and extracts the SHA-256 digest. `tpm_pcr_extend()` uses the TPM2 one-auth
+command form: tag `TPM2_ST_SESSIONS`, the PCR handle, a nine-byte
+authorization area naming `TPM_RS_PW` with an empty nonce and HMAC, then the
+one-digest `TPML_DIGEST_VALUES`. The resulting 65-byte command is visible in
+the swtpm trace as `80 02 00 00 00 41 00 00 01 82`. A command without the
+password session is rejected with `TPM_RC_AUTH_MISSING` (`0x125`).
+
+`boot.c` requests `LIMINE_TPM_EVENT_LOG_REQUEST_ID` and copies the raw TCG2
+log into a fixed 256 KiB kernel buffer before `pmm_reclaim_bootloader()`.
+`tpm.c` validates the `Spec ID Event03` header, rejects non-SHA-256-only
+records and malformed lengths, and walks `TCG_PCR_EVENT2` records. It replays
+the SHA-256 chain for PCR 8 and PCR 9 and compares each replay with a TPM
+read. PCR 8 contains `cmdline: `, `path: `, and `module_path: ` descriptions;
+PCR 9 contains `limine_cfg`, kernel bytes, and module bytes. The event log is
+untrusted input: sizes are bounded by the copied length, digest counts are
+bounded, and unsupported algorithms fail parsing rather than being skipped
+silently.
+
+The kernel measurement log has eight entries: `kernel-build`, `cmdline`,
+`secureboot`, and one `module:<basename>` per signed module. Each entry stores
+the SHA-256 digest of its data and the running chain value
+`SHA-256(previous || digest)`. The full software chain is computed before any
+hardware extend, so an extend failure cannot leave a partially filled log.
+When a TPM is ready, each digest is extended into PCR 10 in log order and the
+PCR is read back and compared with the software chain. With no TPM the chain
+is still complete and is reported as software-only.
+
+`tpm_apply_boot()` parses `tpm=off|auto|require` (default `auto`), selects the
+strictest repeated token, panics on malformed tokens, disables all TPM use for
+`off`, and evaluates the boot decision. `require` emits
+`[ERROR] tpm: denied ...`, records `AUDIT_TYPE_TPM_DENIED`, and panics with
+`tpm: require policy but no usable TPM 2.0 CRB was found` before self-tests or
+module loading. `auto` falls back to software measurement. Every evaluation
+records `AUDIT_TYPE_TPM_STATE` with the state/policy subject. Seven tests
+(283–289) cover ACPI/CRB discovery, startup/self-test, PCR replay, the
+measurement log, deterministic non-idempotent extends, policy/audit, and the
+unchanged ABI. Remote attestation, event-log signing, TPM NV/sealing, and
+physical TPM validation are not claimed.
+
+M19–M35 still **do not** deliver the rest of Stage 11. Hardware-verified CET
+execution is absent on the recording host. Speculation coverage beyond
+retpoline and the enumerated
 MSR policy is not claimed: there is no RSB filling, BHI mitigation, microcode
 loading or revision check, AMD-specific alternative, SMT topology validation,
 per-thread STIBP, heterogeneous per-CPU detection, performance measurement,
@@ -852,15 +903,16 @@ M31 adds the eight-slot module-signing keyring with fingerprint-validated
 provisioning, atomic rotation, and permanent per-boot revocation, and M32 adds
 retpoline indirect branches plus CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX
 disable, VERW buffer clearing, and L1TF VM-entry flushes, M33 adds typed
-forward-edge CFI for syscall, module, and live-patch indirect targets, and M34
+forward-edge CFI for syscall, module, and live-patch indirect targets, M34
 adds UEFI Secure Boot discovery with a fail-closed require policy and a
-test-signed firmware chain. Hardware-verified CET
+test-signed firmware chain, and M35 adds TPM 2.0 CRB measured boot with TCG2
+event-log replay and a software fallback. Hardware-verified CET
 execution, backward-edge CFI, coverage of every indirect branch, targeted
 remote PCID shootdowns, RSB filling,
 BHI mitigation, microcode loading, AMD-specific alternatives, per-thread
 STIBP, heterogeneous per-CPU speculation detection, a speculation
-side-channel regression suite, measured boot, persistent module keys or
-certificate
+side-channel regression suite, remote attestation or TPM sealing, persistent
+module keys or certificate
 chains, time-based or
 configurable rotation, per-thread userland canaries, compressed/remote audit
 sinks, patch modules, and an
@@ -875,7 +927,7 @@ BIOS or UEFI firmware
         |
         +-- El Torito boot image
               |
-              +-- Limine 12.9.6 (BIOS stage or BOOTX64.EFI)
+              +-- Limine 12.10.0 (BIOS stage or BOOTX64.EFI)
                     |
                     +-- reads /boot/limine/limine.conf
                     +-- loads /boot/kernel.elf at a randomized base in the
@@ -886,15 +938,16 @@ BIOS or UEFI firmware
                           +-- entry.asm: cli, cld, lea rsp, [rel kernel_stack_top]
                           +-- kmain:
                                 serial_init
-                                print the M34 build banner, Secure Boot/CFI/KPTI/PCID/CET/keyring/speculation lines, rotation report, and runtime base
+                                print the M35 build banner, measured-boot/Secure Boot/CFI/KPTI/PCID/CET/keyring/speculation lines, rotation report, and runtime base
                                 validate Limine base revision 6
-                                boot_snapshot (copy and detach Limine data)
+                                boot_snapshot (copy and detach Limine data, including the TCG2 event log)
                                 symbols_init (generated .ksymtab)
                                 cpu_detect + cpu_apply_controls + cpu_report
                                 percpu_init (GS base, per-CPU stacks)
                                 gdt_init (per-CPU GDT, TSS, IST stacks)
                                 idt_init (256 gates and stubs)
                                 pic_init (remap and mask)
+                                secureboot_probe (before paging_init)
                                 pmm_init + pmm_report
                                 paging_init (kernel PML4, CR3 switch)
                                 heap_init
@@ -912,9 +965,12 @@ BIOS or UEFI firmware
                                 acpi_init + acpi_report
                                 apic_init + apic_report
                                 timer_init + timer_report
+                                tpm_probe (ACPI TPM2/CRB + event-log snapshot)
                                 audit_init/lockdown_init
+                                secureboot_apply_boot + tpm_apply_boot
                                 lockdown_apply_boot(boot command line)
                                 livepatch_init + reports
+                                secureboot_report + tpm_report
                                 iommu_init + iommu_report (DMAR/VT-d, optional)
                                 smp_init (MP validation, AP startup)
                                 pmm_reclaim_bootloader
@@ -3537,7 +3593,10 @@ cannot mistake the CPU for a nested exception.
 `user_process_wait()` spins with interrupts enabled until the thread is
 finished and the process completed, with a TSC deadline. The release path
 waits up to 30 seconds and panics unless init exits with status 0, prints
-`M32 boot complete; KASLR-relocated PIE kernel active; kernel page-table
+`M35 boot complete; KASLR-relocated PIE kernel active; measured boot with TPM
+2.0 CRB PCR read/extend and Limine TCG2 event-log replay active; UEFI Secure
+Boot detection and fail-closed require policy active; typed forward-edge CFI
+active; kernel page-table
 isolation active; PCID/INVPCID tagging active where supported; supervisor
 CET-IBT and user CET shadow stacks active where supported; ring-3 init
 exited status=0; user/mount/PID/network/UTS/IPC

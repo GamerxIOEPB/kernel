@@ -1,0 +1,123 @@
+M35 measured-boot evidence
+==========================
+
+Source revision
+---------------
+Git commit before M35: 1a0edaa (M34: add Secure Boot detection and
+fail-closed policy)
+Working tree: M35 implementation, tests, tools, and documentation
+Kernel build ID: m35-dev
+Self-test build date: 2026-11-16T15:22:19Z
+Release build date: 2026-11-16T15:22:34Z
+Kernel command line: m4
+Limine: 12.10.0-1
+limine.conf: cmdline: m4, 16 module_path entries, kaslr: yes,
+measured_boot: yes
+
+Host and toolchain
+------------------
+Host CPU: Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+OS: Arch Linux (rolling), kernel 7.2.15-arch1-1
+QEMU: 11.1.3-1
+edk2-ovmf: 202608-1
+swtpm: 0.10.2-2
+GCC: 16.2.1+r23+gd564253eb6c8-1
+OpenSSL: 4.1.0-1
+Python cryptography: 50.0.2-2
+Limine host utility: /usr/bin/limine 12.10.0
+
+Firmware and TPM emulation
+--------------------------
+Ordinary combined UEFI:
+  /usr/share/edk2/x64/OVMF.4m.fd
+BIOS:
+  Limine BIOS stages from the installed limine package
+TPM:
+  swtpm socket --tpm2 --tpmstate dir=<build>/tpm-<mode>-<accel>/state
+      --ctrl type=unixio,path=<build>/tpm-<mode>-<accel>/swtpm.sock
+      --log file=<build>/tpm-<mode>-<accel>/swtpm.log,level=5
+QEMU TPM arguments:
+  -chardev socket,id=chrtpm,path=<swtpm.sock>
+  -tpmdev emulator,id=tpm0,chardev=chrtpm
+  -device tpm-crb,tpmdev=tpm0
+The TPM run therefore exercises the ACPI TPM2 table, the CRB register
+interface, and an external TPM 2.0 command processor rather than a kernel stub.
+
+Build procedure
+---------------
+Fresh self-test build (no `make clean`):
+
+  make -j"$(nproc)" SELFTEST=1 BUILD_DIR=build/m35-final-selftest \
+      iso tpm-require-iso
+
+Fresh release build:
+
+  make -j"$(nproc)" SELFTEST=0 BUILD_DIR=build/m35-final-release iso
+
+Builds are frozen: no `make` invocation occurs between the evidence boots and
+the artifact hashes below. The harness writes only disk images and logs inside
+the build directory.
+
+Evidence procedure
+------------------
+Ordinary matrix:
+
+  BUILD_DIR=build/m35-final-selftest TIMEOUT=240 \
+      tools/test-qemu.sh bios tcg normal
+  BUILD_DIR=build/m35-final-selftest TIMEOUT=240 \
+      tools/test-qemu.sh uefi tcg normal
+  BUILD_DIR=build/m35-final-selftest TIMEOUT=240 \
+      tools/test-qemu.sh bios kvm normal
+  BUILD_DIR=build/m35-final-selftest TIMEOUT=240 \
+      tools/test-qemu.sh uefi kvm normal
+
+TPM matrix:
+
+  BUILD_DIR=build/m35-final-selftest TIMEOUT=300 \
+      tools/test-qemu.sh uefi tcg tpm
+  BUILD_DIR=build/m35-final-selftest TIMEOUT=300 \
+      tools/test-qemu.sh uefi kvm tpm
+
+Fail-closed policy:
+
+  BUILD_DIR=build/m35-final-selftest TIMEOUT=240 \
+      tools/test-qemu.sh uefi tcg tpm-require
+
+Release idle boot (expected timeout status 124):
+
+  BUILD_DIR=build/m35-final-release TIMEOUT=25 \
+      tools/test-qemu.sh uefi tcg release
+
+The `tpm` expectation requires swtpm, a `tpm-crb` device, 289 test PASS lines,
+and a TPM-backed PCR 10 match. It then verifies the swtpm trace contains
+TPM2_Startup and a password-session PCR_Extend and that the persistent TPM
+state file exists. The `tpm-require` expectation requires QEMU status 35, the
+TPM denial marker, the kernel panic banner, the exact panic reason, and the
+absence of the self-test PASS marker.
+
+Evidence files
+--------------
+m35-bios-tcg.log          BIOS/TCG ordinary, 289 passed, 0 failed
+m35-uefi-tcg.log          UEFI/TCG ordinary, no TPM, 289 passed, 0 failed
+m35-bios-kvm.log          BIOS/KVM ordinary, 289 passed, 0 failed
+m35-uefi-kvm.log          UEFI/KVM ordinary, no TPM, 289 passed, 0 failed
+m35-tpm-tcg.log           UEFI/TCG swtpm, 289 passed, 0 failed, PCR 8/9/10 match
+m35-tpm-kvm.log           UEFI/KVM swtpm, 289 passed, 0 failed, PCR 8/9/10 match
+m35-tpm-require.log       UEFI/TCG ordinary, tpm=require fail-closed panic
+m35-release.log           UEFI/TCG release idle, expected timeout 124
+m35-swtpm-tcg.log         swtpm command trace for the UEFI/TCG TPM run
+m35-swtpm-kvm.log         swtpm command trace for the UEFI/KVM TPM run
+
+The ordinary logs are the no-TPM fallback evidence: they report
+`[INFO] tpm: state=unsupported policy=auto ... measurements=8 modules=5
+pcr10=software`, and their measurement chain is still complete in software.
+The TPM logs add `state=ready`, ACPI/CRB discovery, Startup/SelfTest, a
+Limine TCG2 event log, PCR 8/9 replay matches, and a PCR 10 read-back match.
+
+Serial logs contain ANSI cursor-control sequences emitted by Limine before the
+kernel takes over the serial port; the kernel lines are plain text.
+
+Artifacts
+---------
+See `m35-manifest.txt` for sizes, SHA-256 hashes, TPM observations, and the
+swtpm command counts.

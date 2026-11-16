@@ -1,0 +1,135 @@
+M35 measured-boot manifest
+===========================
+
+Frozen builds
+-------------
+Self-test: m35-dev (2026-11-16T15:22:19Z), SELFTEST=1
+Release:   m35-dev (2026-11-16T15:22:34Z), SELFTEST=0
+
+Self-test artifacts
+-------------------
+build/m35-final-selftest/kernel.elf
+  15,246,584 bytes
+  3510e64e135983bfca3a9c3fa752ae3895423976f21df8bbb9ba0b4fc046330c
+build/m35-final-selftest/kernel.iso
+  20,105,216 bytes
+  0cb23ca98421dfeffe4469bb301a101f0a3fea13c727f57b5988b5fc11184494
+build/m35-final-selftest/kernel-tpm-require.iso
+  20,105,216 bytes
+  8641d4544f6bb95ee423ddcea3ab0e77f5733dc1bbf792f5c2e21e298d85a744
+build/m35-final-selftest/initramfs.cpio
+  43,520 bytes
+  1e4134f99abf2f55db1a3ba264f94898c3cb755adcef2d8a2adf1aced2d51675
+
+Release artifacts
+-----------------
+build/m35-final-release/kernel.elf
+  13,353,400 bytes
+  ec8a142f2b8e634cbe20a922222c9d96198f4516076990b5ecfbe3b7a32d7b68
+build/m35-final-release/kernel.iso
+  18,212,864 bytes
+  601a7b03e8865a58af35e89a94c5f19ea4a26e6d784119bb8b90c52a225a07d9
+
+Evidence log hashes
+-------------------
+b2e390c5eb7196d58f05b69b176f7acfbb4acedcf55304afdec6111bd4b4a273  m35-bios-tcg.log
+195b3c106413378e270c526d23c75c9cedd24fee3099fa9128d15fb88fb4eff2  m35-uefi-tcg.log
+af411983610146ab8ff7cb8f69d2795af51d30531f45f7ae76163bccc07da10b  m35-bios-kvm.log
+d06e9512362bca6e9049c4b5fc28c1037a8ef3d8d0f91e22d828795cae12c1a0  m35-uefi-kvm.log
+9235d8cfe1adff1cbc6968e615a5bd2dd2429d5010532310d2c8e9ca43f2f8a8  m35-tpm-tcg.log
+3efc98feac6b9589e767ceb3d1c9d9b889e496796ef60dfa11242fdb44bcb5f9  m35-tpm-kvm.log
+716e18fddeea4147371972b0a83fee308a2181f4908ac2d0ba2121d2238e60c2  m35-tpm-require.log
+51fec1f82e65eec88933a0fda702f3c410792a78c7c4a0bb915e790550fe76d3  m35-release.log
+32011856b9dfc7ebb426f10fce0fbc353c7aed2c2df7624a3c98d926b27c2d2b  m35-swtpm-tcg.log
+a18beaf9268579a35a2c6776af78270aae55ba6d8a3ccaaa040421dd91b38c84  m35-swtpm-kvm.log
+
+Self-test result
+----------------
+All six positive boots report `[TEST] summary: 289 passed, 0 failed` and
+`[TEST] exit: PASS`. The seven M35 tests are `tpm.acpi`, `tpm.startup`,
+`tpm.pcr`, `tpm.measure`, `tpm.extend`, `tpm.policy`, and
+`syscall.m35_table`. M35 brings the suite from 282 to 289 tests.
+
+TPM-backed cells (uefi/tcg/tpm and uefi/kvm/tpm)
+------------------------------------------------
+Both logs report:
+
+  [INFO] tpm: state=ready policy=auto acpi=1 crb=1 started=1 selftest=1
+         pcr_reads=4 extends=8 event_log=23975 records=89 replay=ok
+         pcr8=1 pcr9=1 measurements=8 modules=5 pcr10=ok errors=0 denials=0
+  [INFO] m35: acpi=1 crb=1 state=ready policy=auto control=0xfed40040 method=7
+  [INFO] m35: startup state=ready started=1 selftest=1 commands=15 failures=0
+  [INFO] m35: pcr events=89 pcr8=18 pcr9=18 cmdline=1 path=2
+         module_path=32 pcr8_match=1 pcr9_match=1
+  [INFO] m35: measurements=8 modules=5 tpm=1 pcr10_match=1 final=d217fdba
+  [INFO] m35: extend software=deterministic-non-idempotent hardware=checked
+  [INFO] m35: policy parse=4-cases matrix=9 fallback=tested denials=3
+  [INFO] m35: syscall table unchanged count=71 abi=71 cfi-denials=0
+
+The ACPI TPM2 table reports start method 7 (CRB) and control address
+0xfed40040, so the driver's head base is 0xfed40000. The Limine TCG2 event log
+is 23,975 bytes with 89 records. PCR 8 contains the command line, the kernel
+path, and 16 module paths; PCR 9 contains the config, kernel bytes, and 16
+module bytes, for 18 events in each PCR. Replaying the SHA-256 event digests
+matches the TPM's PCR 8 and PCR 9 values. The kernel measurement log contains
+eight entries: kernel build, command line, Secure Boot state, and the five
+signed module trailer digests. Its software chain is extended into PCR 10 and
+read back with a match. The printed `final=d217fdba` is the first four bytes
+of the final PCR 10 chain value.
+
+No-TPM cells (bios/tcg, uefi/tcg, bios/kvm, uefi/kvm)
+-----------------------------------------------------
+All four logs report 289 passed, 0 failed and:
+
+  [INFO] tpm: state=unsupported policy=auto acpi=0 crb=0 started=0
+         selftest=0 pcr_reads=0 extends=0 event_log=0 records=0
+         replay=absent pcr8=0 pcr9=0 measurements=8 modules=5
+         pcr10=software errors=0 denials=0
+  [INFO] m35: extend software=deterministic-non-idempotent hardware=unavailable
+
+This is the required fallback: no CRB is fabricated, no TPM command is sent,
+and the kernel still records and replays the full eight-entry software chain.
+The UEFI no-TPM cells end at `final=d217fdba`, matching the TPM-backed cells
+because the measured inputs are the same and the software chain starts from an
+all-zero PCR. The BIOS cells differ (`final=021aa52b` for TCG) because the
+measured Secure Boot state is `unsupported` rather than `inactive`.
+
+Fail-closed policy cell (uefi/tcg/tpm-require)
+----------------------------------------------
+The generated ISO contains `cmdline: m4 tpm=require` and is booted without
+swtpm. The log contains:
+
+  [ERROR] tpm: denied policy=require state=unsupported acpi=0 crb=0 started=0
+  *** KERNEL PANIC ***
+  detail: tpm: require policy but no usable TPM 2.0 CRB was found
+
+QEMU exits 35 and the log contains no `[TEST] exit: PASS`. The harness returns
+success only after checking those exact conditions.
+
+Release cell (uefi/tcg/release)
+--------------------------------
+SELFTEST=0 boot prints the M35 build ID, the TPM report with
+`state=unsupported ... pcr10=software`, and the M35 boot-complete banner, then
+idles until the 25-second timeout (status 124), as expected.
+
+swtpm evidence
+--------------
+Both swtpm traces were captured at log level 5. Each contains:
+
+  TPM2_Startup commands (0x144):                 2
+  PCR_Read commands (0x17e):                     90
+  password-session PCR_Extend commands (0x182):  10
+  all PCR_Extend commands (0x182):               99
+
+Eight of the ten session-tagged extends are the kernel measurement-log entries
+into PCR 10; the other two are the deterministic/non-idempotent PCR 16 extends
+performed by `tpm.extend`. The 89 remaining extends correspond one-for-one to
+the 89 firmware/Limine event-log records that OVMF extended before the kernel
+started. Each kernel extend uses TPM2_ST_SESSIONS with TPM_RS_PW and an empty
+password authorization, which is why the command is 65 bytes and begins
+`80 02 00 00 00 41 00 00 01 82`. The persistent state file
+`tpm2-00.permall` exists in both TPM run directories, proving swtpm backed the
+run.
+
+The two Startup commands are firmware startup plus the kernel's Startup; the
+second is accepted as `TPM_RC_INITIALIZE` and counted once by the kernel.

@@ -1,4 +1,4 @@
-# Testing — Stage 11, M34
+# Testing — Stage 11, M35
 
 ## Tested environment
 
@@ -10,7 +10,8 @@
 | Linker | GNU ld 2.47 |
 | Assembler | NASM 3.02 |
 | Emulator | QEMU 11.1.3 |
-| Bootloader | Limine 12.9.6 (`/usr/bin/limine`, assets in `/usr/share/limine`) |
+| Bootloader | Limine 12.10.0 (`/usr/bin/limine`, assets in `/usr/share/limine`) |
+| TPM emulator | swtpm 0.10.2 (`--tpm2`, unix socket, `tpm-crb`) |
 | ISO tool | xorriso 1.5.8.pl02 |
 | UEFI firmware | `/usr/share/edk2/x64/OVMF.4m.fd` |
 
@@ -120,8 +121,8 @@ make BUILD_DIR=build/m32-release SELFTEST=0 iso
 The build is strict: all warnings are errors. Self-test, panic-test,
 canary-test, module-canary-test, and release builds use separate object
 directories and ISO paths, so switching modes cannot reuse a stale image. The
-M34 self-test suite is 282 tests (276 retained plus 6 new Secure Boot
-parse, evaluate, state, audit, lockdown, and ABI tests). The kernel is
+M35 self-test suite is 289 tests (282 retained plus 7 new measured-boot
+ACPI, startup, PCR, measurement, extend, policy, and ABI tests). The kernel is
 a static ET_DYN/PIE executable linked at virtual address 0 and relocated by
 Limine through PT_DYNAMIC and the `.rela.dyn` R_X86_64_RELATIVE table; with
 `kaslr: yes` Limine chooses its base in the topmost 2 GiB. Kernel and module
@@ -396,10 +397,21 @@ QEMU exit 35, the `[ERROR] secureboot: denied policy=require state=inactive`
 line, the panic banner, and the exact reason, and rejects any
 `[TEST] exit: PASS` marker.
 
+The `tpm` expectation starts a fresh swtpm socket and state directory, attaches
+`-device tpm-crb`, and requires the ACPI/CRB report, Startup/SelfTest, the
+Limine TCG2 event-log PCR 8/9 replay, a TPM-backed PCR 10 read-back match,
+all seven M35 PASS lines, a swtpm trace containing TPM2_Startup and a
+password-session PCR_Extend, and the persistent `tpm2-00.permall` state file.
+`tpm-require` boots a generated `tpm=require` ISO without swtpm and requires
+QEMU exit 35, `[ERROR] tpm: denied policy=require state=unsupported acpi=0
+crb=0 started=0`, the panic banner, the exact reason, and no self-test PASS
+marker. Ordinary UEFI/BIOS runs without swtpm prove the `auto` software
+fallback and must still report eight measurements and five modules.
+
 Each run is killed after 180 seconds by default (`TIMEOUT` overrides this).
 Serial output is captured under
 `build/<kind>/logs/<firmware>-<accel>[-panic|-canary|-canary-module|-release|-lockdown].log`.
-Release mode expects exit 124 after the M34 idle banner and requires the
+Release mode expects exit 124 after the M35 idle banner and requires the
 `boot: relocatable PIE link_base=0x0`, `kpti: kernel CR3=`,
 `kfs: persistent counter=`, `pci: devices=`, `pci: bridge`, `driver: registered=`,
 `display: devices=`, `iommu: DMA translation=`, `m10: hotplug port`,
@@ -412,7 +424,7 @@ device=vda`, `kmod: signature policy=enforce`, `kmod: loaded "m12sample"`,
 `stack: guards tls=fs:0x28`, `stack: canary rotations=`, `livepatch: sites=0`,
 `syscall: ABI=1..71 count=71`, `spec: features `,
 `spec: policy spectre_v2=retpoline`, `spec: controls `, the `cet: ss=` line,
-and `M34 boot complete` markers.
+`tpm: state=`, and `M35 boot complete` markers.
 Lockdown mode
 uses the same idle timeout and additionally requires the applied boot level,
 the module-load denial, the absence of `kmod: loaded "m12sample"`, and the
@@ -10672,6 +10684,54 @@ This is software forward-edge CFI, not a hardware CET-IBT execution claim and
 not proof that every indirect branch is covered. The recorded QEMU TCG and
 i5-7200U hosts do not execute CET-IBT, so `cet: ibt=no` remains expected.
 
+
+## M35 test cases
+
+M35 adds tests 283–289. Tests 1–282 and their assertions are unchanged. The
+tests run in both TPM-present and no-TPM cells; each branch asserts the
+appropriate hardware or software behavior rather than skipping.
+
+| # | Test | Coverage |
+| --- | --- | --- |
+| 283 | `tpm.acpi` | Checks policy/state/name ranges, probe count, ACPI TPM2 presence, CRB start method 7, the control address, and the READY or DISABLED state; a no-TPM platform must report `acpi=0 crb=0 state=unsupported`. |
+| 284 | `tpm.startup` | With a TPM, requires Startup and SelfTest success, a readable PCR 0, and rejects PCR index 24 and NULL digests with `EINVAL`; without one, read/extend return `ENODEV` and no command is claimed. |
+| 285 | `tpm.pcr` | Rejects invalid replay arguments, parses the TCG2 header and records, checks 18 PCR 8 events, 18 PCR 9 events, one cmdline, two path, and 32 module-path descriptions, replays both PCRs, and requires exact TPM matches. |
+| 286 | `tpm.measure` | Requires eight measurement entries, five signed-module measurements, kernel-build/cmdline/secureboot labels, recomputed per-entry SHA-256 digests and chain values, and either a TPM-backed PCR 10 match or a complete software-only chain. |
+| 287 | `tpm.extend` | Proves software and hardware extends are `SHA-256(old || digest)`, that repeating the same digest changes the PCR (deterministic, not idempotent), and that the hardware extend counter increases by exactly two. |
+| 288 | `tpm.policy` | Parses `off`, `auto`, and `require`, rejects malformed/empty/unknown/oversized tokens, selects the strictest repeated token, evaluates nine state/policy combinations with three require denials, and checks the STATE audit record. |
+| 289 | `syscall.m35_table` | Pins `UAPI_SYSCALL_MAX` and `syscall_count()` to 71 and requires no CFI denial. |
+
+The TPM-backed section prints:
+
+```text
+[INFO] tpm: state=ready policy=auto acpi=1 crb=1 started=1 selftest=1 pcr_reads=4 extends=8 event_log=23975 records=89 replay=ok pcr8=1 pcr9=1 measurements=8 modules=5 pcr10=ok errors=0 denials=0
+[INFO] m35: acpi=1 crb=1 state=ready policy=auto control=0xfed40040 method=7
+[INFO] m35: startup state=ready started=1 selftest=1 commands=15 failures=0
+[INFO] m35: pcr events=89 pcr8=18 pcr9=18 cmdline=1 path=2 module_path=32 pcr8_match=1 pcr9_match=1
+[INFO] m35: measurements=8 modules=5 tpm=1 pcr10_match=1 final=d217fdba
+[INFO] m35: extend software=deterministic-non-idempotent hardware=checked
+[INFO] m35: policy parse=4-cases matrix=9 fallback=tested denials=3
+[INFO] m35: syscall table unchanged count=71 abi=71 cfi-denials=0
+```
+
+The no-TPM cells print `state=unsupported ... event_log=0 records=0
+replay=absent ... pcr10=software`, and still report eight measurements and
+five modules.
+
+## M35 gate verification
+
+| Gate | Result | Evidence |
+| --- | --- | --- |
+| ACPI/CRB and TPM commands | **PASS** | `tpm.acpi` and `tpm.startup`; `control=0xfed40040 method=7`, `started=1 selftest=1`, and `commands=15 failures=0` in both swtpm cells. |
+| Limine TCG2 event-log replay | **PASS** | `tpm.pcr`; 23,975 bytes, 89 records, PCR 8/9 replay matches, and 32 module-path descriptions across the two PCRs. |
+| Kernel measurement and PCR 10 | **PASS** | `tpm.measure`; eight entries, five modules, recomputed digests/chain, and `pcr10_match=1` with swtpm. |
+| Extend semantics | **PASS** | `tpm.extend`; deterministic non-idempotent extends in software and on PCR 16; counter increases by two. |
+| Policy and audit | **PASS** | `tpm.policy` and [`m35-tpm-require.log`](evidence/stage1/m35-tpm-require.log); nine evaluations, three denials, and a fail-closed require panic with no PASS marker. |
+| Software fallback | **PASS** | [`m35-bios-tcg.log`](evidence/stage1/m35-bios-tcg.log), [`m35-uefi-tcg.log`](evidence/stage1/m35-uefi-tcg.log), [`m35-bios-kvm.log`](evidence/stage1/m35-bios-kvm.log), [`m35-uefi-kvm.log`](evidence/stage1/m35-uefi-kvm.log); 289/289 with a complete software chain and no TPM commands. |
+| Unchanged ABI | **PASS** | `syscall.m35_table`; `UAPI_SYSCALL_MAX` and `syscall_count()` remain 71 with zero CFI denials. |
+| Full matrix and release | **PASS** | 289/289 in all six positive cells (four no-TPM, two swtpm), expected timeout 124 in [`m35-release.log`](evidence/stage1/m35-release.log), and fail-closed exit 35 for `tpm=require`. |
+| swtpm evidence | **PASS** | [`m35-swtpm-tcg.log`](evidence/stage1/m35-swtpm-tcg.log) and [`m35-swtpm-kvm.log`](evidence/stage1/m35-swtpm-kvm.log); TPM2_Startup, 10 password-session PCR_Extends, and the persistent state file. |
+| Scope limits | **NOT CLAIMED** | Remote attestation, event-log signing, TPM NV/sealing, and physical TPM validation are out of scope. |
 
 ## M34 test cases
 

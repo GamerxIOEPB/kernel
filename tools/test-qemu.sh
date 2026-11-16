@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Boot the hybrid ISO in QEMU and validate the kernel self-test result.
 #
-# Usage: test-qemu.sh <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require]
+# Usage: test-qemu.sh <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|tpm|tpm-require]
 # Environment:
 #   BUILD_DIR   build kind directory (default: build/selftest)
 #   ISO         ISO path (default: $BUILD_DIR/kernel.iso)
@@ -30,7 +30,7 @@
 set -euo pipefail
 
 if [[ $# -lt 2 || $# -gt 3 ]]; then
-    echo "usage: $0 <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require]" >&2
+    echo "usage: $0 <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|tpm|tpm-require]" >&2
     exit 2
 fi
 
@@ -41,6 +41,7 @@ build_dir=${BUILD_DIR:-build/selftest}
 case "${3:-normal}" in
     secureboot) iso=${ISO:-$build_dir/kernel-secureboot.iso} ;;
     secureboot-require) iso=${ISO:-$build_dir/kernel-require.iso} ;;
+    tpm-require) iso=${ISO:-$build_dir/kernel-tpm-require.iso} ;;
     *) iso=${ISO:-$build_dir/kernel.iso} ;;
 esac
 timeout_seconds=${TIMEOUT:-180}
@@ -110,12 +111,15 @@ case "$expect" in
     sig-tampered) log_suffix="-sig-tampered" ;;
     secureboot) log_suffix="-secureboot" ;;
     secureboot-require) log_suffix="-secureboot-require" ;;
-    *) echo "error: expectation must be normal, panic, canary, canary-module, release, lockdown, sig-unsigned, sig-tampered, secureboot, or secureboot-require" >&2
+    tpm) log_suffix="-tpm" ;;
+    tpm-require) log_suffix="-tpm-require" ;;
+    *) echo "error: expectation must be normal, panic, canary, canary-module, release, lockdown, sig-unsigned, sig-tampered, secureboot, secureboot-require, tpm, or tpm-require" >&2
        exit 2 ;;
 esac
 monitor_socket=$build_dir/logs/monitor-${mode}-${accel}${log_suffix}.sock
 
-if [[ "$expect" == "secureboot" || "$expect" == "secureboot-require" ]] &&
+if [[ "$expect" == "secureboot" || "$expect" == "secureboot-require" ||
+      "$expect" == "tpm" || "$expect" == "tpm-require" ]] &&
    [[ "$mode" != "uefi" ]]; then
     echo "error: $expect requires uefi mode" >&2
     exit 2
@@ -212,6 +216,54 @@ qemu_args=(
     -cdrom "$iso"
     -boot order=d
 )
+
+tpm_pid=""
+tpm_socket=""
+cleanup_tpm() {
+    if [[ -n "$tpm_pid" ]]; then
+        kill "$tpm_pid" 2>/dev/null || true
+        wait "$tpm_pid" 2>/dev/null || true
+        tpm_pid=""
+    fi
+}
+trap cleanup_tpm EXIT
+
+if [[ "$expect" == "tpm" ]]; then
+    if ! command -v swtpm >/dev/null 2>&1; then
+        echo "error: swtpm is required for the tpm expectation" >&2
+        exit 1
+    fi
+    tpm_dir="$build_dir/tpm-${mode}-${accel}"
+    rm -rf "$tpm_dir"
+    mkdir -p "$tpm_dir/state"
+    tpm_socket="$tpm_dir/swtpm.sock"
+    swtpm socket --tpm2 \
+        --tpmstate "dir=$tpm_dir/state" \
+        --ctrl "type=unixio,path=$tpm_socket" \
+        --log "file=$tpm_dir/swtpm.log,level=5" &
+    tpm_pid=$!
+    for _ in $(seq 1 100); do
+        if [[ -S "$tpm_socket" ]]; then
+            break
+        fi
+        if ! kill -0 "$tpm_pid" 2>/dev/null; then
+            echo "error: swtpm exited during startup" >&2
+            cat "$tpm_dir/swtpm.log" >&2 2>/dev/null || true
+            exit 1
+        fi
+        sleep 0.05
+    done
+    if [[ ! -S "$tpm_socket" ]]; then
+        echo "error: swtpm socket did not appear: $tpm_socket" >&2
+        cat "$tpm_dir/swtpm.log" >&2 2>/dev/null || true
+        exit 1
+    fi
+    qemu_args+=(
+        -chardev "socket,id=chrtpm,path=$tpm_socket"
+        -tpmdev "emulator,id=tpm0,chardev=chrtpm"
+        -device "tpm-crb,tpmdev=tpm0"
+    )
+fi
 
 if [[ "$mode" == "uefi" ]]; then
     if [[ "$expect" == "secureboot" ]]; then
@@ -332,6 +384,9 @@ timeout --foreground "$timeout_seconds" \
 rc=$?
 set -e
 
+# Stop swtpm before inspecting its log so buffered records are flushed.
+cleanup_tpm
+
 if [[ -n "$monitor_pid" ]]; then
     kill "$monitor_pid" 2>/dev/null || true
     wait "$monitor_pid" 2>/dev/null || true
@@ -349,7 +404,7 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M34 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M35 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -719,7 +774,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M34 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M35 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -827,6 +882,43 @@ if [[ "$expect" == "secureboot-require" ]]; then
     exit 0
 fi
 
+if [[ "$expect" == "tpm-require" ]]; then
+    if [[ $rc -ne 35 ]]; then
+        echo "FAIL: expected QEMU exit 35 for the tpm=require panic, got $rc; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[ERROR\] tpm: denied policy=require state=unsupported acpi=0 crb=0 started=0' "$log"; then
+        echo "FAIL: tpm=require denial marker missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if grep -q '^\[TEST\] tpm\.' "$log"; then
+        echo "FAIL: tpm=require boot reached the TPM self-tests; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\*\*\* KERNEL PANIC \*\*\*' "$log"; then
+        echo "FAIL: fail-closed panic banner missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^detail: tpm: require policy but no usable TPM 2.0 CRB was found' "$log"; then
+        echo "FAIL: tpm=require panic reason missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if grep -q '^\[TEST\] exit: PASS' "$log"; then
+        echo "FAIL: tpm=require boot reached the self-test PASS marker; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    echo "PASS: $mode/$accel tpm=require fail-closed panic"
+    grep -E '^\[INFO\] (kernel|tpm|secureboot|boot)|^\*\*\* KERNEL PANIC|^detail:' "$log" \
+        | tail -n 20 || true
+    exit 0
+fi
+
 if [[ $rc -eq 35 ]]; then
     echo "FAIL: kernel reported a self-test failure (QEMU exit 35); log: $log" >&2
     tail -n 100 "$log" >&2 || true
@@ -859,6 +951,50 @@ if [[ "$expect" == "secureboot" ]]; then
             exit 1
         fi
     done
+fi
+
+if [[ "$expect" == "tpm" ]]; then
+    for marker in \
+        '^\[INFO\] tpm: state=ready policy=auto acpi=1 crb=1 started=1 selftest=1 ' \
+        '^\[INFO\] tpm: .* event_log=[1-9][0-9]* records=[1-9][0-9]* replay=ok pcr8=1 pcr9=1 ' \
+        '^\[INFO\] tpm: .* measurements=[3-9][0-9]* modules=5 pcr10=ok errors=0 denials=0' \
+        '^\[TEST\] tpm\.acpi \.\.\. PASS' \
+        '^\[TEST\] tpm\.startup \.\.\. PASS' \
+        '^\[TEST\] tpm\.pcr \.\.\. PASS' \
+        '^\[TEST\] tpm\.measure \.\.\. PASS' \
+        '^\[TEST\] tpm\.extend \.\.\. PASS' \
+        '^\[TEST\] tpm\.policy \.\.\. PASS' \
+        '^\[TEST\] syscall\.m35_table \.\.\. PASS'; do
+        if ! grep -q "$marker" "$log"; then
+            echo "FAIL: TPM evidence marker missing: $marker; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+    done
+    if ! grep -q '^\[INFO\] m35: measurements=.* modules=5 tpm=1 pcr10_match=1 ' "$log"; then
+        echo "FAIL: TPM measurement log did not report a TPM-backed PCR 10 match; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    # swtpm at level 5 traces every TPM2 command, so the log is direct evidence
+    # that the CRB driver talked to an emulated TPM rather than to software.
+    swtpm_log="$build_dir/tpm-${mode}-${accel}/swtpm.log"
+    if [[ ! -f "$swtpm_log" ]]; then
+        echo "FAIL: swtpm command log missing: $swtpm_log" >&2
+        exit 1
+    fi
+    if ! grep -q '80 01 00 00 00 0C 00 00 01 44' "$swtpm_log"; then
+        echo "FAIL: swtpm log does not show TPM2_Startup; log: $swtpm_log" >&2
+        exit 1
+    fi
+    if ! grep -q '80 02 00 00 00 41 00 00 01 82' "$swtpm_log"; then
+        echo "FAIL: swtpm log does not show a password-session PCR_Extend; log: $swtpm_log" >&2
+        exit 1
+    fi
+    if [[ ! -f "$build_dir/tpm-${mode}-${accel}/state/tpm2-00.permall" ]]; then
+        echo "FAIL: swtpm persistent state was not created" >&2
+        exit 1
+    fi
 fi
 
 for marker in \
@@ -963,6 +1099,14 @@ for marker in \
     '^\[INFO\] m34: firmware=' \
     '^\[INFO\] m34: secureboot state audited; require fail-closed path exercised' \
     '^\[INFO\] m34: syscall table unchanged count=71 abi=71 cfi-denials=0' \
+    '^\[INFO\] m35: acpi=' \
+    '^\[INFO\] m35: startup ' \
+    '^\[INFO\] m35: pcr events=' \
+    '^\[INFO\] m35: measurements=' \
+    '^\[INFO\] m35: extend software=' \
+    '^\[INFO\] m35: policy parse=' \
+    '^\[INFO\] m35: syscall table unchanged count=71 abi=71 cfi-denials=0' \
+    '^\[INFO\] tpm: state=' \
     '^\[INFO\] secureboot: firmware=' \
     '^\[INFO\] cfi: targets=' \
     '^\[INFO\] spec: features ' \

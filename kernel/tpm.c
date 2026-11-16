@@ -1,0 +1,1435 @@
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <limine.h>
+#include <uapi/syscall.h>
+
+#include <kernel/acpi.h>
+#include <kernel/audit.h>
+#include <kernel/boot.h>
+#include <kernel/build_info.h>
+#include <kernel/compiler.h>
+#include <kernel/io.h>
+#include <kernel/log.h>
+#include <kernel/module.h>
+#include <kernel/module_signature.h>
+#include <kernel/paging.h>
+#include <kernel/printf.h>
+#include <kernel/secureboot.h>
+#include <kernel/sha256.h>
+#include <kernel/string.h>
+#include <kernel/timer.h>
+#include <kernel/tpm.h>
+
+/* TPM 2.0 command/response constants. */
+#define TPM2_ST_NO_SESSIONS 0x8001u
+#define TPM2_ST_SESSIONS 0x8002u
+#define TPM2_RS_PW 0x40000009u
+#define TPM2_CC_STARTUP 0x00000144u
+#define TPM2_CC_SELFTEST 0x00000143u
+#define TPM2_CC_PCR_READ 0x0000017eu
+#define TPM2_CC_PCR_EXTEND 0x00000182u
+#define TPM2_SU_CLEAR 0x0000u
+#define TPM2_RC_SUCCESS 0u
+#define TPM2_RC_INITIALIZE 0x100u
+#define TPM2_ALG_SHA256 0x000bu
+#define TPM2_PCR_BOOT_AUTH 8u
+#define TPM2_PCR_LOADED_IMAGES 9u
+#define TPM2_PCR_KERNEL 10u
+#define TPM2_PCR_TEST 16u
+#define TPM2_HEADER_SIZE 10u
+#define TPM2_MAX_COMMAND 80u
+#define TPM2_MAX_RESPONSE 128u
+#define TPM2_MAX_COMMAND_BUFFER (1024u * 1024u)
+#define TPM2_MAX_RESPONSE_BUFFER (1024u * 1024u)
+
+/* TCG PC Client event-log records. */
+#define TCG_EV_NO_ACTION 0x00000003u
+#define TCG_SHA256_SIZE 32u
+#define TCG_MAX_ALGORITHMS 16u
+#define TCG_LOG_SPEC_SIGNATURE "Spec ID Event03"
+#define TCG_LOG_SPEC_SIGNATURE_SIZE 16u
+#define TCG_EVENT_LOG_FORMAT_TCG2 2u
+
+/* TCG ACPI TPM2 start method: command-response buffer (CRB). */
+#define ACPI_TPM2_START_METHOD_CRB 7u
+#define ACPI_TPM2_MIN_LENGTH 52u
+#define ACPI_PHYSICAL_LIMIT 0x100000000ull
+
+/* CRB head registers, relative to control_address - 0x40. */
+#define CRB_HEAD_SIZE 0x40u
+#define CRB_REG_LOC_STATE 0x00u
+#define CRB_REG_LOC_CTRL 0x08u
+#define CRB_REG_INTF_ID 0x30u
+#define CRB_REG_INTF_ID2 0x34u
+
+/* CRB tail registers, relative to control_address. */
+#define CRB_CTRL_REQ 0x00u
+#define CRB_CTRL_STS 0x04u
+#define CRB_CTRL_CANCEL 0x08u
+#define CRB_CTRL_START 0x0cu
+#define CRB_CTRL_INT_ENABLE 0x10u
+#define CRB_CTRL_INT_STS 0x14u
+#define CRB_CTRL_CMD_SIZE 0x18u
+#define CRB_CTRL_CMD_PA_LOW 0x1cu
+#define CRB_CTRL_CMD_PA_HIGH 0x20u
+#define CRB_CTRL_RSP_SIZE 0x24u
+#define CRB_CTRL_RSP_PA 0x28u
+
+#define CRB_LOC_STATE_LOC_ASSIGNED 0x00000002u
+#define CRB_LOC_STATE_TPM_REG_VALID 0x00000080u
+#define CRB_LOC_CTRL_REQUEST_ACCESS 0x00000001u
+#define CRB_CTRL_REQ_CMD_READY 0x00000001u
+#define CRB_CTRL_STS_ERROR 0x00000001u
+#define CRB_CTRL_STS_TPM_IDLE 0x00000002u
+#define CRB_START_INVOKE 0x00000001u
+#define CRB_CANCEL_INVOKE 0x00000001u
+#define CRB_INTF_IF_SELECTOR_CRB 0x00000001u
+#define CRB_INTF_CAP_CRB 0x00000001u
+
+#define TPM_POLL_MAX_SPINS 4000000u
+#define TPM_POLL_TIMEOUT_TICKS 200u
+
+#define TPM_TOKEN_PREFIX "tpm="
+#define TPM_TOKEN_PREFIX_LENGTH 4u
+
+struct tcg_pcr_event {
+    uint32_t pcr_index;
+    uint32_t event_type;
+    uint8_t digest[20];
+    uint32_t event_size;
+} KERNEL_PACKED;
+
+struct tcg_pcr_event2_head {
+    uint32_t pcr_index;
+    uint32_t event_type;
+    uint32_t digest_count;
+} KERNEL_PACKED;
+
+struct tcg_algorithm_size {
+    uint16_t algorithm_id;
+    uint16_t digest_size;
+} KERNEL_PACKED;
+
+struct tcg_event_record {
+    uint32_t pcr_index;
+    uint32_t event_type;
+    const uint8_t *sha256;
+    const uint8_t *data;
+    uint32_t data_size;
+};
+
+static uint8_t event_log_copy[TPM_EVENT_LOG_CAPACITY]
+    __attribute__((aligned(8)));
+static struct tpm_event_log_info event_log;
+static struct tpm_measurement_log measurement_log;
+static struct tpm_stats statistics;
+static enum tpm_state detected_state = TPM_STATE_UNSUPPORTED;
+static enum tpm_policy boot_policy = TPM_POLICY_AUTO;
+static bool policy_present;
+static bool probed;
+static bool event_log_copied;
+
+static uint64_t acpi_control_address;
+static uint32_t acpi_start_method;
+static uint32_t crb_cmd_size;
+static uint32_t crb_rsp_size;
+static volatile uint8_t *crb_head;
+static volatile uint8_t *crb_tail;
+static volatile uint8_t *crb_command;
+static volatile uint8_t *crb_response;
+
+static struct tcg_algorithm_size digest_sizes[TCG_MAX_ALGORITHMS];
+static uint32_t digest_size_count;
+static size_t event_log_records_offset;
+
+static uint16_t read_le16(const uint8_t *data)
+{
+    return (uint16_t)data[0] | ((uint16_t)data[1] << 8);
+}
+
+static uint32_t read_le32(const uint8_t *data)
+{
+    return (uint32_t)data[0] | ((uint32_t)data[1] << 8) |
+           ((uint32_t)data[2] << 16) | ((uint32_t)data[3] << 24);
+}
+
+static uint64_t read_le64(const uint8_t *data)
+{
+    return (uint64_t)read_le32(data) |
+           ((uint64_t)read_le32(data + 4) << 32);
+}
+
+static uint16_t read_be16(const uint8_t *data)
+{
+    return ((uint16_t)data[0] << 8) | (uint16_t)data[1];
+}
+
+static uint32_t read_be32(const uint8_t *data)
+{
+    return ((uint32_t)data[0] << 24) | ((uint32_t)data[1] << 16) |
+           ((uint32_t)data[2] << 8) | (uint32_t)data[3];
+}
+
+static void write_be16(uint8_t *data, uint16_t value)
+{
+    data[0] = (uint8_t)(value >> 8);
+    data[1] = (uint8_t)value;
+}
+
+static void write_be32(uint8_t *data, uint32_t value)
+{
+    data[0] = (uint8_t)(value >> 24);
+    data[1] = (uint8_t)(value >> 16);
+    data[2] = (uint8_t)(value >> 8);
+    data[3] = (uint8_t)value;
+}
+
+static void memory_fence(void)
+{
+    __asm__ volatile("mfence" : : : "memory");
+}
+
+static uint32_t crb_head_read32(uint32_t offset)
+{
+    return *(volatile uint32_t *)(crb_head + offset);
+}
+
+static void crb_head_write32(uint32_t offset, uint32_t value)
+{
+    *(volatile uint32_t *)(crb_head + offset) = value;
+}
+
+static uint32_t crb_tail_read32(uint32_t offset)
+{
+    return *(volatile uint32_t *)(crb_tail + offset);
+}
+
+static void crb_tail_write32(uint32_t offset, uint32_t value)
+{
+    *(volatile uint32_t *)(crb_tail + offset) = value;
+}
+
+static void crb_copy_to_command(const uint8_t *source, size_t size)
+{
+    for (size_t i = 0; i < size; i++) {
+        crb_command[i] = source[i];
+    }
+}
+
+static void crb_copy_from_response(uint8_t *destination, size_t size)
+{
+    for (size_t i = 0; i < size; i++) {
+        destination[i] = crb_response[i];
+    }
+}
+
+static bool tpm_poll_expired(uint64_t start_ticks, uint32_t *spins)
+{
+    (*spins)++;
+    if (timer_ticks() - start_ticks >= TPM_POLL_TIMEOUT_TICKS) {
+        return true;
+    }
+    if (*spins >= TPM_POLL_MAX_SPINS) {
+        return true;
+    }
+    cpu_relax();
+    return false;
+}
+
+static bool tpm_wait_head(uint32_t offset, uint32_t mask, uint32_t value)
+{
+    uint64_t start = timer_ticks();
+    uint32_t spins = 0;
+
+    while ((crb_head_read32(offset) & mask) != value) {
+        if (tpm_poll_expired(start, &spins)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool tpm_wait_tail(uint32_t offset, uint32_t mask, uint32_t value)
+{
+    uint64_t start = timer_ticks();
+    uint32_t spins = 0;
+
+    while ((crb_tail_read32(offset) & mask) != value) {
+        if (tpm_poll_expired(start, &spins)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool tpm_request_locality0(void)
+{
+    uint32_t state = crb_head_read32(CRB_REG_LOC_STATE);
+    uint32_t required = CRB_LOC_STATE_LOC_ASSIGNED |
+                        CRB_LOC_STATE_TPM_REG_VALID;
+
+    if ((state & required) == required) {
+        return true;
+    }
+    crb_head_write32(CRB_REG_LOC_CTRL, CRB_LOC_CTRL_REQUEST_ACCESS);
+    if (!tpm_wait_head(CRB_REG_LOC_STATE, required, required)) {
+        pr_error("tpm: CRB locality 0 request timed out state=0x%x", state);
+        return false;
+    }
+    statistics.locality = true;
+    return true;
+}
+
+static bool tpm_command_ready(void)
+{
+    uint32_t status;
+
+    crb_tail_write32(CRB_CTRL_REQ, CRB_CTRL_REQ_CMD_READY);
+    if (!tpm_wait_tail(CRB_CTRL_REQ, CRB_CTRL_REQ_CMD_READY, 0u)) {
+        pr_error("tpm: CRB CMD_READY timed out");
+        return false;
+    }
+    status = crb_tail_read32(CRB_CTRL_STS);
+    if ((status & CRB_CTRL_STS_ERROR) != 0u) {
+        pr_error("tpm: CRB reported an error entering ready state");
+        return false;
+    }
+    return true;
+}
+
+/*
+ * The firmware-provided command/response buffer addresses are only guaranteed
+ * valid once the TPM has acknowledged CMD_READY. Re-read them before the first
+ * command rather than trusting the probe-time register contents.
+ */
+static bool tpm_refresh_buffers(void)
+{
+    uint32_t cmd_pa_low = crb_tail_read32(CRB_CTRL_CMD_PA_LOW);
+    uint32_t cmd_pa_high = crb_tail_read32(CRB_CTRL_CMD_PA_HIGH);
+    uint64_t cmd_pa = ((uint64_t)cmd_pa_high << 32) | cmd_pa_low;
+    uint64_t rsp_pa = read_le64((const uint8_t *)(crb_tail + CRB_CTRL_RSP_PA));
+
+    crb_cmd_size = crb_tail_read32(CRB_CTRL_CMD_SIZE);
+    crb_rsp_size = crb_tail_read32(CRB_CTRL_RSP_SIZE);
+    if (crb_cmd_size < TPM2_HEADER_SIZE ||
+        crb_cmd_size > TPM2_MAX_COMMAND_BUFFER ||
+        crb_rsp_size < TPM2_HEADER_SIZE ||
+        crb_rsp_size > TPM2_MAX_RESPONSE_BUFFER ||
+        cmd_pa + crb_cmd_size > ACPI_PHYSICAL_LIMIT ||
+        rsp_pa + crb_rsp_size > ACPI_PHYSICAL_LIMIT) {
+        pr_error("tpm: CRB buffers are invalid cmd=0x%llx/%u rsp=0x%llx/%u",
+                 (unsigned long long)cmd_pa, (unsigned int)crb_cmd_size,
+                 (unsigned long long)rsp_pa, (unsigned int)crb_rsp_size);
+        return false;
+    }
+    crb_command = (volatile uint8_t *)paging_phys_to_virt(cmd_pa);
+    crb_response = (volatile uint8_t *)paging_phys_to_virt(rsp_pa);
+    return true;
+}
+
+static int tpm_submit(const uint8_t *command, size_t command_size,
+                      uint8_t *response, size_t response_capacity,
+                      size_t *response_size, uint32_t *response_code)
+{
+    uint32_t reported_size;
+    uint32_t rc;
+
+    *response_size = 0;
+    *response_code = UINT32_MAX;
+    statistics.commands++;
+
+    if (!tpm_command_ready()) {
+        statistics.command_failures++;
+        return -UAPI_EIO;
+    }
+    if (command_size < TPM2_HEADER_SIZE ||
+        command_size > crb_cmd_size ||
+        command_size > TPM2_MAX_COMMAND) {
+        statistics.command_failures++;
+        return -UAPI_EIO;
+    }
+    if (response_capacity < TPM2_HEADER_SIZE ||
+        crb_rsp_size < TPM2_HEADER_SIZE) {
+        statistics.command_failures++;
+        return -UAPI_EIO;
+    }
+
+    crb_tail_write32(CRB_CTRL_CANCEL, 0u);
+    crb_copy_to_command(command, command_size);
+    memory_fence();
+    crb_tail_write32(CRB_CTRL_CMD_SIZE, (uint32_t)command_size);
+    memory_fence();
+    crb_tail_write32(CRB_CTRL_START, CRB_START_INVOKE);
+
+    if (!tpm_wait_tail(CRB_CTRL_START, CRB_START_INVOKE, 0u)) {
+        statistics.command_failures++;
+        return -UAPI_EIO;
+    }
+    if ((crb_tail_read32(CRB_CTRL_STS) & CRB_CTRL_STS_ERROR) != 0u) {
+        statistics.command_failures++;
+        return -UAPI_EIO;
+    }
+
+    /*
+     * Read the header first. The response size is a big-endian u32 in bytes
+     * 2..5 and must cover the header and fit the caller's buffer.
+     */
+    crb_copy_from_response(response, TPM2_HEADER_SIZE);
+    reported_size = read_be32(response + 2);
+    if (reported_size < TPM2_HEADER_SIZE ||
+        reported_size > response_capacity ||
+        reported_size > crb_rsp_size) {
+        statistics.command_failures++;
+        return -UAPI_EIO;
+    }
+    crb_copy_from_response(response, reported_size);
+    rc = read_be32(response + 6);
+    *response_size = reported_size;
+    *response_code = rc;
+    if (rc != TPM2_RC_SUCCESS && rc != TPM2_RC_INITIALIZE) {
+        statistics.command_failures++;
+    }
+    return 0;
+}
+
+static int tpm_command(uint32_t command_code, const uint8_t *parameters,
+                       size_t parameter_size, uint8_t *response,
+                       size_t response_capacity, size_t *response_size,
+                       uint32_t *response_code)
+{
+    uint8_t command[TPM2_MAX_COMMAND];
+    size_t command_size = TPM2_HEADER_SIZE + parameter_size;
+
+    if (command_size > sizeof(command)) {
+        return -UAPI_EIO;
+    }
+    write_be16(command, TPM2_ST_NO_SESSIONS);
+    write_be32(command + 2, (uint32_t)command_size);
+    write_be32(command + 6, command_code);
+    if (parameter_size != 0) {
+        memcpy(command + TPM2_HEADER_SIZE, parameters, parameter_size);
+    }
+    return tpm_submit(command, command_size, response, response_capacity,
+                      response_size, response_code);
+}
+
+/*
+ * Send a command that needs authorization on a named entity, using an empty
+ * password session (TPM_RS_PW). PCR_Extend is in the TPM2 "one auth" category:
+ * without a session the TPM returns TPM_RC_AUTH_MISSING (0x125).
+ */
+static int tpm_command_password_session(uint32_t command_code, uint32_t handle,
+                                        const uint8_t *parameters,
+                                        size_t parameter_size,
+                                        uint8_t *response,
+                                        size_t response_capacity,
+                                        size_t *response_size,
+                                        uint32_t *response_code)
+{
+    const size_t auth_size = 9u;
+    uint8_t command[TPM2_MAX_COMMAND];
+    size_t position;
+    size_t command_size = TPM2_HEADER_SIZE + 4u + 4u + auth_size +
+                          parameter_size;
+
+    if (command_size > sizeof(command)) {
+        return -UAPI_EIO;
+    }
+    write_be16(command, TPM2_ST_SESSIONS);
+    write_be32(command + 2, (uint32_t)command_size);
+    write_be32(command + 6, command_code);
+    write_be32(command + 10, handle);
+    write_be32(command + 14, (uint32_t)auth_size);
+    position = 18u;
+
+    /* sessionHandle = TPM_RS_PW, nonceSize = 0, attributes = 0, hmacSize = 0 */
+    write_be32(command + position, TPM2_RS_PW);
+    position += 4u;
+    write_be16(command + position, 0u);
+    position += 2u;
+    command[position++] = 0u;
+    write_be16(command + position, 0u);
+    position += 2u;
+
+    if (parameter_size != 0) {
+        memcpy(command + position, parameters, parameter_size);
+    }
+    return tpm_submit(command, command_size, response, response_capacity,
+                      response_size, response_code);
+}
+
+static int tpm_startup(void)
+{
+    uint8_t response[TPM2_MAX_RESPONSE];
+    uint8_t parameters[2];
+    size_t response_size;
+    uint32_t rc;
+    int status;
+
+    if (!tpm_request_locality0()) {
+        return -UAPI_EIO;
+    }
+    if (!tpm_command_ready()) {
+        return -UAPI_EIO;
+    }
+    if (!tpm_refresh_buffers()) {
+        return -UAPI_EIO;
+    }
+
+    write_be16(parameters, TPM2_SU_CLEAR);
+    status = tpm_command(TPM2_CC_STARTUP, parameters, sizeof(parameters),
+                         response, sizeof(response), &response_size, &rc);
+    if (status != 0) {
+        pr_error("tpm: Startup transport failed");
+        return status;
+    }
+    if (rc != TPM2_RC_SUCCESS && rc != TPM2_RC_INITIALIZE) {
+        pr_error("tpm: Startup failed rc=0x%x", rc);
+        return -UAPI_EIO;
+    }
+    statistics.startups++;
+    statistics.started = true;
+
+    /* fullTest=1 asks the TPM to run its self-tests before use. */
+    parameters[0] = 1u;
+    status = tpm_command(TPM2_CC_SELFTEST, parameters, 1u, response,
+                         sizeof(response), &response_size, &rc);
+    if (status != 0) {
+        pr_error("tpm: SelfTest transport failed");
+        return status;
+    }
+    if (rc != TPM2_RC_SUCCESS && rc != TPM2_RC_INITIALIZE) {
+        pr_error("tpm: SelfTest failed rc=0x%x", rc);
+        return -UAPI_EIO;
+    }
+    statistics.selftests++;
+    statistics.self_tested = true;
+    return 0;
+}
+
+void tpm_probe(void)
+{
+    const struct acpi_table_ref *table;
+    const uint8_t *bytes;
+    uint64_t control_address;
+    uint64_t cmd_pa;
+    uint64_t rsp_pa;
+    uint32_t interface_id;
+    uint32_t cmd_pa_low;
+    uint32_t cmd_pa_high;
+    uint64_t crb_base;
+
+    statistics.probes++;
+    if (probed) {
+        return;
+    }
+    probed = true;
+
+    table = acpi_find_table("TPM2");
+    if (table == NULL || table->header == NULL) {
+        detected_state = TPM_STATE_UNSUPPORTED;
+        return;
+    }
+    statistics.acpi_present = true;
+    if (table->header->length < ACPI_TPM2_MIN_LENGTH) {
+        pr_error("tpm: TPM2 table is too short (%u bytes)",
+                 (unsigned int)table->header->length);
+        detected_state = TPM_STATE_ERROR;
+        return;
+    }
+
+    bytes = (const uint8_t *)table->header;
+    control_address = read_le64(bytes + 40);
+    acpi_start_method = read_le32(bytes + 48);
+    acpi_control_address = control_address;
+
+    if (acpi_start_method != ACPI_TPM2_START_METHOD_CRB) {
+        pr_error("tpm: unsupported TPM2 start method %u",
+                 (unsigned int)acpi_start_method);
+        detected_state = TPM_STATE_ERROR;
+        return;
+    }
+    if (control_address < CRB_HEAD_SIZE ||
+        control_address >= ACPI_PHYSICAL_LIMIT ||
+        ACPI_PHYSICAL_LIMIT - control_address < 0x1000u) {
+        pr_error("tpm: CRB control address 0x%llx is outside the direct map",
+                 (unsigned long long)control_address);
+        detected_state = TPM_STATE_ERROR;
+        return;
+    }
+
+    crb_base = control_address - CRB_HEAD_SIZE;
+    crb_head = (volatile uint8_t *)paging_phys_to_virt(crb_base);
+    crb_tail = (volatile uint8_t *)paging_phys_to_virt(control_address);
+    interface_id = crb_head_read32(CRB_REG_INTF_ID);
+
+    if ((interface_id & 0x0000000fu) != 1u ||
+        (interface_id & (CRB_INTF_CAP_CRB << 14)) == 0u ||
+        ((interface_id >> 17) & 0x3u) != CRB_INTF_IF_SELECTOR_CRB ||
+        (crb_head_read32(CRB_REG_LOC_STATE) & CRB_LOC_STATE_TPM_REG_VALID)
+            == 0u) {
+        pr_error("tpm: CRB interface is not usable intf_id=0x%x",
+                 (unsigned int)interface_id);
+        detected_state = TPM_STATE_ERROR;
+        return;
+    }
+
+    crb_cmd_size = crb_tail_read32(CRB_CTRL_CMD_SIZE);
+    crb_rsp_size = crb_tail_read32(CRB_CTRL_RSP_SIZE);
+    cmd_pa_low = crb_tail_read32(CRB_CTRL_CMD_PA_LOW);
+    cmd_pa_high = crb_tail_read32(CRB_CTRL_CMD_PA_HIGH);
+    cmd_pa = ((uint64_t)cmd_pa_high << 32) | cmd_pa_low;
+    rsp_pa = read_le64((const uint8_t *)(crb_tail + CRB_CTRL_RSP_PA));
+
+    if (crb_cmd_size < TPM2_HEADER_SIZE ||
+        crb_cmd_size > TPM2_MAX_COMMAND_BUFFER ||
+        crb_rsp_size < TPM2_HEADER_SIZE ||
+        crb_rsp_size > TPM2_MAX_RESPONSE_BUFFER ||
+        cmd_pa + crb_cmd_size > ACPI_PHYSICAL_LIMIT ||
+        rsp_pa + crb_rsp_size > ACPI_PHYSICAL_LIMIT) {
+        pr_error("tpm: CRB buffers are invalid cmd=0x%llx/%u rsp=0x%llx/%u",
+                 (unsigned long long)cmd_pa, (unsigned int)crb_cmd_size,
+                 (unsigned long long)rsp_pa, (unsigned int)crb_rsp_size);
+        detected_state = TPM_STATE_ERROR;
+        return;
+    }
+
+    crb_command = (volatile uint8_t *)paging_phys_to_virt(cmd_pa);
+    crb_response = (volatile uint8_t *)paging_phys_to_virt(rsp_pa);
+    statistics.crb_present = true;
+    detected_state = TPM_STATE_READY;
+    statistics.state = (uint32_t)detected_state;
+}
+
+void tpm_sha256_extend(uint8_t pcr[TPM_PCR_DIGEST_SIZE],
+                       const uint8_t digest[TPM_PCR_DIGEST_SIZE])
+{
+    struct sha256_context context;
+    uint8_t combined[TPM_PCR_DIGEST_SIZE * 2u];
+
+    memcpy(combined, pcr, TPM_PCR_DIGEST_SIZE);
+    memcpy(combined + TPM_PCR_DIGEST_SIZE, digest, TPM_PCR_DIGEST_SIZE);
+    sha256_init(&context);
+    sha256_update(&context, combined, sizeof(combined));
+    sha256_final(&context, pcr);
+}
+
+static bool tpm_pcr_select(uint32_t index, uint8_t select[3])
+{
+    if (index >= 24u) {
+        return false;
+    }
+    select[0] = 0;
+    select[1] = 0;
+    select[2] = 0;
+    select[index / 8u] = (uint8_t)(1u << (index % 8u));
+    return true;
+}
+
+int tpm_pcr_read(uint32_t index, uint8_t digest[TPM_PCR_DIGEST_SIZE])
+{
+    uint8_t parameters[10];
+    uint8_t response[TPM2_MAX_RESPONSE];
+    uint8_t select[3];
+    size_t response_size;
+    size_t position;
+    uint32_t rc;
+    uint32_t selection_count;
+    uint32_t digest_count;
+    int status;
+
+    if (detected_state != TPM_STATE_READY || !statistics.started) {
+        return -UAPI_ENODEV;
+    }
+    if (digest == NULL || !tpm_pcr_select(index, select)) {
+        return -UAPI_EINVAL;
+    }
+
+    memset(parameters, 0, sizeof(parameters));
+    write_be32(parameters, 1u);
+    write_be16(parameters + 4, TPM2_ALG_SHA256);
+    parameters[6] = 3u;
+    memcpy(parameters + 7, select, sizeof(select));
+
+    status = tpm_command(TPM2_CC_PCR_READ, parameters, sizeof(parameters),
+                         response, sizeof(response), &response_size, &rc);
+    if (status != 0 || rc != TPM2_RC_SUCCESS) {
+        return -UAPI_EIO;
+    }
+
+    /* TPM2_PCR_Read_Out: updateCounter, pcrSelectionOut, pcrValues. */
+    if (response_size < TPM2_HEADER_SIZE + 4u + 4u) {
+        return -UAPI_EIO;
+    }
+    position = TPM2_HEADER_SIZE + 4u;
+    selection_count = read_be32(response + position);
+    position += 4u;
+    if (selection_count == 0u || selection_count > 16u) {
+        return -UAPI_EIO;
+    }
+    for (uint32_t i = 0; i < selection_count; i++) {
+        uint8_t select_size;
+
+        if (position + 3u > response_size) {
+            return -UAPI_EIO;
+        }
+        select_size = response[position + 2u];
+        position += 3u;
+        if (position + select_size > response_size) {
+            return -UAPI_EIO;
+        }
+        position += select_size;
+    }
+    if (position + 4u > response_size) {
+        return -UAPI_EIO;
+    }
+    digest_count = read_be32(response + position);
+    position += 4u;
+    if (digest_count == 0u || digest_count > 16u) {
+        return -UAPI_EIO;
+    }
+    for (uint32_t i = 0; i < digest_count; i++) {
+        uint16_t size;
+
+        if (position + 2u > response_size) {
+            return -UAPI_EIO;
+        }
+        size = read_be16(response + position);
+        position += 2u;
+        if (position + size > response_size) {
+            return -UAPI_EIO;
+        }
+        if (size == TPM_PCR_DIGEST_SIZE) {
+            memcpy(digest, response + position, TPM_PCR_DIGEST_SIZE);
+            statistics.pcr_reads++;
+            return 0;
+        }
+        position += size;
+    }
+    return -UAPI_EIO;
+}
+
+int tpm_pcr_extend(uint32_t index,
+                   const uint8_t digest[TPM_PCR_DIGEST_SIZE])
+{
+    uint8_t parameters[4u + 2u + TPM_PCR_DIGEST_SIZE];
+    uint8_t response[TPM2_MAX_RESPONSE];
+    size_t response_size;
+    uint32_t rc;
+    int status;
+
+    if (detected_state != TPM_STATE_READY || !statistics.started) {
+        return -UAPI_ENODEV;
+    }
+    if (digest == NULL || index >= 24u) {
+        return -UAPI_EINVAL;
+    }
+
+    write_be32(parameters, 1u);
+    write_be16(parameters + 4, TPM2_ALG_SHA256);
+    memcpy(parameters + 6, digest, TPM_PCR_DIGEST_SIZE);
+
+    status = tpm_command_password_session(TPM2_CC_PCR_EXTEND, index,
+                                          parameters, sizeof(parameters),
+                                          response, sizeof(response),
+                                          &response_size, &rc);
+    if (status != 0 || rc != TPM2_RC_SUCCESS) {
+        pr_error("tpm: PCR_Extend index=%u status=%d rc=0x%x resp_size=%u",
+                 index, status, rc, (unsigned int)response_size);
+        return -UAPI_EIO;
+    }
+    statistics.pcr_extends++;
+    return 0;
+}
+
+static int tcg_digest_size(uint16_t algorithm_id)
+{
+    for (uint32_t i = 0; i < digest_size_count; i++) {
+        if (digest_sizes[i].algorithm_id == algorithm_id) {
+            return digest_sizes[i].digest_size;
+        }
+    }
+    return -1;
+}
+
+static bool tpm_parse_event_log_header(void)
+{
+    struct tcg_pcr_event header;
+    const uint8_t *spec;
+    size_t position;
+    uint32_t algorithm_count;
+    uint8_t vendor_size;
+
+    if (event_log.bytes < sizeof(header)) {
+        return false;
+    }
+    memcpy(&header, event_log_copy, sizeof(header));
+    if (header.event_type != TCG_EV_NO_ACTION ||
+        header.event_size < TCG_LOG_SPEC_SIGNATURE_SIZE) {
+        return false;
+    }
+    if (sizeof(header) + (size_t)header.event_size > event_log.bytes) {
+        return false;
+    }
+    spec = event_log_copy + sizeof(header);
+    if (memcmp(spec, TCG_LOG_SPEC_SIGNATURE,
+               TCG_LOG_SPEC_SIGNATURE_SIZE) != 0) {
+        return false;
+    }
+    if (header.event_size < 28u) {
+        return false;
+    }
+
+    algorithm_count = read_le32(spec + 24);
+    if (algorithm_count == 0u || algorithm_count > TCG_MAX_ALGORITHMS) {
+        return false;
+    }
+    position = 28u;
+    digest_size_count = 0;
+    for (uint32_t i = 0; i < algorithm_count; i++) {
+        struct tcg_algorithm_size size;
+
+        if (position + sizeof(size) > header.event_size) {
+            return false;
+        }
+        memcpy(&size, spec + position, sizeof(size));
+        if (size.digest_size == 0u ||
+            size.digest_size > 64u ||
+            tcg_digest_size(size.algorithm_id) >= 0) {
+            return false;
+        }
+        digest_sizes[digest_size_count++] = size;
+        position += sizeof(size);
+    }
+    if (position + 1u > header.event_size) {
+        return false;
+    }
+    vendor_size = spec[position++];
+    if (position + vendor_size > header.event_size) {
+        return false;
+    }
+    if (tcg_digest_size(TPM2_ALG_SHA256) < 0) {
+        return false;
+    }
+
+    event_log_records_offset = sizeof(header) + header.event_size;
+    return true;
+}
+
+static bool tpm_event_log_next(size_t *position, struct tcg_event_record *record)
+{
+    struct tcg_pcr_event2_head head;
+    uint32_t event_size;
+    uint32_t seen = 0;
+
+    if (*position + sizeof(head) > event_log.bytes) {
+        return false;
+    }
+    memcpy(&head, event_log_copy + *position, sizeof(head));
+    *position += sizeof(head);
+    if (head.digest_count == 0u || head.digest_count > digest_size_count) {
+        return false;
+    }
+
+    record->pcr_index = head.pcr_index;
+    record->event_type = head.event_type;
+    record->sha256 = NULL;
+
+    for (uint32_t i = 0; i < head.digest_count; i++) {
+        uint16_t algorithm_id;
+        int size;
+
+        if (*position + 2u > event_log.bytes) {
+            return false;
+        }
+        algorithm_id = read_le16(event_log_copy + *position);
+        *position += 2u;
+        size = tcg_digest_size(algorithm_id);
+        if (size < 0) {
+            return false;
+        }
+        if (*position + (size_t)size > event_log.bytes) {
+            return false;
+        }
+        if (algorithm_id == TPM2_ALG_SHA256) {
+            if (seen != 0u) {
+                return false;
+            }
+            seen = 1u;
+            record->sha256 = event_log_copy + *position;
+        }
+        *position += (size_t)size;
+    }
+    if (*position + 4u > event_log.bytes) {
+        return false;
+    }
+    event_size = read_le32(event_log_copy + *position);
+    *position += 4u;
+    if (*position + event_size > event_log.bytes) {
+        return false;
+    }
+    record->data = event_log_copy + *position;
+    record->data_size = event_size;
+    *position += event_size;
+    return true;
+}
+
+static bool starts_with(const uint8_t *data, uint32_t data_size,
+                        const char *prefix)
+{
+    size_t length = strlen(prefix);
+
+    return data_size >= length && memcmp(data, prefix, length) == 0;
+}
+
+static bool tpm_parse_event_log(void)
+{
+    uint8_t pcr8[TPM_PCR_DIGEST_SIZE];
+    uint8_t pcr9[TPM_PCR_DIGEST_SIZE];
+    uint8_t tpm_pcr8[TPM_PCR_DIGEST_SIZE];
+    uint8_t tpm_pcr9[TPM_PCR_DIGEST_SIZE];
+    size_t position;
+    struct tcg_event_record record;
+    bool pcr8_replayable = true;
+    bool pcr9_replayable = true;
+
+    memset(&event_log, 0, sizeof(event_log));
+    event_log.present = true;
+    event_log.format = (uint32_t)boot_tpm_event_log_format();
+    event_log.bytes = (uint32_t)statistics.event_log_bytes;
+    if (event_log.format != TCG_EVENT_LOG_FORMAT_TCG2) {
+        pr_error("tpm: unsupported event log format %u", event_log.format);
+        statistics.event_log_parsed = false;
+        return false;
+    }
+    if (!tpm_parse_event_log_header()) {
+        statistics.event_log_parsed = false;
+        return false;
+    }
+
+    memset(pcr8, 0, sizeof(pcr8));
+    memset(pcr9, 0, sizeof(pcr9));
+    position = event_log_records_offset;
+    while (position < event_log.bytes) {
+        if (!tpm_event_log_next(&position, &record)) {
+            statistics.event_log_parsed = false;
+            return false;
+        }
+        event_log.records++;
+        statistics.event_records++;
+        if (record.pcr_index == TPM2_PCR_BOOT_AUTH) {
+            event_log.pcr8_events++;
+            if (record.sha256 == NULL) {
+                pcr8_replayable = false;
+            } else {
+                tpm_sha256_extend(pcr8, record.sha256);
+            }
+        } else if (record.pcr_index == TPM2_PCR_LOADED_IMAGES) {
+            event_log.pcr9_events++;
+            if (record.sha256 == NULL) {
+                pcr9_replayable = false;
+            } else {
+                tpm_sha256_extend(pcr9, record.sha256);
+            }
+        }
+        if (starts_with(record.data, record.data_size, "cmdline: ")) {
+            event_log.cmdline_events++;
+        } else if (starts_with(record.data, record.data_size,
+                               "module_path: ")) {
+            event_log.module_path_events++;
+        } else if (starts_with(record.data, record.data_size, "path: ")) {
+            event_log.path_events++;
+        }
+        statistics.replay_events++;
+    }
+
+    memcpy(event_log.pcr8, pcr8, sizeof(pcr8));
+    memcpy(event_log.pcr9, pcr9, sizeof(pcr9));
+    event_log.parsed = true;
+    statistics.event_log_parsed = true;
+
+    if (pcr8_replayable && tpm_pcr_read(TPM2_PCR_BOOT_AUTH, tpm_pcr8) == 0) {
+        event_log.pcr8_match = memcmp(pcr8, tpm_pcr8, sizeof(pcr8)) == 0;
+        if (event_log.pcr8_match) {
+            statistics.replay_matches++;
+        } else {
+            statistics.replay_failures++;
+        }
+    } else {
+        statistics.replay_failures++;
+    }
+    if (pcr9_replayable && tpm_pcr_read(TPM2_PCR_LOADED_IMAGES, tpm_pcr9) == 0) {
+        event_log.pcr9_match = memcmp(pcr9, tpm_pcr9, sizeof(pcr9)) == 0;
+        if (event_log.pcr9_match) {
+            statistics.replay_matches++;
+        } else {
+            statistics.replay_failures++;
+        }
+    } else {
+        statistics.replay_failures++;
+    }
+
+    event_log.replay_ok = event_log.pcr8_match && event_log.pcr9_match;
+    statistics.replay_ok = event_log.replay_ok;
+    return true;
+}
+
+static bool tpm_capture_event_log(void)
+{
+    uint64_t size;
+    uint64_t address;
+
+    if (event_log_copied) {
+        return event_log.parsed;
+    }
+    event_log_copied = true;
+
+    if (!boot_tpm_event_log_available()) {
+        event_log.present = false;
+        statistics.event_log_present = false;
+        return false;
+    }
+    size = boot_tpm_event_log_size();
+    address = boot_tpm_event_log_address();
+    if (size == 0u || address == 0u) {
+        return false;
+    }
+    if (size > TPM_EVENT_LOG_CAPACITY) {
+        pr_warn("tpm: event log truncated from %llu to %u bytes",
+                (unsigned long long)size, (unsigned int)TPM_EVENT_LOG_CAPACITY);
+        size = TPM_EVENT_LOG_CAPACITY;
+    }
+    memcpy(event_log_copy, (const void *)(uintptr_t)address, (size_t)size);
+    statistics.event_log_bytes = size;
+    statistics.event_log_present = true;
+    return tpm_parse_event_log();
+}
+
+bool tpm_replay_pcr(uint32_t index, uint8_t out[TPM_PCR_DIGEST_SIZE])
+{
+    size_t position;
+    struct tcg_event_record record;
+    bool extended = false;
+
+    if (!event_log.parsed || out == NULL) {
+        return false;
+    }
+    memset(out, 0, TPM_PCR_DIGEST_SIZE);
+    position = event_log_records_offset;
+    while (position < event_log.bytes) {
+        if (!tpm_event_log_next(&position, &record)) {
+            return false;
+        }
+        if (record.pcr_index == index) {
+            if (record.sha256 == NULL) {
+                return false;
+            }
+            tpm_sha256_extend(out, record.sha256);
+            extended = true;
+        }
+    }
+    return extended;
+}
+
+static void measurement_append(const char *label, const void *data,
+                               size_t data_size)
+{
+    struct tpm_measurement *entry;
+    size_t copy_size;
+
+    if (measurement_log.count >= TPM_MEASUREMENT_MAX || label == NULL) {
+        return;
+    }
+    entry = &measurement_log.entries[measurement_log.count++];
+    memset(entry, 0, sizeof(*entry));
+    (void)strlcpy(entry->label, label, sizeof(entry->label));
+    copy_size = data_size;
+    if (copy_size > TPM_MEASUREMENT_DATA_MAX) {
+        copy_size = TPM_MEASUREMENT_DATA_MAX;
+    }
+    if (data != NULL && copy_size != 0u) {
+        memcpy(entry->data, data, copy_size);
+    }
+    entry->data_length = (uint16_t)copy_size;
+}
+
+static const char *module_basename(const char *path)
+{
+    const char *base = path;
+
+    for (const char *cursor = path; *cursor != '\0'; cursor++) {
+        if (*cursor == '/') {
+            base = cursor + 1;
+        }
+    }
+    return base;
+}
+
+static void tpm_measure_kernel(void)
+{
+    uint8_t chain[TPM_PCR_DIGEST_SIZE];
+    uint8_t initial[TPM_PCR_DIGEST_SIZE];
+    uint8_t readback[TPM_PCR_DIGEST_SIZE];
+    char build[96];
+    char label[TPM_MEASUREMENT_LABEL_MAX];
+    bool tpm_backed = detected_state == TPM_STATE_READY &&
+                      statistics.started;
+
+    memset(&measurement_log, 0, sizeof(measurement_log));
+    measurement_log.tpm_backed = tpm_backed;
+    if (tpm_backed && tpm_pcr_read(TPM2_PCR_KERNEL, initial) == 0) {
+        memcpy(measurement_log.initial, initial, sizeof(initial));
+    } else {
+        memset(measurement_log.initial, 0, sizeof(initial));
+    }
+
+    (void)ksnprintf(build, sizeof(build), "%s (%s)", kernel_build_id(),
+                    kernel_build_date());
+    measurement_append("kernel-build", build, strlen(build));
+    measurement_append("cmdline", boot_cmdline(), strlen(boot_cmdline()));
+    measurement_append("secureboot",
+                       secureboot_state_name(secureboot_get_state()),
+                       strlen(secureboot_state_name(secureboot_get_state())));
+
+    for (uint32_t i = 0; i < module_count(); i++) {
+        const struct kernel_module *module = module_get(i);
+        struct kmod_signature_trailer trailer;
+
+        if (module == NULL ||
+            !kmod_signature_present(module->data, module->size)) {
+            continue;
+        }
+        memcpy(&trailer,
+               module->data + module->size - KMOD_SIGNATURE_TRAILER_SIZE,
+               sizeof(trailer));
+        (void)ksnprintf(label, sizeof(label), "module:%s",
+                        module_basename(module->path));
+        measurement_append(label, trailer.digest, sizeof(trailer.digest));
+        measurement_log.module_measurements++;
+    }
+
+    memcpy(chain, measurement_log.initial, sizeof(chain));
+    for (uint32_t i = 0; i < measurement_log.count; i++) {
+        struct tpm_measurement *entry = &measurement_log.entries[i];
+
+        sha256_hash(entry->data, entry->data_length, entry->digest);
+        tpm_sha256_extend(chain, entry->digest);
+        memcpy(entry->chain, chain, sizeof(chain));
+    }
+    memcpy(measurement_log.final, chain, sizeof(chain));
+    measurement_log.replayed = true;
+
+    /*
+     * The software log and its chain are complete before any hardware command
+     * runs, so a TPM fault cannot leave a half-populated measurement record.
+     */
+    if (tpm_backed) {
+        for (uint32_t i = 0; i < measurement_log.count; i++) {
+            if (tpm_pcr_extend(TPM2_PCR_KERNEL,
+                               measurement_log.entries[i].digest) != 0) {
+                pr_error("tpm: PCR 10 extend failed at entry %u",
+                         (unsigned int)i);
+                tpm_backed = false;
+                break;
+            }
+        }
+    }
+    measurement_log.tpm_backed = tpm_backed;
+    statistics.measured = true;
+
+    if (tpm_backed &&
+        tpm_pcr_read(TPM2_PCR_KERNEL, readback) == 0 &&
+        memcmp(readback, chain, sizeof(chain)) == 0) {
+        measurement_log.pcr_match = true;
+        statistics.pcr10_match = true;
+    }
+}
+
+int tpm_parse_boot(const char *cmdline, enum tpm_policy *policy, bool *present)
+{
+    size_t position = 0;
+    bool found = false;
+
+    if (cmdline == NULL || policy == NULL || present == NULL) {
+        return -UAPI_EINVAL;
+    }
+    *policy = TPM_POLICY_AUTO;
+    *present = false;
+
+    while (cmdline[position] != '\0') {
+        size_t start;
+        size_t end;
+        size_t length;
+        enum tpm_policy requested;
+
+        while (cmdline[position] == ' ' || cmdline[position] == '\t' ||
+               cmdline[position] == '\n' || cmdline[position] == '\r') {
+            position++;
+        }
+        start = position;
+        while (cmdline[position] != '\0' &&
+               cmdline[position] != ' ' && cmdline[position] != '\t' &&
+               cmdline[position] != '\n' && cmdline[position] != '\r') {
+            position++;
+        }
+        end = position;
+        length = end - start;
+        if (length >= 3u &&
+            strncmp(&cmdline[start], "tpm", 3) == 0 &&
+            (length < TPM_TOKEN_PREFIX_LENGTH ||
+             strncmp(&cmdline[start], TPM_TOKEN_PREFIX,
+                     TPM_TOKEN_PREFIX_LENGTH) != 0)) {
+            return -UAPI_EINVAL;
+        }
+        if (length < TPM_TOKEN_PREFIX_LENGTH ||
+            strncmp(&cmdline[start], TPM_TOKEN_PREFIX,
+                    TPM_TOKEN_PREFIX_LENGTH) != 0) {
+            continue;
+        }
+        if (length == TPM_TOKEN_PREFIX_LENGTH + 3u &&
+            strncmp(&cmdline[start + TPM_TOKEN_PREFIX_LENGTH], "off", 3) == 0) {
+            requested = TPM_POLICY_OFF;
+        } else if (length == TPM_TOKEN_PREFIX_LENGTH + 4u &&
+                   strncmp(&cmdline[start + TPM_TOKEN_PREFIX_LENGTH],
+                           "auto", 4) == 0) {
+            requested = TPM_POLICY_AUTO;
+        } else if (length == TPM_TOKEN_PREFIX_LENGTH + 7u &&
+                   strncmp(&cmdline[start + TPM_TOKEN_PREFIX_LENGTH],
+                           "require", 7) == 0) {
+            requested = TPM_POLICY_REQUIRE;
+        } else {
+            return -UAPI_EINVAL;
+        }
+        *present = true;
+        if (!found || requested > *policy) {
+            *policy = requested;
+        }
+        found = true;
+    }
+    return 0;
+}
+
+enum tpm_decision tpm_evaluate(enum tpm_policy policy, enum tpm_state state)
+{
+    statistics.policy_checks++;
+    if (policy == TPM_POLICY_OFF) {
+        return TPM_DISABLED;
+    }
+    if (state == TPM_STATE_READY) {
+        return TPM_BOOT_MEASURED;
+    }
+    if (policy == TPM_POLICY_REQUIRE) {
+        statistics.denials++;
+        return TPM_BOOT_DENIED;
+    }
+    return TPM_BOOT_FALLBACK;
+}
+
+void tpm_audit_state(void)
+{
+    uint64_t flags = (uint64_t)detected_state |
+                     ((uint64_t)statistics.acpi_present << 8) |
+                     ((uint64_t)statistics.crb_present << 9) |
+                     ((uint64_t)statistics.started << 10) |
+                     ((uint64_t)statistics.self_tested << 11) |
+                     ((uint64_t)statistics.fallback << 12) |
+                     ((uint64_t)statistics.event_log_present << 13) |
+                     ((uint64_t)statistics.replay_ok << 14) |
+                     ((uint64_t)statistics.measured << 15) |
+                     ((uint64_t)boot_policy << 16);
+
+    (void)audit_emit(AUDIT_TYPE_TPM_STATE,
+                     detected_state == TPM_STATE_READY ? 0 : -UAPI_ENODEV,
+                     flags, (uint64_t)boot_policy);
+}
+
+int tpm_apply_boot(const char *cmdline)
+{
+    enum tpm_policy requested;
+    enum tpm_decision decision;
+    bool present;
+    int status;
+
+    status = tpm_parse_boot(cmdline, &requested, &present);
+    if (status != 0) {
+        pr_error("tpm: invalid boot policy token");
+        return status;
+    }
+    boot_policy = requested;
+    policy_present = present;
+    statistics.policy = (uint32_t)boot_policy;
+    tpm_probe();
+
+    if (boot_policy == TPM_POLICY_OFF) {
+        detected_state = TPM_STATE_DISABLED;
+        statistics.state = (uint32_t)detected_state;
+        statistics.fallback = false;
+        tpm_audit_state();
+        return 0;
+    }
+
+    if (detected_state == TPM_STATE_READY) {
+        if (tpm_startup() != 0) {
+            detected_state = TPM_STATE_ERROR;
+        } else if (!tpm_capture_event_log()) {
+            pr_warn("tpm: event log unavailable or unparsable");
+        }
+    }
+    statistics.state = (uint32_t)detected_state;
+
+    decision = tpm_evaluate(boot_policy, detected_state);
+    statistics.fallback = decision == TPM_BOOT_FALLBACK;
+    if (decision == TPM_BOOT_DENIED) {
+        uint64_t flags = (uint64_t)detected_state |
+                         ((uint64_t)statistics.acpi_present << 8) |
+                         ((uint64_t)statistics.crb_present << 9) |
+                         ((uint64_t)boot_policy << 16);
+
+        pr_error("tpm: denied policy=%s state=%s acpi=%u crb=%u started=%u",
+                 tpm_policy_name(boot_policy),
+                 tpm_state_name(detected_state),
+                 statistics.acpi_present ? 1u : 0u,
+                 statistics.crb_present ? 1u : 0u,
+                 statistics.started ? 1u : 0u);
+        (void)audit_emit(AUDIT_TYPE_TPM_DENIED, -UAPI_EPERM, flags,
+                         (uint64_t)boot_policy);
+        return -UAPI_EPERM;
+    }
+
+    tpm_measure_kernel();
+    if (statistics.fallback) {
+        statistics.pcr10_match = false;
+    }
+    tpm_audit_state();
+    return 0;
+}
+
+void tpm_report(void)
+{
+    const struct tpm_event_log_info *log = &event_log;
+    const struct tpm_measurement_log *measurements = &measurement_log;
+    const char *replay = "absent";
+    const char *pcr10 = "none";
+
+    if (log->parsed) {
+        replay = log->replay_ok ? "ok" : "mismatch";
+    }
+    if (measurements->tpm_backed) {
+        pcr10 = measurements->pcr_match ? "ok" : "mismatch";
+    } else if (measurements->replayed) {
+        pcr10 = "software";
+    }
+
+    pr_info("tpm: state=%s policy=%s acpi=%u crb=%u started=%u selftest=%u pcr_reads=%llu extends=%llu event_log=%llu records=%llu replay=%s pcr8=%u pcr9=%u measurements=%u modules=%u pcr10=%s errors=%llu denials=%llu",
+            tpm_state_name(detected_state),
+            tpm_policy_name(boot_policy),
+            statistics.acpi_present ? 1u : 0u,
+            statistics.crb_present ? 1u : 0u,
+            statistics.started ? 1u : 0u,
+            statistics.self_tested ? 1u : 0u,
+            (unsigned long long)statistics.pcr_reads,
+            (unsigned long long)statistics.pcr_extends,
+            (unsigned long long)statistics.event_log_bytes,
+            (unsigned long long)statistics.event_records,
+            replay,
+            log->pcr8_match ? 1u : 0u,
+            log->pcr9_match ? 1u : 0u,
+            measurements->count,
+            measurements->module_measurements,
+            pcr10,
+            (unsigned long long)statistics.command_failures,
+            (unsigned long long)statistics.denials);
+}
+
+enum tpm_state tpm_get_state(void)
+{
+    return detected_state;
+}
+
+enum tpm_policy tpm_get_policy(void)
+{
+    return boot_policy;
+}
+
+bool tpm_policy_present(void)
+{
+    return policy_present;
+}
+
+bool tpm_available(void)
+{
+    return statistics.crb_present;
+}
+
+uint64_t tpm_acpi_control_address(void)
+{
+    return acpi_control_address;
+}
+
+uint32_t tpm_acpi_start_method(void)
+{
+    return acpi_start_method;
+}
+
+const struct tpm_stats *tpm_get_stats(void)
+{
+    return &statistics;
+}
+
+const struct tpm_event_log_info *tpm_get_event_log_info(void)
+{
+    return &event_log;
+}
+
+const struct tpm_measurement_log *tpm_get_measurement_log(void)
+{
+    return &measurement_log;
+}
+
+const char *tpm_state_name(enum tpm_state state)
+{
+    switch (state) {
+    case TPM_STATE_UNSUPPORTED:
+        return "unsupported";
+    case TPM_STATE_READY:
+        return "ready";
+    case TPM_STATE_ERROR:
+        return "error";
+    case TPM_STATE_DISABLED:
+        return "disabled";
+    default:
+        return "unknown";
+    }
+}
+
+const char *tpm_policy_name(enum tpm_policy policy)
+{
+    switch (policy) {
+    case TPM_POLICY_OFF:
+        return "off";
+    case TPM_POLICY_AUTO:
+        return "auto";
+    case TPM_POLICY_REQUIRE:
+        return "require";
+    default:
+        return "unknown";
+    }
+}
+
+const char *tpm_decision_name(enum tpm_decision decision)
+{
+    switch (decision) {
+    case TPM_DISABLED:
+        return "disabled";
+    case TPM_BOOT_MEASURED:
+        return "measured";
+    case TPM_BOOT_FALLBACK:
+        return "fallback";
+    case TPM_BOOT_DENIED:
+        return "denied";
+    default:
+        return "unknown";
+    }
+}

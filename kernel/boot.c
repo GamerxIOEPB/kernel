@@ -103,6 +103,12 @@ static volatile struct limine_efi_system_table_request efi_system_table_request
         .revision = 0,
 };
 
+static volatile struct limine_tpm_event_log_request tpm_event_log_request
+    KERNEL_SECTION(".limine_requests") = {
+        .id = LIMINE_TPM_EVENT_LOG_REQUEST_ID,
+        .revision = 0,
+};
+
 /*
  * Bootloader responses point into bootloader-reclaimable memory. This snapshot
  * is in .bss and is the only boot data the rest of the kernel may dereference
@@ -128,6 +134,10 @@ static struct limine_framebuffer framebuffer_copy;
 static bool framebuffer_valid;
 static bool efi_system_table_valid;
 static uint64_t efi_system_table_address;
+static bool tpm_event_log_valid;
+static uint64_t tpm_event_log_format;
+static uint64_t tpm_event_log_size;
+static uint64_t tpm_event_log_address;
 static bool snapshot_ready;
 
 static struct boot_mp_info mp_copy;
@@ -184,6 +194,17 @@ void boot_snapshot(void)
                              efi_system_table->address != NULL;
     efi_system_table_address = efi_system_table_valid ?
         (uint64_t)(uintptr_t)efi_system_table->address : 0u;
+
+    const struct limine_tpm_event_log_response *tpm_event_log =
+        tpm_event_log_request.response;
+    tpm_event_log_valid = tpm_event_log != NULL &&
+                          tpm_event_log->address != NULL &&
+                          tpm_event_log->size != 0;
+    tpm_event_log_format = tpm_event_log_valid ?
+        tpm_event_log->format : 0u;
+    tpm_event_log_size = tpm_event_log_valid ? tpm_event_log->size : 0u;
+    tpm_event_log_address = tpm_event_log_valid ?
+        (uint64_t)(uintptr_t)tpm_event_log->address : 0u;
 
     const struct limine_paging_mode_response *mode =
         paging_mode_request.response;
@@ -425,6 +446,26 @@ const struct limine_rsdp_response *boot_rsdp(void)
 const struct limine_framebuffer *boot_framebuffer(void)
 {
     return framebuffer_valid ? &framebuffer_copy : NULL;
+}
+
+bool boot_tpm_event_log_available(void)
+{
+    return tpm_event_log_valid;
+}
+
+uint64_t boot_tpm_event_log_format(void)
+{
+    return tpm_event_log_format;
+}
+
+uint64_t boot_tpm_event_log_size(void)
+{
+    return tpm_event_log_size;
+}
+
+uint64_t boot_tpm_event_log_address(void)
+{
+    return tpm_event_log_address;
 }
 
 bool boot_mp_available(void)

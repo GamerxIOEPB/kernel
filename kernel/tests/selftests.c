@@ -36,6 +36,7 @@
 #include <kernel/m32_tests.h>
 #include <kernel/m33_tests.h>
 #include <kernel/m34_tests.h>
+#include <kernel/m35_tests.h>
 #include <kernel/cet.h>
 #include <kernel/cfi.h>
 #include <kernel/module_keyring.h>
@@ -397,6 +398,15 @@ void kernel_selftests_run(void)
     ktest_run("secureboot.audit", m34_test_audit);
     ktest_run("secureboot.lockdown", m34_test_lockdown);
     ktest_run("syscall.m34_table", m34_test_syscall_table);
+
+    pr_info("selftest: starting M35 measured-boot tests");
+    ktest_run("tpm.acpi", m35_test_acpi);
+    ktest_run("tpm.startup", m35_test_startup);
+    ktest_run("tpm.pcr", m35_test_pcr);
+    ktest_run("tpm.measure", m35_test_measure);
+    ktest_run("tpm.extend", m35_test_extend);
+    ktest_run("tpm.policy", m35_test_policy);
+    ktest_run("syscall.m35_table", m35_test_syscall_table);
 
     paging_report_kpti();
     paging_report_pcid();

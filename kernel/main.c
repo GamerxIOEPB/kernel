@@ -46,6 +46,7 @@
 #include <kernel/symbols.h>
 #include <kernel/tests.h>
 #include <kernel/timer.h>
+#include <kernel/tpm.h>
 #include <kernel/trace.h>
 #include <kernel/vmx.h>
 #include <kernel/vfs.h>
@@ -165,7 +166,7 @@ KERNEL_NO_STACK_PROTECTOR void kmain(void)
     stack_protector_init();
     serial_init();
 
-    pr_info("kernel: M34 build %s (%s)", kernel_build_id(), kernel_build_date());
+    pr_info("kernel: M35 build %s (%s)", kernel_build_id(), kernel_build_date());
     pr_info("kernel: entered on the bootstrap processor");
     stack_protector_report();
 
@@ -333,6 +334,13 @@ KERNEL_NO_STACK_PROTECTOR void kmain(void)
     timer_report();
 
     /*
+     * Find the ACPI TPM2 table and validate the CRB while bootloader state is
+     * still intact. The actual policy decision happens with the other boot
+     * policies below; the event-log copy must precede bootloader reclamation.
+     */
+    tpm_probe();
+
+    /*
      * Audit, lockdown, and live patching are initialized before any runtime
      * module load so policy denials and successful loads share one sequence.
      */
@@ -348,11 +356,22 @@ KERNEL_NO_STACK_PROTECTOR void kmain(void)
             kpanic("secureboot: invalid boot policy");
         }
     }
+    {
+        int tpm_status = tpm_apply_boot(boot_cmdline());
+
+        if (tpm_status == -UAPI_EPERM) {
+            kpanic("tpm: require policy but no usable TPM 2.0 CRB was found");
+        }
+        if (tpm_status != 0) {
+            kpanic("tpm: invalid boot policy");
+        }
+    }
     (void)lockdown_apply_boot(boot_cmdline());
     livepatch_init();
     audit_report();
     lockdown_report();
     secureboot_report();
+    tpm_report();
     livepatch_report();
 
     /*
@@ -429,7 +448,7 @@ KERNEL_NO_STACK_PROTECTOR void kmain(void)
     cet_report();
     trace_report();
     stack_protector_rotation_report();
-    pr_info("kernel: M34 boot complete; KASLR-relocated PIE kernel active; UEFI Secure Boot detection and fail-closed require policy active; typed forward-edge CFI active for syscall, module, and live-patch indirect targets; kernel page-table isolation active; PCID/INVPCID tagging active where supported; supervisor CET-IBT and user CET shadow stacks active where supported; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on %u CPUs; container core ready; per-process chroot and container rootfs seeding active; VMX/EPT virtualization initialized; audit/lockdown policy active; user-visible audit/lockdown ABI active; boot lockdown parameters and persistent audit log active; log rotation and streaming active; TLS stack canaries with per-CPU/per-thread guards, per-transition rotation, and userland instrumentation active; RSA-2048/SHA-256 module signatures and key provisioning/rotation/revocation enforced; speculative-execution mitigations active (IBRS/IBPB/STIBP/SSBD where enumerated, retpoline indirect branches, MDS/TAA/L1TF policy); live patching ready; tracing ready, idling",
+    pr_info("kernel: M35 boot complete; KASLR-relocated PIE kernel active; measured boot with TPM 2.0 CRB PCR read/extend and Limine TCG2 event-log replay active; UEFI Secure Boot detection and fail-closed require policy active; typed forward-edge CFI active for syscall, module, and live-patch indirect targets; kernel page-table isolation active; PCID/INVPCID tagging active where supported; supervisor CET-IBT and user CET shadow stacks active where supported; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on %u CPUs; container core ready; per-process chroot and container rootfs seeding active; VMX/EPT virtualization initialized; audit/lockdown policy active; user-visible audit/lockdown ABI active; boot lockdown parameters and persistent audit log active; log rotation and streaming active; TLS stack canaries with per-CPU/per-thread guards, per-transition rotation, and userland instrumentation active; RSA-2048/SHA-256 module signatures and key provisioning/rotation/revocation enforced; speculative-execution mitigations active (IBRS/IBPB/STIBP/SSBD where enumerated, retpoline indirect branches, MDS/TAA/L1TF policy); live patching ready; tracing ready, idling",
             (unsigned int)percpu_online_count());
     sched_enter_idle();
 #endif

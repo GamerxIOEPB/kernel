@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M34)
+# Stage 1 evidence (M0–M35)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -16,10 +16,11 @@ prefix, M24 files use the `m24-` prefix, M25 files use the `m25-` prefix, M26
 files use the `m26-` prefix, M27 files use the `m27-` prefix, M28 files use
 the `m28-` prefix, M29 files use the `m29-` prefix, M30 files use the
 `m30-` prefix, M31 files use the `m31-` prefix, M32 files use the `m32-`
-prefix, M33 files use the `m33-` prefix, and M34 files use the `m34-` prefix.
-M0–M33 evidence is preserved byte-for-byte, including every M0–M33 matrix,
-panic, canary, release, lockdown, signature-gate, and framebuffer artifact;
-M34 adds only new `m34-` files and leaves every `m32-final-*` output intact.
+prefix, M33 files use the `m33-` prefix, M34 files use the `m34-` prefix, and
+M35 files use the `m35-` prefix. M0–M34 evidence is preserved byte-for-byte,
+including every M0–M34 matrix, panic, canary, release, lockdown, signature-gate,
+Secure Boot, and framebuffer artifact; M35 adds only new `m35-*` files and
+leaves every `m32-final-*` output intact.
 
 ## M0 (unchanged)
 
@@ -7045,4 +7046,87 @@ M34 proves firmware Secure Boot state discovery, a test-signed chain accepted
 by OVMF, an active-Secure-Boot lockdown transition, and a fail-closed require
 policy. It does not claim production key management, firmware update,
 revocation databases, TPM-backed measured boot, hardware attestation, or
-measured boot. Stage 11 remains **PARTIAL** until M35–M38 are complete.
+measured boot.
+
+## M35
+
+The four ordinary M35 logs and the two swtpm-backed TPM logs share the frozen
+self-test build `m35-dev (2026-11-16T15:22:19Z)`. The release log uses
+`m35-dev (2026-11-16T15:22:34Z)`. M35 adds no Limine module, initramfs file,
+or ring-3 workload; it reuses the 16-module `limine.conf` and the existing
+userspace, and adds `measured_boot: yes` so Limine measures its own config,
+command line, kernel, and module paths into the TPM. `m35-environment.txt`
+records the host, firmware, build procedure, artifact hashes, and harness
+invocations; `m35-manifest.txt` records the TPM observations, swtpm command
+counts, and every evidence hash.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m35-bios-tcg.log` | BIOS | QEMU TCG | 289 passed, 0 failed; no TPM, software measurement | `b2e390c5eb7196d58f05b69b176f7acfbb4acedcf55304afdec6111bd4b4a273` |
+| `m35-uefi-tcg.log` | UEFI64 | QEMU TCG | 289 passed, 0 failed; no TPM, software measurement | `195b3c106413378e270c526d23c75c9cedd24fee3099fa9128d15fb88fb4eff2` |
+| `m35-bios-kvm.log` | BIOS | QEMU KVM | 289 passed, 0 failed; no TPM, software measurement | `af411983610146ab8ff7cb8f69d2795af51d30531f45f7ae76163bccc07da10b` |
+| `m35-uefi-kvm.log` | UEFI64 | QEMU KVM | 289 passed, 0 failed; no TPM, software measurement | `d06e9512362bca6e9049c4b5fc28c1037a8ef3d8d0f91e22d828795cae12c1a0` |
+| `m35-tpm-tcg.log` | UEFI64 | QEMU TCG | 289 passed, 0 failed; swtpm CRB, PCR 8/9/10 matches | `9235d8cfe1adff1cbc6968e615a5bd2dd2429d5010532310d2c8e9ca43f2f8a8` |
+| `m35-tpm-kvm.log` | UEFI64 | QEMU KVM | 289 passed, 0 failed; swtpm CRB, PCR 8/9/10 matches | `3efc98feac6b9589e767ceb3d1c9d9b889e496796ef60dfa11242fdb44bcb5f9` |
+| `m35-tpm-require.log` | UEFI64 | QEMU TCG | fail-closed panic, exit 35, no TPM | `716e18fddeea4147371972b0a83fee308a2181f4908ac2d0ba2121d2238e60c2` |
+| `m35-release.log` | UEFI64 | QEMU TCG | SELFTEST=0 idle, M35 banner, expected timeout 124 | `51fec1f82e65eec88933a0fda702f3c410792a78c7c4a0bb915e790550fe76d3` |
+| `m35-swtpm-tcg.log` | — | — | swtpm level-5 command trace, TCG run | `32011856b9dfc7ebb426f10fce0fbc353c7aed2c2df7624a3c98d926b27c2d2b` |
+| `m35-swtpm-kvm.log` | — | — | swtpm level-5 command trace, KVM run | `a18beaf9268579a35a2c6776af78270aae55ba6d8a3ccaaa040421dd91b38c84` |
+
+Each positive log contains 289 test PASS lines, no FAIL, and
+`[TEST] exit: PASS`. The seven M35 tests are `tpm.acpi`, `tpm.startup`,
+`tpm.pcr`, `tpm.measure`, `tpm.extend`, `tpm.policy`, and
+`syscall.m35_table`. The TPM-backed cells observe:
+
+```text
+[INFO] tpm: state=ready policy=auto acpi=1 crb=1 started=1 selftest=1 pcr_reads=4 extends=8 event_log=23975 records=89 replay=ok pcr8=1 pcr9=1 measurements=8 modules=5 pcr10=ok errors=0 denials=0
+[INFO] m35: acpi=1 crb=1 state=ready policy=auto control=0xfed40040 method=7
+[INFO] m35: startup state=ready started=1 selftest=1 commands=15 failures=0
+[INFO] m35: pcr events=89 pcr8=18 pcr9=18 cmdline=1 path=2 module_path=32 pcr8_match=1 pcr9_match=1
+[INFO] m35: measurements=8 modules=5 tpm=1 pcr10_match=1 final=d217fdba
+[INFO] m35: extend software=deterministic-non-idempotent hardware=checked
+[INFO] m35: policy parse=4-cases matrix=9 fallback=tested denials=3
+[INFO] m35: syscall table unchanged count=71 abi=71 cfi-denials=0
+```
+
+The event log is 23,975 bytes with 89 records. PCR 8 carries the command line,
+kernel path, and 16 module paths; PCR 9 carries the Limine config, kernel
+bytes, and 16 module bytes. Replaying the event digests matches the TPM's
+PCR 8 and PCR 9. The kernel measurement log has eight entries, extends PCR 10,
+and matches the read-back value. No-TPM runs report `state=unsupported`, zero
+events, and `pcr10=software`, while still producing all eight measurements.
+The `tpm-require` cell logs
+`[ERROR] tpm: denied policy=require state=unsupported acpi=0 crb=0 started=0`,
+panics with `tpm: require policy but no usable TPM 2.0 CRB was found`, exits
+35, and contains no `[TEST] exit: PASS`.
+
+The swtpm traces contain two TPM2_Startup commands, 90 PCR_Read commands, ten
+password-session PCR_Extend commands (eight PCR 10 measurements plus two PCR 16
+determinism checks), and 99 total extends (89 firmware events plus the ten
+kernel extends). The persistent `tpm2-00.permall` state file exists in each
+run directory. The 65-byte session-tagged extend is visible as
+`80 02 00 00 00 41 00 00 01 82`.
+
+### M35 artifacts
+
+```text
+build/m35-final-selftest/kernel.elf             15,246,584 bytes
+  3510e64e135983bfca3a9c3fa752ae3895423976f21df8bbb9ba0b4fc046330c
+build/m35-final-selftest/kernel.iso              20,105,216 bytes
+  0cb23ca98421dfeffe4469bb301a101f0a3fea13c727f57b5988b5fc11184494
+build/m35-final-selftest/kernel-tpm-require.iso  20,105,216 bytes
+  8641d4544f6bb95ee423ddcea3ab0e77f5733dc1bbf792f5c2e21e298d85a744
+build/m35-final-selftest/initramfs.cpio              43,520 bytes
+  1e4134f99abf2f55db1a3ba264f94898c3cb755adcef2d8a2adf1aced2d51675
+build/m35-final-release/kernel.elf              13,353,400 bytes
+  ec8a142f2b8e634cbe20a922222c9d96198f4516076990b5ecfbe3b7a32d7b68
+build/m35-final-release/kernel.iso              18,212,864 bytes
+  601a7b03e8865a58af35e89a94c5f19ea4a26e6d784119bb8b90c52a225a07d9
+```
+
+M35 proves ACPI TPM2/CRB discovery, TPM2 startup/self-test, PCR read and
+session-tagged extend, Limine TCG2 event-log replay for PCR 8 and PCR 9,
+kernel measurement and PCR 10 read-back, and a fail-closed `tpm=require`
+policy, with a software fallback on four no-TPM cells. It does not claim
+remote attestation, event-log signing, TPM NV/sealing, or physical TPM
+validation. Stage 11 remains **PARTIAL** until M36–M38 are complete.

@@ -10,10 +10,10 @@
 **Stage 8: COMPLETE (M15) — loadable ET_REL modules, six namespace types and SysV-style message queues, a per-CPU EEVDF scheduler, and per-CPU overwrite-ring tracing**
 **Stage 9: COMPLETE (M17) — container lifecycle API, six-namespace composition, a private tmpfs mount root, per-process chroot, container rootfs seeding, a capability bitmap, CPU/memory/I/O/PID limits, and monotonic seccomp-style filtering**
 **Stage 10: COMPLETE (M18) — Intel VT-x/EPT detection and enablement, VMCS lifecycle, a four-level EPT, three 64-bit guest images, VM exits for HLT/EPT violation/VMCALL, guest isolation, and host resource reclamation**
-**Stage 11: PARTIAL (M34) — UEFI Secure Boot discovery and fail-closed policy, typed forward-edge control-flow integrity for syscall, module, and live-patch indirect targets, live patching with atomic apply/rollback and safety checks, a 32-record audit ring, a monotonic lockdown policy with a boot-time parameter, persistent audit storage with bounded rotation/retention and streaming retrieval, hardening self-tests, a user-visible audit/lockdown syscall ABI with privileged sync/stream, compiler stack canaries with TLS per-CPU/per-thread guards, per-process userland instrumentation, an exercised module canary, per-transition TLS kernel guard rotation at ring-3 boundaries with thread-lifecycle seed and retirement, mandatory RSA-2048/SHA-256 module-signature verification with unsigned/tampered/malformed denial, an eight-slot module-signing keyring with fingerprint-validated provisioning, atomic rotation, permanent revocation, reuse denial, verification accounting, and key-lifecycle audit records, a fail-closed seccomp boundary above syscall 63, kernel-image KASLR through a relocated static ET_DYN/PIE image with a rebased symbol table and a KASLR-aware module arena, kernel page-table isolation with a full kernel root, per-process minimal user roots, and CR3 switches confined to ring-3 entry/return assembly, PCID/INVPCID tagging gated on both features with per-process identifiers, single-context invalidation, and a tested no-PCID fallback, supervisor CET-IBT plus per-process user CET shadow stacks with fork deep-copy, scheduler SSP restore, #CP accounting, and a tested no-CET fallback, and retpoline indirect branches with CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, VERW buffer clearing, and L1D flush before VM entry; measured boot, key persistence/expiry/certificate chains, exhaustive instrumentation, and a reproducible exploit-regression suite remain deferred**
-**Next: M35 measured boot**
+**Stage 11: PARTIAL (M35) — UEFI Secure Boot discovery and fail-closed policy, TPM 2.0 CRB measured boot with TCG2 event-log replay and software fallback, typed forward-edge control-flow integrity for syscall, module, and live-patch indirect targets, live patching with atomic apply/rollback and safety checks, a 32-record audit ring, a monotonic lockdown policy with a boot-time parameter, persistent audit storage with bounded rotation/retention and streaming retrieval, hardening self-tests, a user-visible audit/lockdown syscall ABI with privileged sync/stream, compiler stack canaries with TLS per-CPU/per-thread guards, per-process userland instrumentation, an exercised module canary, per-transition TLS kernel guard rotation at ring-3 boundaries with thread-lifecycle seed and retirement, mandatory RSA-2048/SHA-256 module-signature verification with unsigned/tampered/malformed denial, an eight-slot module-signing keyring with fingerprint-validated provisioning, atomic rotation, permanent revocation, reuse denial, verification accounting, and key-lifecycle audit records, a fail-closed seccomp boundary above syscall 63, kernel-image KASLR through a relocated static ET_DYN/PIE image with a rebased symbol table and a KASLR-aware module arena, kernel page-table isolation with a full kernel root, per-process minimal user roots, and CR3 switches confined to ring-3 entry/return assembly, PCID/INVPCID tagging gated on both features with per-process identifiers, single-context invalidation, and a tested no-PCID fallback, supervisor CET-IBT plus per-process user CET shadow stacks with fork deep-copy, scheduler SSP restore, #CP accounting, and a tested no-CET fallback, and retpoline indirect branches with CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, VERW buffer clearing, and L1D flush before VM entry; key persistence/expiry/certificate chains, exhaustive instrumentation, and a reproducible exploit-regression suite remain deferred**
+**Next: M36 key persistence, expiry, and certificate chains**
 
-Last verified: 2026-11-15 (Asia/Kolkata); the M34 evidence builds are stamped
+Last verified: 2026-11-16 (Asia/Kolkata); the M35 evidence builds are stamped
 2026-11-15 in UTC.
 
 This is a living status document. A feature is listed as **complete** only
@@ -167,8 +167,25 @@ signed Limine, and Limine enforces BLAKE2b-512 hashes on the kernel and all
 16 modules. Six M34 tests cover token parsing, the 15-case policy matrix,
 firmware state observation, audit records, the active-Secure-Boot lockdown
 transition, and the unchanged 71-call ABI. M34 adds no syscall, Limine
-module, initramfs file, or user program. Stage 11 remains **PARTIAL**; the
-deferred hardening items are listed explicitly and are not claimed.
+module, initramfs file, or user program. M35 is the seventeenth Stage 11
+portion for the recorded measured-boot scope: the kernel parses the ACPI TPM2
+table, drives a TPM 2.0 CRB at the reported control address, sends
+Startup/SelfTest, reads and extends PCRs with bounded polling, snapshots
+Limine's TCG2 event log before reclaiming bootloader memory, replays the
+SHA-256 chain for PCRs 8 and 9, and compares each with the TPM. A kernel
+measurement log records the build ID, command line, Secure Boot state, and
+five signed module trailer digests; it extends PCR 10 and reads it back.
+`tpm=off|auto|require` defaults to `auto`; malformed tokens panic, repeated
+tokens select the strictest, `off` disables all TPM use, `require` fails closed
+without a usable CRB, and `auto` keeps a complete software chain when no TPM
+exists. Seven M35 tests cover ACPI/CRB discovery, startup/self-test, PCR read
+and event-log replay, the measurement log, deterministic non-idempotent
+extends on hardware and software, policy evaluation/audit, and the unchanged
+ABI. Swtpm-backed UEFI TCG and KVM cells prove PCR 8/9/10 matches; BIOS and
+no-TPM UEFI cells prove the fallback. M35 adds no syscall, Limine module,
+initramfs file, or user program. Stage 11 remains **PARTIAL**; key
+persistence/expiry/certificate chains, exhaustive instrumentation, and the
+consolidated side-channel regression suite remain deferred.
 
 ## Current snapshot
 
@@ -246,19 +263,22 @@ deferred hardening items are listed explicitly and are not claimed.
 | Module-canary-test build | `m32-dev`, `2026-11-13T15:45:48Z` |
 | Module-canary-test kernel | `build/m32-final-canary-module/kernel.elf`, 14,686,088 bytes |
 | Module-canary-test ISO | `build/m32-final-canary-module/kernel.iso`, 19,517,440 bytes |
-| Release build | `m34-dev`, `2026-11-15T13:04:51Z` |
-| Release kernel | `build/m34-final-release/kernel.elf`, 13,019,056 bytes |
-| Release ISO | `build/m34-final-release/kernel.iso`, 17,850,368 bytes |
-| In-kernel tests | 282 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19 + 5 M20 + 4 M21 + 4 M22 + 2 M23 + 5 M24 + 5 M25 + 6 M26 + 6 M27 + 6 M28 + 9 M29 + 5 M30 + 6 M31 + 6 M32 + 5 M33 + 6 M34) |
+| Self-test build | `m35-dev`, `2026-11-16T15:22:19Z` |
+| Self-test kernel | `build/m35-final-selftest/kernel.elf`, 15,246,584 bytes |
+| Self-test ISO | `build/m35-final-selftest/kernel.iso`, 20,105,216 bytes |
+| TPM-require ISO | `build/m35-final-selftest/kernel-tpm-require.iso`, 20,105,216 bytes |
+| Release build | `m35-dev`, `2026-11-16T15:22:34Z` |
+| Release kernel | `build/m35-final-release/kernel.elf`, 13,353,400 bytes |
+| Release ISO | `build/m35-final-release/kernel.iso`, 18,212,864 bytes |
+| In-kernel tests | 289 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19 + 5 M20 + 4 M21 + 4 M22 + 2 M23 + 5 M24 + 5 M25 + 6 M26 + 6 M27 + 6 M28 + 9 M29 + 5 M30 + 6 M31 + 6 M32 + 5 M33 + 6 M34 + 7 M35) |
 | Runtime symbols | 4,926 in self-test/panic/canary/module-canary builds; 4,028 in release builds |
 
 The self-test ELF and ISO hashes for the recorded matrix are:
 
 ```text
-ELF  341f3f4dc7cb8a0d24536cdd0a2ef33c784a1305a19cb71aa2fa48d5a6618ce3
-ISO  657461b4c1810aeb406b919e74075574ff2f95bc7dd4f4ab20dcf5d484a39c16
-SB   b37545a7a4150d2c08b7e403a3abb49c431e5963511255f05d5dde0e31f49a96
-REQ  18ba15b53dd4d2adc1c4000d3820e38a0179eee7eb0186802e930f96caeb4b0b
+ELF  3510e64e135983bfca3a9c3fa752ae3895423976f21df8bbb9ba0b4fc046330c
+ISO  0cb23ca98421dfeffe4469bb301a101f0a3fea13c727f57b5988b5fc11184494
+TPM  8641d4544f6bb95ee423ddcea3ab0e77f5733dc1bbf792f5c2e21e298d85a744
 ```
 
 The separate userland artifacts are
@@ -300,9 +320,9 @@ deliberate page-fault panic build is
 (ISO). The module canary panic build is
 `dd68109891428fd61398ca9ca37412edb294648155b11af8a16462ea954ae2f4`
 (ELF) and `69d3d3c72824bebec160b0dbe50da24d06e1cceefad3c31247a0182cdafbab41`
-(ISO). The M34 release build is
-`6c30894c63a342d14ce2e3a7722284c2ebb9826bab114a9ae12ef2135a77653f`
-(ELF) and `5a2c0f08a6da8da4c3ef62e6b123d5e86371bb2838e6a9a05a373bff77a828a1`
+(ISO). The M35 release build is
+`ec8a142f2b8e634cbe20a922222c9d96198f4516076990b5ecfbe3b7a32d7b68`
+(ELF) and `601a7b03e8865a58af35e89a94c5f19ea4a26e6d784119bb8b90c52a225a07d9`
 (ISO); the retained M32 boot-lockdown ISO
 `593f2158a12038938ab31ac1d13141650ddc9eb831aa5df523625563edd782ab`
 (`build/m32-final-release/kernel-lockdown.iso`, 17,723,392 bytes). The five signed
@@ -340,6 +360,22 @@ was run between those boots and the hash capture.
 The harness trusts only QEMU exit status **and** a kernel log marker. For a
 normal run it requires exit 33 and `[TEST] exit: PASS`; for a panic run it
 requires exit 35 and the structured panic markers.
+
+### M35 matrix
+
+All M35 self-test cells share the frozen `m35-dev (2026-11-16T15:22:19Z)`
+build; the release cell uses `m35-dev (2026-11-16T15:22:34Z)`.
+
+| Firmware | Acceleration | Result | Evidence |
+| --- | --- | --- | --- |
+| BIOS | QEMU TCG | **PASS**, 289/289, no TPM, software measurement fallback | [`m35-bios-tcg.log`](docs/evidence/stage1/m35-bios-tcg.log) |
+| UEFI64 | QEMU TCG | **PASS**, 289/289, no TPM, software measurement fallback | [`m35-uefi-tcg.log`](docs/evidence/stage1/m35-uefi-tcg.log) |
+| BIOS | QEMU KVM | **PASS**, 289/289, no TPM, software measurement fallback | [`m35-bios-kvm.log`](docs/evidence/stage1/m35-bios-kvm.log) |
+| UEFI64 | QEMU KVM | **PASS**, 289/289, no TPM, software measurement fallback | [`m35-uefi-kvm.log`](docs/evidence/stage1/m35-uefi-kvm.log) |
+| UEFI64 | QEMU TCG | **TPM PASS**, 289/289, swtpm CRB, PCR 8/9 replay and PCR 10 read-back match | [`m35-tpm-tcg.log`](docs/evidence/stage1/m35-tpm-tcg.log) |
+| UEFI64 | QEMU KVM | **TPM PASS**, 289/289, swtpm CRB, PCR 8/9 replay and PCR 10 read-back match | [`m35-tpm-kvm.log`](docs/evidence/stage1/m35-tpm-kvm.log) |
+| UEFI64 | QEMU TCG | **REQUIRE DENIAL PASS**, no TPM, panic exit 35, no self-test PASS | [`m35-tpm-require.log`](docs/evidence/stage1/m35-tpm-require.log) |
+| UEFI64 | QEMU TCG | **PERSIST**, release SELFTEST=0 idle, M35 banner, timeout 124 expected | [`m35-release.log`](docs/evidence/stage1/m35-release.log) |
 
 ### M34 matrix
 
@@ -796,6 +832,88 @@ M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13. None of the historical
 matrices is rewritten by M32; see
 [`docs/evidence/stage1/README.md`](docs/evidence/stage1/README.md).
 
+### M35: TPM 2.0 CRB measured boot
+
+M35 is the seventeenth Stage 11 portion for the recorded measured-boot scope.
+It does not claim remote attestation, TPM sealing, or NV storage; it proves
+that the platform exposes a usable TPM 2.0 CRB, that the kernel can drive it,
+and that firmware/bootloader measurements can be replayed and extended.
+
+- **ACPI and CRB:** `tpm_probe()` scans the ACPI tables for `TPM2`, requires
+  start method 7 (CRB), validates the reported control address, and derives
+  the head page base as `control_address - 0x40`. QEMU/swtpm reports
+  `control=0xfed40040`, so the driver uses head `0xfed40000` and tail
+  `0xfed40040`. The interface ID, locality state, command-ready, and
+  response-size registers are checked before every command.
+- **Startup and self-test:** the driver requests locality 0, waits with bounded
+  polling, sends `TPM2_Startup(CLEAR)` (accepting `TPM_RC_INITIALIZE` when
+  firmware already started the TPM), and then `TPM2_SelfTest(fullTest=1)`.
+  Transport errors, unexpected response codes, oversized responses, and
+  malformed headers are counted and fail the probe.
+- **PCR read and extend:** `tpm_pcr_read()` validates the selection echo and
+  extracts the SHA-256 digest. `tpm_pcr_extend()` uses the TPM2 one-auth
+  command form with `TPM2_ST_SESSIONS` and an empty `TPM_RS_PW` password
+  session; the 65-byte command is `80 02 00 00 00 41 00 00 01 82 ...`.
+  A no-session extend is rejected by the TPM with `TPM_RC_AUTH_MISSING`
+  (`0x125`), which the tests cover as a negative path in earlier builds.
+- **TCG2 event log:** `boot.c` requests Limine's TPM event log and copies the
+  raw TCG2 log into a fixed 256 KiB kernel buffer before
+  `pmm_reclaim_bootloader()`. `tpm.c` parses the `Spec ID Event03` header,
+  learns the digest sizes, walks `TCG_PCR_EVENT2` records, and replays the
+  SHA-256 chain for PCR 8 and PCR 9. It then reads both PCRs and requires an
+  exact match. The observed swtpm log is 23,975 bytes with 89 records:
+  PCR 8 contains the command line, kernel path, and 16 module paths; PCR 9
+  contains the Limine config, kernel bytes, and 16 module bytes.
+- **Kernel measurement log:** eight entries cover the kernel build ID and
+  timestamp, the command line, the Secure Boot state name, and the trailer
+  digest of each of the five signed modules. The full software chain is
+  computed before any hardware command runs, so a TPM fault cannot leave a
+  partial log. The chain is extended into PCR 10 one entry at a time, then
+  read back and compared. Without a TPM the same log and chain remain valid
+  and are reported as software-only.
+- **Extend semantics:** a TPM extend is `SHA-256(old || digest)`, which is
+  deterministic but not idempotent: extending the same digest twice produces
+  a different PCR value. The `tpm.extend` test proves this both in software
+  and on PCR 16 hardware, and requires the extend counter to increase by
+  exactly two. The plan's earlier "idempotent extend" label is superseded by
+  this accurate deterministic/non-idempotent wording.
+- **Policy:** `tpm=off|auto|require`, default `auto`. Malformed tokens panic at
+  boot; repeated tokens select the strictest; `off` suppresses probing
+  commands and reports `disabled`; `auto` falls back to software measurement
+  when no usable TPM exists; `require` panics before self-tests and module
+  load with `detail: tpm: require policy but no usable TPM 2.0 CRB was
+  found`. Policy evaluations and denials are audited as
+  `AUDIT_TYPE_TPM_STATE` (40) and `AUDIT_TYPE_TPM_DENIED` (41).
+- **Gates and limits:** seven tests (283–289) cover ACPI/CRB discovery,
+  startup/self-test, event-log PCR replay, the measurement log, extend
+  semantics, the policy matrix and audit, and the unchanged 71-call ABI.
+  swtpm traces prove Startup and password-session extends reached an external
+  TPM. Remote attestation, event-log signing, TPM NV/sealing, and physical
+  TPM validation are not claimed.
+- **Harness update:** the `tpm` expectation starts swtpm, attaches
+  `-device tpm-crb`, requires `state=ready`, PCR 8/9/10 matches, all seven
+  M35 PASS lines, a swtpm trace containing Startup and a session extend, and
+  the persistent `tpm2-00.permall` state file. `tpm-require` requires exit 35,
+  the TPM denial line, the exact panic reason, and no self-test PASS marker.
+
+### M35 gate
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| ACPI TPM2/CRB discovery | **PASS** | `tpm.acpi`; both swtpm cells report `acpi=1 crb=1 state=ready control=0xfed40040 method=7`, and the no-TPM cells report `acpi=0 crb=0 state=unsupported` |
+| Startup, self-test, PCR read | **PASS** | `tpm.startup`; `state=ready started=1 selftest=1 commands=15 failures=0`, PCR 0 reads successfully, invalid indices/digests return `EINVAL`, and no-TPM calls return `ENODEV` |
+| Limine TCG2 event-log replay | **PASS** | `tpm.pcr`; 23,975-byte, 89-record log with 18 PCR 8 events, 18 PCR 9 events, 1 cmdline event, 2 path events, 32 module-path events, and `pcr8_match=1 pcr9_match=1` in both swtpm cells |
+| Kernel measurement log and PCR 10 | **PASS** | `tpm.measure`; eight entries, five module measurements, recomputed SHA-256 digests and chain, `tpm=1 pcr10_match=1`; no-TPM cells keep the same eight-entry software chain with `pcr10=software` |
+| Extend semantics | **PASS** | `tpm.extend`; software and hardware chains match `SHA-256(old || digest)`, repeated extends change the value, and the counter increases by two |
+| Policy and audit | **PASS** | `tpm.policy`; four parse cases plus malformed rejection, nine evaluation combinations with three `require` denials, and the STATE audit record; `tpm-require` panics before self-tests |
+| Fallback | **PASS** | All four ordinary BIOS/UEFI TCG/KVM cells run 289/289 with no TPM, send no TPM commands, and retain a complete software measurement chain |
+| Unchanged syscall ABI | **PASS** | `syscall.m35_table`; `UAPI_SYSCALL_MAX` and `syscall_count()` remain 71 with no CFI denials |
+| Full matrix and release | **PASS** | 289/289 in six positive cells (four no-TPM, two swtpm); fail-closed require exits 35; release idles with the M35 banner and expected timeout 124 |
+| Evidence preservation | **PASS** | M0–M34 evidence and `m32-final-*` artifacts are untouched; M35 adds only `m35-*` files and fresh `build/m35-final-*` directories |
+| Remote attestation, sealing, hardware TPM | **NOT CLAIMED** | No quote signing, event-log authentication beyond PCR comparison, TPM NV/sealing, or physical TPM validation |
+
+
+
 ### M34: UEFI Secure Boot detection and fail-closed policy
 
 M34 is the sixteenth Stage 11 portion for the recorded Secure Boot scope. It
@@ -865,7 +983,7 @@ observes the platform, applies policy, and proves a real signed chain.
 | Unchanged syscall ABI | **PASS** | `syscall.m34_table`; `UAPI_SYSCALL_M34_MAX`, `UAPI_SYSCALL_MAX`, and `syscall_count()` remain 71 with no CFI or Secure Boot changes to dispatch |
 | Full matrix | **PASS** | 282/282 on BIOS/UEFI64 with TCG/KVM plus 282/282 on the two positive Secure Boot cells from one frozen self-test build |
 | Release and evidence preservation | **PASS** | [`m34-release.log`](docs/evidence/stage1/m34-release.log); release build idles with the M34 banner, and all M0–M33 evidence plus `m32-final-*` artifacts remain byte-for-byte unchanged |
-| Production key management and hardware attestation | **NOT CLAIMED** | The test certificate and private key are generated per build and never committed. Firmware key updates, revocation databases, TPM-backed measurement, and hardware attestation are deferred to M35 and later |
+| Production key management and hardware attestation | **NOT CLAIMED** | The test certificate and private key are generated per build and never committed. Firmware key updates, revocation databases, remote attestation, TPM sealing, and physical TPM validation remain deferred beyond M35 |
 
 ### M32 gate
 
@@ -4789,7 +4907,10 @@ evidenced.
 | 11 M30 | Per-transition kernel TLS canary rotation at syscall, user-IRQ, initial-entry, and fork-resume boundaries, thread guard seed/retire lifecycle, safe rotation/restore probe, tested ring-3 transitions and unchanged ABI | **COMPLETE** |
 | 11 M31 | Eight-slot RSA-2048 module-signing keyring with fingerprint-validated provisioning, atomic rotation, permanent per-boot revocation, reuse denial, verification accounting, key-lifecycle audit records, and a key-2-signed initramfs fixture | **COMPLETE** |
 | 11 M32 | Retpoline indirect branches with fifteen thunks, CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, process-boundary IBPB, VERW buffer clearing before ring 3, L1TF L1D flush before VM entry, per-CPU controls, and tested KVM/TCG policies | **COMPLETE** |
-| 11 | CFI beyond ENDBR, secure boot, measured boot, key persistence/expiry/certificate chains, exhaustive instrumentation, side-channel regression suite | **PLANNED** |
+| 11 M33 | Typed forward-edge CFI for syscall, module entry/export, and live-patch indirect targets with denied forged/mistyped/unregistered calls and audit records | **COMPLETE** |
+| 11 M34 | UEFI Secure Boot discovery, fail-closed `secureboot=require` policy, test-signed Limine chain, and positive/negative QEMU evidence | **COMPLETE** |
+| 11 M35 | ACPI TPM2/CRB measured boot, TPM2 startup/PCR read/extend, Limine TCG2 event-log replay, kernel measurement log and PCR 10, `tpm=off\|auto\|require` policy with software fallback | **COMPLETE** |
+| 11 | Key persistence/expiry/certificate chains, exhaustive instrumentation, side-channel regression suite | **PLANNED** |
 
 ### Stage 1 M2: physical memory, page tables, heap
 

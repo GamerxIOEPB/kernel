@@ -1,7 +1,7 @@
-# x86-64 Kernel — Stage 11 (M34)
+# x86-64 Kernel — Stage 11 (M35)
 
 A freestanding monolithic x86-64 kernel built from scratch. The current
-milestone, **M34**, boots through Limine 12.9.6 under BIOS and UEFI64, owns its
+milestone, **M35**, boots through Limine 12.10.0 under BIOS and UEFI64, owns its
 physical frame allocator, per-process 4-level page tables, heap, and slab
 caches, enforces W^X/NX policy and guard pages, discovers ACPI tables, brings up
 the local APIC, one I/O APIC, and the HPET, dispatches external IRQ vectors, and
@@ -148,10 +148,16 @@ raises lockdown to integrity when Secure Boot is active, and supports
 module load on an inactive platform. A per-build test-signed chain enrolls a
 self-signed certificate into db/KEK/PK and chainloads an Authenticode-signed
 Limine that enforces BLAKE2b-512 hashes on the kernel and all sixteen
-modules. It runs 282 in-kernel self-tests and drives both a serial console and
-a framebuffer console.
+modules. M35 adds measured boot: the kernel discovers the ACPI TPM2 CRB,
+starts and self-tests a TPM 2.0, reads and extends PCRs, copies Limine's TCG2
+event log before reclaiming bootloader memory, replays the PCR 8 and PCR 9
+chains, records an eight-entry kernel measurement log, extends PCR 10, and
+compares the read-back value. `tpm=off|auto|require` controls the policy;
+`auto` keeps a complete software measurement chain when no TPM exists and
+`require` fails closed. It runs 289 in-kernel self-tests and drives both a
+serial console and a framebuffer console.
 
-**Status:** M0 through M34 are delivered and tested under BIOS/UEFI64 with QEMU
+**Status:** M0 through M35 are delivered and tested under BIOS/UEFI64 with QEMU
 TCG and KVM, using four emulated CPUs. Stages 1–8 are complete. Stage 6
 delivers PCI, the driver core, MSI/MSI-X, DMA, virtio, display, bridge-aware
 resource assignment, ACPI INTx routing, PCIe native hotplug, VT-d
@@ -185,7 +191,9 @@ CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, process-boundary IBPB, VERW
 buffer clearing before ring 3, L1D flush before VM entry, M33 adds typed
 forward-edge CFI for syscall, module, and live-patch indirect targets, and M34
 adds UEFI Secure Boot discovery with a fail-closed require policy and a
-test-signed firmware chain; Stage 11 remains **partial**
+test-signed firmware chain, and M35 adds TPM 2.0 CRB measured boot with
+Limine TCG2 event-log replay, a kernel measurement log, and a software
+fallback; Stage 11 remains **partial**
 until the remaining deferred hardening items are implemented. See
 [`KERNEL_STATUS.md`](KERNEL_STATUS.md)
 for the living status, limitations, roadmap, and evidence.
@@ -212,13 +220,16 @@ fixture; M32 adds no Limine module, no user program, and no workload, reusing
 `/bin/m30test` for its ring-3 probes; M33 likewise adds no Limine module, no
 user program, no initramfs file, and no workload, and M34 adds only the
 Secure Boot test image, its enrollment bootstrap, and signed Limine, with no
-kernel module, user program, initramfs file, or runtime workload. The four
+kernel module, user program, initramfs file, or runtime workload. M35 likewise
+adds no kernel module, user program, initramfs file, or runtime workload; it
+adds only the TPM policy token, a `measured_boot: yes` Limine config line, and
+the swtpm harness path. The four
 lockdown/audit-persistence tests, four rotation/streaming tests, five M24
 stack-canary tests, five M25 signature tests, six M26 KASLR tests, six M27
 KPTI tests, six M28 PCID tests, nine M29 CET/shadow-stack tests, five M30
 rotation tests, six M31 key-lifecycle tests, six M32
-speculation/ABI tests, five M33 CFI/ABI tests, and six M34
-Secure-Boot/ABI tests are
+speculation/ABI tests, five M33 CFI/ABI tests, six M34
+Secure-Boot/ABI tests, and seven M35 measured-boot/ABI tests are
 kernel-only except for those ring-3 workloads, and
 the M19 patch targets exist only in self-test builds. The M12 mutation tests
 use the selftest-only unchecked loader entry because they deliberately rewrite
@@ -349,7 +360,7 @@ release path prefers `vda` and falls back to `ata1` only when virtio-blk is
 absent. The virtio-blk image is reused across release boots, which is what
 makes the persistence check observable.
 
-## What M34 actually does
+## What M35 actually does
 
 - Retains the M0–M32 boot snapshot, physical frame allocator, kernel-owned
   4-level page tables, W^X/NX image policy, guard pages, 8 MiB heap, slab
@@ -477,8 +488,9 @@ makes the persistence check observable.
   5 M30 rotation/ring-3-syscall/ring-3-IRQ/thread-lifecycle/ABI tests,
   6 M31 key-provisioning/multi-key/tamper/rotation/revocation/ABI tests,
   6 M32 detection/retpoline/control/IBPB/buffer-clear/ABI tests,
-  5 M33 typed-target/syscall-target/livepatch/module/ABI tests, and
-  6 M34 Secure-Boot parse/evaluate/state/audit/lockdown/ABI tests.
+  5 M33 typed-target/syscall-target/livepatch/module/ABI tests,
+  6 M34 Secure-Boot parse/evaluate/state/audit/lockdown/ABI tests, and
+  7 M35 ACPI/startup/PCR/measurement/extend/policy/ABI tests.
   Pass writes `0x10` to QEMU port `0x501` (exit 33); failure or panic writes
   `0x11` (exit 35).
 - M8 adds a 64-device static PCI registry scanned through ACPI MCFG ECAM with
@@ -1161,6 +1173,26 @@ makes the persistence check observable.
   last. Six tests cover parsing, a 15-case policy matrix, state observation,
   audit records, the active lockdown transition, and the unchanged 71-call
   ABI. The private key is test-only and never leaves the build directory.
+- M35 adds measured boot. `tpm_probe()` finds the ACPI TPM2 table, requires
+  start method 7 (CRB), and drives the device at `control_address - 0x40`
+  through the CRB head/tail registers. It requests locality 0, issues bounded
+  `TPM2_Startup(CLEAR)` and `TPM2_SelfTest(fullTest=1)`, reads PCRs, and
+  extends with the TPM2 one-auth form (`TPM2_ST_SESSIONS` plus an empty
+  `TPM_RS_PW` password session). Before bootloader memory is reclaimed,
+  `boot.c` copies Limine's TCG2 event log into a 256 KiB kernel buffer. The
+  parser validates the `Spec ID Event03` header, learns SHA-256 sizes, walks
+  the records, replays PCR 8 (cmdline, kernel path, 16 module paths) and
+  PCR 9 (config, kernel bytes, 16 module bytes), and requires each replayed
+  digest to equal the TPM value. The kernel measurement log records the build
+  ID, command line, Secure Boot state, and five signed module trailer
+  digests; its eight-entry chain is computed in full before any hardware
+  command, extended into PCR 10, read back, and compared. Without a TPM the
+  same chain is retained as software-only. `tpm=off|auto|require` defaults
+  to `auto`; malformed tokens panic, repeated tokens select the strictest,
+  `off` disables TPM use, and `require` panics before self-tests when no CRB
+  exists. Seven tests cover ACPI/CRB discovery, startup/self-test, event-log
+  replay, the measurement log, deterministic non-idempotent extend
+  semantics, the policy matrix and audit, and the unchanged ABI.
 - Binds PCI class `0x03` to the Limine framebuffer through a display driver
   that records the physical address, geometry, pitch, and bits per pixel; the
   M1 framebuffer console remains the output path.
@@ -1179,8 +1211,10 @@ makes the persistence check observable.
   live patching with zero sites, enable
   interrupts, launch the separate init module, wait for status 0, sync the
   audit ring to `/mnt/audit.log`, print
-  `M34 boot complete; KASLR-relocated PIE kernel active; UEFI Secure Boot
-  detection and fail-closed require policy active; typed forward-edge CFI
+  `M35 boot complete; KASLR-relocated PIE kernel active; measured boot with
+  TPM 2.0 CRB PCR read/extend and Limine TCG2 event-log replay active; UEFI
+  Secure Boot detection and fail-closed require policy active; typed
+  forward-edge CFI
   active for syscall, module, and live-patch indirect targets; kernel
   page-table isolation active; PCID/INVPCID tagging active where supported; supervisor
   CET-IBT and user CET shadow stacks active where supported; ring-3 init
@@ -1207,13 +1241,13 @@ makes the persistence check observable.
   self-test suite,
   and the seven M18, nine M19, five M20, four M21, four M22, two M23, five
   M24, five M25, six M26, six M27, six M28, nine M29, five M30, six M31, six
-  M32, five M33, and six M34
+  M32, five M33, six M34, and seven M35
   tests are
   kernel-only
   (except for the reused M20 ring-3 workload and the M29/M30 `/bin` ring-3
   workloads; M32 reuses `/bin/m30test`).
 
-## What M34 does not do
+## What M35 does not do
 
 Legacy INTx routing is limited to the root `_PRT`/`PRTA` table. Per-bridge
 `_PRT` tables are not parsed, GSI sharing is unsupported, and INTx has only
@@ -1489,13 +1523,14 @@ ring-3 TLS guard rotation, M31 adds volatile per-boot module-key
 provisioning, rotation, and revocation, and M32 adds retpoline indirect
 branches plus CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, VERW buffer
 clearing, and L1TF VM-entry flushes, M33 adds typed forward-edge CFI beyond
-ENDBR for syscall, module, and live-patch targets, and M34 adds UEFI Secure
+ENDBR for syscall, module, and live-patch targets, M34 adds UEFI Secure
 Boot discovery with a fail-closed require policy and a test-signed chain,
-but not hardware-verified CET
+and M35 adds TPM 2.0 CRB measured boot with TCG2 event-log replay and a
+software fallback, but not hardware-verified CET
 execution, coverage of every indirect branch,
 per-thread userland canaries or a user TLS ABI, stack-clash protection,
-measured boot, production Secure Boot key management or firmware update,
-persistent module keys or
+remote attestation or TPM sealing, production Secure Boot key management or
+firmware update, persistent module keys or
 certificate chains, a reproducible exploit-regression suite, RSB filling, BHI
 mitigation, microcode loading, AMD-specific alternatives, SMT topology
 validation, per-thread STIBP, heterogeneous per-CPU detection, speculation
@@ -1885,7 +1920,7 @@ M5 72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13.
 ## Documentation
 
 - [`KERNEL_STATUS.md`](KERNEL_STATUS.md) — implemented / partial / planned
-  status, M34 and retained M32–M1 gates, M0–M34 test matrix, Stage 1–11
+  status, M35 and retained M32–M1 gates, M0–M35 test matrix, Stage 1–11
   roadmap, and evidence rules.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — boot flow, linker layout,
   boot snapshot, PMM, per-process page tables, VMAs, page cache, COW, reclaim,
@@ -1994,7 +2029,7 @@ kernel/drivers/           framebuffer console, ATA PIO disk, virtio PCI transpor
                           virtio-blk, virtio-net, virtio-input, and e1000
 kernel/debug/             logging, console lock, panic, symbols, unwinder
 kernel/lib/               string/memory and formatter
-kernel/tests/             in-kernel test framework, M0–M34 tests
+kernel/tests/             in-kernel test framework, M0–M35 tests
 kernel/boot.c             Limine requests, boot snapshot, MP snapshot, report
 kernel/acpi.c             RSDP/RSDT/XSDT/FADT/MADT/HPET/DMAR discovery
 kernel/acpi_pci.c         root _PRT/PRTA parsing and GSI-link resolution

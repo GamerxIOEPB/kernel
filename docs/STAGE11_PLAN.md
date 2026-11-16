@@ -1,9 +1,12 @@
 # Stage 11 Completion Plan — M33 through M38
 
-Stage 11 remains **PARTIAL (M32)** until every milestone below has code,
+Stage 11 remains **PARTIAL (M35)** until every milestone below has code,
 executable self-tests, reproducible evidence, and documentation. Each milestone
 is committed separately. M0–M32 artifacts, evidence, and `m32-final-*` outputs
 are preserved byte-for-byte; new outputs use `m33-*` through `m38-*` names.
+
+Status: M33, M34, and M35 are delivered and committed. M36, M37, and M38
+remain deferred; Stage 11 is not complete until they land.
 
 ## Milestone split
 
@@ -70,8 +73,8 @@ are preserved byte-for-byte; new outputs use `m33-*` through `m38-*` names.
   command line, secure-boot state, and module signature digests, then read back
   and replay the chain.
 - Add `tpm=off|auto|require` policy. Tests cover ACPI discovery, startup, PCR
-  read/replay, idempotent extend, kernel measurement log, policy fallback, and
-  the unchanged ABI.
+  read/replay, deterministic non-idempotent extend, kernel measurement log,
+  policy fallback, and the unchanged ABI.
 - Evidence runs use `swtpm` with `tpm-crb`; a no-TPM run proves the fallback.
 
 ## M36 — Key persistence, expiry, certificate chains

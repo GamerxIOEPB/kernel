@@ -62,6 +62,17 @@ const struct limine_rsdp_response *boot_rsdp(void);
 const struct limine_framebuffer *boot_framebuffer(void);
 
 /*
+ * Limine's TPM event-log response. The log contents live in
+ * bootloader-reclaimable memory, so tpm_probe()/tpm_apply_boot() copy the raw
+ * bytes into kernel-owned storage before pmm_reclaim_bootloader(). A BIOS boot
+ * (or a UEFI boot without a TPM) leaves this unavailable.
+ */
+bool boot_tpm_event_log_available(void);
+uint64_t boot_tpm_event_log_format(void);
+uint64_t boot_tpm_event_log_size(void);
+uint64_t boot_tpm_event_log_address(void);
+
+/*
  * MP records live in bootloader-reclaimable memory. The snapshot above is
  * kernel-owned, but the live records must remain untouched until every AP has
  * been released and has switched to its kernel stack. boot_mp_detach() must
