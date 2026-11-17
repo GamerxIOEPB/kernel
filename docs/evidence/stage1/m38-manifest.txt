@@ -1,0 +1,209 @@
+M38 side-channel regression-suite manifest
+==========================================
+
+Frozen builds
+-------------
+Self-test: m38-dev (2026-11-17T15:59:12Z), SELFTEST=1
+Release:   m38-dev (2026-11-17T15:47:13Z), SELFTEST=0
+
+Both build directories contain kernel.elf, the ISO(s), all seven signed module
+ELFs, their retained module objects, and initramfs.cpio from the same link. The
+ISO embeds a kernel.elf whose SHA-256 equals the tree ELF for all three
+self-test/release ISOs:
+
+  df454726d2ccab2fa42585558179ad6e7d4ca0ab7049e3991af0b11f5935c8b5
+
+Self-test artifacts
+-------------------
+build/m38-final-selftest/kernel.elf
+  17,011,160 bytes
+  df454726d2ccab2fa42585558179ad6e7d4ca0ab7049e3991af0b11f5935c8b5
+build/m38-final-selftest/kernel.iso
+  21,903,360 bytes
+  0042798b55fd0ab152b1b769d8bd51d25960de0f1a2fa64a43803c2d965c8328
+build/m38-final-selftest/kernel-tpm-require.iso
+  21,903,360 bytes
+  4927d6a5e382b21f4bc062a30e975d43a4ef83f18d9ff5484c58c70bcc9ec7ce
+build/m38-final-selftest/initramfs.cpio
+  66,560 bytes
+  a5281c5e7902afd798828e67a670f202db4111f2fb3cd83c038d7a4d472a0131
+
+Release artifacts
+-----------------
+build/m38-final-release/kernel.elf
+  14,653,152 bytes
+  9649172b58afa440eae31b00141ae81209a5a175ae45a14beaa88fb5fd460bc3
+build/m38-final-release/kernel.iso
+  19,544,064 bytes
+  e71f45a3960df33a6b35b31e7a8ac96105f7fc244126a6140fd4c0ad46f7b98a
+build/m38-final-release/initramfs.cpio
+  66,560 bytes
+  ed2c1dbd551c3f87538df5ef179b5d53da03549c57960e08fe72bacea2904abd
+
+Evidence log hashes
+-------------------
+cf81fb0adda063bf6bd33adfea2f99002347283b7a622a293e332254eba10d87  m38-bios-tcg.log
+0244ec9cf76fb569c940c147bba822f9b280af4266a5d3e622cf7687e200bd77  m38-uefi-tcg.log
+efd92dbf9aa29bd55f9aa2223914b45aedf5434ecff819605e08d55b718fd874  m38-bios-kvm.log
+a4d3375aed705c49de432dc2c292117fdc8e25e9756473ae4ef11234e780dd83  m38-uefi-kvm.log
+2ed032089f9d4937956eee41611ca162536708c2467413e5dee5eb91e2700760  m38-tpm-tcg.log
+d870d3bddd334973322452fc04f0f5c251c0067a8cd331840c734b0e66b6ce1f  m38-tpm-kvm.log
+66652174fffd394efa8e368c36c242728ceef28722a59365dcf8fd62ee84c2d6  m38-tpm-require.log
+917b9e1072a4fe5e52f3a0ec53e561fe1adaa62a1a6c7a87861a8a805dd4840a  m38-release.log
+18d49069119f6421bed3bd74658dee2e9c61c7cdb28e7e0853a85f214fcf0766  m38-swtpm-tcg.log
+6f0d24b287caeb29def70568880adefa3b898c38cc9e985c79b2ca3cec8940a6  m38-swtpm-kvm.log
+3c521a142da8517fae67527c04b93143698c0002e223e22b299b31ae864c669e  m38-instrumentation-audit.txt
+
+Self-test result
+----------------
+All six positive boots report `[TEST] summary: 309 passed, 0 failed` and
+`[TEST] exit: PASS`. The seven M38 tests are `sidechannel.map_isolation`,
+`sidechannel.transitions`, `sidechannel.retpoline`, `nospec.mask`,
+`nospec.dispatch`, `sidechannel.user_probe`, and
+`sidechannel.cache_timing`. M38 brings the suite from 302 to 309 tests. Each
+positive log contains 310 `[TEST] ... PASS` lines (309 tests plus the exit
+line), seven `[INFO] m38:` markers, and no FAIL.
+
+Test coverage
+-------------
+- `sidechannel.map_isolation` creates a user address space, proves its root is
+  distinct from the kernel PML4, proves ordinary kernel `.text` (past the entry
+  page), `.rodata`, `.data`, `.bss`, and two HHDM addresses are absent, and
+  proves the page-aligned `.entry.text` page is present, supervisor-only, and
+  executable. It also checks the KASLR base is page-aligned in the canonical
+  top 2 GiB and equals `__kernel_start`.
+- `sidechannel.transitions` runs `/bin/m30test`, then checks KPTI entry/return
+  growth, syscall-entry/exit and initial rotation reasons (with exactly one
+  initial entry), zero canary failures, IBPB growth only when the CPU exposes
+  IBRS/IBPB, VERW flushes or skips exactly one per user exit, and the L1D
+  request/skip delta for the active vulnerability/feature state. It also pins
+  PCID support/enablement to `has_pcid && has_invpcid`, CR3.PCID to the kernel
+  identifier 0, and CR3 root to the kernel PML4.
+- `sidechannel.retpoline` validates the shape of all fifteen register thunks
+  (leading `call`, `lfence`, `ret`) and counts direct calls into thunk targets
+  in kernel text. All cells report 15 thunks and 44 call sites; KVM reports
+  `retpoline+ibrs`, TCG reports `retpoline`.
+- `nospec.mask` exhaustively checks twelve limits (1 through 4096) plus four
+  edge cases: 8,943 cases. Valid indices must stay unchanged; invalid indices
+  must mask to 0; limit 0 and `index == limit` must deny; `UINT64_MAX` edges are
+  checked explicitly. All cells report `allowed_mask=0xffffffffffffffff` and
+  `denied_mask=0x0`.
+- `nospec.dispatch` invokes eight invalid syscall numbers, requires `-ENOSYS`,
+  exact unknown-call and mask-count growth, then loads the signed `m12sample`
+  fixture, calls a missing export, requires `-ENOENT` plus a module-mask
+  increase, and unloads it. All cells report `invalid=8 masks=8
+  module_masks=10`.
+- `sidechannel.user_probe` loads `/bin/m38test`, which reads
+  `0xffffffff80000000` from CPL3. The kernel must terminate it with vector 14,
+  exit status 142, `failed`, exactly one new user fault, and a user-entry
+  increase. All cells report `status=142 vector=14 faults=1`.
+- `sidechannel.cache_timing` flushes a 64-byte-strided kernel buffer (when
+  CLFLUSH is present), samples 64 cold and 64 warm TSC reads with interrupts
+  disabled, and reports medians. It asserts the samples/medians are nonzero and
+  the buffer remains zero; it does not fail when the medians are
+  indistinguishable.
+
+Per-cell evidence markers
+-------------------------
+| Log | KASLR base | transitions | retpoline | dispatch | cache cold/warm | distinguishable |
+| --- | --- | --- | --- | --- | --- | --- |
+| `m38-bios-tcg.log` | `0xffffffffbe615000` | 9/9, ibpb=0, verw=0, l1d=skip, pcid=fallback | 15/44 retpoline | 8/8/10 | 638/638 | no |
+| `m38-uefi-tcg.log` | `0xffffffffaaa01000` | 9/9, ibpb=0, verw=0, l1d=skip, pcid=fallback | 15/44 retpoline | 8/8/10 | 641/640 | no |
+| `m38-bios-kvm.log` | `0xffffffffbb341000` | 9/9, ibpb=1, verw=9, l1d=flush, pcid=on | 15/44 retpoline+ibrs | 8/8/10 | 329/162 | yes |
+| `m38-uefi-kvm.log` | `0xffffffffd065e000` | 9/9, ibpb=1, verw=9, l1d=flush, pcid=on | 15/44 retpoline+ibrs | 8/8/10 | 364/196 | yes |
+| `m38-tpm-tcg.log` | `0xffffffffdc523000` | 10/10, ibpb=0, verw=0, l1d=skip, pcid=fallback | 15/44 retpoline | 8/8/10 | 662/662 | no |
+| `m38-tpm-kvm.log` | `0xffffffffaa9a3000` | 9/9, ibpb=1, verw=9, l1d=flush, pcid=on | 15/44 retpoline+ibrs | 8/8/10 | 391/224 | yes |
+
+The TPM/TCG cell recorded ten entries/returns because one extra user transition
+occurred during the measured window; the test asserts positive growth, not an
+exact count. The user probe and nospec markers are identical in all six cells
+(`status=142 vector=14 faults=1`; `masks cases=8943`; `invalid=8 masks=8
+module_masks=10`).
+
+Runtime instrumentation retained from M37
+-----------------------------------------
+The self-test function table contains 3103 entries (release 2467) against the
+8192-function capacity. The M37 report is emitted by `syscall.m37_table` before
+the M38 block, so its coverage count covers tests 1–302, not the final M38
+tests. The six cells report covered=2423 (BIOS/TCG, UEFI/TCG, BIOS/KVM), 2436
+(UEFI/KVM), 2458 (UEFI/TCG+TPM), and 2467 (UEFI/KVM+TPM); all report
+`modules=0 cpus=4` after the module fixture is unloaded. The host audit of the
+frozen self-test objects reports 132 C objects plus 7 module objects, 2783
+functions, 2783 ENDBR64 prologues with zero ENDBR exceptions, 2769
+stack-canary prologues, and 14 documented canary exceptions. The release tree
+audits at 91 objects, 2154 functions, 2154 ENDBR64, 2141 canaries, and 13
+canary exceptions, with one expected unused-exception warning for
+`m30_rotation_roundtrip`.
+
+TPM cells and preservation of M35/M36
+-------------------------------------
+Both swtpm-backed cells retain the full measured-boot result:
+
+  [INFO] tpm: state=ready policy=auto acpi=1 crb=1 started=1 selftest=1
+         pcr_reads=4 extends=8 event_log=23975 records=89 replay=ok
+         pcr8=1 pcr9=1 measurements=8 modules=5 pcr10=ok errors=0 denials=0
+  [INFO] m35: measurements=8 modules=5 tpm=1 pcr10_match=1 final=dd590d20
+
+The ordinary no-TPM cells report `pcr10=software` while still producing eight
+software measurements and five module measurements.
+
+Fail-closed policy cell (uefi/tcg/tpm-require)
+----------------------------------------------
+The generated ISO contains `cmdline: m4 tpm=require` and is booted without
+swtpm. The log contains:
+
+  [ERROR] tpm: denied policy=require state=unsupported acpi=0 crb=0 started=0
+  *** KERNEL PANIC ***
+  detail: tpm: require policy but no usable TPM 2.0 CRB was found
+
+QEMU exits 35 and the log contains no `[TEST] exit: PASS`.
+
+Release cell (uefi/tcg/release)
+-------------------------------
+SELFTEST=0 boot prints `M38 build m38-dev (2026-11-17T15:47:13Z)`, initializes
+the 2467-entry function table (`instrumentation: functions=2467 covered=2
+modules=0 cpus=4 entries=2`), retains the M36 keyring/CFI reports, reaches the
+M38 boot-complete banner, and idles until the 90-second harness timeout (QEMU
+status 124), as expected. The release path reports `stack: canary
+rotations=2036 ... failures=0` and contains no `[TEST]` line.
+
+swtpm evidence
+--------------
+Both level-5 traces contain 393 TPM command buffers and are identical in
+command distribution:
+
+  TPM2_StartAuthSession (0x129):                 1
+  TPM2_SelfTest (0x143):                         2
+  TPM2_Startup (0x144):                          2
+  TPM2_GetCapability (0x17a):                    190
+  TPM2_PCR_Read (0x17e):                         98
+  TPM2_ReadPublic (0x181):                       1
+  TPM2_PCR_Extend (0x182):                       99
+  session-tagged (tag 0x8002) extends:           99
+
+The kernel reports eight PCR 10 extends, and the persistent state file
+`tpm2-00.permall` exists in both TPM run directories. The M38 tests issue no TPM
+commands, so the firmware replay counts match M37.
+
+Key fixtures
+------------
+The committed M25 and M31 test keys remain the only key material in the
+repository. The M36 leaf, short-window, and grandchild private keys are
+generated per build under `build/m38-final-selftest/generated/` (gitignored,
+not committed). The M38 keyring reports:
+
+  [0] id=1 trusted depth=0 fingerprint=f79e1d4f438de3644c8631c582b3b3ae3496f309b1de5db5b46e103257aa81f5
+  [1] id=2 trusted depth=1 fingerprint=8521e47e94c74cf846bcd8a2d63aad61ad68f6de3d08828eadbf6d20bf77bd04
+  [2] id=3 revoked depth=2 fingerprint=072cf68388822e263dc90481bf15dfd42f58cb62eca409dd252e48a819f22d32
+  [3] id=4 expired depth=2 fingerprint=86974def2ed000bbb54893ebc51300bb5e2dbafbd1582dbb1caa7f545a1bb352
+
+Invariants preserved
+--------------------
+- `limine.conf` keeps `cmdline: m4`, exactly 16 `module_path` entries,
+  `kaslr: yes`, and `measured_boot: yes`. The tpm-require variant differs only
+  in `cmdline: m4 tpm=require`.
+- `VFS_MAX_MOUNTS` remains 32u and the syscall ABI remains 71 calls. The seven
+  M38 tests reuse existing calls and add no syscall, Limine module, or user
+  program to the module list; `/bin/m38test` is initramfs-only.
+- M0–M37 evidence and every `m32-final-*` artifact are untouched; all new
+  evidence uses the `m38-*` prefix.

@@ -39,6 +39,7 @@
 #include <kernel/m35_tests.h>
 #include <kernel/m36_tests.h>
 #include <kernel/m37_tests.h>
+#include <kernel/m38_tests.h>
 #include <kernel/cet.h>
 #include <kernel/cfi.h>
 #include <kernel/module_keyring.h>
@@ -426,6 +427,15 @@ void kernel_selftests_run(void)
     ktest_run("coverage.per_cpu", m37_test_per_cpu);
     ktest_run("coverage.module", m37_test_module);
     ktest_run("syscall.m37_table", m37_test_syscall_table);
+
+    pr_info("selftest: starting M38 side-channel regression tests");
+    ktest_run("sidechannel.map_isolation", m38_test_map_isolation);
+    ktest_run("sidechannel.transitions", m38_test_transitions);
+    ktest_run("sidechannel.retpoline", m38_test_retpoline);
+    ktest_run("nospec.mask", m38_test_nospec_mask);
+    ktest_run("nospec.dispatch", m38_test_nospec_dispatch);
+    ktest_run("sidechannel.user_probe", m38_test_user_probe);
+    ktest_run("sidechannel.cache_timing", m38_test_cache_timing);
 
     paging_report_kpti();
     paging_report_pcid();

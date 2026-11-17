@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M36)
+# Stage 1 evidence (M0–M38)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -17,11 +17,11 @@ files use the `m26-` prefix, M27 files use the `m27-` prefix, M28 files use
 the `m28-` prefix, M29 files use the `m29-` prefix, M30 files use the
 `m30-` prefix, M31 files use the `m31-` prefix, M32 files use the `m32-`
 prefix, M33 files use the `m33-` prefix, M34 files use the `m34-` prefix,
-M35 files use the `m35-` prefix, and M36 files use the `m36-` prefix. M0–M35
-evidence is preserved byte-for-byte, including every M0–M35 matrix, panic,
-canary, release, lockdown, signature-gate, Secure Boot, TPM, and framebuffer
-artifact; M36 adds only new `m36-*` files and leaves every `m32-final-*` output
-intact.
+M35 files use the `m35-` prefix, M36 files use the `m36-` prefix, M37 files
+use the `m37-` prefix, and M38 files use the `m38-` prefix. M0–M37 evidence is
+preserved byte-for-byte, including every M0–M37 matrix, panic, canary, release,
+lockdown, signature-gate, Secure Boot, TPM, and framebuffer artifact; M37 and
+M38 add only new prefixed files and leave every `m32-final-*` output intact.
 
 ## M0 (unchanged)
 
@@ -2794,7 +2794,7 @@ trusted keys or key ids, revocation lists, secure boot, measured boot, signed
 initramfs or userland, detached or ELF-section signatures, alternate
 algorithms, runtime re-signing, module compression, rollback protection, or a
 module allowlist. Only the five ET_REL modules loaded through the module loader
-are covered, and only at load time. Stage 11 remains **PARTIAL**.
+are covered, and only at load time. At this milestone snapshot, Stage 11 remained **PARTIAL**.
 
 ## M24
 
@@ -3201,7 +3201,7 @@ per-task/userland/module canary scope: the four-configuration matrix,
 deliberate page-fault panic, kernel canary panic, module canary panic, two-boot
 release persistence, on-disk audit parse, dedicated lockdown gate, framebuffer
 capture, 222-test inventory, 71-call ABI, sixteen modules, separation checks,
-and evidence record all pass. Stage 11 remains **PARTIAL**. The frozen M0–M23
+and evidence record all pass. At this milestone snapshot, Stage 11 remained **PARTIAL**. The frozen M0–M23
 evidence files were not overwritten; only new `m24-` files were added. Deferred
 and not claimed: KASLR, KPTI, CET/shadow stacks, CFI, speculation mitigations,
 secure/measured boot, module signatures, stack-clash protection, SafeStack,
@@ -3547,7 +3547,7 @@ M23 is the fifth Stage 11 milestone and adds the recorded compiler
 stack-canary scope: the matrix, deliberate page-fault panic, deliberate canary
 panic, two-boot release persistence, on-disk audit parse, dedicated lockdown
 gate, framebuffer capture, ABI at 71 calls, `VFS_MAX_MOUNTS` at 32, separation
-checks, and evidence record all pass. Stage 11 remains **PARTIAL**. The frozen
+checks, and evidence record all pass. At this milestone snapshot, Stage 11 remained **PARTIAL**. The frozen
 M0–M22 evidence files were not overwritten; only new `m23-` files were added.
 Deferred and not claimed: KASLR, KPTI, CET/shadow stacks, CFI, speculation
 mitigations, secure/measured boot, module signatures, per-CPU/per-task or
@@ -3898,7 +3898,7 @@ M22 is the fourth Stage 11 milestone and adds the recorded bounded
 audit-log rotation/retention and streaming retrieval: the matrix, deliberate
 panic, two-boot release persistence, on-disk audit parse, dedicated lockdown
 gate, framebuffer capture, ABI at 71 calls, `VFS_MAX_MOUNTS` at 32, separation
-checks, and evidence record all pass. Stage 11 remains **PARTIAL**. The frozen
+checks, and evidence record all pass. At this milestone snapshot, Stage 11 remained **PARTIAL**. The frozen
 M0–M21 evidence files were not overwritten; only new `m22-` files were added.
 Deferred and not claimed: KASLR, KPTI, CET/shadow stacks, CFI, compiler stack
 canaries, speculation mitigations, secure/measured boot, module signatures,
@@ -4216,7 +4216,7 @@ M21 is the third Stage 11 milestone and adds the recorded boot-time lockdown
 parameter and persistent audit log: the matrix, deliberate panic, two-boot
 release persistence, on-disk audit parse, dedicated lockdown gate, framebuffer
 capture, ABI at 70 calls, `VFS_MAX_MOUNTS` at 32, separation checks, and
-evidence record all pass. Stage 11 remains **PARTIAL**. The frozen M0–M20
+evidence record all pass. At this milestone snapshot, Stage 11 remained **PARTIAL**. The frozen M0–M20
 evidence files were not overwritten; only new `m21-` files were added.
 Deferred and not claimed: KASLR, KPTI, CET/shadow stacks, CFI, compiler stack
 canaries, speculation mitigations, secure/measured boot, module signatures,
@@ -4456,7 +4456,7 @@ M20 is the second Stage 11 milestone and adds the recorded user-visible
 audit/lockdown ABI and fail-closed seccomp boundary: the matrix, deliberate
 panic, two-boot release persistence, framebuffer capture, ABI at 69 calls,
 `VFS_MAX_MOUNTS` at 32, separation checks, and evidence record all pass. Stage
-11 remains **PARTIAL**. The frozen M0–M19 evidence files were not overwritten;
+11 remained **PARTIAL** at this milestone snapshot. The frozen M0–M19 evidence files were not overwritten;
 only new `m20-` files were added. Deferred and not claimed: KASLR, KPTI,
 CET/shadow stacks, CFI, compiler stack canaries, speculation mitigations,
 secure/measured boot, module signatures, persistent/streaming audit storage,
@@ -4705,7 +4705,7 @@ M19 is the first Stage 11 milestone for the recorded live-patch, audit,
 lockdown, and hardening-self-test scope: the matrix, deliberate panic,
 two-boot release persistence, framebuffer capture, ABI at 65 calls,
 `VFS_MAX_MOUNTS` at 32, separation checks, and evidence record all pass. Stage
-11 remains **PARTIAL**. The frozen M0–M18 evidence files were not overwritten;
+11 remained **PARTIAL** at this milestone snapshot. The frozen M0–M18 evidence files were not overwritten;
 only new `m19-` files were added. Deferred and not claimed: KASLR, KPTI,
 CET/shadow stacks, CFI, compiler stack canaries, speculation mitigations,
 secure/measured boot, module signatures, a boot-time lockdown parameter, a
@@ -5827,7 +5827,7 @@ M26 does not claim entropy bounds, physical randomization, userland or module
 ASLR, HHDM randomization as a separate property, KPTI, CET, CFI, or
 speculation mitigations. The user ELFs remain `ET_EXEC` at `0x400000`, and
 modules remain at fixed slot offsets inside one boot-time arena. Stage 11
-remains **PARTIAL**.
+remained **PARTIAL** at this milestone snapshot.
 
 
 ## M28
@@ -6005,7 +6005,7 @@ shootdowns, ASID support beyond x86 PCID, per-process kernel-half
 randomization or trampoline aliasing, CET/shadow stacks, CFI, speculation
 mitigations, secure/measured boot, key provisioning/rotation/revocation, or a
 full exploit-regression suite. The supervisor entry pages remain mapped in
-every user root by design. Stage 11 remains **PARTIAL**.
+every user root by design. At this milestone snapshot, Stage 11 remained **PARTIAL**.
 
 ## M29
 
@@ -6168,7 +6168,7 @@ build/m29-release/kernel-lockdown.iso    17,639,424 bytes
 M29 does not claim hardware CET-SS/IBT execution, a hardware #CP, a hardware
 shadow-stack push, CFI beyond ENDBR checking, speculation mitigations,
 secure/measured boot, key provisioning/rotation/revocation, canary rotation,
-or a full exploit-regression suite. Stage 11 remains **PARTIAL**.
+or a full exploit-regression suite. At this milestone snapshot, Stage 11 remained **PARTIAL**.
 
 ## M27
 
@@ -6337,7 +6337,7 @@ kernel-half randomization or trampoline aliasing, CET/shadow stacks, CFI,
 speculation mitigations, secure/measured boot, key
 provisioning/rotation/revocation, or a full exploit-regression suite. The
 supervisor entry pages remain mapped in every user root by design. Stage 11
-remains **PARTIAL**.
+remained **PARTIAL** at this milestone snapshot.
 
 ## M30
 
@@ -6502,7 +6502,7 @@ M30 does not claim userland canary rotation, per-thread userland cans,
 stack-clash protection, SafeStack, return-address authentication, RDRAND-
 failure fault injection, CFI beyond ENDBR, speculation mitigations,
 secure/measured boot, key provisioning/rotation/revocation, or a full
-exploit-regression suite. Stage 11 remains **PARTIAL**.
+exploit-regression suite. At this milestone snapshot, Stage 11 remained **PARTIAL**.
 
 ## M31
 
@@ -6660,7 +6660,7 @@ M31 does not claim key persistence, expiry, key-usage constraints,
 certificate chains, threshold signatures, a hardware trust root, a user-visible
 key-lifecycle syscall, or protection against an attacker who can rewrite the
 kernel image. The keyring is volatile and the committed private keys remain
-test-only. Stage 11 remains **PARTIAL**.
+test-only. At this milestone snapshot, Stage 11 remained **PARTIAL**.
 
 ## M32
 
@@ -6891,7 +6891,7 @@ the optional speculation MSRs, so the TCG cells exercise retpoline plus the
 fallback and accounting paths and do not execute IBRS, STIBP, SSBD, IBPB,
 VERW, or L1D_FLUSH. Neither cell proves that a specific transient-execution
 attack is blocked. CET-SS/IBT hardware execution remains unavailable on this
-host, as recorded for M29. Stage 11 remains **PARTIAL**.
+host, as recorded for M29. At this milestone snapshot, Stage 11 remained **PARTIAL**.
 
 ## M33
 
@@ -6960,9 +6960,9 @@ build/m33-final-release/kernel.iso       17,795,072 bytes
 M33 is software forward-edge CFI. It does not claim hardware CET-IBT
 execution, backward-edge CFI, coverage of every indirect branch, secure boot,
 measured boot, key persistence/expiry/certificate chains, exhaustive
-instrumentation, or a side-channel regression suite. The QEMU TCG and
+instrumentation, or, at that point, a side-channel regression suite. The QEMU TCG and
 i5-7200U recording hosts do not execute CET-IBT, so `cet: ibt=no` remains the
-expected report. Stage 11 remains **PARTIAL**.
+expected report. At this milestone snapshot, Stage 11 remained **PARTIAL**.
 
 
 ## M34
@@ -7221,8 +7221,8 @@ rooted at the M25 anchor with a leaf-signed module, half-open validity windows
 with terminal expiry, and a checksummed persistent store that preserves
 revocation/expiry tombstones across reload. It does not claim a hardware key
 root, revocation distribution, remote attestation, TPM sealing, production key
-custody, or wall-clock freshness across boots. Stage 11 remains **PARTIAL**
-until M37–M38 are complete.
+custody, or wall-clock freshness across boots. At the M36 snapshot, Stage 11
+remained **PARTIAL** pending M37–M38.
 
 ## M37
 
@@ -7328,5 +7328,115 @@ that function-entry coverage records exact link-time addresses across the PIE
 slide on all four CPUs without recursion, and that module text is registered
 and unregistered around load/unload. It does not claim branch or line
 coverage, collision-free module coverage, a performance budget, hardware CET
-enforcement, or coverage-guided fuzzing. Stage 11 remains **PARTIAL** until M38
-is complete.
+enforcement, or coverage-guided fuzzing. At the M37 snapshot, Stage 11
+remained **PARTIAL** pending M38.
+
+## M38
+
+The four ordinary M38 logs, the two swtpm-backed TPM logs, and the fail-closed
+policy log share the frozen self-test build `m38-dev
+(2026-11-17T15:59:12Z)`. The release log uses `m38-dev
+(2026-11-17T15:47:13Z)`. M38 adds no Limine module and no Limine workload; the
+privileged-read probe is the initramfs-only program `/bin/m38test`.
+`m38-environment.txt` records the host, toolchain, build procedure, audit
+command, cache-timing/TCG/CET limitations, and the non-proof disclaimer;
+`m38-manifest.txt` records the per-cell markers, artifact and evidence hashes,
+the audit counts, the swtpm command breakdown, and the per-build key
+fingerprints.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m38-bios-tcg.log` | BIOS | QEMU TCG | 309 passed, 0 failed; cache 638/638 indistinguishable | `cf81fb0adda063bf6bd33adfea2f99002347283b7a622a293e332254eba10d87` |
+| `m38-uefi-tcg.log` | UEFI64 | QEMU TCG | 309 passed, 0 failed; cache 641/640 indistinguishable | `0244ec9cf76fb569c940c147bba822f9b280af4266a5d3e622cf7687e200bd77` |
+| `m38-bios-kvm.log` | BIOS | QEMU KVM | 309 passed, 0 failed; cache 329/162 distinguishable | `efd92dbf9aa29bd55f9aa2223914b45aedf5434ecff819605e08d55b718fd874` |
+| `m38-uefi-kvm.log` | UEFI64 | QEMU KVM | 309 passed, 0 failed; cache 364/196 distinguishable | `a4d3375aed705c49de432dc2c292117fdc8e25e9756473ae4ef11234e780dd83` |
+| `m38-tpm-tcg.log` | UEFI64 | QEMU TCG | 309 passed, 0 failed; swtpm CRB, PCR 8/9/10 matches; cache 662/662 indistinguishable | `2ed032089f9d4937956eee41611ca162536708c2467413e5dee5eb91e2700760` |
+| `m38-tpm-kvm.log` | UEFI64 | QEMU KVM | 309 passed, 0 failed; swtpm CRB, PCR 8/9/10 matches; cache 391/224 distinguishable | `d870d3bddd334973322452fc04f0f5c251c0067a8cd331840c734b0e66b6ce1f` |
+| `m38-tpm-require.log` | UEFI64 | QEMU TCG | fail-closed panic, exit 35, no TPM | `66652174fffd394efa8e368c36c242728ceef28722a59365dcf8fd62ee84c2d6` |
+| `m38-release.log` | UEFI64 | QEMU TCG | SELFTEST=0 idle, M38 banner, expected timeout 124 | `917b9e1072a4fe5e52f3a0ec53e561fe1adaa62a1a6c7a87861a8a805dd4840a` |
+| `m38-swtpm-tcg.log` | — | — | swtpm level-5 command trace, TCG run | `18d49069119f6421bed3bd74658dee2e9c61c7cdb28e7e0853a85f214fcf0766` |
+| `m38-swtpm-kvm.log` | — | — | swtpm level-5 command trace, KVM run | `6f0d24b287caeb29def70568880adefa3b898c38cc9e985c79b2ca3cec8940a6` |
+| `m38-instrumentation-audit.txt` | — | — | host audit of both frozen trees | `3c521a142da8517fae67527c04b93143698c0002e223e22b299b31ae864c669e` |
+
+Each positive log contains 310 test PASS lines (309 tests plus the exit line),
+no FAIL, and `[TEST] exit: PASS`. The seven M38 tests are
+`sidechannel.map_isolation`, `sidechannel.transitions`,
+`sidechannel.retpoline`, `nospec.mask`, `nospec.dispatch`,
+`sidechannel.user_probe`, and `sidechannel.cache_timing`; the suite grows from
+302 to 309 tests. All six positive logs contain the seven markers:
+
+```text
+[INFO] m38: map isolation kernel=<base> entry=<entry-page> text/rodata/data/bss=absent
+[INFO] m38: transitions entries=<n> returns=<n> syscall_rot=<n> ibpb=<n> verw=<n> l1d=<flush|skip> pcid=<on|fallback>
+[INFO] m38: retpoline thunks=15 call_sites=44 mode=<retpoline|retpoline+ibrs>
+[INFO] m38: nospec masks cases=8943 allowed_mask=0xffffffffffffffff denied_mask=0x0
+[INFO] m38: nospec dispatch invalid=8 masks=8 module_masks=10
+[INFO] m38: user probe kernel-read faulted status=142 vector=14 faults=1
+[INFO] m38: cache timing samples=64 cold_median=<n> warm_median=<n> clflush=yes distinguishable=<yes|no>
+[TEST] summary: 309 passed, 0 failed
+```
+
+The TCG cells report `pcid=fallback`, `ibpb=0`, `verw=0`, and `l1d=skip`; the
+KVM cells report `pcid=on`, `ibpb=1`, `verw=9`, and `l1d=flush`. The
+TPM/TCG cell recorded ten transitions because one extra user entry/return
+occurred during the measured window; the test asserts positive growth rather
+than an exact count. The privileged read is terminated with vector 14 and exit
+status 142 in every cell, and the invalid syscall/module-export probes report
+the same mask counts in every cell.
+
+`sidechannel.map_isolation` walks a fresh user PML4 and proves ordinary kernel
+text/rodata/data/BSS and two HHDM addresses are absent while the page-aligned
+`.entry.text` page is present, supervisor-only, and executable.
+`sidechannel.transitions` reruns `/bin/m30test` and checks KPTI entry/return
+growth, syscall/initial rotation reasons, canary failures, IBPB gating, VERW
+flush-or-skip accounting per user exit, L1D request/skip gating, and the
+CR3.PCID/root state. `sidechannel.retpoline` validates all fifteen thunk
+shapes and counts 44 kernel call sites. `nospec.mask` checks 8,943 mask cases,
+including twelve limits and four `UINT64_MAX`/zero edges. `nospec.dispatch`
+checks eight invalid syscall numbers, the exact unknown/mask deltas, and a
+missing module export. `sidechannel.cache_timing` is calibration only: it
+flushes a 64-byte-strided kernel buffer, samples 64 cold/warm TSC reads, and
+reports the medians without asserting that the platform must distinguish them.
+
+The M37 end-of-suite report runs before the M38 block: the self-test table has
+3103 entries (release 2467), and the reported covered counts are 2423
+(BIOS/TCG, UEFI/TCG, BIOS/KVM), 2436 (UEFI/KVM), 2458 (UEFI/TCG+TPM), and 2467
+(UEFI/KVM+TPM) after tests 1–302. The host audit reports 2783 self-test
+functions across 132 objects (2783 ENDBR64, 2769 canaries, 14 documented
+exceptions) and 2154 release functions across 91 objects (2154 ENDBR64, 2141
+canaries, 13 exceptions, one expected unused-exception warning).
+
+The TPM cells retain the full M35 result (`state=ready`, 23,975-byte event
+log, 89 records, PCR 8/9 replay, eight measurements, `pcr10_match=1
+final=dd590d20`). The swtpm traces contain 393 commands, including 2 Startup,
+2 SelfTest, 190 GetCapability, 98 PCR_Read, and 99 session-tagged PCR_Extend.
+The `tpm-require` cell logs the M35 denial and exits 35 without a self-test
+PASS marker. The release cell prints the M38 banner after the 2467-function
+table and idles until the 90-second timeout (status 124).
+
+### M38 artifacts
+
+```text
+build/m38-final-selftest/kernel.elf             17,011,160 bytes
+  df454726d2ccab2fa42585558179ad6e7d4ca0ab7049e3991af0b11f5935c8b5
+build/m38-final-selftest/kernel.iso              21,903,360 bytes
+  0042798b55fd0ab152b1b769d8bd51d25960de0f1a2fa64a43803c2d965c8328
+build/m38-final-selftest/kernel-tpm-require.iso  21,903,360 bytes
+  4927d6a5e382b21f4bc062a30e975d43a4ef83f18d9ff5484c58c70bcc9ec7ce
+build/m38-final-selftest/initramfs.cpio              66,560 bytes
+  a5281c5e7902afd798828e67a670f202db4111f2fb3cd83c038d7a4d472a0131
+build/m38-final-release/kernel.elf              14,653,152 bytes
+  9649172b58afa440eae31b00141ae81209a5a175ae45a14beaa88fb5fd460bc3
+build/m38-final-release/kernel.iso              19,544,064 bytes
+  e71f45a3960df33a6b35b31e7a8ac96105f7fc244126a6140fd4c0ad46f7b98a
+```
+
+M38 proves that the recorded M27–M32 transition and isolation properties still
+hold after the accumulated hardening work, that speculative indices are
+masked at syscall dispatch and module export lookup, and that a CPL3 read of a
+kernel address faults instead of observing kernel memory. It does not prove
+that any specific transient-execution attack is blocked: the cache-timing
+probe is calibration only, TCG cannot distinguish cold/warm in the recorded
+runs, KVM can distinguish them but this does not establish a user-visible
+covert channel, and hardware CET execution remains unavailable on TCG and on
+the i5-7200U host. Stage 11 is **COMPLETE** for the recorded scope.

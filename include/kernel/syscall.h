@@ -117,6 +117,7 @@ struct syscall_stats {
 bool syscall_init(void);
 void syscall_report(void);
 void syscall_dispatch(struct syscall_frame *frame);
+uint64_t syscall_nospec_masks(void);
 
 uint32_t syscall_count(void);
 bool syscall_is_valid(uint64_t number);

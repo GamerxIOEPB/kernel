@@ -1,11 +1,11 @@
-# Testing — Stage 11, M37
+# Testing — Stage 11, M38
 
 ## Tested environment
 
 | Component | Tested version |
 | --- | --- |
 | Host | Arch Linux, x86-64, Intel Core i5-7200U, 4 threads, VT-x |
-| Kernel host | Linux 7.2.15-arch1-1 |
+| Kernel host | Linux 7.3.4-arch1-2 |
 | Compiler | GCC 16.2.1 |
 | Linker | GNU ld 2.47 |
 | Assembler | NASM 3.02 |
@@ -41,6 +41,12 @@ The M37 build, toolchain, coverage-engine design, and host-audit record is in
 [`evidence/stage1/m37-environment.txt`](evidence/stage1/m37-environment.txt);
 its measured counts and evidence hashes are in
 [`evidence/stage1/m37-manifest.txt`](evidence/stage1/m37-manifest.txt).
+The M38 build, side-channel/cache-timing design, audit command, and recorded
+non-proof limitations are in
+[`evidence/stage1/m38-environment.txt`](evidence/stage1/m38-environment.txt);
+its per-cell markers, audit counts, artifact hashes, TPM/key records, and
+evidence hashes are in
+[`evidence/stage1/m38-manifest.txt`](evidence/stage1/m38-manifest.txt).
 The M31 record remains at
 [`evidence/stage1/m31-environment.txt`](evidence/stage1/m31-environment.txt).
 The M30 record remains at
@@ -125,8 +131,8 @@ make BUILD_DIR=build/m32-release SELFTEST=0 iso
 The build is strict: all warnings are errors. Self-test, panic-test,
 canary-test, module-canary-test, and release builds use separate object
 directories and ISO paths, so switching modes cannot reuse a stale image. The
-M37 self-test suite is 302 tests (295 retained plus 7 new instrumentation and
-ABI tests). The kernel is
+M38 self-test suite is 309 tests (302 retained plus 7 new side-channel,
+nospec, privileged-probe, and cache-timing tests). The kernel is
 a static ET_DYN/PIE executable linked at virtual address 0 and relocated by
 Limine through PT_DYNAMIC and the `.rela.dyn` R_X86_64_RELATIVE table; with
 `kaslr: yes` Limine chooses its base in the topmost 2 GiB. Kernel and module
@@ -410,7 +416,8 @@ The `tpm` expectation starts a fresh swtpm socket and state directory, attaches
 `-device tpm-crb`, and requires the ACPI/CRB report, Startup/SelfTest, the
 Limine TCG2 event-log PCR 8/9 replay, a TPM-backed PCR 10 read-back match,
 all seven M35 PASS lines, all seven M36 evidence markers, all eight M37
-evidence markers, a swtpm trace containing TPM2_Startup and a
+evidence markers, all seven M38 evidence markers, a swtpm trace containing
+TPM2_Startup and a
 password-session PCR_Extend, and the persistent `tpm2-00.permall` state file.
 `tpm-require` boots a generated `tpm=require` ISO without swtpm and requires
 QEMU exit 35, `[ERROR] tpm: denied policy=require state=unsupported acpi=0
@@ -419,9 +426,11 @@ marker. Ordinary UEFI/BIOS runs without swtpm prove the `auto` software
 fallback and must still report eight measurements and five modules.
 
 Each run is killed after 180 seconds by default (`TIMEOUT` overrides this).
+The M38 TCG cells use `TIMEOUT=600` because the full 309-test boot exceeds the
+default on the recording host; KVM cells use 300 seconds.
 Serial output is captured under
 `build/<kind>/logs/<firmware>-<accel>[-panic|-canary|-canary-module|-release|-lockdown].log`.
-Release mode expects exit 124 after the M37 idle banner and requires the
+Release mode expects exit 124 after the M38 idle banner and requires the
 `boot: relocatable PIE link_base=0x0`, `kpti: kernel CR3=`,
 `kfs: persistent counter=`, `pci: devices=`, `pci: bridge`, `driver: registered=`,
 `display: devices=`, `iommu: DMA translation=`, `m10: hotplug port`,
@@ -435,7 +444,7 @@ device=vda`, `kmod: signature policy=enforce`, `kmod: loaded "m12sample"`,
 `syscall: ABI=1..71 count=71`, `spec: features `,
 `spec: policy spectre_v2=retpoline`, `spec: controls `, the `cet: ss=` line,
 `m36: keyring final `, `instrumentation: functions=`, `tpm: state=`, and
-`M37 boot complete` markers.
+`M38 boot complete` markers.
 Lockdown mode
 uses the same idle timeout and additionally requires the applied boot level,
 the module-load denial, the absence of `kmod: loaded "m12sample"`, and the
@@ -10762,6 +10771,80 @@ is not itself instrumented. The self-test tree audits at 2750 functions across
 | Full matrix and release | **PASS** | 302/302 in [`m37-bios-tcg.log`](evidence/stage1/m37-bios-tcg.log), [`m37-uefi-tcg.log`](evidence/stage1/m37-uefi-tcg.log), [`m37-bios-kvm.log`](evidence/stage1/m37-bios-kvm.log), [`m37-uefi-kvm.log`](evidence/stage1/m37-uefi-kvm.log), [`m37-tpm-tcg.log`](evidence/stage1/m37-tpm-tcg.log), and [`m37-tpm-kvm.log`](evidence/stage1/m37-tpm-kvm.log); release idles at the M37 banner with timeout 124 in [`m37-release.log`](evidence/stage1/m37-release.log). |
 | Fail-closed TPM policy retained | **PASS** | [`m37-tpm-require.log`](evidence/stage1/m37-tpm-require.log); `tpm=require` without swtpm exits 35 with no PASS marker. |
 | Scope limits | **NOT CLAIMED** | Branch/line coverage, collision-free module coverage, a performance budget, hardware CET enforcement, and coverage-guided fuzzing are out of scope. |
+
+## M38 test cases
+
+M38 adds tests 303–309. Tests 1–302 and their assertions are unchanged, except
+that the retained M15 `trace.overhead` assertion now accepts a merged snapshot
+larger than the 64-entry BSP ring when another CPU records a concurrent
+scheduler/IRQ tracepoint; it still checks the retained BSP first and last
+records. The seven M38 tests run in all six positive cells; the TPM cells
+additionally retain the M35 and M36 checks. The new `/bin/m38test` workload is
+initramfs-only and is not a Limine module.
+
+| # | Test | Coverage |
+| --- | --- | --- |
+| 303 | `sidechannel.map_isolation` | Creates a fresh user address space, proves its root differs from the kernel PML4, proves ordinary kernel `.text` past the entry page, `.rodata`, `.data`, `.bss`, and two HHDM addresses are absent, proves the page-aligned `.entry.text` page is present/supervisor/executable, and checks the KASLR base is page-aligned, canonical-top-2-GiB, and equal to `__kernel_start`. |
+| 304 | `sidechannel.transitions` | Runs `/bin/m30test` and checks KPTI entry/return growth; syscall-entry/exit and exactly one initial rotation reason; zero canary failures; IBPB growth only with IBRS/IBPB; one VERW flush or skip per user exit; the L1D request/skip delta gated on L1TF-vulnerable plus L1D-flush; and PCID support/enablement/CR3 root/PCID 0. |
+| 305 | `sidechannel.retpoline` | Validates all fifteen register thunk shapes (leading `call`, `lfence`, `ret`) and counts direct calls into thunk targets in kernel text. Every cell reports 15 thunks and 44 call sites; the mode is `retpoline` on TCG and `retpoline+ibrs` on KVM. |
+| 306 | `nospec.mask` | Exhaustively checks twelve limits (1 through 4096) plus four edge cases, 8,943 cases total. Valid indices are unchanged; invalid indices mask to 0; `index == limit`, limit 0, `UINT64_MAX`, and `UINT64_MAX - 1` edges are pinned. |
+| 307 | `nospec.dispatch` | Invokes eight invalid syscall numbers and requires `-ENOSYS`, exact unknown-call/mask deltas, then loads signed `m12sample`, calls a missing export and requires `-ENOENT` plus a module-mask increase, and unloads it. Every cell reports `invalid=8 masks=8 module_masks=10`. |
+| 308 | `sidechannel.user_probe` | Loads `/bin/m38test`, which reads `0xffffffff80000000` from CPL3. The process must terminate with vector 14, status 142, `failed`, exactly one new user fault, and a user-entry increase. |
+| 309 | `sidechannel.cache_timing` | Flushes a 64-byte-strided kernel buffer when CLFLUSH exists, samples 64 cold and 64 warm TSC reads with interrupts disabled, and reports medians. It asserts nonzero samples/medians and that the buffer stays zero; it does not require the platform to distinguish cold from warm. |
+
+The M38 section prints:
+
+```text
+[INFO] m38: map isolation kernel=<base> entry=<entry-page> text/rodata/data/bss=absent
+[INFO] m38: transitions entries=<n> returns=<n> syscall_rot=<n> ibpb=<n> verw=<n> l1d=<flush|skip> pcid=<on|fallback>
+[INFO] m38: retpoline thunks=15 call_sites=44 mode=<retpoline|retpoline+ibrs>
+[INFO] m38: nospec masks cases=8943 allowed_mask=0xffffffffffffffff denied_mask=0x0
+[INFO] m38: nospec dispatch invalid=8 masks=8 module_masks=10
+[INFO] m38: user probe kernel-read faulted status=142 vector=14 faults=1
+[INFO] m38: cache timing samples=64 cold_median=<n> warm_median=<n> clflush=yes distinguishable=<yes|no>
+```
+
+The M38 matrix uses one frozen self-test build. Run each cell with the frozen
+`BUILD_DIR` and, for TCG, `TIMEOUT=600`:
+
+```bash
+BUILD_DIR=build/m38-final-selftest TIMEOUT=600 \
+    tools/test-qemu.sh bios tcg normal
+BUILD_DIR=build/m38-final-selftest TIMEOUT=300 \
+    tools/test-qemu.sh bios kvm normal
+BUILD_DIR=build/m38-final-selftest TIMEOUT=600 \
+    tools/test-qemu.sh uefi tcg normal
+BUILD_DIR=build/m38-final-selftest TIMEOUT=300 \
+    tools/test-qemu.sh uefi kvm normal
+BUILD_DIR=build/m38-final-selftest TIMEOUT=600 \
+    tools/test-qemu.sh uefi tcg tpm
+BUILD_DIR=build/m38-final-selftest TIMEOUT=300 \
+    tools/test-qemu.sh uefi kvm tpm
+BUILD_DIR=build/m38-final-selftest TIMEOUT=600 \
+    tools/test-qemu.sh uefi tcg tpm-require
+BUILD_DIR=build/m38-final-release TIMEOUT=90 \
+    tools/test-qemu.sh uefi tcg release
+```
+
+The ordinary, TPM, and fail-closed runs must not pass an `ISO=` override, or
+the harness will use the ordinary ISO instead of the generated variant.
+
+## M38 gate verification
+
+| Gate | Result | Evidence |
+| --- | --- | --- |
+| User-root isolation | **PASS** | `sidechannel.map_isolation`; kernel text/rodata/data/BSS and HHDM absent; `.entry.text` present, supervisor, executable; KASLR base page-aligned in the canonical top 2 GiB. |
+| KPTI/PCID transitions | **PASS** | `sidechannel.transitions`; entries/returns grow, syscall/initial rotation reasons advance, CR3 root and PCID 0 pinned, and PCID is enabled only with both features. |
+| Speculation controls | **PASS** | `sidechannel.transitions` and `sidechannel.retpoline`; IBPB grows on KVM only, VERW flushes once per exit on KVM and skips on TCG, L1D request/skip follows the vulnerability/feature gate, and 15 thunks/44 call sites are present. |
+| Speculative-index masking | **PASS** | `nospec.mask` and `nospec.dispatch`; 8,943 exhaustive mask cases, eight invalid syscall masks, and ten module-export masks with exact accounting. |
+| Privileged read denied | **PASS** | `sidechannel.user_probe`; `/bin/m38test` faults with vector 14 and exit status 142, one user fault, no leaked value. |
+| Cache-timing calibration | **PASS** | `sidechannel.cache_timing`; 64 cold/warm samples and medians in every cell. TCG is indistinguishable (638/638, 641/640, 662/662); KVM is distinguishable (329/162, 364/196, 391/224). This is calibration, not an attack-resistance proof. |
+| Host audit | **PASS** | [`m38-instrumentation-audit.txt`](evidence/stage1/m38-instrumentation-audit.txt); 2783/2783 self-test ENDBR64, 2769 canaries with 14 documented exceptions, 2154/2154 release ENDBR64, 2141 release canaries with 13 exceptions. |
+| Full matrix | **PASS** | 309/309 in [`m38-bios-tcg.log`](evidence/stage1/m38-bios-tcg.log), [`m38-uefi-tcg.log`](evidence/stage1/m38-uefi-tcg.log), [`m38-bios-kvm.log`](evidence/stage1/m38-bios-kvm.log), [`m38-uefi-kvm.log`](evidence/stage1/m38-uefi-kvm.log), [`m38-tpm-tcg.log`](evidence/stage1/m38-tpm-tcg.log), and [`m38-tpm-kvm.log`](evidence/stage1/m38-tpm-kvm.log). |
+| Fail-closed TPM policy retained | **PASS** | [`m38-tpm-require.log`](evidence/stage1/m38-tpm-require.log); `tpm=require` without swtpm exits 35 with no PASS marker. |
+| TPM/key preservation | **PASS** | Both TPM cells retain `tpm: state=ready`, PCR 8/9 replay, eight measurements, `pcr10_match=1 final=dd590d20`, and the M36 keyring. The per-build key fingerprints are recorded in [`m38-manifest.txt`](evidence/stage1/m38-manifest.txt); no new private key is committed. |
+| Release idle | **PASS** | [`m38-release.log`](evidence/stage1/m38-release.log); SELFTEST=0 prints 2467 functions and the M38 banner, then times out at 124 as expected. |
+| Scope limits | **NOT CLAIMED** | Cache timing is calibration only, not a covert-channel proof; no transient-execution exploit is run; hardware CET execution is unavailable on TCG and the i5-7200U host; M38 does not prove attack resistance. |
 
 ## M36 test cases
 

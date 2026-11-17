@@ -20,6 +20,7 @@
 #include <kernel/module_keyring.h>
 #include <kernel/module_loader.h>
 #include <kernel/module_signature.h>
+#include <kernel/nospec.h>
 #include <kernel/paging.h>
 #include <kernel/pmm.h>
 #include <kernel/percpu.h>
@@ -208,6 +209,7 @@ struct kmod_kernel_export {
 
 static struct kmod_loaded loaded_modules[KMOD_MAX_MODULES];
 static struct kmod_stats loader_stats;
+static uint64_t nospec_masks;
 static struct spinlock loader_lock = SPINLOCK_INITIALIZER;
 static struct kmod_recovery recovery;
 static bool loader_initialized;
@@ -1571,8 +1573,11 @@ int kmod_call(const char *name, const char *symbol, uint64_t arg0,
         return -UAPI_ENOENT;
     }
     for (uint32_t i = 0; i < module->export_count; i++) {
-        if (strcmp(module->exports[i].name, symbol) == 0) {
-            function = module->exports[i].address;
+        uint32_t index = (uint32_t)nospec_index(i, module->export_count);
+
+        nospec_masks++;
+        if (strcmp(module->exports[index].name, symbol) == 0) {
+            function = module->exports[index].address;
             break;
         }
     }
@@ -1596,6 +1601,11 @@ int kmod_call(const char *name, const char *symbol, uint64_t arg0,
 
     spinlock_unlock_irqrestore(&loader_lock, flags);
     return status;
+}
+
+uint64_t kmod_nospec_masks(void)
+{
+    return nospec_masks;
 }
 
 bool kmod_is_loaded(const char *name)

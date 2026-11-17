@@ -20,6 +20,7 @@
 #include <kernel/mm.h>
 #include <kernel/net.h>
 #include <kernel/net_socket.h>
+#include <kernel/nospec.h>
 #include <kernel/ns.h>
 #include <kernel/panic.h>
 #include <kernel/percpu.h>
@@ -47,6 +48,7 @@ struct syscall_entry {
 extern char syscall_entry[];
 
 static struct syscall_stats statistics;
+static uint64_t nospec_masks;
 static struct syscall_frame *active_frames[KERNEL_MAX_CPUS];
 static struct uapi_trace_record
     trace_read_buffer[UAPI_TRACE_MAX_CPUS][UAPI_TRACE_MAX_READ];
@@ -2572,10 +2574,19 @@ static const struct syscall_entry syscall_table[UAPI_SYSCALL_MAX + 1u] = {
 
 static syscall_handler_t syscall_handler(uint64_t number)
 {
+    /*
+     * M38: mask the index before the table access. An out-of-range number
+     * becomes index 0, whose entry is NULL, so the caller still reports
+     * ENOSYS; the branchless compare/sbb keeps a speculative index inside
+     * the table.
+     */
+    uint64_t index = nospec_index(number, UAPI_SYSCALL_MAX + 1u);
+
+    nospec_masks++;
     if (number > UAPI_SYSCALL_MAX) {
         return NULL;
     }
-    return syscall_table[number].handler;
+    return syscall_table[index].handler;
 }
 
 static long syscall_invoke_counted(uint64_t number, uint64_t arg1,
@@ -2587,7 +2598,9 @@ static long syscall_invoke_counted(uint64_t number, uint64_t arg1,
     enum cfi_denial cfi_reason = CFI_OK;
 
     statistics.calls++;
-    if (handler == NULL || syscall_table[number].name == NULL) {
+    if (handler == NULL ||
+        syscall_table[nospec_index(number, UAPI_SYSCALL_MAX + 1u)].name ==
+            NULL) {
         statistics.unknown++;
         trace_record(UAPI_TRACE_CAT_SYSCALL, UAPI_TRACE_SYSCALL_UNKNOWN,
                      number, 0);
@@ -2681,10 +2694,16 @@ bool syscall_init(void)
 
 void syscall_report(void)
 {
-    pr_info("syscall: ABI=%u..%u count=%u entry=0x%llx",
+    pr_info("syscall: ABI=%u..%u count=%u entry=0x%llx nospec_masks=%llu",
             (unsigned int)UAPI_SYS_WRITE, (unsigned int)UAPI_SYSCALL_MAX,
             (unsigned int)syscall_count(),
-            (unsigned long long)(uintptr_t)syscall_entry);
+            (unsigned long long)(uintptr_t)syscall_entry,
+            (unsigned long long)nospec_masks);
+}
+
+uint64_t syscall_nospec_masks(void)
+{
+    return nospec_masks;
 }
 
 uint32_t syscall_count(void)

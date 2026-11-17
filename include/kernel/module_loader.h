@@ -120,6 +120,7 @@ int kmod_call(const char *name, const char *symbol, uint64_t arg0,
 
 bool kmod_is_loaded(const char *name);
 uint32_t kmod_loaded_count(void);
+uint64_t kmod_nospec_masks(void);
 const struct kmod_stats *kmod_get_stats(void);
 const struct kmod_loaded_info *kmod_get_info(uint32_t index);
 

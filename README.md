@@ -1,7 +1,7 @@
-# x86-64 Kernel — Stage 11 (M37)
+# x86-64 Kernel — Stage 11 (M38)
 
 A freestanding monolithic x86-64 kernel built from scratch. The current
-milestone, **M37**, boots through Limine 12.10.0 under BIOS and UEFI64, owns its
+milestone, **M38**, boots through Limine 12.10.0 under BIOS and UEFI64, owns its
 physical frame allocator, per-process 4-level page tables, heap, and slab
 caches, enforces W^X/NX policy and guard pages, discovers ACPI tables, brings up
 the local APIC, one I/O APIC, and the HPET, dispatches external IRQ vectors, and
@@ -160,12 +160,15 @@ monotonic-boot-time validity windows with terminal expiry, and a checksummed
 KFS key store that preserves revocation and expiry tombstones across save and
 load. M37 makes instrumentation exhaustive: every kernel and module C function
 is built with `-fstack-protector-all` and `-finstrument-functions`, a generated
-3070-entry table records link-time function addresses into a recursion-safe
-per-CPU coverage engine, and a host audit proves ENDBR64 and canary prologues
-across the frozen objects. It runs 302 in-kernel self-tests and drives both a
-serial console and a framebuffer console.
+function table records link-time addresses into a recursion-safe per-CPU
+coverage engine, and a host audit proves ENDBR64 and canary prologues across
+the frozen objects. M38 closes Stage 11 with a consolidated side-channel
+regression suite: branchless `nospec` masks at syscall dispatch and
+module-export lookup, a CPL3 kernel-read denial probe, and cache-timing
+calibration across BIOS/UEFI and TCG/KVM. It runs 309 in-kernel self-tests and
+drives both a serial console and a framebuffer console.
 
-**Status:** M0 through M37 are delivered and tested under BIOS/UEFI64 with QEMU
+**Status:** M0 through M38 are delivered and tested under BIOS/UEFI64 with QEMU
 TCG and KVM, using four emulated CPUs. Stages 1–8 are complete. Stage 6
 delivers PCI, the driver core, MSI/MSI-X, DMA, virtio, display, bridge-aware
 resource assignment, ACPI INTx routing, PCIe native hotplug, VT-d
@@ -202,21 +205,25 @@ adds UEFI Secure Boot discovery with a fail-closed require policy and a
 test-signed firmware chain, M35 adds TPM 2.0 CRB measured boot with
 Limine TCG2 event-log replay, a kernel measurement log, and a software
 fallback, M36 adds certificate-chain verification, key validity windows,
-and a persistent key store with tombstones, and M37 adds exhaustive
-function-entry instrumentation with per-CPU coverage and a host audit gate;
-Stage 11 remains **partial** until the side-channel regression suite lands. See
+a persistent key store with tombstones, M37 adds exhaustive function-entry
+instrumentation with per-CPU coverage and a host audit gate, and M38 adds the
+consolidated side-channel regression suite with masked speculative indices, a
+privileged-read denial probe, and cache-timing calibration. Stage 11 is
+**complete** for the recorded scope; M38 is a regression harness, not proof of
+attack resistance. See
 [`KERNEL_STATUS.md`](KERNEL_STATUS.md)
 for the living status, limitations, roadmap, and evidence.
 
 The userland is genuinely separate: `user/` has its own Makefile and links
-twelve freestanding programs, `init.elf`, `m6test.elf`, `m7test.elf`,
+thirteen freestanding programs, `init.elf`, `m6test.elf`, `m7test.elf`,
 `m11test.elf`, `m13test.elf`, `m14test.elf`, `m15test.elf`, `m16test.elf`,
-`m17test.elf`, `m20test.elf`, `m29test.elf`, and `m30test.elf`, plus the
-`initramfs.cpio` archive. The five M12 test modules are separate ET_REL objects
+`m17test.elf`, `m20test.elf`, `m29test.elf`, `m30test.elf`, and
+`m38test.elf`, plus the `initramfs.cpio` archive. The five M12 test modules are separate ET_REL objects
 built from `modules/`. The kernel consumes all sixteen as Limine modules;
-`m29test.elf` and `m30test.elf` are packed into the initramfs as
-`/bin/m29test` and `/bin/m30test`, the key-2-signed `m31sample.elf` fixture is
-packed as `/bin/m31module`, and no
+`m29test.elf`, `m30test.elf`, and `m38test.elf` are packed into the initramfs
+as `/bin/m29test`, `/bin/m30test`, and `/bin/m38test`, the key-2-signed
+`m31sample.elf` fixture is packed as `/bin/m31module`, the leaf-signed
+`m36sample.elf` fixture is `/bin/m36module`, and no
 user object, archive byte, user symbol, module object, or module symbol is
 linked into `kernel.elf`. M21 through M28 add no
 user program and no Limine module; they reuse the ten user programs and
@@ -237,14 +244,17 @@ the swtpm harness path. M36 adds no Limine module and no user program, but it
 does add the leaf-signed `m36sample` module as the initramfs file
 `/bin/m36module` for the chain test. M37 adds no Limine module, user program,
 initramfs file, or runtime workload; it reuses the existing sixteen modules
-and the self-test harness. The four
+and the self-test harness. M38 adds no Limine module and no Limine workload,
+but adds the initramfs-only `m38test.elf` as `/bin/m38test`. The four
 lockdown/audit-persistence tests, four rotation/streaming tests, five M24
 stack-canary tests, five M25 signature tests, six M26 KASLR tests, six M27
 KPTI tests, six M28 PCID tests, nine M29 CET/shadow-stack tests, five M30
 rotation tests, six M31 key-lifecycle tests, six M32
 speculation/ABI tests, five M33 CFI/ABI tests, six M34
-Secure-Boot/ABI tests, seven M35 measured-boot/ABI tests, and seven M37
-instrumentation/ABI tests are kernel-only except for those ring-3 workloads,
+Secure-Boot/ABI tests, seven M35 measured-boot/ABI tests, seven M37
+instrumentation/ABI tests, and seven M38
+side-channel/nospec/probe/timing tests are kernel-only except for those ring-3
+workloads,
 and
 the M19 patch targets exist only in self-test builds. The M12 mutation tests
 use the selftest-only unchecked loader entry because they deliberately rewrite
@@ -375,9 +385,9 @@ release path prefers `vda` and falls back to `ata1` only when virtio-blk is
 absent. The virtio-blk image is reused across release boots, which is what
 makes the persistence check observable.
 
-## What M37 actually does
+## What M38 actually does
 
-- Retains the M0–M37 boot snapshot, physical frame allocator, kernel-owned
+- Retains the M0–M38 boot snapshot, physical frame allocator, kernel-owned
   4-level page tables, W^X/NX image policy, guard pages, 8 MiB heap, slab
   caches, ACPI discovery, APIC/HPET setup, IRQ dispatch, LAPIC timer, SMP
   bring-up, IPIs, preemptive scheduler, separate userland, ELF loader, ring 3,
@@ -477,7 +487,7 @@ makes the persistence check observable.
   `socket`, `bind`, `connect`, `listen`, `accept`, `sendto`, `recvfrom`, `send`,
   and `recv`, then exits 0. The kernel test asserts the process status and the
   socket/send/receive statistics.
-- Runs 302 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/
+- Runs 309 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/
   virtio/display tests, 6 M9 bridge/resource/INTx/IRQ-stress/DMA-stress tests,
   8 M10 DMAR/DMA/fault/interrupt-remapping/hotplug/AER tests, 14 M11
   packet-buffer/checksum/stack/loopback/IPv6/fuzz/DHCP/routing/live/DNS/
@@ -508,7 +518,8 @@ makes the persistence check observable.
   7 M35 ACPI/startup/PCR/measurement/extend/policy/ABI tests,
   6 M36 certificate/chain/expiry/persist/store/ABI tests, and
   7 M37 leaf-canary/coverage-growth/key-subsystem/recursion/per-CPU/module/
-  ABI tests.
+  ABI tests, and 7 M38 map-isolation/transition/retpoline/mask/dispatch/
+  privileged-probe/cache-timing tests.
   Pass writes `0x10` to QEMU port `0x501` (exit 33); failure or panic writes
   `0x11` (exit 35).
 - M8 adds a 64-device static PCI registry scanned through ACPI MCFG ECAM with
@@ -1148,8 +1159,9 @@ makes the persistence check observable.
   the retpoline fallback. Neither cell proves a specific transient-execution
   attack is blocked; RSB filling, BHI mitigation, microcode loading,
   AMD-specific alternatives, per-thread STIBP, heterogeneous per-CPU
-  detection, performance measurement, and a side-channel regression suite are
-  not claimed.
+  detection, performance measurement, and a side-channel regression suite
+  were deferred to M38, which now provides a consolidated regression harness
+  with the same non-proof scope.
 - M33 adds typed CFI. `kernel/cfi.c` maintains 512 typed target records and 32
   executable ranges. Registration is restricted to canonical kernel addresses,
   requires an ENDBR64 prologue, and is idempotent for the same
@@ -1243,7 +1255,24 @@ makes the persistence check observable.
   per-CPU accounting, module range/coverage register/unregister, and the
   unchanged ABI. A host audit walks every kernel and module C object and
   requires ENDBR64 plus a `%fs:0x28` reference, with 14 documented
-  bootstrap/rotation exceptions: 2750 self-test functions across 131 objects.
+  bootstrap/rotation exceptions: 2750 self-test functions across 131 objects
+  in the M37 snapshot; the M38 link carries 3103 self-test functions and the
+  host audit now covers 2783 functions across 132 objects.
+- M38 adds `include/kernel/nospec.h`, an always-inline branchless
+  `cmpq`/`sbbq` mask. `nospec_mask(index, limit)` returns all ones only when
+  `index < limit`, and `nospec_index()` ANDs the index with the mask so an
+  invalid index becomes 0. `syscall_handler()` masks the syscall-table index
+  before the lookup while preserving `-ENOSYS` for unknown calls, and
+  `kmod_call()` masks the module-export index before `strcmp`.
+  `syscall_nospec_masks()` and `kmod_nospec_masks()` expose the probe
+  counters, and `syscall_report()` appends `nospec_masks=<n>`. Seven tests
+  cover user-root isolation, KPTI/PCID transition accounting, retpoline thunk
+  shape, 8,943 exhaustive mask cases, eight invalid syscall dispatches plus a
+  missing module export, the `/bin/m38test` privileged-read denial (vector 14,
+  exit 142), and 64-sample cache-timing calibration. The self-test tree audits
+  2783 functions (2783 ENDBR64, 2769 canaries, 14 documented exceptions); the
+  release tree audits 2154 functions (2154 ENDBR64, 2141 canaries, 13
+  exceptions).
 - Binds PCI class `0x03` to the Limine framebuffer through a display driver
   that records the physical address, geometry, pitch, and bits per pixel; the
   M1 framebuffer console remains the output path.
@@ -1262,16 +1291,13 @@ makes the persistence check observable.
   live patching with zero sites, enable
   interrupts, launch the separate init module, wait for status 0, sync the
   audit ring to `/mnt/audit.log`, print
-  `M37 boot complete; KASLR-relocated PIE kernel active; exhaustive
-  function-entry instrumentation active; measured boot with
+  `M38 boot complete; KASLR-relocated PIE kernel active; measured boot with
   TPM 2.0 CRB PCR read/extend and Limine TCG2 event-log replay active; UEFI
   Secure Boot detection and fail-closed require policy active; typed
-  forward-edge CFI
-  active for syscall, module, and live-patch indirect targets; kernel
-  page-table isolation active; PCID/INVPCID tagging active where supported; supervisor
-  CET-IBT and user CET shadow stacks active where supported; ring-3 init
-  exited
-  status=0; user/mount/PID/network/UTS/IPC
+  forward-edge CFI active for syscall, module, and live-patch indirect
+  targets; kernel page-table isolation active; PCID/INVPCID tagging active
+  where supported; supervisor CET-IBT and user CET shadow stacks active where
+  supported; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC
   namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER
   active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules
   active; EEVDF scheduler active on 4 CPUs; container core ready; per-process
@@ -1280,12 +1306,13 @@ makes the persistence check observable.
   active; boot lockdown parameters and persistent audit log active; log
   rotation and streaming active; TLS stack canaries with per-CPU/per-thread
   guards, per-transition rotation, and userland instrumentation active;
-  RSA-2048/SHA-256 module
-  signatures, certificate-chain verification, key validity windows, and
-  persistent key-store tombstones enforced;
-  speculative-execution mitigations active (IBRS/IBPB/STIBP/SSBD where
-  enumerated, retpoline indirect branches, MDS/TAA/L1TF policy); live patching
-  ready; tracing
+  exhaustive -fstack-protector-all/-finstrument-functions function-entry
+  coverage active; speculative-index masking and the side-channel regression
+  suite active; RSA-2048/SHA-256 module signatures, certificate-chain
+  verification, key validity windows, persistent key-store tombstones, and
+  key provisioning/rotation/revocation enforced; speculative-execution
+  mitigations active (IBRS/IBPB/STIBP/SSBD where enumerated, retpoline
+  indirect branches, MDS/TAA/L1TF policy); live patching ready; tracing
   ready, idling`, and halt
   in the idle
   threads with the LAPIC timers running. The release build does not start `m6test.elf`,
@@ -1294,13 +1321,13 @@ makes the persistence check observable.
   self-test suite,
   and the seven M18, nine M19, five M20, four M21, four M22, two M23, five
   M24, five M25, six M26, six M27, six M28, nine M29, five M30, six M31, six
-  M32, five M33, six M34, seven M35, six M36, and seven M37
+  M32, five M33, six M34, seven M35, six M36, seven M37, and seven M38
   tests are
   kernel-only
-  (except for the reused M20 ring-3 workload and the M29/M30 `/bin` ring-3
-  workloads; M32 reuses `/bin/m30test`).
+  (except for the reused M20 ring-3 workload, the M29/M30 `/bin` ring-3
+  workloads, and the M38 `/bin/m38test` probe; M32 reuses `/bin/m30test`).
 
-## What M37 does not do
+## What M38 does not do
 
 Key management is rooted in the committed test anchors, not a hardware root of
 trust. Per-build leaf, short-window, and grandchild private keys exist only
@@ -1548,7 +1575,7 @@ Those boundaries are
 listed in [`KERNEL_STATUS.md`](KERNEL_STATUS.md) and
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
-Stage 11 is partial. Live patching supports four sites, a five-byte NOP-sled
+Stage 11 is complete for the recorded scope with M38. Live patching supports four sites, a five-byte NOP-sled
 entry only, and a `rel32` replacement; there is no patch module, general
 instruction relocation, per-task/thread consistency protocol, `stop_machine`
 semantics, unwinder/ORC metadata update, patch dependency/versioning, or
@@ -1604,19 +1631,25 @@ ENDBR for syscall, module, and live-patch targets, M34 adds UEFI Secure
 Boot discovery with a fail-closed require policy and a test-signed chain,
 M35 adds TPM 2.0 CRB measured boot with TCG2 event-log replay and a
 software fallback, M36 adds certificate-chain verification, terminal
-validity windows, and a persistent key store with tombstones, and M37 adds
-exhaustive function-entry instrumentation with a host audit gate, but not
-hardware-verified CET
+validity windows, and a persistent key store with tombstones, M37 adds
+exhaustive function-entry instrumentation with a host audit gate, and M38 adds
+the consolidated side-channel regression suite, but not hardware-verified CET
 execution, coverage of every indirect branch,
 per-thread userland canaries or a user TLS ABI, stack-clash protection,
 remote attestation or TPM sealing, production Secure Boot key management or
 firmware update, a hardware key root, revocation distribution,
-a reproducible exploit-regression suite, RSB filling, BHI
-mitigation, microcode loading, AMD-specific alternatives, SMT topology
-validation, per-thread STIBP, heterogeneous per-CPU detection, speculation
-performance measurement, a side-channel regression suite, a user-visible
-speculation-control ABI, or persistent speculation policy. None of those
-deferred items is claimed complete.
+a reproducible exploit-regression suite or attack-resistance proof, RSB
+filling, BHI mitigation, microcode loading, AMD-specific alternatives, SMT
+topology validation, per-thread STIBP, heterogeneous per-CPU detection,
+speculation performance measurement, a user-visible speculation-control ABI,
+or persistent speculation policy. None of those deferred items is claimed
+complete. M38 does not run a Spectre, Meltdown, MDS, TAA, or L1TF exploit. The
+cache-timing test is calibration only: TCG reports indistinguishable medians
+and KVM distinguishable medians, but neither demonstrates a usable
+user-visible covert channel or its absence. The privileged-read probe checks
+one canonical kernel address and one fault path, not every alias or timing
+channel, and `nospec_mask()` protects array indices rather than acting as a
+general speculation barrier.
 
 M26 randomizes the kernel image only. It does not claim an entropy bound,
 minimum slide bits, or a distribution test; Limine chooses the base and the
@@ -2000,7 +2033,7 @@ M5 72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13.
 ## Documentation
 
 - [`KERNEL_STATUS.md`](KERNEL_STATUS.md) — implemented / partial / planned
-  status, M37 and retained M32–M1 gates, M0–M37 test matrix, Stage 1–11
+  status, M38 and retained M37–M1 gates, M0–M38 test matrix, Stage 1–11
   roadmap, and evidence rules.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — boot flow, linker layout,
   boot snapshot, PMM, per-process page tables, VMAs, page cache, COW, reclaim,
@@ -2109,7 +2142,7 @@ kernel/drivers/           framebuffer console, ATA PIO disk, virtio PCI transpor
                           virtio-blk, virtio-net, virtio-input, and e1000
 kernel/debug/             logging, console lock, panic, symbols, unwinder
 kernel/lib/               string/memory and formatter
-kernel/tests/             in-kernel test framework, M0–M37 tests
+kernel/tests/             in-kernel test framework, M0–M38 tests
 kernel/boot.c             Limine requests, boot snapshot, MP snapshot, report
 kernel/acpi.c             RSDP/RSDT/XSDT/FADT/MADT/HPET/DMAR discovery
 kernel/acpi_pci.c         root _PRT/PRTA parsing and GSI-link resolution

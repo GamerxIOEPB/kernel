@@ -1,0 +1,164 @@
+M38 side-channel regression-suite evidence
+==========================================
+
+Source revision
+---------------
+Git commit before M38: 04abf15 (M37: add exhaustive function-entry
+instrumentation)
+Working tree: M38 implementation, tests, harness, and documentation
+Kernel build ID: m38-dev
+Self-test build date: 2026-11-17T15:59:12Z (SELFTEST=1)
+Release build date: 2026-11-17T15:47:13Z (SELFTEST=0)
+Kernel command line: m4
+Limine: 12.10.0-1
+limine.conf: cmdline: m4, 16 module_path entries, kaslr: yes,
+measured_boot: yes
+
+Host and toolchain
+------------------
+Host CPU: Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+OS: Arch Linux (rolling), kernel 7.3.4-arch1-2
+QEMU: 11.1.3-1
+edk2-ovmf: 202608-1
+swtpm: 0.10.2-2
+GCC: 16.2.1 20260810
+OpenSSL: 4.1.0 23 Oct 2026
+Python cryptography: 50.0.2
+Limine host utility: /usr/bin/limine 12.10.0
+
+The host exposes /dev/kvm but no hardware CET-SS/IBT execution. QEMU TCG with
+`-cpu max` exposes none of the optional speculation MSRs on this host, so TCG
+cells exercise retpoline, the documented MSR fallbacks, and accounting; KVM
+with `-cpu host` executes the architectural control writes, IBPB, VERW, L1D
+flush, and PCID.
+
+Build policy
+------------
+Every kernel and module C translation unit is compiled with:
+
+  -fstack-protector-all
+  -mstack-protector-guard=tls
+  -mstack-protector-guard-reg=fs
+  -finstrument-functions
+  -fcf-protection=branch
+  -fno-partial-inlining
+  -mindirect-branch=thunk-extern -mindirect-branch-register
+
+Modules substitute `-mindirect-branch=thunk-inline` so they do not depend on
+the kernel retpoline exports. M38 adds `include/kernel/nospec.h`, an
+always-inline branchless `cmpq`/`sbbq` index-mask pair used before the syscall
+table lookup and the module export lookup. `nospec_mask(index, limit)` returns
+all ones only for `index < limit`; `nospec_index()` ANDs the index with the
+mask, so an invalid index becomes 0.
+
+Build procedure
+---------------
+The frozen self-test tree was built with one final build invocation after the
+M15 test hardening:
+
+  make -j"$(nproc)" BUILD_DIR=build/m38-final-selftest iso tpm-require-iso
+
+The module sources were touched once before that invocation so the M12 signed
+ET_REL fixtures and their compiler objects were regenerated after the
+`.SECONDARY` rule was added; all seven signed module ELF hashes were unchanged.
+The frozen release tree was built with:
+
+  make -j"$(nproc)" SELFTEST=0 BUILD_DIR=build/m38-final-release iso
+
+`.SECONDARY` retains the seven module objects in both trees for the host audit.
+`make` regenerates `build_info.o` and relinks on every invocation, so the
+recorded hashes identify one frozen snapshot; no `make` was run after the final
+builds and before the matrix, audits, and hash capture.
+
+Host audit procedure
+--------------------
+Run directly against the frozen trees, without invoking make:
+
+  python3 tools/check-instrumentation.py \
+      --build-dir build/m38-final-selftest \
+      --exceptions tools/instrumentation-exceptions.txt
+  python3 tools/check-instrumentation.py \
+      --build-dir build/m38-final-release \
+      --exceptions tools/instrumentation-exceptions.txt
+
+The self-test tree audits 132 objects plus 7 module objects: 2783 C functions,
+2783 ENDBR64 prologues, 2769 stack-canary prologues, 14 documented canary
+exceptions, and zero ENDBR exceptions. The release tree audits 91 objects plus
+7 module objects: 2154 functions, 2154 ENDBR64, 2141 canaries, 13 canary
+exceptions, and one expected warning for the unused `m30_rotation_roundtrip`
+exception (release builds omit the M30 tests).
+
+Evidence procedure
+------------------
+Ordinary matrix (TCG needs the longer timeout for the full 309-test boot):
+
+  BUILD_DIR=build/m38-final-selftest TIMEOUT=600 \
+      tools/test-qemu.sh bios tcg normal
+  BUILD_DIR=build/m38-final-selftest TIMEOUT=300 \
+      tools/test-qemu.sh bios kvm normal
+  BUILD_DIR=build/m38-final-selftest TIMEOUT=600 \
+      tools/test-qemu.sh uefi tcg normal
+  BUILD_DIR=build/m38-final-selftest TIMEOUT=300 \
+      tools/test-qemu.sh uefi kvm normal
+
+TPM matrix (swtpm, tpm-crb):
+
+  BUILD_DIR=build/m38-final-selftest TIMEOUT=600 \
+      tools/test-qemu.sh uefi tcg tpm
+  BUILD_DIR=build/m38-final-selftest TIMEOUT=300 \
+      tools/test-qemu.sh uefi kvm tpm
+
+Fail-closed policy (no ISO override; the harness selects
+kernel-tpm-require.iso):
+
+  BUILD_DIR=build/m38-final-selftest TIMEOUT=600 \
+      tools/test-qemu.sh uefi tcg tpm-require
+
+Release idle boot (expected timeout status 124):
+
+  BUILD_DIR=build/m38-final-release TIMEOUT=90 \
+      tools/test-qemu.sh uefi tcg release
+
+The six positive cells require 310 `[TEST] ... PASS` lines (309 tests plus the
+exit line), `[TEST] exit: PASS`, and the seven M38 evidence markers listed in
+`m38-manifest.txt`. The TPM cells additionally retain the full M35 measured-boot
+result and a swtpm trace with Startup, SelfTest, PCR_Read, and session-tagged
+PCR_Extend commands. The `tpm-require` expectation requires QEMU status 35, the
+TPM denial marker, the kernel panic banner, the exact panic reason, and the
+absence of the self-test PASS marker.
+
+One pre-hardening TPM/TCG run observed a transient failure of the retained M15
+`trace.overhead` test: `trace_snapshot()` merges every per-CPU ring, and a
+concurrent scheduler/IRQ tracepoint on another CPU made the merged count exceed
+the 64-entry BSP ring. The assertion now requires at least the BSP capacity and
+still checks the retained BSP first/last records; the frozen final matrix
+passes 309/309 in every positive cell.
+
+Limitations and non-proof disclaimer
+------------------------------------
+M38 is a regression harness, not proof of attack resistance. It does not run a
+Spectre, Meltdown, MDS, TAA, or L1TF exploit, does not prove that any specific
+transient-execution attack is blocked, and does not measure production
+performance. The cache-timing test is a calibration probe: it records cold and
+warm medians for a kernel buffer under interrupts-disabled TSC sampling. On
+TCG the medians are indistinguishable (for example 641 versus 640 cycles), on
+KVM they are distinguishable (for example 364 versus 196 cycles), but neither
+result demonstrates a usable user-visible covert channel or its absence.
+
+The privileged-read probe proves only that the current user address space faults
+on `0xffffffff80000000` with vector 14 and exit status 142; it does not exhaust
+every kernel alias or timing side channel. The transition test checks the
+recorded KPTI entries/returns, stack-rotation reasons, IBPB counter, VERW
+counter, L1D flush request/skip counter, and PCID state for the active platform;
+its L1D assertion only requests a flush when the CPU reports L1TF-vulnerable and
+the L1D-flush feature. Hardware CET-SS/IBT execution is unavailable on QEMU TCG
+and on the i5-7200U host, so the CET/M29 paths and their vector-21 software probe
+remain software-observable only. The `nospec` masks protect array indices from
+speculative out-of-range access but are not a general speculation barrier.
+
+The M38 tests run after the M37 end-of-suite instrumentation report. The
+reported `functions=3103 covered=<n>` line therefore covers tests 1–302, not the
+seven M38 tests that execute afterward; the function table itself includes the
+M38 code and has 3103 entries in the self-test link and 2467 in the release
+link. Branch coverage, line coverage, collision-free module coverage, a
+performance budget, and coverage-guided fuzzing are not claimed.

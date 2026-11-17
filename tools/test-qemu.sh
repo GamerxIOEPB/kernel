@@ -404,7 +404,7 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M37 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M38 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -774,7 +774,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M37 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M38 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -1121,6 +1121,13 @@ for marker in \
     '^\[INFO\] m37: per-cpu ' \
     '^\[INFO\] m37: module coverage ' \
     '^\[INFO\] m37: syscall table unchanged ' \
+    '^\[INFO\] m38: map isolation ' \
+    '^\[INFO\] m38: transitions ' \
+    '^\[INFO\] m38: retpoline ' \
+    '^\[INFO\] m38: nospec masks ' \
+    '^\[INFO\] m38: nospec dispatch ' \
+    '^\[INFO\] m38: user probe ' \
+    '^\[INFO\] m38: cache timing ' \
     '^\[INFO\] tpm: state=' \
     '^\[INFO\] secureboot: firmware=' \
     '^\[INFO\] cfi: targets=' \

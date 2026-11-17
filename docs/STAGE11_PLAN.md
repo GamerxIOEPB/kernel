@@ -1,12 +1,12 @@
 # Stage 11 Completion Plan — M33 through M38
 
-Stage 11 remains **PARTIAL (M37)** until every milestone below has code,
-executable self-tests, reproducible evidence, and documentation. Each milestone
-is committed separately. M0–M32 artifacts, evidence, and `m32-final-*` outputs
-are preserved byte-for-byte; new outputs use `m33-*` through `m38-*` names.
+Stage 11 is **COMPLETE (M38)**. Every milestone below has code, executable
+self-tests, reproducible evidence, and documentation, and each milestone was
+committed separately. M0–M32 artifacts, evidence, and `m32-final-*` outputs are
+preserved byte-for-byte; new outputs use `m33-*` through `m38-*` names.
 
-Status: M33, M34, M35, M36, and M37 are delivered and committed. M38 remains;
-Stage 11 is not complete until it lands.
+Status: M33, M34, M35, M36, M37, and M38 are delivered. M38 is committed
+separately after its frozen evidence matrix and host audit pass.
 
 ## Milestone split
 
@@ -26,7 +26,8 @@ Stage 11 is not complete until it lands.
 - `VFS_MAX_MOUNTS` stays `32u`.
 - The syscall ABI stays at 71 calls. New security facilities are internal or
   use existing calls; any future ABI change needs its own explicit milestone.
-- Stage 11 status is not raised above PARTIAL until M38 is complete.
+- Stage 11 was raised to COMPLETE only after M38 passed its frozen matrix,
+  host audit, and evidence review; M33–M37 were already delivered.
 - Evidence from earlier milestones is never overwritten. M33+ evidence uses new
   prefixes and fresh build directories.
 - No `make clean`.
@@ -121,6 +122,13 @@ functions across 131 objects with zero ENDBR exceptions.
 - Evidence records kernel/module function counts and coverage ratios.
 
 ## M38 — Side-channel regression suite
+
+Delivered: tests 303–309, `include/kernel/nospec.h`, masked syscall-table and
+module-export indices, the `/bin/m38test` privileged-read probe, the
+cache-timing calibration, and the `m38-*` evidence matrix. All six positive
+cells pass 309/309; `tpm=require` still fails closed and the release build idles
+at the M38 banner. The host audit covers 2783 self-test C functions across 132
+objects with zero ENDBR exceptions.
 
 - Add a consolidated regression suite that rechecks the properties M27–M32
   established: user roots do not map kernel text/rodata/data, CR3/PCID

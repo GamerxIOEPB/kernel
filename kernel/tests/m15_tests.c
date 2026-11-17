@@ -666,7 +666,14 @@ void m15_test_overhead(void)
     KTEST_ASSERT(stats.cpu_ring_count[bsp] == UAPI_TRACE_RING_CAPACITY);
     KTEST_ASSERT(ns_per_event < 100000ull);
 
-    KTEST_ASSERT(m15_snapshot() == UAPI_TRACE_RING_CAPACITY);
+    /*
+     * trace_snapshot() merges every per-CPU ring. A scheduler or IRQ
+     * tracepoint on another CPU can fire between trace_clear() and this read,
+     * so the merged count may exceed the BSP ring capacity. CPU 0 is copied
+     * first, which keeps the first and last retained BSP entries below valid
+     * and still proves where the ring wrapped.
+     */
+    KTEST_ASSERT(m15_snapshot() >= UAPI_TRACE_RING_CAPACITY);
     KTEST_ASSERT(m15_records[0].arg0 ==
                  M15_OVERHEAD_EVENTS - UAPI_TRACE_RING_CAPACITY);
     KTEST_ASSERT(m15_records[UAPI_TRACE_RING_CAPACITY - 1u].arg0 ==
