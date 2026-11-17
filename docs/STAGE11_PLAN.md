@@ -1,12 +1,12 @@
 # Stage 11 Completion Plan — M33 through M38
 
-Stage 11 remains **PARTIAL (M36)** until every milestone below has code,
+Stage 11 remains **PARTIAL (M37)** until every milestone below has code,
 executable self-tests, reproducible evidence, and documentation. Each milestone
 is committed separately. M0–M32 artifacts, evidence, and `m32-final-*` outputs
 are preserved byte-for-byte; new outputs use `m33-*` through `m38-*` names.
 
-Status: M33, M34, M35, and M36 are delivered and committed. M37 and M38
-remain deferred; Stage 11 is not complete until they land.
+Status: M33, M34, M35, M36, and M37 are delivered and committed. M38 remains;
+Stage 11 is not complete until it lands.
 
 ## Milestone split
 
@@ -102,6 +102,12 @@ cells pass 295/295.
   tampered-store denial, tombstone survival, and the unchanged ABI.
 
 ## M37 — Exhaustive instrumentation
+
+Delivered: tests 296–302, the 3070-entry `.kfncov` function table, the
+per-CPU/per-module coverage engine, the compiler-hook stubs, the host audit
+gate with 14 documented canary exceptions, and the `m37-*` evidence matrix.
+All six positive cells pass 302/302; the host audit covers 2750 self-test C
+functions across 131 objects with zero ENDBR exceptions.
 
 - Build every C translation unit with `-fstack-protector-all` and
   `-finstrument-functions`; modules use the same policy.

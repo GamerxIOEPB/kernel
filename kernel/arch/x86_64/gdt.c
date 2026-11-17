@@ -93,16 +93,25 @@ static void gdt_install(struct percpu *cpu)
     gdt_build(cpu);
     gdt_load(&cpu->gdt_pointer, GDT_TSS_SELECTOR);
 
+    /*
+     * Loading a data selector clears the GS base established by WRMSR. The
+     * per-CPU self-pointer is the one invariant every C path depends on, and
+     * function-entry instrumentation reads it from %gs:0 on the very next
+     * call, so restore it with inline asm before any instrumented helper runs.
+     */
+    {
+        uint64_t base = (uint64_t)(uintptr_t)cpu;
+
+        __asm__ volatile("wrmsr"
+                         :
+                         : "c"(MSR_IA32_GS_BASE), "a"((uint32_t)base),
+                           "d"((uint32_t)(base >> 32))
+                         : "memory");
+    }
+
     KASSERT(cpu_read_cs() == GDT_KERNEL_CODE_SELECTOR);
     KASSERT(cpu_read_ss() == GDT_KERNEL_DATA_SELECTOR);
     KASSERT(gdt_read_task_register() == GDT_TSS_SELECTOR);
-
-    /*
-     * Loading a data selector clears the GS base established by WRMSR. The
-     * per-CPU self-pointer is the one invariant every C path depends on, so
-     * restore it immediately after the GDT is installed.
-     */
-    cpu_write_msr(MSR_IA32_GS_BASE, (uint64_t)(uintptr_t)cpu);
 }
 
 void gdt_init(void)

@@ -10,10 +10,10 @@
 **Stage 8: COMPLETE (M15) — loadable ET_REL modules, six namespace types and SysV-style message queues, a per-CPU EEVDF scheduler, and per-CPU overwrite-ring tracing**
 **Stage 9: COMPLETE (M17) — container lifecycle API, six-namespace composition, a private tmpfs mount root, per-process chroot, container rootfs seeding, a capability bitmap, CPU/memory/I/O/PID limits, and monotonic seccomp-style filtering**
 **Stage 10: COMPLETE (M18) — Intel VT-x/EPT detection and enablement, VMCS lifecycle, a four-level EPT, three 64-bit guest images, VM exits for HLT/EPT violation/VMCALL, guest isolation, and host resource reclamation**
-**Stage 11: PARTIAL (M36) — UEFI Secure Boot discovery and fail-closed policy, TPM 2.0 CRB measured boot with TCG2 event-log replay and software fallback, typed forward-edge control-flow integrity for syscall, module, and live-patch indirect targets, live patching with atomic apply/rollback and safety checks, a 32-record audit ring, a monotonic lockdown policy with a boot-time parameter, persistent audit storage with bounded rotation/retention and streaming retrieval, hardening self-tests, a user-visible audit/lockdown syscall ABI with privileged sync/stream, compiler stack canaries with TLS per-CPU/per-thread guards, per-process userland instrumentation, an exercised module canary, per-transition TLS kernel guard rotation at ring-3 boundaries with thread-lifecycle seed and retirement, mandatory RSA-2048/SHA-256 module-signature verification with unsigned/tampered/malformed denial, an eight-slot module-signing keyring with fingerprint-validated provisioning, atomic rotation, permanent revocation, reuse denial, verification accounting, and key-lifecycle audit records, certificate-chain import rooted at the M25 anchor with fixed 608-byte RSA-2048/SHA-256 certificates, monotonic-boot-time validity windows with terminal expiry, a checksummed KFS key store that preserves revocation/expiry tombstones across save/load, a fail-closed seccomp boundary above syscall 63, kernel-image KASLR through a relocated static ET_DYN/PIE image with a rebased symbol table and a KASLR-aware module arena, kernel page-table isolation with a full kernel root, per-process minimal user roots, and CR3 switches confined to ring-3 entry/return assembly, PCID/INVPCID tagging gated on both features with per-process identifiers, single-context invalidation, and a tested no-PCID fallback, supervisor CET-IBT plus per-process user CET shadow stacks with fork deep-copy, scheduler SSP restore, #CP accounting, and a tested no-CET fallback, and retpoline indirect branches with CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, VERW buffer clearing, and L1D flush before VM entry; exhaustive instrumentation and a reproducible exploit-regression suite remain deferred**
-**Next: M37 exhaustive instrumentation**
+**Stage 11: PARTIAL (M37) — UEFI Secure Boot discovery and fail-closed policy, TPM 2.0 CRB measured boot with TCG2 event-log replay and software fallback, typed forward-edge control-flow integrity for syscall, module, and live-patch indirect targets, live patching with atomic apply/rollback and safety checks, a 32-record audit ring, a monotonic lockdown policy with a boot-time parameter, persistent audit storage with bounded rotation/retention and streaming retrieval, hardening self-tests, a user-visible audit/lockdown syscall ABI with privileged sync/stream, compiler stack canaries with TLS per-CPU/per-thread guards, per-process userland instrumentation, an exercised module canary, per-transition TLS kernel guard rotation at ring-3 boundaries with thread-lifecycle seed and retirement, mandatory RSA-2048/SHA-256 module-signature verification with unsigned/tampered/malformed denial, an eight-slot module-signing keyring with fingerprint-validated provisioning, atomic rotation, permanent revocation, reuse denial, verification accounting, and key-lifecycle audit records, certificate-chain import rooted at the M25 anchor with fixed 608-byte RSA-2048/SHA-256 certificates, monotonic-boot-time validity windows with terminal expiry, a checksummed KFS key store that preserves revocation/expiry tombstones across save/load, a fail-closed seccomp boundary above syscall 63, kernel-image KASLR through a relocated static ET_DYN/PIE image with a rebased symbol table and a KASLR-aware module arena, kernel page-table isolation with a full kernel root, per-process minimal user roots, and CR3 switches confined to ring-3 entry/return assembly, PCID/INVPCID tagging gated on both features with per-process identifiers, single-context invalidation, and a tested no-PCID fallback, supervisor CET-IBT plus per-process user CET shadow stacks with fork deep-copy, scheduler SSP restore, #CP accounting, and a tested no-CET fallback, and retpoline indirect branches with CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, VERW buffer clearing, and L1D flush before VM entry, exhaustive C-function instrumentation with a generated 3070-entry coverage table, per-CPU recursion-safe coverage bitmaps, module text-range coverage registration, and a host audit gate over every kernel and module C object; a reproducible exploit-regression suite remains deferred**
+**Next: M38 side-channel regression suite**
 
-Last verified: 2026-11-17 (Asia/Kolkata); the M36 evidence builds are stamped
+Last verified: 2026-11-17 (Asia/Kolkata); the M37 evidence builds are stamped
 2026-11-17 in UTC.
 
 This is a living status document. A feature is listed as **complete** only
@@ -200,9 +200,28 @@ module loading, the expiry boundary and terminal state, save/load persistence,
 seven corrupt-store denials plus tombstone survival, and the unchanged
 71-call ABI. The final keyring reports 2 trusted, 1 revoked, 1 expired, 3
 certificates, chain depth 2, 2 saves, 1 load, and 7 rejected-store errors.
-M36 adds no syscall, Limine module, or user program. Stage 11 remains
-**PARTIAL**; exhaustive instrumentation and the consolidated side-channel
-regression suite remain deferred.
+M36 adds no syscall, Limine module, or user program. M37 is the nineteenth
+Stage 11 portion for the recorded exhaustive-instrumentation scope: every
+kernel and module C translation unit builds with `-fstack-protector-all`,
+`-finstrument-functions`, and `-fno-partial-inlining` in addition to the
+existing ENDBR and retpoline policy. `tools/gen-functions.py` emits a sorted
+3070-entry table into the reserved `.kfncov` section during the second link;
+`instrumentation_init()` rebases the stored link-time addresses with the
+runtime PIE bias, builds a 16384-slot exact address hash, and maintains
+8192-bit per-CPU coverage bitmaps, entry/exit counters, a global unique
+bitmap, and a 64-entry direct-mapped cache. A per-CPU re-entry guard makes the
+compiler callback recursion-safe; 16 module slots register a hashed 2048-bit
+coverage bitmap and the executable text range on load and remove it before
+unmap. Seven M37 tests cover leaf canaries in real prologues, coverage growth
+and uniqueness, key-subsystem coverage, callback recursion suppression,
+per-CPU accounting, module coverage registration/unregistration, and the
+unchanged 71-call ABI. The host audit gate checks every C function symbol in
+the kernel and modules for ENDBR64 and a `%fs:0x28` canary load, with 14
+documented bootstrap/rotation exceptions and zero ENDBR exceptions. All six
+positive cells pass 302/302 at 78.8–79.9% runtime function coverage; the
+release link has 2461 functions. M37 adds no syscall, Limine module,
+initramfs file, or user program. Stage 11 remains **PARTIAL**; the
+consolidated side-channel regression suite remains deferred.
 
 ## Current snapshot
 
@@ -288,7 +307,7 @@ regression suite remain deferred.
 | Release build | `m36-dev`, `2026-11-17T09:10:52Z` |
 | Release kernel | `build/m36-final-release/kernel.elf`, 13,402,328 bytes |
 | Release ISO | `build/m36-final-release/kernel.iso`, 18,264,064 bytes |
-| In-kernel tests | 295 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19 + 5 M20 + 4 M21 + 4 M22 + 2 M23 + 5 M24 + 5 M25 + 6 M26 + 6 M27 + 6 M28 + 9 M29 + 5 M30 + 6 M31 + 6 M32 + 5 M33 + 6 M34 + 7 M35 + 6 M36) |
+| In-kernel tests | 302 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19 + 5 M20 + 4 M21 + 4 M22 + 2 M23 + 5 M24 + 5 M25 + 6 M26 + 6 M27 + 6 M28 + 9 M29 + 5 M30 + 6 M31 + 6 M32 + 5 M33 + 6 M34 + 7 M35 + 6 M36 + 7 M37) |
 | Runtime symbols | 4,926 in self-test/panic/canary/module-canary builds; 4,028 in release builds |
 
 The self-test ELF and ISO hashes for the recorded matrix are:
@@ -338,10 +357,15 @@ deliberate page-fault panic build is
 (ISO). The module canary panic build is
 `dd68109891428fd61398ca9ca37412edb294648155b11af8a16462ea954ae2f4`
 (ELF) and `69d3d3c72824bebec160b0dbe50da24d06e1cceefad3c31247a0182cdafbab41`
-(ISO). The M36 release build is
-`22b31422e8da084bfbb7f341c838c84d91ccfb5048fb7da80fe0569af9f46cde`
-(ELF) and `5bd01ba18c547a17e4f3fc75428e9d469ee27b13333bf4b445739324d017e540`
-(ISO); the retained M32 boot-lockdown ISO
+(ISO). The M37 self-test build is
+`8ef4f96573f759a3798673073e0c77ef5e7910b572d3d11db879bf2c640198b1`
+(ELF, 16,881,512 bytes) and
+`bacfe4acffdf32ce60fc77b0083b3e0a529cdf7991b821e2dca9a4560724a156`
+(ISO, 21,753,856 bytes); the M37 release build is
+`bb2e89aa159abb2e70eaf012fd5b97b7979ee0be8f263ab4652c166195e8b279`
+(ELF, 14,650,280 bytes) and
+`3984583f18f8d58a441ea47b5d290a70491051cca48d4138aadca7a972cb9add`
+(ISO, 19,523,584 bytes); the retained M32 boot-lockdown ISO
 `593f2158a12038938ab31ac1d13141650ddc9eb831aa5df523625563edd782ab`
 (`build/m32-final-release/kernel-lockdown.iso`, 17,723,392 bytes). The five signed
 M12 module ELFs are:
@@ -378,6 +402,22 @@ was run between those boots and the hash capture.
 The harness trusts only QEMU exit status **and** a kernel log marker. For a
 normal run it requires exit 33 and `[TEST] exit: PASS`; for a panic run it
 requires exit 35 and the structured panic markers.
+
+### M37 matrix
+
+All M37 self-test cells share the frozen `m37-dev (2026-11-17T11:28:51Z)`
+build; the release cell uses `m37-dev (2026-11-17T11:28:53Z)`.
+
+| Firmware | Acceleration | Result | Evidence |
+| --- | --- | --- | --- |
+| BIOS | QEMU TCG | **PASS**, 302/302, coverage 2420/3070 | [`m37-bios-tcg.log`](docs/evidence/stage1/m37-bios-tcg.log) |
+| UEFI64 | QEMU TCG | **PASS**, 302/302, coverage 2420/3070 | [`m37-uefi-tcg.log`](docs/evidence/stage1/m37-uefi-tcg.log) |
+| BIOS | QEMU KVM | **PASS**, 302/302, coverage 2426/3070 | [`m37-bios-kvm.log`](docs/evidence/stage1/m37-bios-kvm.log) |
+| UEFI64 | QEMU KVM | **PASS**, 302/302, coverage 2423/3070 | [`m37-uefi-kvm.log`](docs/evidence/stage1/m37-uefi-kvm.log) |
+| UEFI64 | QEMU TCG | **TPM PASS**, 302/302, swtpm CRB, PCR 8/9/10 match, coverage 2454/3070 | [`m37-tpm-tcg.log`](docs/evidence/stage1/m37-tpm-tcg.log) |
+| UEFI64 | QEMU KVM | **TPM PASS**, 302/302, swtpm CRB, PCR 8/9/10 match, coverage 2448/3070 | [`m37-tpm-kvm.log`](docs/evidence/stage1/m37-tpm-kvm.log) |
+| UEFI64 | QEMU TCG | **REQUIRE DENIAL PASS**, no TPM, panic exit 35, no self-test PASS | [`m37-tpm-require.log`](docs/evidence/stage1/m37-tpm-require.log) |
+| UEFI64 | QEMU TCG | **PERSIST**, release SELFTEST=0 idle, 2461 functions, M37 banner, timeout 124 expected | [`m37-release.log`](docs/evidence/stage1/m37-release.log) |
 
 ### M36 matrix
 
@@ -865,6 +905,62 @@ the M16 matrix 180/180 from `m16-dev (2026-11-05T10:09:30Z)`, the M15 matrix
 M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13. None of the historical
 matrices is rewritten by M32; see
 [`docs/evidence/stage1/README.md`](docs/evidence/stage1/README.md).
+
+### M37: exhaustive instrumentation
+
+M37 is the nineteenth Stage 11 portion for the recorded instrumentation scope.
+It proves function-entry reachability and prologue shape across kernel and
+module C code; it does not claim branch or line coverage.
+
+- **Build policy:** every kernel and module C translation unit builds with
+  `-fstack-protector-all`, `-finstrument-functions`, and
+  `-fno-partial-inlining`, in addition to `-fcf-protection=branch` and the
+  retpoline policy.
+- **Generated table:** the first link reserves a fixed 0x12000-byte `.kfncov`
+  section; `tools/gen-functions.py` fills it during the second link with a
+  sorted array of function addresses under magic `0x4D3337464E435631`, at
+  most 8192 entries. The self-test image records 3070 functions and the
+  release image 2461.
+- **Runtime engine:** `instrumentation_init()` translates link-time addresses
+  with the runtime PIE bias and builds an exact open-addressed 16384-slot
+  hash plus a 64-entry direct-mapped cache. Each CPU owns an 8192-bit bitmap,
+  entry/exit/new-function/suppressed counters, and an in-callback recursion
+  flag; a global bitmap tracks unique coverage. Sixteen module slots each hold
+  a 2048-bit hashed bitmap and the registered executable text range.
+- **Recursion safety:** the compiler hooks are assembly ENDBR64 stubs to
+  non-instrumented C bodies that run before the bootstrap TLS guard exists.
+  A nested entry increments the per-CPU suppressed counter instead of
+  recursing, and the callback's only callee is proven non-instrumented.
+- **Host audit:** `tools/check-instrumentation.py` walks the C objects
+  recorded by dependency files, excludes userland, and requires ENDBR64 plus a
+  `%fs:0x28` reference in every function. Fourteen canary exceptions are
+  documented in `tools/instrumentation-exceptions.txt`; there are zero ENDBR
+  exceptions. The self-test tree audits 2750 functions across 131 objects
+  (2736 canaries); the release tree audits 2148 functions (2135 canaries).
+- **Gates and limits:** seven tests (296–302) cover real leaf/`strlen`
+  prologues, coverage growth and uniqueness, key-subsystem coverage, recursion
+  suppression, per-CPU accounting, module range/coverage register/unregister,
+  and the unchanged 71-call ABI. All six positive cells pass 302/302 at
+  78.8–79.9% end-of-suite function coverage.
+- **Harness update:** every positive expectation now requires the eight M37
+  markers in addition to the retained M35/M36 markers; release requires the
+  M37 banner.
+
+### M37 gate
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Exhaustive build flags and prologues | **PASS** | Host audit: 2750/2750 self-test functions carry ENDBR64 and 2736 carry a TLS canary, with 14 documented exceptions and 0 ENDBR exceptions |
+| Leaf canaries | **PASS** | `coverage.leaf_canaries`; the source leaf and `strlen` carry both forms, while `kmain` and the callback stub carry ENDBR64 only |
+| Coverage growth and uniqueness | **PASS** | `coverage.growth`; the target goes from absent to covered and the repeat call does not double-count |
+| Key-subsystem coverage | **PASS** | `coverage.key_subsystem`; `covered=4/4` and the suite covers at least half of all functions |
+| Recursion safety | **PASS** | `coverage.recursion`; `nested-delta=1` twice with the per-CPU suppressed counter restored |
+| Per-CPU accounting | **PASS** | `coverage.per_cpu`; four CPUs with nonzero entries/exits and bounded coverage |
+| Module coverage | **PASS** | `coverage.module`; text-range match, entries before/after `kmod_add`, nonzero bitmap, and registry removal on unload |
+| Unchanged syscall ABI | **PASS** | `syscall.m37_table`; `UAPI_SYSCALL_MAX` and `syscall_count()` remain 71 |
+| Full matrix | **PASS** | 302/302 in all six positive cells: BIOS/UEFI, TCG/KVM, with and without swtpm; release idles at the M37 banner after 2461-function initialization |
+| Evidence preservation | **PASS** | M0–M36 evidence and `m32-final-*` artifacts are untouched; M37 adds only `m37-*` files and fresh `build/m37-final-*` directories |
+| Branch/line coverage, performance, hardware CET | **NOT CLAIMED** | Coverage is function-entry only; module coverage is a hashed bitmap; no overhead budget is measured; QEMU TCG and the i5-7200U host do not execute hardware CET |
 
 ### M36: key persistence, expiry, certificate chains
 
@@ -5013,7 +5109,8 @@ evidenced.
 | 11 M34 | UEFI Secure Boot discovery, fail-closed `secureboot=require` policy, test-signed Limine chain, and positive/negative QEMU evidence | **COMPLETE** |
 | 11 M35 | ACPI TPM2/CRB measured boot, TPM2 startup/PCR read/extend, Limine TCG2 event-log replay, kernel measurement log and PCR 10, `tpm=off\|auto\|require` policy with software fallback | **COMPLETE** |
 | 11 M36 | 608-byte certificate-chain import rooted at the M25 anchor, half-open monotonic validity windows with terminal expiry, checksummed KFS key store with save/load validation and revocation/expiry tombstones, leaf-signed module fixture | **COMPLETE** |
-| 11 | Exhaustive instrumentation, side-channel regression suite | **PLANNED** |
+| 11 M37 | Exhaustive `-fstack-protector-all`/`-finstrument-functions` instrumentation, generated 3070-entry `.kfncov` table, PIE-bias address hash, per-CPU recursion-safe coverage, module text-range coverage registry, host ENDBR64/canary audit gate | **COMPLETE** |
+| 11 | Side-channel regression suite | **PLANNED** |
 
 ### Stage 1 M2: physical memory, page tables, heap
 

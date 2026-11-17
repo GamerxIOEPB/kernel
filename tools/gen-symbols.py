@@ -11,7 +11,7 @@ import os
 import subprocess
 import sys
 
-MAX_TABLE_BYTES = 256 * 1024
+MAX_TABLE_BYTES = 448 * 1024
 INCLUDED_TYPES = set("TtDdBbRrWwVvAa")
 
 

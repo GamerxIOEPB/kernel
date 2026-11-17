@@ -12,6 +12,7 @@
 #include <kernel/cpu.h>
 #include <kernel/exceptions.h>
 #include <kernel/heap.h>
+#include <kernel/instrumentation.h>
 #include <kernel/lockdown.h>
 #include <kernel/log.h>
 #include <kernel/mm.h>
@@ -243,6 +244,9 @@ uint64_t kmod_syscalls(void)
     return syscall_get_stats()->calls;
 }
 
+extern char cyg_enter_entry[] __asm__("__cyg_profile_func_enter");
+extern char cyg_exit_entry[] __asm__("__cyg_profile_func_exit");
+
 /*
  * The kernel export table is an explicit, auditable whitelist. Modules cannot
  * reach arbitrary kernel symbols, and every export carries the ABI version
@@ -264,6 +268,15 @@ static const struct kmod_kernel_export kernel_exports[] = {
      KMOD_EXPORT_VERSION},
     {"__stack_chk_fail", (uint64_t)(uintptr_t)__stack_chk_fail,
      KMOD_EXPORT_VERSION},
+    /*
+     * Modules are compiled with the same -finstrument-functions policy as the
+     * kernel. These hooks attribute module entries to the caller's registered
+     * text range without giving the module access to kernel internals.
+     */
+    {"__cyg_profile_func_enter",
+     (uint64_t)(uintptr_t)cyg_enter_entry, KMOD_EXPORT_VERSION},
+    {"__cyg_profile_func_exit",
+     (uint64_t)(uintptr_t)cyg_exit_entry, KMOD_EXPORT_VERSION},
 };
 
 #define KMOD_KERNEL_EXPORT_COUNT \
@@ -1224,6 +1237,7 @@ static void kmod_unload_slot(struct kmod_loaded *module, bool call_exit)
     }
 
     uint32_t slot = (uint32_t)((module - loaded_modules));
+    instrumentation_unregister_module(module->name);
     kmod_unregister_cfi(module);
     kmod_unmap_slot(slot, module->page_count);
     memset(module, 0, sizeof(*module));
@@ -1373,6 +1387,8 @@ static int kmod_load_internal(const char *source, const void *data, size_t size,
     }
     loader_stats.cfi_registrations += module->export_count + 1u +
         (module->exit_address != 0 ? 1u : 0u);
+    instrumentation_register_module(module->name, module->text_start,
+                                    module->text_end);
 
     if (!kmod_guard_invoke(module->init_address, 0, 0, 0,
                            CFI_TYPE_MODULE_ENTRY, &init_result)) {
@@ -1382,6 +1398,7 @@ static int kmod_load_internal(const char *source, const void *data, size_t size,
                 module->name,
                 (unsigned long long)loader_stats.last_fault_rip,
                 (unsigned long long)loader_stats.last_fault_cr2);
+        instrumentation_unregister_module(module->name);
         kmod_unregister_cfi(module);
         kmod_unmap_slot(slot, module->page_count);
         memset(module, 0, sizeof(*module));
@@ -1393,6 +1410,7 @@ static int kmod_load_internal(const char *source, const void *data, size_t size,
     if ((int64_t)init_result != 0) {
         loader_stats.init_failures++;
         loader_stats.failures++;
+        instrumentation_unregister_module(module->name);
         kmod_unregister_cfi(module);
         kmod_unmap_slot(slot, module->page_count);
         memset(module, 0, sizeof(*module));

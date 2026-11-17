@@ -94,12 +94,13 @@ INITRAMFS_SOURCES := $(shell find $(INITRAMFS_STAGE) -type f | sort) \
 
 CFLAGS := \
     -std=gnu17 -O2 -g \
-    -ffreestanding -fstack-protector-strong \
+    -ffreestanding -fstack-protector-all \
     -mstack-protector-guard=tls \
     -mstack-protector-guard-reg=fs \
+    -finstrument-functions \
     -fPIE \
     -fno-omit-frame-pointer -fno-asynchronous-unwind-tables -fno-unwind-tables \
-    -fno-optimize-sibling-calls \
+    -fno-optimize-sibling-calls -fno-partial-inlining \
     -fcf-protection=branch \
     -mindirect-branch=thunk-extern -mindirect-branch-register \
     -mcmodel=small -mno-red-zone -mno-sse -mno-mmx -mno-80387 \
@@ -132,15 +133,17 @@ BASE_OBJECTS := $(patsubst %.c,$(BUILD_DIR)/%.o,$(BASE_C_SOURCES)) \
 
 SYMBOLS_ASM   := $(BUILD_DIR)/generated/symbols.asm
 SYMBOLS_OBJECT := $(BUILD_DIR)/generated/symbols.o
+FUNCTIONS_ASM := $(BUILD_DIR)/generated/functions.asm
+FUNCTIONS_OBJECT := $(BUILD_DIR)/generated/functions.o
 SYMBOLS_STAGE := $(BUILD_DIR)/generated/kernel.pre-symbols.elf
-OBJECTS       := $(BASE_OBJECTS) $(SYMBOLS_OBJECT)
+OBJECTS       := $(BASE_OBJECTS) $(SYMBOLS_OBJECT) $(FUNCTIONS_OBJECT)
 DEPS          := $(BASE_OBJECTS:.o=.d)
 
 .PHONY: all user iso secureboot-iso require-iso tpm-require-iso test test-bios test-uefi \
         test-kvm test-bios-kvm \
         test-uefi-kvm test-panic test-panic-run test-panic-kvm inspect \
         test-canary test-canary-run test-canary-module \
-        test-canary-module-run clean FORCE
+        test-canary-module-run instrumentation-audit clean FORCE
 
 all: $(KERNEL) $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
      $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
@@ -240,8 +243,8 @@ $(BUILD_DIR)/kernel/build_info.o: kernel/build_info.c FORCE
 	    -DKERNEL_BUILD_DATE='"$(shell date -u +%Y-%m-%dT%H:%M:%SZ)"' \
 	    -c $< -o $@
 
-# The first link establishes code/data addresses. Its fixed-size .ksymtab
-# reservation means the generated symbol object cannot move those addresses
+# The first link establishes code/data addresses. Its fixed-size .kfncov and
+# .ksymtab reservations mean the generated tables cannot move those addresses
 # on the final link.
 $(SYMBOLS_ASM): $(BASE_OBJECTS) kernel/linker.lds tools/gen-symbols.py FORCE
 	@mkdir -p $(dir $@)
@@ -249,9 +252,17 @@ $(SYMBOLS_ASM): $(BASE_OBJECTS) kernel/linker.lds tools/gen-symbols.py FORCE
 	    -o $(SYMBOLS_STAGE) $(BASE_OBJECTS)
 	NM=$(NM) tools/gen-symbols.py $(SYMBOLS_STAGE) $(SYMBOLS_ASM)
 
+$(FUNCTIONS_ASM): $(SYMBOLS_ASM) tools/gen-functions.py
+	@mkdir -p $(dir $@)
+	NM=$(NM) $(PYTHON) tools/gen-functions.py $(SYMBOLS_STAGE) $(FUNCTIONS_ASM)
+
 $(SYMBOLS_OBJECT): $(SYMBOLS_ASM)
 	@mkdir -p $(dir $@)
 	$(NASM) $(ASMFLAGS) $(SYMBOLS_ASM) -o $@
+
+$(FUNCTIONS_OBJECT): $(FUNCTIONS_ASM)
+	@mkdir -p $(dir $@)
+	$(NASM) $(ASMFLAGS) $(FUNCTIONS_ASM) -o $@
 
 $(KERNEL): $(OBJECTS) kernel/linker.lds
 	@mkdir -p $(dir $@)
@@ -339,9 +350,13 @@ inspect: $(KERNEL)
 	@echo "== Limine request section =="
 	readelf -x .limine_requests $(KERNEL)
 	@echo "== Kernel symbols =="
-	nm -n $(KERNEL) | grep -E '__kernel_(start|end)|__ksymtab_|kernel_stack_(bottom|top)|_start|kmain'
+	nm -n $(KERNEL) | grep -E '__kernel_(start|end)|__ksymtab_|__kfncov_|kernel_stack_(bottom|top)|_start|kmain'
 	@echo "== Size =="
 	size $(KERNEL)
+
+instrumentation-audit: $(KERNEL) $(MODULE_ELVES) $(M31_MODULE) $(M36_MODULE)
+	$(PYTHON) tools/check-instrumentation.py --build-dir $(BUILD_DIR) \
+	    --exceptions tools/instrumentation-exceptions.txt
 
 clean:
 	rm -rf build

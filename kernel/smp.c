@@ -176,6 +176,7 @@ bool smp_init(void)
         ap_bootstrap[i].cpu_index = i;
         ap_bootstrap[i].lapic_id = mp->cpus[i].lapic_id;
         ap_bootstrap[i].fs_base = stack_protector_cpu_base(i);
+        ap_bootstrap[i].gs_base = (uint64_t)(uintptr_t)cpu;
 
         if (!boot_mp_release_cpu(i, ap_entry,
                                  (uint64_t)(uintptr_t)&ap_bootstrap[i])) {

@@ -1,0 +1,207 @@
+M37 exhaustive-instrumentation manifest
+=======================================
+
+Frozen builds
+-------------
+Self-test: m37-dev (2026-11-17T11:28:51Z), SELFTEST=1
+Release:   m37-dev (2026-11-17T11:28:53Z), SELFTEST=0
+
+The self-test build directory contains kernel.elf, kernel.iso,
+kernel-tpm-require.iso, all module ELFs, and initramfs.cpio from the same
+link. The ISO embeds a kernel.elf whose SHA-256 equals the tree ELF:
+
+  8ef4f96573f759a3798673073e0c77ef5e7910b572d3d11db879bf2c640198b1
+
+Self-test artifacts
+-------------------
+build/m37-final-selftest/kernel.elf
+  16,881,512 bytes
+  8ef4f96573f759a3798673073e0c77ef5e7910b572d3d11db879bf2c640198b1
+build/m37-final-selftest/kernel.iso
+  21,753,856 bytes
+  bacfe4acffdf32ce60fc77b0083b3e0a529cdf7991b821e2dca9a4560724a156
+build/m37-final-selftest/kernel-tpm-require.iso
+  21,753,856 bytes
+  40713a27cb38a4e9683b3e8742adacff19081aa18c1c43f182544bb6e47001be
+build/m37-final-selftest/initramfs.cpio
+  47,616 bytes
+  369fd6dd75717ea078b48aa01fa17525623f3450f3acce4652152b4eff543458
+
+Release artifacts
+-----------------
+build/m37-final-release/kernel.elf
+  14,650,280 bytes
+  bb2e89aa159abb2e70eaf012fd5b97b7979ee0be8f263ab4652c166195e8b279
+build/m37-final-release/kernel.iso
+  19,523,584 bytes
+  3984583f18f8d58a441ea47b5d290a70491051cca48d4138aadca7a972cb9add
+
+Evidence log hashes
+-------------------
+8fe27fc9548fc4155fa8dce86cf7a13751e8c050fdb08630aecfd2653af0f2c7  m37-bios-tcg.log
+c096f513741f6f605d667a466181401319e0b04726d60c9fdb678db8d7d4fba6  m37-uefi-tcg.log
+51ca45e1558a975da49ab08d5c3dfcd8dc7bafce6e42afbdeafc03b2709f88bd  m37-bios-kvm.log
+8ac9351e7821e9db1edfe67c6d99f46d0ad4ef1fe9eff56f0c8b7fb9222d7c80  m37-uefi-kvm.log
+22163cba01d1f417bee488885db9bd1707ca104f45774a2034f87810e36e1c62  m37-tpm-tcg.log
+b2301789c516778676e9e48da22758d341e6419714d062c82e620c1b3401ba77  m37-tpm-kvm.log
+d70f90b3441b0cf87233299cda3a92b4ab1b006ac3b4ce021b7c5a9c0948d8c4  m37-tpm-require.log
+d57233c77f78ab39fde4c6f06ca5e6922bfd95caefb9da2f32d122e39f12b8ee  m37-release.log
+89410ac3d1aa65bfad82473995090cfe87ca46de899b2071ed56f4d69de9cfcf  m37-swtpm-tcg.log
+764b2fda5648a5a9c28849ad1b1a49b12dfa6c936c2670c324f74f49766928dd  m37-swtpm-kvm.log
+9dd5e619952769f15c4019f26c5335bdcd672d76493b2f3a8dbb66f4f05bb59f  m37-instrumentation-audit.txt
+
+Self-test result
+----------------
+All six positive boots report `[TEST] summary: 302 passed, 0 failed` and
+`[TEST] exit: PASS`. The seven M37 tests are `coverage.leaf_canaries`,
+`coverage.growth`, `coverage.key_subsystem`, `coverage.recursion`,
+`coverage.per_cpu`, `coverage.module`, and `syscall.m37_table`. M37 brings the
+suite from 295 to 302 tests. Each positive log contains 303 `[TEST] ... PASS`
+lines (302 tests plus the exit line) and no FAIL.
+
+Runtime coverage by cell
+------------------------
+All six cells initialize the table with `functions=3070 covered=2`. The final
+end-of-suite report is emitted by `syscall.m37_table`:
+
+| Log | growth line | key-subsystem line | per-CPU current covered | final report | ratio |
+| --- | --- | --- | --- | --- | --- |
+| `m37-bios-tcg.log` | covered=2409 | 2411/3070 (78%) | 2376 | covered=2420 | 78.8% |
+| `m37-uefi-tcg.log` | covered=2409 | 2411/3070 (78%) | 2376 | covered=2420 | 78.8% |
+| `m37-bios-kvm.log` | covered=2415 | 2417/3070 (78%) | 2374 | covered=2426 | 79.0% |
+| `m37-uefi-kvm.log` | covered=2412 | 2414/3070 (78%) | 2371 | covered=2423 | 78.9% |
+| `m37-tpm-tcg.log` | covered=2443 | 2445/3070 (79%) | 2410 | covered=2454 | 79.9% |
+| `m37-tpm-kvm.log` | covered=2437 | 2439/3070 (79%) | 2402 | covered=2448 | 79.7% |
+
+The runtime function table has 3070 entries in the self-test link and 2461 in
+the release link (8192-function capacity). The final report also records
+`modules=0 cpus=4` after the module test has unloaded its fixture, and the
+accumulated entry/exit count for the run (for example 502,617,445 on
+UEFI/TCG+TPM and 2,680,042,480 on UEFI/KVM+TPM).
+
+M37 evidence markers present in all six positive logs
+-----------------------------------------------------
+  [INFO] instrumentation: functions=3070 covered=2 modules=0 cpus=4 entries=2
+  [INFO] m37: leaf canaries leaf=1 strlen=1 bootstrap-exception=1
+  [INFO] m37: coverage growth functions=3070 covered=<n> delta=2 repeat=0
+  [INFO] m37: key subsystem covered=4/4 total=<n>/3070 ratio=<n>%
+  [INFO] m37: recursion cpu=0 suppressed=<n> nested-delta=1 entries=<n>
+  [INFO] m37: per-cpu cpus=4 current=0 covered=<n> entries=<n> exits=<n>
+  [INFO] m37: module coverage name=m12sample entries=2 covered=1 unregister=1
+  [INFO] m37: syscall table unchanged count=71 abi=71 functions=3070
+  [INFO] instrumentation: functions=3070 covered=<n> modules=0 cpus=4 entries=<n>
+  [TEST] summary: 302 passed, 0 failed
+
+Test coverage
+-------------
+- `coverage.leaf_canaries` probes actual runtime prologues. A noinline source
+  leaf and `strlen` must carry ENDBR64 and a %fs:0x28 canary load. `kmain` and
+  the callback stub must carry ENDBR64 but are allowed to lack the canary
+  because they run before the bootstrap guard exists.
+- `coverage.growth` proves an uncalled target is absent, a call marks it
+  covered, the unique global total grows, and a second identical call leaves
+  the target covered without making it unique twice.
+- `coverage.key_subsystem` proves `module_keyring_init`, `provision`,
+  `record_verification`, and `report` are covered and that at least half of
+  all kernel functions are covered by the elapsed suite.
+- `coverage.recursion` invokes the callback while the per-CPU in-callback flag
+  is set. The per-CPU suppressed counter must increase by exactly one and the
+  flag must be restored, twice in a row.
+- `coverage.per_cpu` checks four initialized CPUs, per-CPU covered counts no
+  larger than the function table, nonzero entries/exits on the current CPU,
+  and nonzero covered functions.
+- `coverage.module` loads the signed `m12sample` fixture, checks the registered
+  text range against `kmod_get_info(0)`, observes module entries before and
+  after `kmod_call("kmod_add")`, proves the module function table is nonzero,
+  then unloads and proves the registry is empty.
+- `syscall.m37_table` checks the 71-call ABI, all 71 names, the instrumentation
+  constants (8192 functions, 16384 hash slots, 64-entry cache, 16 modules,
+  2048 module bits), and the 3070-entry table bound.
+
+Host instrumentation audit
+--------------------------
+Self-test tree (`m37-instrumentation-audit.txt`):
+
+  objects=131 module-objects=7
+  functions=2750
+  endbr64=2750 endbr-exceptions=0
+  stack-canary=2736 canary-exceptions=14
+  exceptions=14
+  callback-calls=1
+    instrumentation_callback_enter -> instrumentation_record_enter
+  PASS: 2750 C functions carry ENDBR64 and a stack-canary check
+
+The 14 canary exceptions are the bootstrap guard machinery (`kmain`,
+`stack_protector_init`, `stack_protector_rebind_bsp`,
+`stack_protector_bind_guard`, `stack_protector_fail`,
+`stack_protector_retire_guard`, `canary_mix`, `canary_cpu_has_rdrand`,
+`canary_read_rdrand`, `canary_generate`), the two assembly callback stubs, the
+outermost callback body, and the M30 rotation test that deliberately keeps an
+old saved canary. Every exception still carries ENDBR64; there are zero ENDBR
+exceptions. The audit additionally proves the callback's only callee,
+`instrumentation_record_enter`, is not itself instrumented.
+
+The release tree audits clean at a smaller size: 91 C objects, 7 module
+objects, 2148 functions, 2148 ENDBR64, 2135 canary-bearing functions, and 13
+canary exceptions. It emits one expected warning for the unused
+`m30_rotation_roundtrip` exception because release builds do not include the
+test.
+
+TPM cells and preservation of M35/M36
+-------------------------------------
+Both swtpm-backed cells retain the full measured-boot result:
+
+  [INFO] tpm: state=ready policy=auto acpi=1 crb=1 started=1 selftest=1
+         pcr_reads=4 extends=8 event_log=23975 records=89 replay=ok
+         pcr8=1 pcr9=1 measurements=8 modules=5 pcr10=ok errors=0 denials=0
+  [INFO] m35: measurements=8 modules=5 tpm=1 pcr10_match=1 final=173f9eec
+
+The PCR 10 chain value changed from M36 (`79b76e8f`) because M37 changes the
+kernel image and module measurement inputs; the match between the local
+measurement log and the TPM read-back is what the test asserts. The ordinary
+no-TPM cells report `pcr10=software` while still producing eight software
+measurements.
+
+Fail-closed policy cell (uefi/tcg/tpm-require)
+----------------------------------------------
+The generated ISO contains `cmdline: m4 tpm=require` and is booted without
+swtpm. The log contains:
+
+  [ERROR] tpm: denied policy=require state=unsupported acpi=0 crb=0 started=0
+  *** KERNEL PANIC ***
+  detail: tpm: require policy but no usable TPM 2.0 CRB was found
+
+QEMU exits 35 and the log contains no `[TEST] exit: PASS`.
+
+Release cell (uefi/tcg/release)
+-------------------------------
+SELFTEST=0 boot prints `M37 build m37-dev (2026-11-17T11:28:53Z)`,
+`instrumentation: functions=2461 covered=2 modules=0 cpus=4 entries=2`, the
+unchanged M36 keyring/CFI reports, and the M37 boot-complete banner, then idles
+until the 90-second harness timeout (QEMU status 124), as expected. The release
+path still reports `stack: canary rotations=2038 ... failures=0`.
+
+swtpm evidence
+--------------
+Both level-5 traces contain 393 TPM command buffers:
+
+  TPM2_Startup (0x144):                          2
+  TPM2_SelfTest (0x143):                         2
+  TPM2_GetCapability (0x17a):                    190
+  TPM2_PCR_Read (0x17e):                         98
+  TPM2_PCR_Extend (0x182):                       99
+  session-tagged (tag 0x8002) extends:           99
+
+The kernel reports eight PCR 10 extends, and the persistent state file
+`tpm2-00.permall` (4473 bytes) exists in both TPM run directories. The
+instrumentation callbacks do not issue TPM commands, so the firmware replay
+counts are identical to M35/M36.
+
+Invariants preserved
+--------------------
+- `limine.conf` keeps `cmdline: m4`, exactly 16 `module_path` entries,
+  `kaslr: yes`, and `measured_boot: yes`. The tpm-require variant differs only
+  in `cmdline: m4 tpm=require`.
+- `VFS_MAX_MOUNTS` remains 32u and the syscall ABI remains 71 calls.
+- M0-M36 evidence and every `m32-final-*` artifact are untouched; all new
+  evidence uses the `m37-*` prefix.

@@ -11,6 +11,7 @@
 ;  16  uint32_t cpu_index
 ;  20  uint32_t lapic_id
 ;  24  uint64_t fs_base
+;  32  uint64_t gs_base
 ;
 ; The stack, CR3, and FS base must be installed before any kernel C code runs.
 ; CR4.PGE is toggled around the CR3 load so global entries from the bootloader
@@ -41,6 +42,14 @@ ap_entry:
 
     mov rsp, rdx
     xor ebp, ebp
+
+    ; Program MSR_IA32_GS_BASE = &percpu[cpu] before the first instrumented C
+    ; function. The entry instrumentation callback reads %gs:0.
+    mov rax, [r11 + 32]
+    mov rcx, 0xC0000101
+    mov rdx, rax
+    shr rdx, 32
+    wrmsr
 
     ; Program MSR_IA32_FS_BASE = fs_base. The value was computed by the BSP as
     ; &percpu[cpu].stack_guard - 0x28 before this CPU was released.

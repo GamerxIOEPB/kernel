@@ -1,4 +1,4 @@
-# Testing — Stage 11, M36
+# Testing — Stage 11, M37
 
 ## Tested environment
 
@@ -37,6 +37,10 @@ conservative vulnerability-policy, per-CPU control, IBPB-transition,
 VERW/buffer-clear, L1TF-VM-entry-flush, and TCG/KVM-fallback record for M32 is
 in
 [`evidence/stage1/m32-environment.txt`](evidence/stage1/m32-environment.txt).
+The M37 build, toolchain, coverage-engine design, and host-audit record is in
+[`evidence/stage1/m37-environment.txt`](evidence/stage1/m37-environment.txt);
+its measured counts and evidence hashes are in
+[`evidence/stage1/m37-manifest.txt`](evidence/stage1/m37-manifest.txt).
 The M31 record remains at
 [`evidence/stage1/m31-environment.txt`](evidence/stage1/m31-environment.txt).
 The M30 record remains at
@@ -121,21 +125,26 @@ make BUILD_DIR=build/m32-release SELFTEST=0 iso
 The build is strict: all warnings are errors. Self-test, panic-test,
 canary-test, module-canary-test, and release builds use separate object
 directories and ISO paths, so switching modes cannot reuse a stale image. The
-M36 self-test suite is 295 tests (289 retained plus 6 new key-certificate,
-chain, expiry, persistence, store-validation, and ABI tests). The kernel is
+M37 self-test suite is 302 tests (295 retained plus 7 new instrumentation and
+ABI tests). The kernel is
 a static ET_DYN/PIE executable linked at virtual address 0 and relocated by
 Limine through PT_DYNAMIC and the `.rela.dyn` R_X86_64_RELATIVE table; with
 `kaslr: yes` Limine chooses its base in the topmost 2 GiB. Kernel and module
 objects build with `-fPIE -mcmodel=small`, and with
-`-fstack-protector-strong -mstack-protector-guard=tls
--mstack-protector-guard-reg=fs`; they read the guard through `%fs:0x28`, and a
-corrupted canary panics fail-closed. Kernel C objects also build with
+`-fstack-protector-all -mstack-protector-guard=tls
+-mstack-protector-guard-reg=fs -finstrument-functions -fno-partial-inlining`;
+they read the guard through `%fs:0x28`, and a corrupted canary panics
+fail-closed. `-finstrument-functions` emits a `__cyg_profile_func_enter/exit`
+call in every C function, which feeds the function-entry coverage engine.
+Kernel C objects also build with
 `-mindirect-branch=thunk-extern -mindirect-branch-register` so every indirect
 branch calls one of the fifteen register thunks in
 `kernel/arch/x86_64/retpoline.asm`; module objects use
 `-mindirect-branch=thunk-inline` so they carry their own thunks and do not
 need an extra kernel export. User programs build with
-`-fstack-protector-strong` against a global guard at `0x600000`; a corrupted
+`-fstack-protector-strong` against a global guard at `0x600000`; userland is
+outside the kernel coverage audit and keeps the weaker policy so the user
+workloads do not recurse through ring-3 instrumentation. A corrupted
 userland canary exits with status `0x5a`. Every ET_REL module is signed after
 `ld -r` with a 320-byte RSA-2048 PKCS#1 v1.5 + SHA-256 trailer, and the normal
 loader has no unsigned path. The M32 keyring remains the M31 eight-slot
@@ -400,9 +409,9 @@ line, the panic banner, and the exact reason, and rejects any
 The `tpm` expectation starts a fresh swtpm socket and state directory, attaches
 `-device tpm-crb`, and requires the ACPI/CRB report, Startup/SelfTest, the
 Limine TCG2 event-log PCR 8/9 replay, a TPM-backed PCR 10 read-back match,
-all seven M35 PASS lines, all seven M36 evidence markers, a swtpm trace
-containing TPM2_Startup and a password-session PCR_Extend, and the persistent
-`tpm2-00.permall` state file.
+all seven M35 PASS lines, all seven M36 evidence markers, all eight M37
+evidence markers, a swtpm trace containing TPM2_Startup and a
+password-session PCR_Extend, and the persistent `tpm2-00.permall` state file.
 `tpm-require` boots a generated `tpm=require` ISO without swtpm and requires
 QEMU exit 35, `[ERROR] tpm: denied policy=require state=unsupported acpi=0
 crb=0 started=0`, the panic banner, the exact reason, and no self-test PASS
@@ -412,7 +421,7 @@ fallback and must still report eight measurements and five modules.
 Each run is killed after 180 seconds by default (`TIMEOUT` overrides this).
 Serial output is captured under
 `build/<kind>/logs/<firmware>-<accel>[-panic|-canary|-canary-module|-release|-lockdown].log`.
-Release mode expects exit 124 after the M36 idle banner and requires the
+Release mode expects exit 124 after the M37 idle banner and requires the
 `boot: relocatable PIE link_base=0x0`, `kpti: kernel CR3=`,
 `kfs: persistent counter=`, `pci: devices=`, `pci: bridge`, `driver: registered=`,
 `display: devices=`, `iommu: DMA translation=`, `m10: hotplug port`,
@@ -425,7 +434,8 @@ device=vda`, `kmod: signature policy=enforce`, `kmod: loaded "m12sample"`,
 `stack: guards tls=fs:0x28`, `stack: canary rotations=`, `livepatch: sites=0`,
 `syscall: ABI=1..71 count=71`, `spec: features `,
 `spec: policy spectre_v2=retpoline`, `spec: controls `, the `cet: ss=` line,
-`m36: keyring final `, `tpm: state=`, and `M36 boot complete` markers.
+`m36: keyring final `, `instrumentation: functions=`, `tpm: state=`, and
+`M37 boot complete` markers.
 Lockdown mode
 uses the same idle timeout and additionally requires the applied boot level,
 the module-load denial, the absence of `kmod: loaded "m12sample"`, and the
@@ -10685,6 +10695,73 @@ This is software forward-edge CFI, not a hardware CET-IBT execution claim and
 not proof that every indirect branch is covered. The recorded QEMU TCG and
 i5-7200U hosts do not execute CET-IBT, so `cet: ibt=no` remains expected.
 
+
+## M37 test cases
+
+M37 adds tests 296–302. Tests 1–295 and their assertions are unchanged. The
+seven M37 tests run in all six positive cells; the TPM cells additionally
+retain the M35 and M36 checks. Kernel and module C objects carry
+`-fstack-protector-all -finstrument-functions -fno-partial-inlining`; userland
+stays outside the kernel function-coverage table and keeps its existing
+per-process guard.
+
+| # | Test | Coverage |
+| --- | --- | --- |
+| 296 | `coverage.leaf_canaries` | Reads real runtime prologues: a noinline source leaf and `strlen` must start with ENDBR64 and load `%fs:0x28`; `kmain` and `instrumentation_callback_enter` must carry ENDBR64 but are allowed to omit the canary because they run before the bootstrap guard exists. |
+| 297 | `coverage.growth` | Proves the growth target is absent from the coverage table, becomes covered when called, increases the unique global total, and stays covered without a second unique increment on an identical repeat call. |
+| 298 | `coverage.key_subsystem` | Requires `module_keyring_init`, `provision`, `record_verification`, and `report` to be covered, all counts consistent, and at least half of all kernel functions covered by the elapsed suite. |
+| 299 | `coverage.recursion` | Invokes the callback while the per-CPU in-callback flag is set. The suppressed counter must increase by exactly one and the flag must be restored, twice in a row, matching the per-CPU stats. |
+| 300 | `coverage.per_cpu` | Checks the initialized CPU count against `percpu_cpu_count()`, nonzero entries/exits, per-CPU covered counts bounded by the function table, and nonzero covered functions on the current CPU. |
+| 301 | `coverage.module` | Unloads any stale fixture, loads the signed `m12sample` module, checks the registered text range against `kmod_get_info(0)`, observes module entries before and after `kmod_call("kmod_add")`, proves coverage is nonzero, then unloads and proves the registry entry is gone. |
+| 302 | `syscall.m37_table` | Pins `UAPI_SYSCALL_MAX` and `syscall_count()` to 71, the contiguous named table, the instrumentation constants (8192 functions, 16384 hash slots, 64-entry cache, 16 modules, 2048 module bits), and a function table between 1025 and 8192 entries; then emits the final coverage report. |
+
+The M37 section prints:
+
+```text
+[INFO] instrumentation: functions=3070 covered=2 modules=0 cpus=4 entries=2
+[INFO] m37: leaf canaries leaf=1 strlen=1 bootstrap-exception=1
+[INFO] m37: coverage growth functions=3070 covered=<n> delta=2 repeat=0
+[INFO] m37: key subsystem covered=4/4 total=<n>/3070 ratio=<n>%
+[INFO] m37: recursion cpu=0 suppressed=<n> nested-delta=1 entries=<n>
+[INFO] m37: per-cpu cpus=4 current=0 covered=<n> entries=<n> exits=<n>
+[INFO] m37: module coverage name=m12sample entries=2 covered=1 unregister=1
+[INFO] m37: syscall table unchanged count=71 abi=71 functions=3070
+[INFO] instrumentation: functions=3070 covered=<n> modules=0 cpus=4 entries=<n>
+```
+
+The host audit is a separate gate, run directly against an existing build tree
+so it does not relink the frozen image:
+
+```bash
+python3 tools/check-instrumentation.py \
+    --build-dir build/m37-final-selftest \
+    --exceptions tools/instrumentation-exceptions.txt
+```
+
+It walks the C objects recorded by dependency files, excludes userland, and
+requires every compiler-emitted function label to begin with ENDBR64 and to
+reference `%fs:0x28`, except for the documented bootstrap/rotation exceptions.
+It also proves `instrumentation_record_enter`, the callback body's only callee,
+is not itself instrumented. The self-test tree audits at 2750 functions across
+131 objects and 7 module objects with 2750 ENDBR64 prologues, 2736 canaries,
+14 canary exceptions, and zero ENDBR exceptions.
+
+## M37 gate verification
+
+| Gate | Result | Evidence |
+| --- | --- | --- |
+| Exhaustive build flags | **PASS** | Every kernel and module C object uses `-fstack-protector-all -finstrument-functions -fno-partial-inlining`; the audit sees 2750 functions and 2750 ENDBR64 prologues. |
+| Leaf canaries | **PASS** | `coverage.leaf_canaries`; source leaf and `strlen` carry both ENDBR64 and a canary load, while the two pre-bootstrap symbols carry ENDBR64 only. |
+| Coverage growth and uniqueness | **PASS** | `coverage.growth`; absent target becomes covered, unique total grows, and the repeat call does not double-count. |
+| Key-subsystem coverage | **PASS** | `coverage.key_subsystem`; `covered=4/4` and the full suite exceeds half of all functions. |
+| Recursion safety | **PASS** | `coverage.recursion`; `nested-delta=1` twice with the suppressed counter restored to the per-CPU stats. |
+| Per-CPU accounting | **PASS** | `coverage.per_cpu`; four CPUs, nonzero entries/exits, bounded covered counts, nonzero current-CPU coverage. |
+| Module coverage | **PASS** | `coverage.module`; text-range match, entries before/after `kmod_add`, nonzero covered bits, and registry removal on unload. |
+| Unchanged ABI | **PASS** | `syscall.m37_table`; ABI and table count remain 71. |
+| Host instrumentation audit | **PASS** | [`m37-instrumentation-audit.txt`](evidence/stage1/m37-instrumentation-audit.txt); 2750/2750 ENDBR64, 2736/2750 canaries with 14 documented exceptions, 0 ENDBR exceptions. |
+| Full matrix and release | **PASS** | 302/302 in [`m37-bios-tcg.log`](evidence/stage1/m37-bios-tcg.log), [`m37-uefi-tcg.log`](evidence/stage1/m37-uefi-tcg.log), [`m37-bios-kvm.log`](evidence/stage1/m37-bios-kvm.log), [`m37-uefi-kvm.log`](evidence/stage1/m37-uefi-kvm.log), [`m37-tpm-tcg.log`](evidence/stage1/m37-tpm-tcg.log), and [`m37-tpm-kvm.log`](evidence/stage1/m37-tpm-kvm.log); release idles at the M37 banner with timeout 124 in [`m37-release.log`](evidence/stage1/m37-release.log). |
+| Fail-closed TPM policy retained | **PASS** | [`m37-tpm-require.log`](evidence/stage1/m37-tpm-require.log); `tpm=require` without swtpm exits 35 with no PASS marker. |
+| Scope limits | **NOT CLAIMED** | Branch/line coverage, collision-free module coverage, a performance budget, hardware CET enforcement, and coverage-guided fuzzing are out of scope. |
 
 ## M36 test cases
 

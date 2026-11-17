@@ -14,6 +14,7 @@
 #define KERNEL_ALWAYS_INLINE static inline __attribute__((always_inline))
 #define KERNEL_NOINLINE      __attribute__((noinline))
 #define KERNEL_NO_STACK_PROTECTOR __attribute__((no_stack_protector))
+#define KERNEL_NO_INSTRUMENT __attribute__((no_instrument_function))
 
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
 

@@ -89,6 +89,20 @@ SECTIONS
     __bss_end = .;
 
     /*
+     * Runtime C-function table for entry instrumentation. The first-pass link
+     * reserves the full region; tools/gen-functions.py fills it from the
+     * first-pass nm output, so no address moves on the second link. The fixed
+     * size is a build-time contract with INSTRUMENTATION_MAX_FUNCTIONS.
+     */
+    . = ALIGN(16);
+    .kfncov : {
+        __kfncov_start = .;
+        KEEP(*(.kfncov))
+        . = __kfncov_start + 0x12000;
+        __kfncov_end = .;
+    } :data
+
+    /*
      * Runtime address-to-symbol table. The first-pass link reserves the full
      * region before __kernel_end; tools/gen-symbols.py then fills it from the
      * first-pass nm output, so no code or data address moves on the second
@@ -98,7 +112,7 @@ SECTIONS
     .ksymtab : {
         __ksymtab_start = .;
         KEEP(*(.ksymtab))
-        . = __ksymtab_start + 0x40000;
+        . = __ksymtab_start + 0x70000;
         __ksymtab_end = .;
     } :data
 

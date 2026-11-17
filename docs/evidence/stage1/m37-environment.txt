@@ -1,0 +1,171 @@
+M37 exhaustive-instrumentation evidence
+=======================================
+
+Source revision
+---------------
+Git commit before M37: 37902c3 (M36: add key persistence, expiry, and
+certificate chains)
+Working tree: M37 implementation, tests, tools, and documentation
+Kernel build ID: m37-dev
+Self-test build date: 2026-11-17T11:28:51Z (SELFTEST=1)
+Release build date: 2026-11-17T11:28:53Z (SELFTEST=0)
+Kernel command line: m4
+Limine: 12.10.0-1
+limine.conf: cmdline: m4, 16 module_path entries, kaslr: yes,
+measured_boot: yes
+
+Host and toolchain
+------------------
+Host CPU: Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+OS: Arch Linux (rolling), kernel 7.3.4-arch1-2
+QEMU: 11.1.3-1
+edk2-ovmf: 202608-1
+swtpm: 0.10.2-2
+GCC: 16.2.1 20260810
+OpenSSL: 4.1.0 23 Oct 2026
+Python cryptography: 50.0.2
+Limine host utility: /usr/bin/limine 12.10.0
+
+Build policy
+------------
+Every kernel and module C translation unit is compiled with:
+
+  -fstack-protector-all
+  -mstack-protector-guard=tls
+  -mstack-protector-guard-reg=fs
+  -finstrument-functions
+  -fcf-protection=branch
+  -fno-partial-inlining
+  -mindirect-branch=thunk-extern -mindirect-branch-register
+
+The stack guard is the per-CPU/per-thread TLS slot at %fs:0x28. The compiler
+hook emits a call to __cyg_profile_func_enter/exit at every C function entry
+and exit. Assembly helpers are excluded from the C-object audit by
+construction; the two compiler hooks and the audit exceptions are listed in
+tools/instrumentation-exceptions.txt.
+
+Coverage engine
+---------------
+tools/gen-functions.py runs after the first-pass link and emits a sorted table
+into the reserved .kfncov section (0x12000 bytes, magic 0x4D3337464E435631,
+at most 8192 functions). The first-pass link already reserves the section, so
+filling it in the second link cannot move code or data. The table stores
+link-time addresses; instrumentation_init() translates them with the runtime
+PIE bias (runtime __kernel_start - stored link_base).
+
+At runtime:
+
+  - an exact address-to-index open-addressed hash table has 16384 slots;
+  - a 64-entry direct-mapped per-CPU cache short-circuits repeated entries;
+  - each CPU has a 8192-bit coverage bitmap, entry/exit counters, a
+    new-function counter, and a suppressed-entry counter;
+  - a global 8192-bit bitmap supplies the unique covered-function count;
+  - 16 module slots each track a 2048-bit hashed coverage bitmap, an entry
+    counter, and the registered executable text range.
+
+instrumentation_callback_enter/exit are assembly ENDBR64 stubs that jump to
+instrumentation_record_enter/instrumentation_callback_exit. The C bodies are
+built with no_instrument_function and no_stack_protector because they run
+before stack_protector_init() has installed the bootstrap %fs:0x28 guard.
+instrumentation_record_enter() guards re-entry with a per-CPU in_callback
+flag and increments the per-CPU suppressed counter instead of recursing.
+
+Modules are compiled with the same flags. module_loader.c exports
+__cyg_profile_func_enter/__cyg_profile_func_exit to modules through the
+cyg_enter_entry/cyg_exit_entry aliases, registers the module text range on
+load, and unregisters it before unmapping on unload.
+
+Build procedure
+---------------
+The frozen self-test tree was produced by one make invocation, so
+build_info.o, kernel.elf, kernel.iso, and kernel-tpm-require.iso share one
+build date:
+
+  make -j"$(nproc)" BUILD_DIR=build/m37-final-selftest iso tpm-require-iso
+
+The frozen release tree was produced separately:
+
+  make -j"$(nproc)" SELFTEST=0 BUILD_DIR=build/m37-final-release iso
+
+No `make clean` is used. The host audit was then run directly against the
+object files, not through the `instrumentation-audit` make target, so the
+frozen ELF and ISO were not relinked:
+
+  python3 tools/check-instrumentation.py \
+      --build-dir build/m37-final-selftest \
+      --exceptions tools/instrumentation-exceptions.txt
+
+The audit walks the C objects recorded by dependency files, excludes
+userland, and requires every compiler-emitted function label to begin with
+ENDBR64 and to reference %fs:0x28, unless the function is named in the
+exception file. It also proves the two callback bodies do not call another
+instrumented function.
+
+Evidence procedure
+------------------
+Ordinary matrix:
+
+  BUILD_DIR=build/m37-final-selftest TIMEOUT=300 \
+      tools/test-qemu.sh bios tcg normal
+  BUILD_DIR=build/m37-final-selftest TIMEOUT=300 \
+      tools/test-qemu.sh bios kvm normal
+  BUILD_DIR=build/m37-final-selftest TIMEOUT=300 \
+      tools/test-qemu.sh uefi tcg normal
+  BUILD_DIR=build/m37-final-selftest TIMEOUT=300 \
+      tools/test-qemu.sh uefi kvm normal
+
+TPM matrix (swtpm, tpm-crb):
+
+  BUILD_DIR=build/m37-final-selftest TIMEOUT=300 \
+      tools/test-qemu.sh uefi tcg tpm
+  BUILD_DIR=build/m37-final-selftest TIMEOUT=300 \
+      tools/test-qemu.sh uefi kvm tpm
+
+Fail-closed policy:
+
+  BUILD_DIR=build/m37-final-selftest TIMEOUT=300 \
+      tools/test-qemu.sh uefi tcg tpm-require
+
+Release idle boot (expected timeout status 124):
+
+  BUILD_DIR=build/m37-final-release TIMEOUT=90 \
+      tools/test-qemu.sh uefi tcg release
+
+The six positive cells require 302 test PASS lines, `[TEST] exit: PASS`, and
+the seven M37 evidence markers listed in `m37-manifest.txt`. The TPM cells
+additionally require the full M35 measured-boot result and a swtpm trace with
+Startup, SelfTest, PCR_Read, and PCR_Extend commands. The `tpm-require`
+expectation requires QEMU status 35, the TPM denial marker, the kernel panic
+banner, the exact panic reason, and the absence of the self-test PASS marker.
+
+Evidence files
+--------------
+m37-bios-tcg.log                 BIOS/TCG ordinary, 302 passed, 0 failed
+m37-uefi-tcg.log                 UEFI/TCG ordinary, 302 passed, 0 failed
+m37-bios-kvm.log                 BIOS/KVM ordinary, 302 passed, 0 failed
+m37-uefi-kvm.log                 UEFI/KVM ordinary, 302 passed, 0 failed
+m37-tpm-tcg.log                  UEFI/TCG swtpm, 302 passed, PCR 8/9/10 match
+m37-tpm-kvm.log                  UEFI/KVM swtpm, 302 passed, PCR 8/9/10 match
+m37-tpm-require.log              UEFI/TCG ordinary, tpm=require fail-closed panic
+m37-release.log                  UEFI/TCG release idle, expected timeout 124
+m37-swtpm-tcg.log                swtpm level-5 trace for the UEFI/TCG TPM run
+m37-swtpm-kvm.log                swtpm level-5 trace for the UEFI/KVM TPM run
+m37-instrumentation-audit.txt    host audit transcript for the frozen objects
+
+Serial logs contain ANSI cursor-control sequences emitted by Limine before the
+kernel takes over the serial port; the kernel lines are plain text. The two
+swtpm traces are raw level-5 protocol traces.
+
+Limitations
+-----------
+Function-entry coverage proves which C functions executed, not which branches
+or lines within them executed. Module coverage is a 2048-bit hashed bitmap per
+module, so it can over-count when two entry addresses collide; the registered
+M37 module has only two observed entries. The runtime table is limited to 8192
+functions and the kernel currently uses 3070. Runtime overhead is substantial
+by design during self-tests and is not measured here.
+
+QEMU TCG and the i5-7200U host do not execute hardware CET-IBT, so the
+ENDBR64 checks prove the compiled prologues and audit gate, not hardware
+enforcement. No claim is made for branch coverage, line coverage, coverage
+guided fuzzing, production-level performance, or hardware-assisted tracing.

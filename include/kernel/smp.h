@@ -16,6 +16,7 @@ struct ap_bootstrap {
     uint32_t cpu_index;   /* offset 16 */
     uint32_t lapic_id;    /* offset 20 */
     uint64_t fs_base;     /* offset 24, per-CPU stack-guard base */
+    uint64_t gs_base;     /* offset 32, per-CPU self pointer */
 };
 
 bool smp_init(void);

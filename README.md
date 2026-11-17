@@ -1,7 +1,7 @@
-# x86-64 Kernel — Stage 11 (M36)
+# x86-64 Kernel — Stage 11 (M37)
 
 A freestanding monolithic x86-64 kernel built from scratch. The current
-milestone, **M36**, boots through Limine 12.10.0 under BIOS and UEFI64, owns its
+milestone, **M37**, boots through Limine 12.10.0 under BIOS and UEFI64, owns its
 physical frame allocator, per-process 4-level page tables, heap, and slab
 caches, enforces W^X/NX policy and guard pages, discovers ACPI tables, brings up
 the local APIC, one I/O APIC, and the HPET, dispatches external IRQ vectors, and
@@ -158,10 +158,14 @@ compares the read-back value. `tpm=off|auto|require` controls the policy;
 608-byte RSA-2048/SHA-256 certificates rooted at the M25 anchor, half-open
 monotonic-boot-time validity windows with terminal expiry, and a checksummed
 KFS key store that preserves revocation and expiry tombstones across save and
-load. It runs 295 in-kernel self-tests and drives both a
+load. M37 makes instrumentation exhaustive: every kernel and module C function
+is built with `-fstack-protector-all` and `-finstrument-functions`, a generated
+3070-entry table records link-time function addresses into a recursion-safe
+per-CPU coverage engine, and a host audit proves ENDBR64 and canary prologues
+across the frozen objects. It runs 302 in-kernel self-tests and drives both a
 serial console and a framebuffer console.
 
-**Status:** M0 through M36 are delivered and tested under BIOS/UEFI64 with QEMU
+**Status:** M0 through M37 are delivered and tested under BIOS/UEFI64 with QEMU
 TCG and KVM, using four emulated CPUs. Stages 1–8 are complete. Stage 6
 delivers PCI, the driver core, MSI/MSI-X, DMA, virtio, display, bridge-aware
 resource assignment, ACPI INTx routing, PCIe native hotplug, VT-d
@@ -197,9 +201,10 @@ forward-edge CFI for syscall, module, and live-patch indirect targets, and M34
 adds UEFI Secure Boot discovery with a fail-closed require policy and a
 test-signed firmware chain, M35 adds TPM 2.0 CRB measured boot with
 Limine TCG2 event-log replay, a kernel measurement log, and a software
-fallback, and M36 adds certificate-chain verification, key validity windows,
-and a persistent key store with tombstones; Stage 11 remains **partial**
-until the remaining deferred hardening items are implemented. See
+fallback, M36 adds certificate-chain verification, key validity windows,
+and a persistent key store with tombstones, and M37 adds exhaustive
+function-entry instrumentation with per-CPU coverage and a host audit gate;
+Stage 11 remains **partial** until the side-channel regression suite lands. See
 [`KERNEL_STATUS.md`](KERNEL_STATUS.md)
 for the living status, limitations, roadmap, and evidence.
 
@@ -230,14 +235,17 @@ adds no kernel module, user program, initramfs file, or runtime workload; it
 adds only the TPM policy token, a `measured_boot: yes` Limine config line, and
 the swtpm harness path. M36 adds no Limine module and no user program, but it
 does add the leaf-signed `m36sample` module as the initramfs file
-`/bin/m36module` for the chain test. The four
+`/bin/m36module` for the chain test. M37 adds no Limine module, user program,
+initramfs file, or runtime workload; it reuses the existing sixteen modules
+and the self-test harness. The four
 lockdown/audit-persistence tests, four rotation/streaming tests, five M24
 stack-canary tests, five M25 signature tests, six M26 KASLR tests, six M27
 KPTI tests, six M28 PCID tests, nine M29 CET/shadow-stack tests, five M30
 rotation tests, six M31 key-lifecycle tests, six M32
 speculation/ABI tests, five M33 CFI/ABI tests, six M34
-Secure-Boot/ABI tests, and seven M35 measured-boot/ABI tests are
-kernel-only except for those ring-3 workloads, and
+Secure-Boot/ABI tests, seven M35 measured-boot/ABI tests, and seven M37
+instrumentation/ABI tests are kernel-only except for those ring-3 workloads,
+and
 the M19 patch targets exist only in self-test builds. The M12 mutation tests
 use the selftest-only unchecked loader entry because they deliberately rewrite
 module metadata; the M24 module canary uses that same self-test-only path
@@ -367,9 +375,9 @@ release path prefers `vda` and falls back to `ata1` only when virtio-blk is
 absent. The virtio-blk image is reused across release boots, which is what
 makes the persistence check observable.
 
-## What M36 actually does
+## What M37 actually does
 
-- Retains the M0–M36 boot snapshot, physical frame allocator, kernel-owned
+- Retains the M0–M37 boot snapshot, physical frame allocator, kernel-owned
   4-level page tables, W^X/NX image policy, guard pages, 8 MiB heap, slab
   caches, ACPI discovery, APIC/HPET setup, IRQ dispatch, LAPIC timer, SMP
   bring-up, IPIs, preemptive scheduler, separate userland, ELF loader, ring 3,
@@ -469,7 +477,7 @@ makes the persistence check observable.
   `socket`, `bind`, `connect`, `listen`, `accept`, `sendto`, `recvfrom`, `send`,
   and `recv`, then exits 0. The kernel test asserts the process status and the
   socket/send/receive statistics.
-- Runs 295 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/
+- Runs 302 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/
   virtio/display tests, 6 M9 bridge/resource/INTx/IRQ-stress/DMA-stress tests,
   8 M10 DMAR/DMA/fault/interrupt-remapping/hotplug/AER tests, 14 M11
   packet-buffer/checksum/stack/loopback/IPv6/fuzz/DHCP/routing/live/DNS/
@@ -497,8 +505,10 @@ makes the persistence check observable.
   6 M32 detection/retpoline/control/IBPB/buffer-clear/ABI tests,
   5 M33 typed-target/syscall-target/livepatch/module/ABI tests,
   6 M34 Secure-Boot parse/evaluate/state/audit/lockdown/ABI tests,
-  7 M35 ACPI/startup/PCR/measurement/extend/policy/ABI tests, and
-  6 M36 certificate/chain/expiry/persist/store/ABI tests.
+  7 M35 ACPI/startup/PCR/measurement/extend/policy/ABI tests,
+  6 M36 certificate/chain/expiry/persist/store/ABI tests, and
+  7 M37 leaf-canary/coverage-growth/key-subsystem/recursion/per-CPU/module/
+  ABI tests.
   Pass writes `0x10` to QEMU port `0x501` (exit 33); failure or panic writes
   `0x11` (exit 35).
 - M8 adds a 64-device static PCI registry scanned through ACPI MCFG ECAM with
@@ -1216,6 +1226,24 @@ makes the persistence check observable.
   applying atomically. Six tests cover import and fourteen denials, chain
   depth and leaf-signed module loading, the expiry boundary, persistence,
   seven corrupt-store denials plus tombstone survival, and the unchanged ABI.
+- M37 instruments every kernel and module C function. `-fstack-protector-all`
+  gives each function a TLS canary check, and `-finstrument-functions` emits
+  `__cyg_profile_func_enter/exit` hooks. Between the two links,
+  `tools/gen-functions.py` fills the reserved 0x12000-byte `.kfncov` section
+  with a sorted table of 3070 link-time function addresses. Boot translates
+  them with the runtime PIE bias and builds an 8192-function exact-address
+  hash with a 64-entry direct-mapped cache. Each CPU has an 8192-bit coverage
+  bitmap, entry/exit counters, a new-function counter, and a recursion flag;
+  a global bitmap keeps the unique total, and 16 module slots track a hashed
+  2048-bit coverage bitmap over each registered executable text range. The
+  callback stubs are assembly ENDBR64 entries to non-instrumented C bodies, so
+  bootstrap runs before the TLS guard exists and nested entries are suppressed
+  rather than recursing. Seven tests cover real leaf/`strlen` prologues,
+  absent-to-covered growth, key-subsystem coverage, recursion suppression,
+  per-CPU accounting, module range/coverage register/unregister, and the
+  unchanged ABI. A host audit walks every kernel and module C object and
+  requires ENDBR64 plus a `%fs:0x28` reference, with 14 documented
+  bootstrap/rotation exceptions: 2750 self-test functions across 131 objects.
 - Binds PCI class `0x03` to the Limine framebuffer through a display driver
   that records the physical address, geometry, pitch, and bits per pixel; the
   M1 framebuffer console remains the output path.
@@ -1234,7 +1262,8 @@ makes the persistence check observable.
   live patching with zero sites, enable
   interrupts, launch the separate init module, wait for status 0, sync the
   audit ring to `/mnt/audit.log`, print
-  `M36 boot complete; KASLR-relocated PIE kernel active; measured boot with
+  `M37 boot complete; KASLR-relocated PIE kernel active; exhaustive
+  function-entry instrumentation active; measured boot with
   TPM 2.0 CRB PCR read/extend and Limine TCG2 event-log replay active; UEFI
   Secure Boot detection and fail-closed require policy active; typed
   forward-edge CFI
@@ -1265,13 +1294,13 @@ makes the persistence check observable.
   self-test suite,
   and the seven M18, nine M19, five M20, four M21, four M22, two M23, five
   M24, five M25, six M26, six M27, six M28, nine M29, five M30, six M31, six
-  M32, five M33, six M34, seven M35, and six M36
+  M32, five M33, six M34, seven M35, six M36, and seven M37
   tests are
   kernel-only
   (except for the reused M20 ring-3 workload and the M29/M30 `/bin` ring-3
   workloads; M32 reuses `/bin/m30test`).
 
-## What M36 does not do
+## What M37 does not do
 
 Key management is rooted in the committed test anchors, not a hardware root of
 trust. Per-build leaf, short-window, and grandchild private keys exist only
@@ -1286,6 +1315,16 @@ existing image. Certificate validity uses monotonic boot seconds, so elapsed
 wall-clock time and cross-boot freshness depend on the platform clock policy;
 the test harness overrides the clock to exercise exact boundaries. Keys are
 still per-boot unless a caller explicitly saves and loads the store.
+
+Instrumentation proves function entry, not branch or line execution. The
+generated table is capped at 8192 functions (3070 self-test, 2461 release), the
+module bitmap is a 2048-bit hash that can over-count on collisions, and the
+direct-mapped cache only accelerates repeated entries. The audit is a host-side
+static check of compiled prologues, not a runtime proof; QEMU TCG and the
+i5-7200U host do not execute hardware CET, so ENDBR64 enforcement is not
+observed. There is no performance budget, no hardware-assisted tracing, no
+coverage-guided fuzzing, and assembly entry/exit paths are outside the C
+function table.
 
 Legacy INTx routing is limited to the root `_PRT`/`PRTA` table. Per-bridge
 `_PRT` tables are not parsed, GSI sharing is unsupported, and INTx has only
@@ -1564,8 +1603,9 @@ clearing, and L1TF VM-entry flushes, M33 adds typed forward-edge CFI beyond
 ENDBR for syscall, module, and live-patch targets, M34 adds UEFI Secure
 Boot discovery with a fail-closed require policy and a test-signed chain,
 M35 adds TPM 2.0 CRB measured boot with TCG2 event-log replay and a
-software fallback, and M36 adds certificate-chain verification, terminal
-validity windows, and a persistent key store with tombstones, but not
+software fallback, M36 adds certificate-chain verification, terminal
+validity windows, and a persistent key store with tombstones, and M37 adds
+exhaustive function-entry instrumentation with a host audit gate, but not
 hardware-verified CET
 execution, coverage of every indirect branch,
 per-thread userland canaries or a user TLS ABI, stack-clash protection,
@@ -1960,7 +2000,7 @@ M5 72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13.
 ## Documentation
 
 - [`KERNEL_STATUS.md`](KERNEL_STATUS.md) — implemented / partial / planned
-  status, M36 and retained M32–M1 gates, M0–M36 test matrix, Stage 1–11
+  status, M37 and retained M32–M1 gates, M0–M37 test matrix, Stage 1–11
   roadmap, and evidence rules.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — boot flow, linker layout,
   boot snapshot, PMM, per-process page tables, VMAs, page cache, COW, reclaim,
@@ -2069,7 +2109,7 @@ kernel/drivers/           framebuffer console, ATA PIO disk, virtio PCI transpor
                           virtio-blk, virtio-net, virtio-input, and e1000
 kernel/debug/             logging, console lock, panic, symbols, unwinder
 kernel/lib/               string/memory and formatter
-kernel/tests/             in-kernel test framework, M0–M36 tests
+kernel/tests/             in-kernel test framework, M0–M37 tests
 kernel/boot.c             Limine requests, boot snapshot, MP snapshot, report
 kernel/acpi.c             RSDP/RSDT/XSDT/FADT/MADT/HPET/DMAR discovery
 kernel/acpi_pci.c         root _PRT/PRTA parsing and GSI-link resolution

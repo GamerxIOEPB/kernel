@@ -38,6 +38,7 @@
 #include <kernel/m34_tests.h>
 #include <kernel/m35_tests.h>
 #include <kernel/m36_tests.h>
+#include <kernel/m37_tests.h>
 #include <kernel/cet.h>
 #include <kernel/cfi.h>
 #include <kernel/module_keyring.h>
@@ -416,6 +417,15 @@ void kernel_selftests_run(void)
     ktest_run("keyring.persist", m36_test_persist);
     ktest_run("keyring.store", m36_test_store);
     ktest_run("syscall.m36_table", m36_test_syscall_table);
+
+    pr_info("selftest: starting M37 instrumentation tests");
+    ktest_run("coverage.leaf_canaries", m37_test_leaf_canaries);
+    ktest_run("coverage.growth", m37_test_growth);
+    ktest_run("coverage.key_subsystem", m37_test_key_subsystem);
+    ktest_run("coverage.recursion", m37_test_recursion);
+    ktest_run("coverage.per_cpu", m37_test_per_cpu);
+    ktest_run("coverage.module", m37_test_module);
+    ktest_run("syscall.m37_table", m37_test_syscall_table);
 
     paging_report_kpti();
     paging_report_pcid();

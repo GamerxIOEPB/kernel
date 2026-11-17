@@ -113,6 +113,22 @@ bool symbols_lookup(uint64_t address, const char **name, uint64_t *offset,
     return true;
 }
 
+bool symbols_find(const char *name, uint64_t *address)
+{
+    if (name == NULL || !symbols_ready) {
+        return false;
+    }
+    for (size_t i = 0; i < symbol_count; i++) {
+        if (strcmp(symbol_table[i].name, name) == 0) {
+            if (address != NULL) {
+                *address = symbol_table[i].address + symbols_bias;
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
 int symbols_format(uint64_t address, char *buffer, size_t size)
 {
     const char *name = NULL;

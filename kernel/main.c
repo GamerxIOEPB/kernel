@@ -21,6 +21,7 @@
 #include <kernel/kfs.h>
 #include <kernel/irq.h>
 #include <kernel/iommu.h>
+#include <kernel/instrumentation.h>
 #include <kernel/ipc.h>
 #include <kernel/livepatch.h>
 #include <kernel/lockdown.h>
@@ -166,7 +167,7 @@ KERNEL_NO_STACK_PROTECTOR void kmain(void)
     stack_protector_init();
     serial_init();
 
-    pr_info("kernel: M36 build %s (%s)", kernel_build_id(), kernel_build_date());
+    pr_info("kernel: M37 build %s (%s)", kernel_build_id(), kernel_build_date());
     pr_info("kernel: entered on the bootstrap processor");
     stack_protector_report();
 
@@ -247,6 +248,17 @@ KERNEL_NO_STACK_PROTECTOR void kmain(void)
 
     heap_init();
     heap_report();
+
+    /*
+     * Function-entry coverage needs the generated C-function table, the heap
+     * for nothing (all coverage storage is static), and a valid per-CPU %gs
+     * self pointer. Install it before the subsystems whose coverage the M37
+     * self-tests inspect.
+     */
+    if (!instrumentation_init()) {
+        kpanic("instrumentation table validation failed");
+    }
+    instrumentation_report();
 
     /*
      * The VM layer owns process address spaces, VMAs, the page cache, and
@@ -448,7 +460,7 @@ KERNEL_NO_STACK_PROTECTOR void kmain(void)
     cet_report();
     trace_report();
     stack_protector_rotation_report();
-    pr_info("kernel: M36 boot complete; KASLR-relocated PIE kernel active; measured boot with TPM 2.0 CRB PCR read/extend and Limine TCG2 event-log replay active; UEFI Secure Boot detection and fail-closed require policy active; typed forward-edge CFI active for syscall, module, and live-patch indirect targets; kernel page-table isolation active; PCID/INVPCID tagging active where supported; supervisor CET-IBT and user CET shadow stacks active where supported; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on %u CPUs; container core ready; per-process chroot and container rootfs seeding active; VMX/EPT virtualization initialized; audit/lockdown policy active; user-visible audit/lockdown ABI active; boot lockdown parameters and persistent audit log active; log rotation and streaming active; TLS stack canaries with per-CPU/per-thread guards, per-transition rotation, and userland instrumentation active; RSA-2048/SHA-256 module signatures, certificate-chain verification, key validity windows, persistent key-store tombstones, and key provisioning/rotation/revocation enforced; speculative-execution mitigations active (IBRS/IBPB/STIBP/SSBD where enumerated, retpoline indirect branches, MDS/TAA/L1TF policy); live patching ready; tracing ready, idling",
+    pr_info("kernel: M37 boot complete; KASLR-relocated PIE kernel active; measured boot with TPM 2.0 CRB PCR read/extend and Limine TCG2 event-log replay active; UEFI Secure Boot detection and fail-closed require policy active; typed forward-edge CFI active for syscall, module, and live-patch indirect targets; kernel page-table isolation active; PCID/INVPCID tagging active where supported; supervisor CET-IBT and user CET shadow stacks active where supported; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on %u CPUs; container core ready; per-process chroot and container rootfs seeding active; VMX/EPT virtualization initialized; audit/lockdown policy active; user-visible audit/lockdown ABI active; boot lockdown parameters and persistent audit log active; log rotation and streaming active; TLS stack canaries with per-CPU/per-thread guards, per-transition rotation, and userland instrumentation active; exhaustive -fstack-protector-all/-finstrument-functions function-entry coverage active; RSA-2048/SHA-256 module signatures, certificate-chain verification, key validity windows, persistent key-store tombstones, and key provisioning/rotation/revocation enforced; speculative-execution mitigations active (IBRS/IBPB/STIBP/SSBD where enumerated, retpoline indirect branches, MDS/TAA/L1TF policy); live patching ready; tracing ready, idling",
             (unsigned int)percpu_online_count());
     sched_enter_idle();
 #endif

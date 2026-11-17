@@ -1,0 +1,20 @@
+# Explicit M37 stack-canary exceptions.
+#
+# Every kernel and module C function is built with -fstack-protector-all. These
+# functions are deliberately no_stack_protector because they either run before
+# stack_protector_init() has installed the bootstrap %fs:0x28 guard or they
+# implement the guard machinery itself. Each still carries ENDBR64.
+kmain                                  runs before the bootstrap FS guard exists
+stack_protector_init                   installs the first %fs:0x28 guard
+stack_protector_rebind_bsp             rebinds the BSP guard before general use
+stack_protector_bind_guard             writes the raw FS base during bootstrap
+stack_protector_retire_guard           clears a retired guard slot
+stack_protector_fail                   fail-closed panic path after a mismatch
+canary_mix                             guard-generation helper before FS is valid
+canary_cpu_has_rdrand                  guard-generation CPUID helper
+canary_read_rdrand                     guard-generation RDRAND helper
+canary_generate                        generates the bootstrap guard
+m30_rotation_roundtrip                 M30 rotation test keeps its old saved canary
+instrumentation_callback_enter         asm ENDBR stub target; runs before bootstrap FS guard
+instrumentation_record_enter           outermost callback body; runs before bootstrap FS guard
+instrumentation_callback_exit          asm ENDBR stub target; may run before bootstrap FS guard

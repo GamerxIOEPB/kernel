@@ -7223,3 +7223,110 @@ revocation/expiry tombstones across reload. It does not claim a hardware key
 root, revocation distribution, remote attestation, TPM sealing, production key
 custody, or wall-clock freshness across boots. Stage 11 remains **PARTIAL**
 until M37–M38 are complete.
+
+## M37
+
+The four ordinary M37 logs, the two swtpm-backed TPM logs, and the
+fail-closed policy log share the frozen self-test build
+`m37-dev (2026-11-17T11:28:51Z)`. The release log uses
+`m37-dev (2026-11-17T11:28:53Z)`. M37 adds no Limine module, no user program,
+and no runtime workload; it reuses the 16-module `limine.conf` and adds the
+instrumentation audit transcript. `m37-environment.txt` records the host,
+toolchain, build procedure, coverage-engine design, audit command, and
+limitations; `m37-manifest.txt` records the coverage table, audit counts,
+artifact and evidence hashes, and the swtpm command breakdown.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m37-bios-tcg.log` | BIOS | QEMU TCG | 302 passed, 0 failed; coverage 2420/3070 | `8fe27fc9548fc4155fa8dce86cf7a13751e8c050fdb08630aecfd2653af0f2c7` |
+| `m37-uefi-tcg.log` | UEFI64 | QEMU TCG | 302 passed, 0 failed; coverage 2420/3070 | `c096f513741f6f605d667a466181401319e0b04726d60c9fdb678db8d7d4fba6` |
+| `m37-bios-kvm.log` | BIOS | QEMU KVM | 302 passed, 0 failed; coverage 2426/3070 | `51ca45e1558a975da49ab08d5c3dfcd8dc7bafce6e42afbdeafc03b2709f88bd` |
+| `m37-uefi-kvm.log` | UEFI64 | QEMU KVM | 302 passed, 0 failed; coverage 2423/3070 | `8ac9351e7821e9db1edfe67c6d99f46d0ad4ef1fe9eff56f0c8b7fb9222d7c80` |
+| `m37-tpm-tcg.log` | UEFI64 | QEMU TCG | 302 passed, 0 failed; swtpm CRB, PCR 8/9/10 matches; coverage 2454/3070 | `22163cba01d1f417bee488885db9bd1707ca104f45774a2034f87810e36e1c62` |
+| `m37-tpm-kvm.log` | UEFI64 | QEMU KVM | 302 passed, 0 failed; swtpm CRB, PCR 8/9/10 matches; coverage 2448/3070 | `b2301789c516778676e9e48da22758d341e6419714d062c82e620c1b3401ba77` |
+| `m37-tpm-require.log` | UEFI64 | QEMU TCG | fail-closed panic, exit 35, no TPM | `d70f90b3441b0cf87233299cda3a92b4ab1b006ac3b4ce021b7c5a9c0948d8c4` |
+| `m37-release.log` | UEFI64 | QEMU TCG | SELFTEST=0 idle, M37 banner, expected timeout 124 | `d57233c77f78ab39fde4c6f06ca5e6922bfd95caefb9da2f32d122e39f12b8ee` |
+| `m37-swtpm-tcg.log` | — | — | swtpm level-5 command trace, TCG run | `89410ac3d1aa65bfad82473995090cfe87ca46de899b2071ed56f4d69de9cfcf` |
+| `m37-swtpm-kvm.log` | — | — | swtpm level-5 command trace, KVM run | `764b2fda5648a5a9c28849ad1b1a49b12dfa6c936c2670c324f74f49766928dd` |
+| `m37-instrumentation-audit.txt` | — | — | host audit of frozen self-test objects | `9dd5e619952769f15c4019f26c5335bdcd672d76493b2f3a8dbb66f4f05bb59f` |
+
+Each positive log contains 303 test PASS lines (302 tests plus the exit line),
+no FAIL, and `[TEST] exit: PASS`. The seven M37 tests are
+`coverage.leaf_canaries`, `coverage.growth`, `coverage.key_subsystem`,
+`coverage.recursion`, `coverage.per_cpu`, `coverage.module`, and
+`syscall.m37_table`; the suite grows from 295 to 302 tests. All six positive
+logs contain:
+
+```text
+[INFO] instrumentation: functions=3070 covered=2 modules=0 cpus=4 entries=2
+[INFO] m37: leaf canaries leaf=1 strlen=1 bootstrap-exception=1
+[INFO] m37: coverage growth functions=3070 covered=<n> delta=2 repeat=0
+[INFO] m37: key subsystem covered=4/4 total=<n>/3070 ratio=<n>%
+[INFO] m37: recursion cpu=0 suppressed=<n> nested-delta=1 entries=<n>
+[INFO] m37: per-cpu cpus=4 current=0 covered=<n> entries=<n> exits=<n>
+[INFO] m37: module coverage name=m12sample entries=2 covered=1 unregister=1
+[INFO] m37: syscall table unchanged count=71 abi=71 functions=3070
+[INFO] instrumentation: functions=3070 covered=<n> modules=0 cpus=4 entries=<n>
+[TEST] summary: 302 passed, 0 failed
+```
+
+The final end-of-suite report is emitted by `syscall.m37_table`:
+
+| Log | growth line | key-subsystem line | per-CPU current covered | final report | ratio |
+| --- | --- | --- | --- | --- | --- |
+| `m37-bios-tcg.log` | covered=2409 | 2411/3070 (78%) | 2376 | covered=2420 | 78.8% |
+| `m37-uefi-tcg.log` | covered=2409 | 2411/3070 (78%) | 2376 | covered=2420 | 78.8% |
+| `m37-bios-kvm.log` | covered=2415 | 2417/3070 (78%) | 2374 | covered=2426 | 79.0% |
+| `m37-uefi-kvm.log` | covered=2412 | 2414/3070 (78%) | 2371 | covered=2423 | 78.9% |
+| `m37-tpm-tcg.log` | covered=2443 | 2445/3070 (79%) | 2410 | covered=2454 | 79.9% |
+| `m37-tpm-kvm.log` | covered=2437 | 2439/3070 (79%) | 2402 | covered=2448 | 79.7% |
+
+The runtime function table holds 3070 entries in the self-test link and 2461 in
+the release link against an 8192-function capacity. The final report records
+`modules=0 cpus=4` after the module test unloads its fixture, plus the
+accumulated entry count (for example 502,617,445 on UEFI/TCG+TPM).
+
+The host audit of the frozen self-test objects reports 131 C objects plus 7
+module objects, 2750 functions, 2750 ENDBR64 prologues with zero ENDBR
+exceptions, 2736 stack-canary prologues, and 14 documented canary exceptions.
+The release tree audits at 91 objects, 2148 functions, 2148 ENDBR64, 2135
+canaries, and 13 canary exceptions, with one expected unused-exception warning
+for the release-only `m30_rotation_roundtrip` entry. The audit also proves the
+callback's only callee, `instrumentation_record_enter`, is not instrumented.
+
+The TPM cells retain the full M35 result
+(`state=ready`, 23,975-byte event log, 89 records, PCR 8/9 replay, eight
+measurements, `pcr10_match=1 final=173f9eec`). The PCR 10 chain value changed
+from M36 (`79b76e8f`) because M37 changes the kernel image and module
+measurement inputs; the asserted property is the local/TPM match. The
+`tpm-require` cell logs the same denial as M35 and exits 35 without a
+self-test PASS marker. The swtpm traces contain 393 commands: 2 Startup, 2
+SelfTest, 190 GetCapability, 98 PCR_Read, and 99 session-tagged PCR_Extend,
+with eight kernel PCR 10 extends and the persistent `tpm2-00.permall` state
+file present.
+
+### M37 artifacts
+
+```text
+build/m37-final-selftest/kernel.elf             16,881,512 bytes
+  8ef4f96573f759a3798673073e0c77ef5e7910b572d3d11db879bf2c640198b1
+build/m37-final-selftest/kernel.iso              21,753,856 bytes
+  bacfe4acffdf32ce60fc77b0083b3e0a529cdf7991b821e2dca9a4560724a156
+build/m37-final-selftest/kernel-tpm-require.iso  21,753,856 bytes
+  40713a27cb38a4e9683b3e8742adacff19081aa18c1c43f182544bb6e47001be
+build/m37-final-selftest/initramfs.cpio              47,616 bytes
+  369fd6dd75717ea078b48aa01fa17525623f3450f3acce4652152b4eff543458
+build/m37-final-release/kernel.elf              14,650,280 bytes
+  bb2e89aa159abb2e70eaf012fd5b97b7979ee0be8f263ab4652c166195e8b279
+build/m37-final-release/kernel.iso              19,523,584 bytes
+  3984583f18f8d58a441ea47b5d290a70491051cca48d4138aadca7a972cb9add
+```
+
+M37 proves that every audited kernel and module C function is compiled with
+ENDBR64 and (except for the bootstrap guard machinery) a TLS stack canary,
+that function-entry coverage records exact link-time addresses across the PIE
+slide on all four CPUs without recursion, and that module text is registered
+and unregistered around load/unload. It does not claim branch or line
+coverage, collision-free module coverage, a performance budget, hardware CET
+enforcement, or coverage-guided fuzzing. Stage 11 remains **PARTIAL** until M38
+is complete.
