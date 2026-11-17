@@ -1,0 +1,150 @@
+M36 key-persistence manifest
+============================
+
+Frozen builds
+-------------
+Self-test: m36-dev (2026-11-17T09:10:51Z), SELFTEST=1
+Release:   m36-dev (2026-11-17T09:10:52Z), SELFTEST=0
+
+Self-test artifacts
+-------------------
+build/m36-final-selftest/kernel.elf
+  15,440,136 bytes
+  5a3f32c8d3210dd27debd3954a135efdab0fed8a6dd6d2c711eba8e160d229e3
+build/m36-final-selftest/kernel.iso
+  20,301,824 bytes
+  43bb2a8802fb1535123a0fc90f9691c04786953fb6dde47e967e7983d9d57bcb
+build/m36-final-selftest/kernel-tpm-require.iso
+  20,301,824 bytes
+  d83767748d120dd8227d54de3b4d433cb00e793e24ad4b0390d206684d1d52c4
+build/m36-final-selftest/initramfs.cpio
+  46,080 bytes
+  4e145eb3dc8de1e819493425f3c139590b645047ae8511919e4406270524887f
+
+Release artifacts
+-----------------
+build/m36-final-release/kernel.elf
+  13,402,328 bytes
+  22b31422e8da084bfbb7f341c838c84d91ccfb5048fb7da80fe0569af9f46cde
+build/m36-final-release/kernel.iso
+  18,264,064 bytes
+  5bd01ba18c547a17e4f3fc75428e9d469ee27b13333bf4b445739324d017e540
+
+Evidence log hashes
+-------------------
+f1c20f93a1c36e129e2bfefb3378bd1405be3c2b35224bd6cb27181733011969  m36-bios-tcg.log
+e9331c804b4a3404b3f9bb508e39df4103c7c29564922f2c00daa4b533b9b7bc  m36-uefi-tcg.log
+f810559061caf200671f4ca3af504177713cadd23ae81a1d6fdea4e844ca97a4  m36-bios-kvm.log
+a87ffc59fe7d9c5ddabe88367451686c4a13b73a46c28efb3ffc97fb325f53f2  m36-uefi-kvm.log
+d76abda4408ce368145856d43df79cd2ba6e9e03833a3f8483fa334eab032112  m36-tpm-tcg.log
+9f5eaf06a31179c51e49f6ec20af68d106b69301d81b053d01b48caf38343db2  m36-tpm-kvm.log
+bbf5cf25310668aa4d0ee27ee818e0b8751244c5f11b107a7bdf3f1d2ae4741b  m36-tpm-require.log
+aca2e8b9cf4ce01aac6bc4ebb0b2a6e635e19949e85b32c0e764f562885f2967  m36-release.log
+de16f8e8dd230590e8295a04ab08f18e806e20e1fea28257149570627e6fa9cc  m36-swtpm-tcg.log
+0d7e52d5cc7f1393332f342856660e8d0779a792c42d7ceb689d07001afbed42  m36-swtpm-kvm.log
+
+Self-test result
+----------------
+All six positive boots report `[TEST] summary: 295 passed, 0 failed` and
+`[TEST] exit: PASS`. The six M36 tests are `keyring.certificate`,
+`keyring.chain`, `keyring.expiry`, `keyring.persist`, `keyring.store`, and
+`syscall.m36_table`. M36 brings the suite from 289 to 295 tests.
+
+M36 evidence markers present in all six positive logs
+-----------------------------------------------------
+  [INFO] m36: certificate import subject=2 depth=1 certificates=1 denied=14
+  [INFO] m36: certificate chain intermediate=2 leaf=3 short=4 depth=2
+         grandchild=denied module=loaded
+  [INFO] m36: key expiry window=[1000,2000) now=2000 expired=1 terminal=yes
+  [INFO] m36: key store persist records=4 trusted=2 revoked=1 expired=1
+         saves=1 loads=2 tombstones=preserved
+  [INFO] m36: keyring final trusted=2 revoked=1 expired=1 certificates=3
+         chain_depth=2 store_saves=2
+  [INFO] m36: key store validation rejects checksum size header duplicate
+         linkage window conflict good=loaded errors=7
+  [INFO] m36: syscall table unchanged count=71 abi=71 certificate=608
+         store=352
+
+Final keyring accounting in all six positive logs
+-------------------------------------------------
+  capacity=8 trusted=2 revoked=1 provisions=4 rotations=0 revocations=1
+  verifications=0 failures=0 certificates=3 expired=1 chain_depth=2
+  store_saves=2 store_loads=1 store_errors=7
+
+Final key slots
+---------------
+  [0] id=1 state=trusted depth=0 window=[0,MAX)
+      fingerprint=f79e1d4f438de3644c8631c582b3b3ae3496f309b1de5db5b46e103257aa81f5
+  [1] id=2 state=trusted depth=1 window=[0,MAX)
+      fingerprint=8521e47e94c74cf846bcd8a2d63aad61ad68f6de3d08828eadbf6d20bf77bd04
+  [2] id=3 state=revoked depth=2 window=[0,MAX)
+      fingerprint=1faded18b38404061d9e776719e74fea39c81b80e001fd4345e36a32870ee986
+  [3] id=4 state=expired depth=2 window=[1000,2000)
+      fingerprint=aefcf1471bbb07b711f9ffe62460854570c215c9ec11fe1bb3f5fc9f0d1d4e6d
+
+Certificate and store checks
+----------------------------
+- The id 2 intermediate imports only when signed by the M25 root, has a
+  matching subject modulus/fingerprint, depth 1, and a valid window. Fourteen
+  malformed, mis-signed, mis-linked, cyclic, not-yet-valid, expired, and
+  unprovisioned-issuer variants are denied with distinct errors.
+- The id 3 leaf chain verifies to the id 2 intermediate and loads the
+  leaf-signed m36sample module. The id 4 short-window key is valid at
+  now=1000 inclusive and at 1500, and is rejected at 2000 exactly. Expiry
+  moves the key to terminal EXPIRED state, refuses acquisition, rotation,
+  revocation, and resurrection, and increments the expiry counter once.
+- Saving writes a 56-byte header plus four 352-byte records to a temporary
+  file, fsyncs it, and renames it over the destination. The image is then
+  loaded after a keyring reset and restores 2 trusted, 1 revoked, and 1
+  expired entries. Both tombstones survive a deliberately resurrected store
+  image.
+- Store validation rejects a bad checksum (-EACCES), truncated size, bad
+  header, duplicate id, invalid linkage, invalid window, and a record that
+  conflicts with the live keyring (-EEXIST). Seven errors are counted and the
+  good image still loads.
+
+TPM cells and preservation of M35 evidence
+------------------------------------------
+Both TPM-backed cells keep the full M35 measured-boot result:
+
+  [INFO] tpm: state=ready policy=auto acpi=1 crb=1 started=1 selftest=1
+         pcr_reads=4 extends=8 event_log=23975 records=89 replay=ok
+         pcr8=1 pcr9=1 measurements=8 modules=5 pcr10=ok errors=0 denials=0
+  [INFO] m35: measurements=8 modules=5 tpm=1 pcr10_match=1 final=79b76e8f
+
+The ordinary no-TPM cells report `tpm=0 pcr10_match=0` with a software chain:
+BIOS cells end at `final=0de7ae02` and UEFI cells at `final=79b76e8f`, as in
+M35.
+
+Fail-closed policy cell (uefi/tcg/tpm-require)
+----------------------------------------------
+The generated ISO contains `cmdline: m4 tpm=require` and is booted without
+swtpm. The log contains:
+
+  [ERROR] tpm: denied policy=require state=unsupported acpi=0 crb=0 started=0
+  *** KERNEL PANIC ***
+  detail: tpm: require policy but no usable TPM 2.0 CRB was found
+
+QEMU exits 35 and the log contains no `[TEST] exit: PASS`.
+
+Release cell (uefi/tcg/release)
+--------------------------------
+SELFTEST=0 boot prints `M36 build m36-dev (2026-11-17T09:10:52Z)`, the module
+keyring report, and the M36 boot-complete banner, then idles until the
+25-second timeout (status 124), as expected.
+
+swtpm evidence
+--------------
+Both level-5 traces contain 393 TPM command buffers:
+
+  TPM2_Startup (0x144):                          2
+  TPM2_SelfTest (0x143):                         2
+  TPM2_GetCapability (0x17a):                    190
+  TPM2_PCR_Read (0x17e):                         98
+  TPM2_PCR_Extend (0x182):                       99
+  session-tagged (TPM2_ST_SESSIONS) extends:     99
+
+The kernel reports eight PCR 10 extends, and the persistent state file
+`tpm2-00.permall` exists in both TPM run directories. The M36 boot does not
+change the TPM measurement inputs, so the final PCR 10 chain value remains
+`79b76e8f`, matching M35.

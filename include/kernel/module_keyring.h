@@ -8,39 +8,58 @@
 #include <kernel/rsa.h>
 
 /*
- * M31 module-signing keyring.
+ * M31/M36 module-signing keyring.
  *
  * The keyring holds a small fixed set of RSA-2048 public keys. A key is
  * provisioned once, can be rotated out, and can be revoked. Revocation is
  * permanent for the lifetime of the boot: a revoked id or fingerprint cannot
  * be re-provisioned, so withdrawing a key cannot be undone by reloading the
- * same material under the same or a different id. Key state is volatile and
- * rebuilt on every boot from the compiled-in boot anchor.
+ * same material under the same or a different id.
+ *
+ * M36 adds validity windows, issuer/subject linkage, bounded chain depth, an
+ * EXPIRED tombstone state, and a checksummed persistent KFS store. Validity
+ * windows are expressed in monotonic seconds since kernel boot because the
+ * kernel has no wall-clock source. A window is half-open:
+ * not_before <= now < not_after.
  */
 #define MODULE_KEYRING_CAPACITY 8u
 #define MODULE_KEY_MODULUS_BYTES RSA2048_BYTES
 #define MODULE_KEY_FINGERPRINT_BYTES 32u
 #define MODULE_KEY_ID_NONE 0u
 #define MODULE_KEY_ID_BOOT 1u
+#define MODULE_KEY_MAX_CHAIN_DEPTH 2u
+
+#define MODULE_KEY_STORE_MAGIC 0x4D4B53544F524531ull /* "MKSTORE1" */
+#define MODULE_KEY_STORE_VERSION 1u
+#define MODULE_KEY_STORE_PATH_MAX 128u
 
 enum module_key_state {
     MODULE_KEY_STATE_EMPTY = 0u,
     MODULE_KEY_STATE_TRUSTED = 1u,
     MODULE_KEY_STATE_REVOKED = 2u,
+    MODULE_KEY_STATE_EXPIRED = 3u,
 };
 
 /* A copied key snapshot, safe to use after the keyring is unlocked. */
 struct module_key_material {
     uint32_t id;
     uint32_t state;
+    uint32_t depth;
     uint8_t modulus[MODULE_KEY_MODULUS_BYTES];
     uint8_t fingerprint[MODULE_KEY_FINGERPRINT_BYTES];
+    uint8_t issuer_fingerprint[MODULE_KEY_FINGERPRINT_BYTES];
+    uint64_t not_before;
+    uint64_t not_after;
 };
 
 struct module_key_info {
     uint32_t id;
     uint32_t state;
+    uint32_t depth;
     uint8_t fingerprint[MODULE_KEY_FINGERPRINT_BYTES];
+    uint8_t issuer_fingerprint[MODULE_KEY_FINGERPRINT_BYTES];
+    uint64_t not_before;
+    uint64_t not_after;
 };
 
 struct module_keyring_stats {
@@ -53,6 +72,34 @@ struct module_keyring_stats {
     uint32_t revoked;
     uint32_t capacity;
     uint32_t reserved;
+    uint64_t certificates;
+    uint64_t store_saves;
+    uint64_t store_loads;
+    uint64_t store_errors;
+    uint32_t expired;
+    uint32_t chain_depth;
+};
+
+/* Persistent key-store layout. All fields are little-endian host values. */
+struct module_key_store_header {
+    uint64_t magic;
+    uint32_t version;
+    uint32_t record_size;
+    uint32_t record_count;
+    uint32_t reserved;
+    uint8_t checksum[32];
+};
+
+struct module_key_store_record {
+    uint32_t id;
+    uint32_t state;
+    uint32_t depth;
+    uint32_t reserved;
+    uint64_t not_before;
+    uint64_t not_after;
+    uint8_t issuer_fingerprint[MODULE_KEY_FINGERPRINT_BYTES];
+    uint8_t modulus[MODULE_KEY_MODULUS_BYTES];
+    uint8_t fingerprint[MODULE_KEY_FINGERPRINT_BYTES];
 };
 
 /* Initialize an empty keyring and provision the compiled-in boot anchor. */
@@ -61,7 +108,8 @@ void module_keyring_init(void);
 /*
  * Provision a trusted key. The caller supplies the full 256-byte modulus and
  * its SHA-256 fingerprint. A duplicate id, duplicate fingerprint, malformed
- * modulus, or mismatched fingerprint is rejected. Returns 0 on success.
+ * modulus, or mismatched fingerprint is rejected. This legacy path assigns an
+ * unbounded validity window and chain depth zero. Returns 0 on success.
  */
 int module_keyring_provision(uint32_t id, const uint8_t *modulus,
                              size_t length, const uint8_t *fingerprint,
@@ -70,6 +118,7 @@ int module_keyring_provision(uint32_t id, const uint8_t *modulus,
 /*
  * Rotate from a trusted key to another trusted key. The old key becomes
  * revoked atomically and remains unusable, including for re-provisioning.
+ * Expired or not-yet-valid keys cannot be rotated from or to.
  */
 int module_keyring_rotate(uint32_t current_id, uint32_t next_id,
                           const char **error);
@@ -78,8 +127,9 @@ int module_keyring_rotate(uint32_t current_id, uint32_t next_id,
 int module_keyring_revoke(uint32_t id, const char **error);
 
 /*
- * Copy the material for a usable key. Returns -UAPI_EINVAL for an unknown id
- * and -UAPI_EACCES for a revoked key.
+ * Copy the material for a usable key. Returns -UAPI_EINVAL for an unknown id,
+ * -UAPI_EACCES for a revoked or expired key, and -UAPI_EACCES with a
+ * not-yet-valid message outside the lower window boundary.
  */
 int module_keyring_acquire(uint32_t id, struct module_key_material *material,
                            const char **error);
@@ -90,7 +140,26 @@ void module_keyring_record_verification(bool success);
 bool module_keyring_info(uint32_t index, struct module_key_info *info);
 uint32_t module_keyring_trusted_count(void);
 uint32_t module_keyring_revoked_count(void);
+uint32_t module_keyring_expired_count(void);
 void module_keyring_snapshot(struct module_keyring_stats *stats);
 void module_keyring_report(void);
+
+/*
+ * Persistent store. Save writes a header plus one record per occupied slot to
+ * a temporary file, fsyncs it, renames it over the destination, and fsyncs the
+ * result. Load validates the header, exact file size, SHA-256 checksum, every
+ * record's modulus/fingerprint/state/window/linkage, and conflicts with the
+ * live keyring before applying anything. Tombstones are preserved.
+ */
+int module_keyring_store_save(const char *path, const char **error);
+int module_keyring_store_load(const char *path, const char **error);
+
+/* Monotonic seconds used for validity checks. */
+uint64_t module_keyring_now_seconds(void);
+
+/* Test-only deterministic clock and keyring reset hooks. */
+void module_keyring_test_set_now(uint64_t seconds);
+void module_keyring_test_clear_now(void);
+void module_keyring_test_reset(void);
 
 #endif /* KERNEL_MODULE_KEYRING_H */

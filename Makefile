@@ -68,12 +68,21 @@ USER_M29_ELF := $(USER_BUILD_DIR)/m29test.elf
 USER_M30_ELF := $(USER_BUILD_DIR)/m30test.elf
 MODULE_DIR := modules
 MODULE_BUILD_DIR := $(BUILD_DIR)/modules
-MODULE_SOURCES := $(sort $(filter-out $(MODULE_DIR)/m31sample.c,$(wildcard $(MODULE_DIR)/*.c)))
+MODULE_SOURCES := $(sort $(filter-out $(MODULE_DIR)/m31sample.c $(MODULE_DIR)/m36sample.c,$(wildcard $(MODULE_DIR)/*.c)))
 MODULE_OBJECTS := $(patsubst $(MODULE_DIR)/%.c,$(MODULE_BUILD_DIR)/%.o,$(MODULE_SOURCES))
 MODULE_ELVES := $(patsubst $(MODULE_DIR)/%.c,$(MODULE_BUILD_DIR)/%.elf,$(MODULE_SOURCES))
 M31_MODULE_OBJECT := $(MODULE_BUILD_DIR)/m31sample.o
 M31_MODULE := $(MODULE_BUILD_DIR)/m31sample.elf
-MODULE_DEPS := $(MODULE_OBJECTS:.o=.d) $(M31_MODULE_OBJECT:.o=.d)
+M36_MODULE_OBJECT := $(MODULE_BUILD_DIR)/m36sample.o
+M36_MODULE := $(MODULE_BUILD_DIR)/m36sample.elf
+M36_CERT_TOOL := tools/make-key-certs.py
+M36_LEAF_KEY := $(BUILD_DIR)/generated/m36-leaf-key.json
+M36_SHORT_KEY := $(BUILD_DIR)/generated/m36-short-key.json
+M36_GRANDCHILD_KEY := $(BUILD_DIR)/generated/m36-grandchild-key.json
+M36_KEY_STAMP := $(BUILD_DIR)/generated/m36-keys.stamp
+M36_CERT_HEADER := $(BUILD_DIR)/generated/m36_certificates.h
+MODULE_DEPS := $(MODULE_OBJECTS:.o=.d) $(M31_MODULE_OBJECT:.o=.d) \
+               $(M36_MODULE_OBJECT:.o=.d)
 INITRAMFS_STAGE := $(USER_DIR)/initramfs
 INITRAMFS_STAGE_BUILD := $(BUILD_DIR)/initramfs-stage
 INITRAMFS := $(BUILD_DIR)/initramfs.cpio
@@ -98,6 +107,7 @@ CFLAGS := \
     -Wstrict-prototypes -Wold-style-definition -Wvla -Wpointer-arith \
     -Wwrite-strings -Wshadow -Wundef \
     -I. -Iinclude -Ithird_party -Ithird_party/limine \
+    -I$(BUILD_DIR)/generated \
     -DCONFIG_SELFTEST=$(SELFTEST) -DCONFIG_PANIC_TEST=$(PANIC_TEST) \
     -DCONFIG_CANARY_TEST=$(CANARY_TEST)
 
@@ -173,13 +183,44 @@ $(M31_MODULE): $(M31_MODULE_OBJECT) $(MODULE_SIGNER) $(M31_MODULE_SIGN_KEY)
 	$(PYTHON) $(MODULE_SIGNER) sign $(M31_MODULE_SIGN_KEY) $@
 	@echo "built $@"
 
-$(INITRAMFS): $(INITRAMFS_SOURCES) $(USER_M29_ELF) $(USER_M30_ELF) $(M31_MODULE)
+# M36 certificate-chain fixtures. The intermediate key is the committed M31
+# test key and the root is the committed M25 anchor; the leaf, short-window,
+# and grandchild keys are generated per build under $(BUILD_DIR)/generated so
+# no new private key material enters the repository. The stamp keeps key
+# generation to once per build directory.
+$(BUILD_DIR)/generated:
+	@mkdir -p $@
+
+$(M36_KEY_STAMP): $(M36_CERT_TOOL) certs/m25-test-key.json \
+                  certs/m31-test-key.json | $(BUILD_DIR)/generated
+	$(PYTHON) $(M36_CERT_TOOL) keygen $(M36_LEAF_KEY) 3
+	$(PYTHON) $(M36_CERT_TOOL) keygen $(M36_SHORT_KEY) 4
+	$(PYTHON) $(M36_CERT_TOOL) keygen $(M36_GRANDCHILD_KEY) 5
+	@touch $@
+
+$(M36_CERT_HEADER): $(M36_KEY_STAMP) $(M36_CERT_TOOL) \
+                    certs/m25-test-key.json certs/m31-test-key.json
+	$(PYTHON) $(M36_CERT_TOOL) chain certs/m25-test-key.json \
+	    certs/m31-test-key.json $(M36_LEAF_KEY) $(M36_SHORT_KEY) \
+	    $(M36_GRANDCHILD_KEY) $@
+
+$(M36_MODULE): $(M36_MODULE_OBJECT) $(MODULE_SIGNER) $(M36_KEY_STAMP)
+	@mkdir -p $(dir $@)
+	$(LD) -m elf_x86_64 -r -o $@ $<
+	$(PYTHON) $(MODULE_SIGNER) sign $(M36_LEAF_KEY) $@
+	@echo "built $@"
+
+$(BUILD_DIR)/kernel/tests/m36_tests.o: $(M36_CERT_HEADER)
+
+$(INITRAMFS): $(INITRAMFS_SOURCES) $(USER_M29_ELF) $(USER_M30_ELF) \
+              $(M31_MODULE) $(M36_MODULE)
 	rm -rf $(INITRAMFS_STAGE_BUILD)
 	cp -a $(INITRAMFS_STAGE) $(INITRAMFS_STAGE_BUILD)
 	mkdir -p $(INITRAMFS_STAGE_BUILD)/bin
 	cp $(USER_M29_ELF) $(INITRAMFS_STAGE_BUILD)/bin/m29test
 	cp $(USER_M30_ELF) $(INITRAMFS_STAGE_BUILD)/bin/m30test
 	cp $(M31_MODULE) $(INITRAMFS_STAGE_BUILD)/bin/m31module
+	cp $(M36_MODULE) $(INITRAMFS_STAGE_BUILD)/bin/m36module
 	tools/make-initramfs.sh $(INITRAMFS_STAGE_BUILD) $@
 
 $(BUILD_DIR)/%.o: %.c

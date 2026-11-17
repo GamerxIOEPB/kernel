@@ -1,11 +1,11 @@
 # Stage 11 Completion Plan — M33 through M38
 
-Stage 11 remains **PARTIAL (M35)** until every milestone below has code,
+Stage 11 remains **PARTIAL (M36)** until every milestone below has code,
 executable self-tests, reproducible evidence, and documentation. Each milestone
 is committed separately. M0–M32 artifacts, evidence, and `m32-final-*` outputs
 are preserved byte-for-byte; new outputs use `m33-*` through `m38-*` names.
 
-Status: M33, M34, and M35 are delivered and committed. M36, M37, and M38
+Status: M33, M34, M35, and M36 are delivered and committed. M37 and M38
 remain deferred; Stage 11 is not complete until they land.
 
 ## Milestone split
@@ -79,6 +79,12 @@ remain deferred; Stage 11 is not complete until they land.
 
 ## M36 — Key persistence, expiry, certificate chains
 
+Delivered: tests 290–295, the 608-byte certificate body/signature layout, chain
+import and depth limit, terminal expiry, the checksummed KFS store with
+tombstones, the per-build leaf/short/grandchild fixtures, and the leaf-signed
+`/bin/m36module` image. Evidence is recorded under `m36-*`; all six positive
+cells pass 295/295.
+
 - Extend key records with validity windows, issuer/subject linkage, chain
   depth, and `EXPIRED` state.
 - Add a compact canonical RSA-2048/SHA-256 certificate format. Chain import
@@ -92,8 +98,8 @@ remain deferred; Stage 11 is not complete until they land.
 - Add build-time certificate fixtures rooted at the M25 test anchor and a leaf
   signed module.
 - Tests cover certificate success and every rejection, expiry at the window
-  boundary, rotation denial, persistence across unmount/remount, tampered-store
-  denial, tombstone survival, and the unchanged ABI.
+  boundary, rotation denial, persistence across keyring reset and store reload,
+  tampered-store denial, tombstone survival, and the unchanged ABI.
 
 ## M37 — Exhaustive instrumentation
 

@@ -1,4 +1,4 @@
-# Testing — Stage 11, M35
+# Testing — Stage 11, M36
 
 ## Tested environment
 
@@ -121,8 +121,8 @@ make BUILD_DIR=build/m32-release SELFTEST=0 iso
 The build is strict: all warnings are errors. Self-test, panic-test,
 canary-test, module-canary-test, and release builds use separate object
 directories and ISO paths, so switching modes cannot reuse a stale image. The
-M35 self-test suite is 289 tests (282 retained plus 7 new measured-boot
-ACPI, startup, PCR, measurement, extend, policy, and ABI tests). The kernel is
+M36 self-test suite is 295 tests (289 retained plus 6 new key-certificate,
+chain, expiry, persistence, store-validation, and ABI tests). The kernel is
 a static ET_DYN/PIE executable linked at virtual address 0 and relocated by
 Limine through PT_DYNAMIC and the `.rela.dyn` R_X86_64_RELATIVE table; with
 `kaslr: yes` Limine chooses its base in the topmost 2 GiB. Kernel and module
@@ -400,8 +400,9 @@ line, the panic banner, and the exact reason, and rejects any
 The `tpm` expectation starts a fresh swtpm socket and state directory, attaches
 `-device tpm-crb`, and requires the ACPI/CRB report, Startup/SelfTest, the
 Limine TCG2 event-log PCR 8/9 replay, a TPM-backed PCR 10 read-back match,
-all seven M35 PASS lines, a swtpm trace containing TPM2_Startup and a
-password-session PCR_Extend, and the persistent `tpm2-00.permall` state file.
+all seven M35 PASS lines, all seven M36 evidence markers, a swtpm trace
+containing TPM2_Startup and a password-session PCR_Extend, and the persistent
+`tpm2-00.permall` state file.
 `tpm-require` boots a generated `tpm=require` ISO without swtpm and requires
 QEMU exit 35, `[ERROR] tpm: denied policy=require state=unsupported acpi=0
 crb=0 started=0`, the panic banner, the exact reason, and no self-test PASS
@@ -411,7 +412,7 @@ fallback and must still report eight measurements and five modules.
 Each run is killed after 180 seconds by default (`TIMEOUT` overrides this).
 Serial output is captured under
 `build/<kind>/logs/<firmware>-<accel>[-panic|-canary|-canary-module|-release|-lockdown].log`.
-Release mode expects exit 124 after the M35 idle banner and requires the
+Release mode expects exit 124 after the M36 idle banner and requires the
 `boot: relocatable PIE link_base=0x0`, `kpti: kernel CR3=`,
 `kfs: persistent counter=`, `pci: devices=`, `pci: bridge`, `driver: registered=`,
 `display: devices=`, `iommu: DMA translation=`, `m10: hotplug port`,
@@ -424,7 +425,7 @@ device=vda`, `kmod: signature policy=enforce`, `kmod: loaded "m12sample"`,
 `stack: guards tls=fs:0x28`, `stack: canary rotations=`, `livepatch: sites=0`,
 `syscall: ABI=1..71 count=71`, `spec: features `,
 `spec: policy spectre_v2=retpoline`, `spec: controls `, the `cet: ss=` line,
-`tpm: state=`, and `M35 boot complete` markers.
+`m36: keyring final `, `tpm: state=`, and `M36 boot complete` markers.
 Lockdown mode
 uses the same idle timeout and additionally requires the applied boot level,
 the module-load denial, the absence of `kmod: loaded "m12sample"`, and the
@@ -10684,6 +10685,56 @@ This is software forward-edge CFI, not a hardware CET-IBT execution claim and
 not proof that every indirect branch is covered. The recorded QEMU TCG and
 i5-7200U hosts do not execute CET-IBT, so `cet: ibt=no` remains expected.
 
+
+## M36 test cases
+
+M36 adds tests 290–295. Tests 1–289 and their assertions are unchanged, except
+that the M31 rotation test now returns the specific current/next revocation
+message before the expiry check. The six M36 tests run in all six positive
+cells; the TPM cells additionally retain the M35 checks.
+
+| # | Test | Coverage |
+| --- | --- | --- |
+| 290 | `keyring.certificate` | Imports the id 2 intermediate at depth 1, checks the fixed magic/version/body size, subject id, depth, unbounded window, issuer fingerprint, and provisioning audit. Rejects fourteen variants: bad magic/version/body size, invalid subject, depth 0 and 3, fingerprint and modulus mismatch, empty window, issuer cycle, not-yet-valid, expired, unprovisioned issuer, and bad signature. |
+| 291 | `keyring.chain` | Imports the id 3 leaf and id 4 short-window keys under the id 2 intermediate, verifies depths and fingerprints, rejects the depth-3 grandchild with `chain depth limit reached`, and loads the leaf-signed `m36sample` module from `/bin/m36module`. |
+| 292 | `keyring.expiry` | Requires the `[1000,2000)` key to be not yet valid at 999, usable at 1500, and expired at exactly 2000. Expiry is terminal: acquisition, rotation from/to, revocation, and certificate re-import are denied, and the expiry counter increments once. |
+| 293 | `keyring.persist` | Saves four records through a temporary file and fsync/rename, verifies the header fields and exact image size, reloads after a keyring reset, restores 2 trusted/1 revoked/1 expired, proves a revoked leaf cannot verify a module, and proves a resurrected image remains tombstoned. |
+| 294 | `keyring.store` | Produces a good two-record image, then rejects checksum, truncated size, bad magic, duplicate id, broken linkage, invalid window, and live-keyring conflict. The good image still loads; seven store errors are counted. |
+| 295 | `syscall.m36_table` | Pins `UAPI_SYSCALL_MAX` and `syscall_count()` to 71, the contiguous named table, certificate size 608, body 352, chain depth 2, store magic/state/audit constants, and no CFI denial. |
+
+The M36 section prints:
+
+```text
+[INFO] m36: certificate import subject=2 depth=1 certificates=1 denied=14
+[INFO] m36: certificate chain intermediate=2 leaf=3 short=4 depth=2 grandchild=denied module=loaded
+[INFO] m36: key expiry window=[1000,2000) now=2000 expired=1 terminal=yes
+[INFO] m36: key store persist records=4 trusted=2 revoked=1 expired=1 saves=1 loads=2 tombstones=preserved
+[INFO] m36: keyring final trusted=2 revoked=1 expired=1 certificates=3 chain_depth=2 store_saves=2
+[INFO] m36: key store validation rejects checksum size header duplicate linkage window conflict good=loaded errors=7
+[INFO] m36: syscall table unchanged count=71 abi=71 certificate=608 store=352
+[INFO] module-key: keyring capacity=8 trusted=2 revoked=1 provisions=4 rotations=0 revocations=1 verifications=0 failures=0 certificates=3 expired=1 chain_depth=2 store_saves=2 store_loads=1 store_errors=7
+```
+
+The final slots are id 1 trusted depth 0, id 2 trusted depth 1, id 3 revoked
+depth 2, and id 4 expired depth 2. The per-build leaf, short-window, and
+grandchild private keys are generated under the build directory and never
+committed; the intermediate is the committed M31 test key and the root is the
+committed M25 anchor. Their subject fingerprints are recorded in
+[`evidence/stage1/m36-manifest.txt`](evidence/stage1/m36-manifest.txt).
+
+## M36 gate verification
+
+| Gate | Result | Evidence |
+| --- | --- | --- |
+| Certificate import and rejection | **PASS** | `keyring.certificate`; `certificates=1` and `denied=14`, with distinct `EINVAL`/`EACCES` errors and audit records for every rejection. |
+| Chain and leaf-signed module | **PASS** | `keyring.chain`; id 2 depth 1, id 3/id 4 depth 2, grandchild depth 3 denied, and a verified `m36sample` load/unload. |
+| Expiry boundary and terminal state | **PASS** | `keyring.expiry`; `[1000,2000)` is not yet valid at 999, valid at 1500, expired at 2000, and cannot be acquired, rotated, revoked, or resurrected. |
+| Persistence and tombstones | **PASS** | `keyring.persist`; four records, exact header, `saves=1 loads=2`, restored 2 trusted/1 revoked/1 expired, and a resurrected image remains tombstoned. |
+| Store validation | **PASS** | `keyring.store`; checksum, size, header, duplicate, linkage, window, and live-conflict denials (`errors=7`), then the good image loads. |
+| Unchanged ABI | **PASS** | `syscall.m36_table`; ABI and table count remain 71. |
+| Full matrix and release | **PASS** | 295/295 in [`m36-bios-tcg.log`](evidence/stage1/m36-bios-tcg.log), [`m36-uefi-tcg.log`](evidence/stage1/m36-uefi-tcg.log), [`m36-bios-kvm.log`](evidence/stage1/m36-bios-kvm.log), [`m36-uefi-kvm.log`](evidence/stage1/m36-uefi-kvm.log), [`m36-tpm-tcg.log`](evidence/stage1/m36-tpm-tcg.log), and [`m36-tpm-kvm.log`](evidence/stage1/m36-tpm-kvm.log); release idles at the M36 banner with timeout 124 in [`m36-release.log`](evidence/stage1/m36-release.log). |
+| Fail-closed TPM policy retained | **PASS** | [`m36-tpm-require.log`](evidence/stage1/m36-tpm-require.log); `tpm=require` without swtpm exits 35 with no PASS marker. |
+| Scope limits | **NOT CLAIMED** | A hardware key root, revocation distribution, remote attestation, TPM sealing, production key custody, and wall-clock freshness across boots are out of scope. |
 
 ## M35 test cases
 

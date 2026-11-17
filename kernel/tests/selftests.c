@@ -37,6 +37,7 @@
 #include <kernel/m33_tests.h>
 #include <kernel/m34_tests.h>
 #include <kernel/m35_tests.h>
+#include <kernel/m36_tests.h>
 #include <kernel/cet.h>
 #include <kernel/cfi.h>
 #include <kernel/module_keyring.h>
@@ -407,6 +408,14 @@ void kernel_selftests_run(void)
     ktest_run("tpm.extend", m35_test_extend);
     ktest_run("tpm.policy", m35_test_policy);
     ktest_run("syscall.m35_table", m35_test_syscall_table);
+
+    pr_info("selftest: starting M36 key persistence tests");
+    ktest_run("keyring.certificate", m36_test_certificate);
+    ktest_run("keyring.chain", m36_test_chain);
+    ktest_run("keyring.expiry", m36_test_expiry);
+    ktest_run("keyring.persist", m36_test_persist);
+    ktest_run("keyring.store", m36_test_store);
+    ktest_run("syscall.m36_table", m36_test_syscall_table);
 
     paging_report_kpti();
     paging_report_pcid();

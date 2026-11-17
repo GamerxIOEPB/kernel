@@ -10,11 +10,11 @@
 **Stage 8: COMPLETE (M15) — loadable ET_REL modules, six namespace types and SysV-style message queues, a per-CPU EEVDF scheduler, and per-CPU overwrite-ring tracing**
 **Stage 9: COMPLETE (M17) — container lifecycle API, six-namespace composition, a private tmpfs mount root, per-process chroot, container rootfs seeding, a capability bitmap, CPU/memory/I/O/PID limits, and monotonic seccomp-style filtering**
 **Stage 10: COMPLETE (M18) — Intel VT-x/EPT detection and enablement, VMCS lifecycle, a four-level EPT, three 64-bit guest images, VM exits for HLT/EPT violation/VMCALL, guest isolation, and host resource reclamation**
-**Stage 11: PARTIAL (M35) — UEFI Secure Boot discovery and fail-closed policy, TPM 2.0 CRB measured boot with TCG2 event-log replay and software fallback, typed forward-edge control-flow integrity for syscall, module, and live-patch indirect targets, live patching with atomic apply/rollback and safety checks, a 32-record audit ring, a monotonic lockdown policy with a boot-time parameter, persistent audit storage with bounded rotation/retention and streaming retrieval, hardening self-tests, a user-visible audit/lockdown syscall ABI with privileged sync/stream, compiler stack canaries with TLS per-CPU/per-thread guards, per-process userland instrumentation, an exercised module canary, per-transition TLS kernel guard rotation at ring-3 boundaries with thread-lifecycle seed and retirement, mandatory RSA-2048/SHA-256 module-signature verification with unsigned/tampered/malformed denial, an eight-slot module-signing keyring with fingerprint-validated provisioning, atomic rotation, permanent revocation, reuse denial, verification accounting, and key-lifecycle audit records, a fail-closed seccomp boundary above syscall 63, kernel-image KASLR through a relocated static ET_DYN/PIE image with a rebased symbol table and a KASLR-aware module arena, kernel page-table isolation with a full kernel root, per-process minimal user roots, and CR3 switches confined to ring-3 entry/return assembly, PCID/INVPCID tagging gated on both features with per-process identifiers, single-context invalidation, and a tested no-PCID fallback, supervisor CET-IBT plus per-process user CET shadow stacks with fork deep-copy, scheduler SSP restore, #CP accounting, and a tested no-CET fallback, and retpoline indirect branches with CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, VERW buffer clearing, and L1D flush before VM entry; key persistence/expiry/certificate chains, exhaustive instrumentation, and a reproducible exploit-regression suite remain deferred**
-**Next: M36 key persistence, expiry, and certificate chains**
+**Stage 11: PARTIAL (M36) — UEFI Secure Boot discovery and fail-closed policy, TPM 2.0 CRB measured boot with TCG2 event-log replay and software fallback, typed forward-edge control-flow integrity for syscall, module, and live-patch indirect targets, live patching with atomic apply/rollback and safety checks, a 32-record audit ring, a monotonic lockdown policy with a boot-time parameter, persistent audit storage with bounded rotation/retention and streaming retrieval, hardening self-tests, a user-visible audit/lockdown syscall ABI with privileged sync/stream, compiler stack canaries with TLS per-CPU/per-thread guards, per-process userland instrumentation, an exercised module canary, per-transition TLS kernel guard rotation at ring-3 boundaries with thread-lifecycle seed and retirement, mandatory RSA-2048/SHA-256 module-signature verification with unsigned/tampered/malformed denial, an eight-slot module-signing keyring with fingerprint-validated provisioning, atomic rotation, permanent revocation, reuse denial, verification accounting, and key-lifecycle audit records, certificate-chain import rooted at the M25 anchor with fixed 608-byte RSA-2048/SHA-256 certificates, monotonic-boot-time validity windows with terminal expiry, a checksummed KFS key store that preserves revocation/expiry tombstones across save/load, a fail-closed seccomp boundary above syscall 63, kernel-image KASLR through a relocated static ET_DYN/PIE image with a rebased symbol table and a KASLR-aware module arena, kernel page-table isolation with a full kernel root, per-process minimal user roots, and CR3 switches confined to ring-3 entry/return assembly, PCID/INVPCID tagging gated on both features with per-process identifiers, single-context invalidation, and a tested no-PCID fallback, supervisor CET-IBT plus per-process user CET shadow stacks with fork deep-copy, scheduler SSP restore, #CP accounting, and a tested no-CET fallback, and retpoline indirect branches with CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, VERW buffer clearing, and L1D flush before VM entry; exhaustive instrumentation and a reproducible exploit-regression suite remain deferred**
+**Next: M37 exhaustive instrumentation**
 
-Last verified: 2026-11-16 (Asia/Kolkata); the M35 evidence builds are stamped
-2026-11-15 in UTC.
+Last verified: 2026-11-17 (Asia/Kolkata); the M36 evidence builds are stamped
+2026-11-17 in UTC.
 
 This is a living status document. A feature is listed as **complete** only
 when it is implemented in this tree and has executable evidence. A successful
@@ -183,9 +183,26 @@ and event-log replay, the measurement log, deterministic non-idempotent
 extends on hardware and software, policy evaluation/audit, and the unchanged
 ABI. Swtpm-backed UEFI TCG and KVM cells prove PCR 8/9/10 matches; BIOS and
 no-TPM UEFI cells prove the fallback. M35 adds no syscall, Limine module,
-initramfs file, or user program. Stage 11 remains **PARTIAL**; key
-persistence/expiry/certificate chains, exhaustive instrumentation, and the
-consolidated side-channel regression suite remain deferred.
+initramfs file, or user program. M36 is the eighteenth Stage 11 portion for the
+recorded key-persistence scope: a fixed 608-byte canonical RSA-2048/SHA-256
+certificate carries a 352-byte body (subject id, depth, validity window,
+issuer/subject fingerprints, modulus) and a 256-byte PKCS#1 v1.5 signature.
+Import accepts only a trusted issuer at depth 1 or 2, verifies the signature
+over the body, matches the subject modulus and fingerprint, rejects cycles and
+depth 3, and enforces a half-open monotonic-boot-second window. Expiry is
+terminal: an expired key cannot be acquired, rotated from, revoked, or
+resurrected, and the transition is audited. A checksummed 56-byte-header,
+352-byte-record KFS store saves through fsync plus rename, loads only after
+full size, checksum, record, duplicate, linkage, and live-keyring conflict
+validation, and preserves revocation and expiry tombstones. Six M36 tests
+cover certificate success and every rejection, chain depth and leaf-signed
+module loading, the expiry boundary and terminal state, save/load persistence,
+seven corrupt-store denials plus tombstone survival, and the unchanged
+71-call ABI. The final keyring reports 2 trusted, 1 revoked, 1 expired, 3
+certificates, chain depth 2, 2 saves, 1 load, and 7 rejected-store errors.
+M36 adds no syscall, Limine module, or user program. Stage 11 remains
+**PARTIAL**; exhaustive instrumentation and the consolidated side-channel
+regression suite remain deferred.
 
 ## Current snapshot
 
@@ -234,12 +251,12 @@ consolidated side-channel regression suite remain deferred.
 | Page tables | One full kernel PML4 plus per-process minimal user PML4s; user roots contain the user half and a supervisor-only entry set with private upper-level tables; HHDM `0..4 GiB` as 2 MiB RW/NX non-global pages; W^X kernel image; fixed APIC/HPET and PCI BAR MMIO windows; U/S propagated through user page-table levels |
 | Heap and slab | 8 MiB first-fit heap at `0xffffc00000000000`; page-backed slab caches |
 | Module storage | Static 2 MiB kernel arena, up to 16 modules; sixteen modules copied before bootloader reclamation (the copied-module arena holds 488,768 of 2,097,152 bytes); not heap-backed |
-| Loadable modules | ET_REL loader with x86-64 relocations, `.kmod_info` metadata, seven versioned kernel exports, load/unload/refcount lifecycle, eight 4 MiB slots anchored plus or minus 512 MiB from the randomized kernel image, per-section W^X, slot guard pages, ring-0 fault recovery during guarded module calls, mandatory RSA-2048 PKCS#1 v1.5 + SHA-256 verification of a 320-byte trailer before parsing, mapping, relocation, or execution, and an eight-slot RSA-2048 keyring that validates key-id/fingerprint provisioning, supports atomic rotation, makes revocation permanent for the boot, and rejects unknown, revoked, duplicate, or reused key material |
-| Self-test build | `m34-dev`, `2026-11-15T13:04:45Z` |
-| Self-test kernel | `build/m34-final-selftest/kernel.elf`, 14,867,592 bytes |
-| Self-test ISO | `build/m34-final-selftest/kernel.iso`, 19,699,712 bytes |
-| Secure Boot ISO | `build/m34-final-selftest/kernel-secureboot.iso`, 120,363,008 bytes |
-| Require-policy ISO | `build/m34-final-selftest/kernel-require.iso`, 19,699,712 bytes |
+| Loadable modules | ET_REL loader with x86-64 relocations, `.kmod_info` metadata, seven versioned kernel exports, load/unload/refcount lifecycle, eight 4 MiB slots anchored plus or minus 512 MiB from the randomized kernel image, per-section W^X, slot guard pages, ring-0 fault recovery during guarded module calls, mandatory RSA-2048 PKCS#1 v1.5 + SHA-256 verification of a 320-byte trailer before parsing, mapping, relocation, or execution, and an eight-slot RSA-2048 keyring with certificate-chain import, half-open validity windows, terminal expiry, a checksummed persistent store with tombstones, fingerprint-validated provisioning, atomic rotation, permanent revocation, and denial of unknown, revoked, expired, duplicate, or reused key material |
+| M34 Secure Boot build | `m34-dev`, `2026-11-15T13:04:45Z` |
+| M34 self-test kernel | `build/m34-final-selftest/kernel.elf`, 14,867,592 bytes |
+| M34 self-test ISO | `build/m34-final-selftest/kernel.iso`, 19,699,712 bytes |
+| M34 Secure Boot ISO | `build/m34-final-selftest/kernel-secureboot.iso`, 120,363,008 bytes |
+| M34 require-policy ISO | `build/m34-final-selftest/kernel-require.iso`, 19,699,712 bytes |
 | User init ELF | `build/m32-final-selftest/user/init.elf`, 20,928 bytes; `0x400000`, 2 PT_LOAD segments |
 | User m6test ELF | `build/m32-final-selftest/user/m6test.elf`, 41,152 bytes; `0x400000`, 2 PT_LOAD segments |
 | User m7test ELF | `build/m32-final-selftest/user/m7test.elf`, 41,080 bytes; `0x400000`, 2 PT_LOAD segments |
@@ -263,22 +280,23 @@ consolidated side-channel regression suite remain deferred.
 | Module-canary-test build | `m32-dev`, `2026-11-13T15:45:48Z` |
 | Module-canary-test kernel | `build/m32-final-canary-module/kernel.elf`, 14,686,088 bytes |
 | Module-canary-test ISO | `build/m32-final-canary-module/kernel.iso`, 19,517,440 bytes |
-| Self-test build | `m35-dev`, `2026-11-16T15:22:19Z` |
-| Self-test kernel | `build/m35-final-selftest/kernel.elf`, 15,246,584 bytes |
-| Self-test ISO | `build/m35-final-selftest/kernel.iso`, 20,105,216 bytes |
-| TPM-require ISO | `build/m35-final-selftest/kernel-tpm-require.iso`, 20,105,216 bytes |
-| Release build | `m35-dev`, `2026-11-16T15:22:34Z` |
-| Release kernel | `build/m35-final-release/kernel.elf`, 13,353,400 bytes |
-| Release ISO | `build/m35-final-release/kernel.iso`, 18,212,864 bytes |
-| In-kernel tests | 289 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19 + 5 M20 + 4 M21 + 4 M22 + 2 M23 + 5 M24 + 5 M25 + 6 M26 + 6 M27 + 6 M28 + 9 M29 + 5 M30 + 6 M31 + 6 M32 + 5 M33 + 6 M34 + 7 M35) |
+| Self-test build | `m36-dev`, `2026-11-17T09:10:51Z` |
+| Self-test kernel | `build/m36-final-selftest/kernel.elf`, 15,440,136 bytes |
+| Self-test ISO | `build/m36-final-selftest/kernel.iso`, 20,301,824 bytes |
+| TPM-require ISO | `build/m36-final-selftest/kernel-tpm-require.iso`, 20,301,824 bytes |
+| Initramfs | `build/m36-final-selftest/initramfs.cpio`, 46,080 bytes; adds the leaf-signed `/bin/m36module` to the retained `/bin` workloads |
+| Release build | `m36-dev`, `2026-11-17T09:10:52Z` |
+| Release kernel | `build/m36-final-release/kernel.elf`, 13,402,328 bytes |
+| Release ISO | `build/m36-final-release/kernel.iso`, 18,264,064 bytes |
+| In-kernel tests | 295 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19 + 5 M20 + 4 M21 + 4 M22 + 2 M23 + 5 M24 + 5 M25 + 6 M26 + 6 M27 + 6 M28 + 9 M29 + 5 M30 + 6 M31 + 6 M32 + 5 M33 + 6 M34 + 7 M35 + 6 M36) |
 | Runtime symbols | 4,926 in self-test/panic/canary/module-canary builds; 4,028 in release builds |
 
 The self-test ELF and ISO hashes for the recorded matrix are:
 
 ```text
-ELF  3510e64e135983bfca3a9c3fa752ae3895423976f21df8bbb9ba0b4fc046330c
-ISO  0cb23ca98421dfeffe4469bb301a101f0a3fea13c727f57b5988b5fc11184494
-TPM  8641d4544f6bb95ee423ddcea3ab0e77f5733dc1bbf792f5c2e21e298d85a744
+ELF  5a3f32c8d3210dd27debd3954a135efdab0fed8a6dd6d2c711eba8e160d229e3
+ISO  43bb2a8802fb1535123a0fc90f9691c04786953fb6dde47e967e7983d9d57bcb
+TPM  d83767748d120dd8227d54de3b4d433cb00e793e24ad4b0390d206684d1d52c4
 ```
 
 The separate userland artifacts are
@@ -320,9 +338,9 @@ deliberate page-fault panic build is
 (ISO). The module canary panic build is
 `dd68109891428fd61398ca9ca37412edb294648155b11af8a16462ea954ae2f4`
 (ELF) and `69d3d3c72824bebec160b0dbe50da24d06e1cceefad3c31247a0182cdafbab41`
-(ISO). The M35 release build is
-`ec8a142f2b8e634cbe20a922222c9d96198f4516076990b5ecfbe3b7a32d7b68`
-(ELF) and `601a7b03e8865a58af35e89a94c5f19ea4a26e6d784119bb8b90c52a225a07d9`
+(ISO). The M36 release build is
+`22b31422e8da084bfbb7f341c838c84d91ccfb5048fb7da80fe0569af9f46cde`
+(ELF) and `5bd01ba18c547a17e4f3fc75428e9d469ee27b13333bf4b445739324d017e540`
 (ISO); the retained M32 boot-lockdown ISO
 `593f2158a12038938ab31ac1d13141650ddc9eb831aa5df523625563edd782ab`
 (`build/m32-final-release/kernel-lockdown.iso`, 17,723,392 bytes). The five signed
@@ -360,6 +378,22 @@ was run between those boots and the hash capture.
 The harness trusts only QEMU exit status **and** a kernel log marker. For a
 normal run it requires exit 33 and `[TEST] exit: PASS`; for a panic run it
 requires exit 35 and the structured panic markers.
+
+### M36 matrix
+
+All M36 self-test cells share the frozen `m36-dev (2026-11-17T09:10:51Z)`
+build; the release cell uses `m36-dev (2026-11-17T09:10:52Z)`.
+
+| Firmware | Acceleration | Result | Evidence |
+| --- | --- | --- | --- |
+| BIOS | QEMU TCG | **PASS**, 295/295, certificate chain/expiry/store | [`m36-bios-tcg.log`](docs/evidence/stage1/m36-bios-tcg.log) |
+| UEFI64 | QEMU TCG | **PASS**, 295/295, certificate chain/expiry/store | [`m36-uefi-tcg.log`](docs/evidence/stage1/m36-uefi-tcg.log) |
+| BIOS | QEMU KVM | **PASS**, 295/295, certificate chain/expiry/store | [`m36-bios-kvm.log`](docs/evidence/stage1/m36-bios-kvm.log) |
+| UEFI64 | QEMU KVM | **PASS**, 295/295, certificate chain/expiry/store | [`m36-uefi-kvm.log`](docs/evidence/stage1/m36-uefi-kvm.log) |
+| UEFI64 | QEMU TCG | **TPM PASS**, 295/295, swtpm CRB, PCR 8/9/10 match retained | [`m36-tpm-tcg.log`](docs/evidence/stage1/m36-tpm-tcg.log) |
+| UEFI64 | QEMU KVM | **TPM PASS**, 295/295, swtpm CRB, PCR 8/9/10 match retained | [`m36-tpm-kvm.log`](docs/evidence/stage1/m36-tpm-kvm.log) |
+| UEFI64 | QEMU TCG | **REQUIRE DENIAL PASS**, no TPM, panic exit 35, no self-test PASS | [`m36-tpm-require.log`](docs/evidence/stage1/m36-tpm-require.log) |
+| UEFI64 | QEMU TCG | **PERSIST**, release SELFTEST=0 idle, M36 banner, timeout 124 expected | [`m36-release.log`](docs/evidence/stage1/m36-release.log) |
 
 ### M35 matrix
 
@@ -831,6 +865,74 @@ the M16 matrix 180/180 from `m16-dev (2026-11-05T10:09:30Z)`, the M15 matrix
 M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13. None of the historical
 matrices is rewritten by M32; see
 [`docs/evidence/stage1/README.md`](docs/evidence/stage1/README.md).
+
+### M36: key persistence, expiry, certificate chains
+
+M36 is the eighteenth Stage 11 portion for the recorded key-management scope.
+It extends the M31 keyring from provisioned raw keys into a rooted certificate
+chain with validity windows and durable tombstones. It does not claim a
+hardware-backed trust root, revocation distribution, remote attestation, or
+production key custody.
+
+- **Certificate format:** `struct module_key_certificate` is a fixed 608-byte
+  packed record: a 352-byte body (magic `0x4D333643`, version 1, body size,
+  subject id, chain depth, reserved fields, validity window, subject modulus,
+  issuer and subject fingerprints) plus a 256-byte RSA-2048 PKCS#1 v1.5
+  SHA-256 signature. Import rejects any size, magic, version, body-size,
+  subject-id, depth, modulus, fingerprint, window, cycle, issuer, or signature
+  violation with a distinct error and audit record.
+- **Chain rules:** the committed M25 test anchor is the trust root at depth 0;
+  the committed M31 test key imports as intermediate id 2 at depth 1; the
+  per-build leaf id 3 and short-window id 4 import at depth 2; the per-build
+  grandchild id 5 at depth 3 is rejected with
+  `module certificate chain depth limit reached`. An issuer must already be
+  provisioned, trusted, linked by fingerprint, and within its own window.
+  Cycles are rejected by comparing the subject and issuer fingerprints.
+- **Validity windows:** windows use monotonic boot seconds and are half-open,
+  `not_before <= now < not_after`. A key before its window is not yet valid;
+  a key at or after `not_after` becomes terminal `EXPIRED` exactly once. The
+  expired key cannot be acquired, rotated from or to, revoked, or imported
+  again, and expiry produces `AUDIT_TYPE_MODULE_KEY_EXPIRED` (42).
+- **Persistent store:** the KFS image is a 56-byte header (magic `0x4D4B5354
+  4F524531` = "MKSTORE1", version, record size 352, record count) followed by
+  352-byte records. A SHA-256 checksum covers the header with the checksum
+  field zeroed plus every record. Save writes a temporary file, fsyncs it,
+  and renames it over the destination; because the VFS rename primitive
+  refuses to replace an existing entry, the keyring unlinks the old
+  destination and retries. Load validates exact size, checksum, every record,
+  duplicate ids, issuer/depth linkage, windows, and conflicts with the live
+  keyring before applying anything atomically. Revoked and expired entries
+  remain tombstones and cannot be resurrected. Store operations are audited as
+  `AUDIT_TYPE_MODULE_KEY_STORE` (43).
+- **Fixtures:** the intermediate certificate is signed by the committed M25
+  key; the leaf, short-window, and grandchild keys are generated per build
+  under `$(BUILD_DIR)/generated` and never committed. The leaf signs
+  `modules/m36sample.c`, packed into the initramfs as `/bin/m36module`, so the
+  chain test loads a genuinely leaf-signed module and unloads it. The final
+  build fingerprints are recorded in `m36-manifest.txt`.
+- **Gates and limits:** six tests (290–295) cover certificate import success
+  and fourteen denials, chain depth and signed module loading, the expiry
+  boundary and terminal state, save/load persistence across reset, seven
+  corrupt-store denials plus tombstone survival, and the unchanged ABI. The
+  final keyring reports `trusted=2 revoked=1 expired=1 certificates=3
+  chain_depth=2 store_saves=2 store_loads=1 store_errors=7`.
+- **Harness update:** every positive expectation now requires the seven M36
+  markers in addition to the retained M35 markers. The TPM cells keep the
+  PCR 8/9/10 and swtpm checks; release requires the M36 banner.
+
+### M36 gate
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Certificate import and rejection | **PASS** | `keyring.certificate`; the id 2 intermediate imports at depth 1 with `certificates=1`, while fourteen malformed, bad-signature, bad-link, cycle, window, depth, and missing-issuer variants are denied and audited |
+| Chain depth and leaf-signed module | **PASS** | `keyring.chain`; id 2→id 3→id 4 chain verifies, the leaf-signed m36sample loads and unloads, and the depth-3 grandchild is rejected |
+| Expiry and terminal state | **PASS** | `keyring.expiry`; the `[1000,2000)` key is not yet valid at 999, usable at 1500, expired at 2000, and cannot be acquired, rotated, revoked, or resurrected |
+| Persistence and tombstones | **PASS** | `keyring.persist`; a 4-record store saves through fsync/rename, reloads to 2 trusted, 1 revoked, 1 expired with `loads=2`, and a resurrected image remains tombstoned |
+| Store validation | **PASS** | `keyring.store`; checksum, size, header, duplicate, linkage, window, and live-conflict cases are rejected (`errors=7`) while the good image loads |
+| Unchanged syscall ABI | **PASS** | `syscall.m36_table`; `UAPI_SYSCALL_MAX` and `syscall_count()` remain 71, certificate size 608, store record 352 |
+| Full matrix | **PASS** | 295/295 in all six positive cells: BIOS/UEFI, TCG/KVM, with and without swtpm |
+| Evidence preservation | **PASS** | M0–M35 evidence and `m32-final-*` artifacts are untouched; M36 adds only `m36-*` files and fresh `build/m36-final-*` directories |
+| Production key custody | **NOT CLAIMED** | Per-build leaf/short/grandchild private keys are generated under the build directory and never committed; hardware roots, revocation distribution, and remote attestation remain deferred |
 
 ### M35: TPM 2.0 CRB measured boot
 
@@ -4910,7 +5012,8 @@ evidenced.
 | 11 M33 | Typed forward-edge CFI for syscall, module entry/export, and live-patch indirect targets with denied forged/mistyped/unregistered calls and audit records | **COMPLETE** |
 | 11 M34 | UEFI Secure Boot discovery, fail-closed `secureboot=require` policy, test-signed Limine chain, and positive/negative QEMU evidence | **COMPLETE** |
 | 11 M35 | ACPI TPM2/CRB measured boot, TPM2 startup/PCR read/extend, Limine TCG2 event-log replay, kernel measurement log and PCR 10, `tpm=off\|auto\|require` policy with software fallback | **COMPLETE** |
-| 11 | Key persistence/expiry/certificate chains, exhaustive instrumentation, side-channel regression suite | **PLANNED** |
+| 11 M36 | 608-byte certificate-chain import rooted at the M25 anchor, half-open monotonic validity windows with terminal expiry, checksummed KFS key store with save/load validation and revocation/expiry tombstones, leaf-signed module fixture | **COMPLETE** |
+| 11 | Exhaustive instrumentation, side-channel regression suite | **PLANNED** |
 
 ### Stage 1 M2: physical memory, page tables, heap
 
@@ -5667,7 +5770,8 @@ loading, AMD-specific alternatives, per-thread STIBP, heterogeneous per-CPU
 detection, performance measurement, and a user-visible control ABI are not
 claimed.
 
-Deferred and not claimed by M19–M32:
+Deferred and not claimed by M19–M32 (historical M32 boundary; M33–M36
+close some of these items and their own sections record the current limits):
 
 - Hardware-verified CET execution on this host (the code paths are gated,
   the fallback and synthetic paths are tested, and the software vector-21

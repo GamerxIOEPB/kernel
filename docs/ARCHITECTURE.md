@@ -1,4 +1,4 @@
-# Architecture — Stage 11, M35
+# Architecture — Stage 11, M36
 
 ## Scope
 
@@ -731,7 +731,51 @@ measurement log, deterministic non-idempotent extends, policy/audit, and the
 unchanged ABI. Remote attestation, event-log signing, TPM NV/sealing, and
 physical TPM validation are not claimed.
 
-M19–M35 still **do not** deliver the rest of Stage 11. Hardware-verified CET
+M36 adds certificate-chain key management in `kernel/module_keyring.c`, the
+canonical layout in `include/kernel/module_certificate.h`, and per-build
+fixture generation in `tools/make-key-certs.py`. A key record now carries its
+issuer fingerprint, subject fingerprint, chain depth, half-open validity
+window, and an `EXPIRED` state in addition to the M31 material and state.
+`module_keyring_import_certificate()` validates the fixed 608-byte record
+(352-byte body plus a 256-byte RSA-2048 PKCS#1 v1.5 SHA-256 signature),
+recomputes the subject fingerprint from the modulus, compares the issuer
+fingerprint to a provisioned trusted key, verifies the signature over the
+canonical body, rejects depth 0, depth 3, cycles, empty or reversed windows,
+not-yet-valid and expired certificates, and duplicate material before
+publishing the key.
+
+The fixture chain is the committed M25 root at depth 0, the committed M31 key
+as intermediate id 2 at depth 1, and per-build leaf id 3 and short-window id 4
+at depth 2. The leaf signs `modules/m36sample.c`; the short key has window
+`[1000,2000)`; the per-build grandchild id 5 is signed by the leaf at depth 3
+and must be rejected. `module_keyring_acquire()` checks the window on every
+use. At `now >= not_after` the key transitions once to terminal `EXPIRED`,
+increments the expiry counter, emits `AUDIT_TYPE_MODULE_KEY_EXPIRED`, and can
+no longer be acquired, rotated from or to, revoked, or imported again.
+Revocation and expiry are tombstones, not deletions.
+
+The persistent store is a 56-byte header (`MODULE_KEY_STORE_MAGIC`
+`0x4D4B53544F524531`, version, 352-byte record size, count) plus 352-byte
+records containing material, state, depth, window, fingerprints, and issuer
+linkage. The SHA-256 checksum covers the header with the checksum field zeroed
+plus every record. Save writes `<path>.tmp`, fsyncs it, and renames it over the
+destination; the VFS rename primitive returns `-EEXIST` when the destination
+exists, so the keyring unlinks the old image and retries without ever writing
+the destination in place. Load validates exact size, magic/version/geometry,
+checksum, every record, duplicate ids, issuer/depth linkage, windows, and
+conflicts with the live keyring; validation completes before any record is
+applied, so a rejected image leaves the keyring unchanged. Store operations
+emit `AUDIT_TYPE_MODULE_KEY_STORE`.
+
+Six tests (290–295) cover import plus fourteen denials, the depth-2 chain and
+leaf-signed module, the expiry boundary and terminal state, save/load with
+tombstone survival, seven corrupt-store denials and atomic rejection, and the
+unchanged ABI. The final report is 2 trusted, 1 revoked, 1 expired, 3
+certificates, chain depth 2, 2 saves, 1 load, and 7 store errors. A hardware
+key root, revocation distribution, remote attestation, TPM sealing,
+production key custody, and wall-clock freshness across boots are not claimed.
+
+M19–M36 still **do not** deliver the rest of Stage 11. Hardware-verified CET
 execution is absent on the recording host. Speculation coverage beyond
 retpoline and the enumerated
 MSR policy is not claimed: there is no RSB filling, BHI mitigation, microcode
@@ -742,11 +786,13 @@ QEMU TCG exposes none of the optional speculation MSRs on the recording host,
 so the TCG cells exercise retpoline plus the fallback and accounting paths;
 KVM executes the control writes, IBPB, VERW, and L1D flush. Neither cell proves
 that a specific transient-execution attack is blocked. Module signatures cover
-only ET_REL modules at load time;
-the keyring is volatile and rebuilt from the compiled-in anchor on every boot,
-with no persistence, expiry, certificate chain, threshold signature, key-usage
-constraint, hardware trust root, or user-visible provisioning/rotation/
-revocation ABI, and signed kernel/initramfs/userland remain deferred.
+only ET_REL modules at load time; M36 adds certificate chains, half-open
+expiry, and a checksummed KFS key store whose revocation/expiry tombstones
+survive reload, but there is no threshold signature, key-usage constraint,
+hardware trust root, revocation distribution service, sealed key store,
+user-visible provisioning/rotation/revocation ABI, or signed
+kernel/initramfs/userland, and wall-clock freshness across boots is not
+established.
 KPTI uses one global kernel root. M28 tags user roots when PCID and INVPCID
 are both present, but there is no targeted remote PCID shootdown, no ASID
 support beyond x86 PCID, no per-process kernel-half randomization or
@@ -789,7 +835,9 @@ IBT paths beyond the software vector-21 probe remain unexercised. Hardening is
 a self-test over mechanisms that predate M19 plus the recorded M23/M24 canary
 scope, the M25 signature scope, the M26 KASLR scope, the M27 KPTI scope, the
 M28 PCID scope, the M29 CET scope, the M30 rotation scope, the M31
-key-lifecycle scope, and the M32 retpoline/MSR speculation scope, not a claim
+key-lifecycle scope, the M32 retpoline/MSR speculation scope, the M33 CFI
+scope, the M34 Secure Boot scope, the M35 measured-boot scope, and the M36
+certificate/key-store scope, not a claim
 over all of Stage 11, and
 there is no reproducible exploit-regression suite.
 
@@ -905,15 +953,16 @@ retpoline indirect branches plus CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX
 disable, VERW buffer clearing, and L1TF VM-entry flushes, M33 adds typed
 forward-edge CFI for syscall, module, and live-patch indirect targets, M34
 adds UEFI Secure Boot discovery with a fail-closed require policy and a
-test-signed firmware chain, and M35 adds TPM 2.0 CRB measured boot with TCG2
-event-log replay and a software fallback. Hardware-verified CET
+test-signed firmware chain, M35 adds TPM 2.0 CRB measured boot with TCG2
+event-log replay and a software fallback, and M36 adds certificate-chain
+verification, terminal validity windows, and a persistent key store with
+tombstones. Hardware-verified CET
 execution, backward-edge CFI, coverage of every indirect branch, targeted
 remote PCID shootdowns, RSB filling,
 BHI mitigation, microcode loading, AMD-specific alternatives, per-thread
 STIBP, heterogeneous per-CPU speculation detection, a speculation
-side-channel regression suite, remote attestation or TPM sealing, persistent
-module keys or certificate
-chains, time-based or
+side-channel regression suite, remote attestation or TPM sealing, a hardware
+key root or revocation distribution, time-based or
 configurable rotation, per-thread userland canaries, compressed/remote audit
 sinks, patch modules, and an
 exploit-regression suite remain
@@ -938,7 +987,7 @@ BIOS or UEFI firmware
                           +-- entry.asm: cli, cld, lea rsp, [rel kernel_stack_top]
                           +-- kmain:
                                 serial_init
-                                print the M35 build banner, measured-boot/Secure Boot/CFI/KPTI/PCID/CET/keyring/speculation lines, rotation report, and runtime base
+                                print the M36 build banner, measured-boot/Secure Boot/CFI/KPTI/PCID/CET/keyring/speculation lines, rotation report, and runtime base
                                 validate Limine base revision 6
                                 boot_snapshot (copy and detach Limine data, including the TCG2 event log)
                                 symbols_init (generated .ksymtab)
@@ -3593,7 +3642,7 @@ cannot mistake the CPU for a nested exception.
 `user_process_wait()` spins with interrupts enabled until the thread is
 finished and the process completed, with a TSC deadline. The release path
 waits up to 30 seconds and panics unless init exits with status 0, prints
-`M35 boot complete; KASLR-relocated PIE kernel active; measured boot with TPM
+`M36 boot complete; KASLR-relocated PIE kernel active; measured boot with TPM
 2.0 CRB PCR read/extend and Limine TCG2 event-log replay active; UEFI Secure
 Boot detection and fail-closed require policy active; typed forward-edge CFI
 active; kernel page-table
@@ -3608,8 +3657,9 @@ audit/lockdown policy active; user-visible audit/lockdown ABI active; boot
 lockdown parameters and persistent audit log active; log rotation and streaming
 active; TLS stack canaries with per-CPU/per-thread guards, per-transition
 rotation, and userland
-instrumentation active; RSA-2048/SHA-256 module signatures and key
-provisioning/rotation/revocation enforced; speculative-execution mitigations
+instrumentation active; RSA-2048/SHA-256 module signatures, certificate-chain
+verification, key validity windows, and persistent key-store tombstones
+enforced; speculative-execution mitigations
 active (IBRS/IBPB/STIBP/SSBD where enumerated, retpoline indirect branches,
 MDS/TAA/L1TF policy); live
 patching ready; tracing ready, idling`, and
@@ -3830,7 +3880,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/module.c` | Limine module snapshot into a static 2 MiB arena |
 | `kernel/module_loader.c` | ET_REL parse/layout/relocations, export table, slots, W^X, lifecycle, fault recovery, mandatory signature enforcement, selftest-only verified/unchecked entries, and lock-free module ownership lookup |
 | `kernel/module_signature.c` | 320-byte trailer parsing, keyring-mediated key acquisition, and RSA-2048 PKCS#1 v1.5 + SHA-256 verification |
-| `kernel/module_keyring.c` | Eight-slot RSA-2048 signing keyring: fingerprint-validated provisioning, atomic rotation, permanent revocation, verification accounting, audit, and report |
+| `kernel/module_keyring.c` | Eight-slot RSA-2048 signing keyring: fingerprint-validated provisioning, certificate-chain import, validity windows and terminal expiry, checksummed persistent store with tombstones, atomic rotation, permanent revocation, verification accounting, audit, and report |
 | `kernel/crypto/sha256.c` | One-shot and streaming SHA-256 |
 | `kernel/crypto/rsa.c` | Public-only 2048-bit RSA and strict PKCS#1 v1.5 verification |
 | `kernel/ns.c` | Namespace registry/proxies, initial namespaces, unshare, user UID/GID mapping, stats |
@@ -3847,7 +3897,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/lib/string.c` | Freestanding memory/string routines |
 | `kernel/lib/printf.c` | Formatter |
 | `kernel/tests/ktest.c` | Test registration, reporting, exit |
-| `kernel/tests/selftests.c` | M0–M32 test order and panic injection hook |
+| `kernel/tests/selftests.c` | M0–M36 test order and panic injection hook |
 | `kernel/tests/m0_tests.c` | Thirteen M0 boot/library tests |
 | `kernel/tests/m1_tests.c` | Fifteen M1 CPU/exception/diagnostic tests |
 | `kernel/tests/m2_tests.c` | Nineteen PMM/paging/heap/slab tests |
@@ -3881,6 +3931,10 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/tests/m30_tests.c` | Five rotation roundtrip, ring-3 syscall, user-origin IRQ, thread seed/retire/reseed, and ABI tests |
 | `kernel/tests/m31_tests.c` | Six keyring boot/key-2 provisioning, multi-key verification, tamper denial, atomic rotation, permanent revocation, and ABI tests plus the keyring report/audit diagnostics |
 | `kernel/tests/m32_tests.c` | Six CPUID/MSR detection and policy, retpoline thunk/call-site, control-writability, IBPB, buffer-clear/VM-entry-flush, and ABI tests plus the speculation diagnostics |
+| `kernel/tests/m33_tests.c` | Five typed-target, syscall-target, live-patch, module, and ABI tests plus the CFI diagnostics |
+| `kernel/tests/m34_tests.c` | Six Secure Boot parse, policy-matrix, state, audit, lockdown, and ABI tests |
+| `kernel/tests/m35_tests.c` | Seven ACPI/CRB, startup, PCR replay, measurement, extend, policy, and ABI tests |
+| `kernel/tests/m36_tests.c` | Six certificate, chain, expiry, persistence, store-validation, and ABI tests plus the keyring report |
 | `kernel/speculation.c` | CPUID/IA32_ARCH_CAPABILITIES detection, conservative vulnerability policy, per-CPU IA32_SPEC_CTRL/IA32_TSX_CTRL programming, IBPB, VERW exit hooks, L1TF VM-entry flush, counters, and report |
 | `kernel/arch/x86_64/retpoline.asm` | Fifteen register-specific retpoline thunks for the `-mindirect-branch=thunk-extern` kernel build |
 | `kernel/stack_protector.c` | TLS guard generation, per-CPU/BSP/thread FS binding, ring-3 rotation with reason counters, thread seed/retire, check API, failure attribution, and fail-closed failure path |
@@ -3889,24 +3943,26 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/container.c` | Container pool, namespace composition, private tmpfs root, rootfs seeding, accounting, capabilities, seccomp |
 | `kernel/net/` | Packet buffers, checksums, Ethernet/ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, sockets, DHCP, DNS, and the device/route core |
 | `kernel/drivers/e1000.c` | Polled Intel 82540EM e1000 network driver |
-| `kernel/main.c` | Boot orchestration, first-statement stack-guard initialization and later BSP rebind, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, virtualization initialization, audit/lockdown/live-patch initialization, boot lockdown application, persistent audit sync/rotation/streaming, loadable-module and keyring initialization, speculation initialization and reporting, CET user-shadow-stack enablement, rotation report, and M32 ordering |
+| `kernel/main.c` | Boot orchestration, first-statement stack-guard initialization and later BSP rebind, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, virtualization initialization, audit/lockdown/live-patch initialization, boot lockdown application, persistent audit sync/rotation/streaming, loadable-module and keyring initialization, speculation initialization and reporting, CET user-shadow-stack enablement, rotation report, and M36 ordering |
 | `kernel/linker.lds` | Base-0 PIE layout, page-aligned `.entry.text`, `PT_DYNAMIC`, `.dynamic` before `.data`, `.got` inputs in `.data`, `__ksymtab` reservation |
 | `tools/gen-symbols.py` | Two-pass link-time runtime symbol table generator |
 | `tools/make-initramfs.sh` | Reproducible newc cpio initramfs builder |
 | `tools/make-iso.sh` | Installs the kernel and sixteen modules into the hybrid ISO |
 | `tools/sign-module.py` | Deterministic RSA-2048/SHA-256 module signer, verifier, and stripper |
+| `tools/make-key-certs.py` | Per-build RSA key/certificate fixture generator and canonical certificate-chain header writer |
+| `include/kernel/module_certificate.h` | Canonical 608-byte certificate body/signature layout, chain-depth, store, and state constants |
 | `tools/make-signature-gate.sh` | Builds unsigned or tampered release-like ISOs by replacing only `/boot/m12sample.elf` |
 | `certs/m25-test-key.json` | Committed test-only RSA key for reproducible module fixtures; not a production trust anchor |
 | `certs/m31-test-key.json` | Committed test-only RSA key-2 rotation/revocation fixture; not a production trust anchor |
 | `tools/check-kaslr.py` | Static ET_DYN/PT_DYNAMIC/RELATIVE/DF_1_PIE gate |
 | `tools/check-kaslr-logs.py` | Multi-log distinct-base and plus-or-minus module-arena gate |
 | `tools/m11-peer.py` | Host TCP/UDP echo and DNS peer for the M11 live tests |
-| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M32 module paths, KASLR ELF/log gates, KPTI entry/transition, PCID, CET, rotation, keyring, and speculation markers, `QEMU_CPU` override, VMX capability checks, audit/lockdown/livepatch/TLS-canary/signature release markers, persistent-audit, rotation/streaming, canary, module-canary, boot-lockdown, key-lifecycle, speculation-policy, and unsigned/tampered signature gates, input/hotplug/AER monitor injection, result-marker validation |
+| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M36 module paths, KASLR ELF/log gates, KPTI entry/transition, PCID, CET, rotation, keyring/certificate/store, and speculation markers, `QEMU_CPU` override, VMX capability checks, audit/lockdown/livepatch/TLS-canary/signature release markers, persistent-audit, rotation/streaming, canary, module-canary, boot-lockdown, key-lifecycle, key-store, speculation-policy, and unsigned/tampered signature gates, input/hotplug/AER monitor injection, result-marker validation |
 | `include/` | Kernel headers and freestanding C headers |
 | `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland |
 | `uapi/trace.h` | Shared tracing record/category/statistics/control ABI |
 | `uapi/kmod.h` | Shared loadable-module ABI and metadata |
-| `modules/` | Five separate ET_REL modules, the key-2-signed M31 initramfs fixture, plus shared metadata/API headers |
+| `modules/` | Five separate ET_REL modules, the key-2-signed M31 initramfs fixture, the leaf-signed M36 initramfs fixture, plus shared metadata/API headers |
 | `user/Makefile` | Separate freestanding userland build |
 | `user/entry.asm` | User `_start`, argc/argv handoff |
 | `user/start.c` | Calls `user_main`, exits through the ABI, and provides the userland `__stack_chk_fail` status-`0x5a` exit |
@@ -3928,7 +3984,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `third_party/limine/limine.h` | Pinned 0BSD Limine protocol header |
 | `third_party/fonts/font8x8_basic.h` | Pinned public-domain 8×8 font |
 
-## Ownership boundary after M32
+## Ownership boundary after M36
 
 The kernel owns:
 
@@ -3974,17 +4030,18 @@ The kernel owns:
   `/boot/initramfs.cpio`, `/boot/m11test.elf`, `/boot/m13test.elf`,
   `/boot/m14test.elf`, `/boot/m15test.elf`, `/boot/m16test.elf`,
   `/boot/m17test.elf`, `/boot/m20test.elf`, `/boot/initramfs.cpio` with
-  `/bin/m29test`, `/bin/m30test`, and the key-2-signed `/bin/m31module`, and
-  the five
+  `/bin/m29test`, `/bin/m30test`, the key-2-signed `/bin/m31module`, and the
+  leaf-signed `/bin/m36module`, and the five
   `/boot/m12*.elf` module images;
 - the loadable-module region at its boot-time plus-or-minus 512 MiB anchor,
   its eight slots and
   guard pages, the loader/export tables, per-module refcounts and statistics,
   the guarded-call recovery state, and every mapped module page;
 - the eight-slot module-signing keyring, including every slot's id, state,
-  modulus, and fingerprint, the trusted/revoked gauges, the
-  provision/rotation/revocation/verification counters, and the key-lifecycle
-  audit records;
+  modulus, fingerprint, issuer link, chain depth, and validity window, the
+  trusted/revoked/expired gauges, the certificate/store counters, the
+  provision/rotation/revocation/verification counters, and the
+  key-lifecycle/expiry/store audit records;
 - the 16-entry process table, per-process PML4s and user page-table
   hierarchies, VMA arrays, descriptor tables, COW/fork state, and
   `waitpid` lifecycle;
@@ -4056,7 +4113,7 @@ e1000 test uses GSI 21. `exec`, signals, multi-threaded processes, SMP
 user execution, ACPI PCI hotplug, dynamic resource rebalancing, per-bridge
 `_PRT`, GSI sharing, interrupt affinity, streaming DMA/scatter-gather,
 bind mounts, overlays, `pivot_root`, and complete container isolation are later
-work. The M19–M32 security controls are likewise scoped: hardware-verified
+work. The M19–M36 security controls are likewise scoped: hardware-verified
 CET execution on this host, CFI beyond ENDBR, targeted remote PCID shootdowns,
 per-process kernel-half randomization,
 per-thread userland canaries or a
@@ -4064,8 +4121,8 @@ user TLS ABI, stack-clash protection, RSB filling, BHI mitigation, microcode
 loading, AMD-specific alternatives, per-thread STIBP, heterogeneous per-CPU
 speculation detection, speculation performance measurement, a side-channel
 regression suite, a user-visible speculation-control ABI, persistent
-speculation policy,
-secure/measured boot, persistent module keys, certificate chains, or a
+speculation policy, a hardware key root, revocation distribution, sealed
+key storage, or a
 user-visible key-lifecycle ABI, signed
 boot policy, KASLR entropy guarantees, physical/userland/stack randomization,
 time-based or configurable audit rotation, compressed/remote audit sinks,
@@ -4102,11 +4159,14 @@ adds kernel-image KASLR through a relocated PIE, M27 adds KPTI with
 minimal per-process user roots, M28 adds dual-feature-gated PCID tagging, M29
 adds supervisor CET-IBT and per-process user CET shadow stacks with a tested
 no-CET fallback, M30 adds ring-3 TLS guard rotation with thread
-seed/retire lifecycle, M31 adds the volatile module-signing keyring with
-provisioning, atomic rotation, and permanent per-boot revocation, and M32 adds
+seed/retire lifecycle, M31 adds the module-signing keyring with
+provisioning, atomic rotation, and permanent per-boot revocation, M32 adds
 retpoline indirect branches with CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX
-disable, VERW buffer clearing, and L1TF VM-entry flushes; Stage 11
-remains **partial**
+disable, VERW buffer clearing, and L1TF VM-entry flushes, M33 adds typed
+forward-edge CFI, M34 adds UEFI Secure Boot discovery with a fail-closed
+policy and test-signed chain, M35 adds TPM 2.0 CRB measured boot, and M36 adds
+certificate-chain verification, validity windows, and a persistent key store;
+Stage 11 remains **partial**
 until the deferred hardening items are implemented and evidenced.
 Modules
 execute in ring 0 and

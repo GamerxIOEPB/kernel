@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M35)
+# Stage 1 evidence (M0–M36)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -16,11 +16,12 @@ prefix, M24 files use the `m24-` prefix, M25 files use the `m25-` prefix, M26
 files use the `m26-` prefix, M27 files use the `m27-` prefix, M28 files use
 the `m28-` prefix, M29 files use the `m29-` prefix, M30 files use the
 `m30-` prefix, M31 files use the `m31-` prefix, M32 files use the `m32-`
-prefix, M33 files use the `m33-` prefix, M34 files use the `m34-` prefix, and
-M35 files use the `m35-` prefix. M0–M34 evidence is preserved byte-for-byte,
-including every M0–M34 matrix, panic, canary, release, lockdown, signature-gate,
-Secure Boot, and framebuffer artifact; M35 adds only new `m35-*` files and
-leaves every `m32-final-*` output intact.
+prefix, M33 files use the `m33-` prefix, M34 files use the `m34-` prefix,
+M35 files use the `m35-` prefix, and M36 files use the `m36-` prefix. M0–M35
+evidence is preserved byte-for-byte, including every M0–M35 matrix, panic,
+canary, release, lockdown, signature-gate, Secure Boot, TPM, and framebuffer
+artifact; M36 adds only new `m36-*` files and leaves every `m32-final-*` output
+intact.
 
 ## M0 (unchanged)
 
@@ -7129,4 +7130,96 @@ session-tagged extend, Limine TCG2 event-log replay for PCR 8 and PCR 9,
 kernel measurement and PCR 10 read-back, and a fail-closed `tpm=require`
 policy, with a software fallback on four no-TPM cells. It does not claim
 remote attestation, event-log signing, TPM NV/sealing, or physical TPM
-validation. Stage 11 remains **PARTIAL** until M36–M38 are complete.
+validation.
+
+## M36
+
+The four ordinary M36 logs and the two swtpm-backed TPM logs share the frozen
+self-test build `m36-dev (2026-11-17T09:10:51Z)`. The release log uses
+`m36-dev (2026-11-17T09:10:52Z)`. M36 adds no Limine module, no user program,
+and no runtime workload; it reuses the 16-module `limine.conf`, but adds the
+leaf-signed `m36sample` module as the initramfs file `/bin/m36module` for the
+chain test. `m36-environment.txt` records the host, firmware, build procedure,
+per-build certificate fixture policy, and harness invocations;
+`m36-manifest.txt` records the key fingerprints, store observations, swtpm
+command counts, and every evidence hash.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m36-bios-tcg.log` | BIOS | QEMU TCG | 295 passed, 0 failed; chain, expiry, store | `f1c20f93a1c36e129e2bfefb3378bd1405be3c2b35224bd6cb27181733011969` |
+| `m36-uefi-tcg.log` | UEFI64 | QEMU TCG | 295 passed, 0 failed; chain, expiry, store | `e9331c804b4a3404b3f9bb508e39df4103c7c29564922f2c00daa4b533b9b7bc` |
+| `m36-bios-kvm.log` | BIOS | QEMU KVM | 295 passed, 0 failed; chain, expiry, store | `f810559061caf200671f4ca3af504177713cadd23ae81a1d6fdea4e844ca97a4` |
+| `m36-uefi-kvm.log` | UEFI64 | QEMU KVM | 295 passed, 0 failed; chain, expiry, store | `a87ffc59fe7d9c5ddabe88367451686c4a13b73a46c28efb3ffc97fb325f53f2` |
+| `m36-tpm-tcg.log` | UEFI64 | QEMU TCG | 295 passed, 0 failed; swtpm CRB, PCR 8/9/10 matches | `d76abda4408ce368145856d43df79cd2ba6e9e03833a3f8483fa334eab032112` |
+| `m36-tpm-kvm.log` | UEFI64 | QEMU KVM | 295 passed, 0 failed; swtpm CRB, PCR 8/9/10 matches | `9f5eaf06a31179c51e49f6ec20af68d106b69301d81b053d01b48caf38343db2` |
+| `m36-tpm-require.log` | UEFI64 | QEMU TCG | fail-closed panic, exit 35, no TPM | `bbf5cf25310668aa4d0ee27ee818e0b8751244c5f11b107a7bdf3f1d2ae4741b` |
+| `m36-release.log` | UEFI64 | QEMU TCG | SELFTEST=0 idle, M36 banner, expected timeout 124 | `aca2e8b9cf4ce01aac6bc4ebb0b2a6e635e19949e85b32c0e764f562885f2967` |
+| `m36-swtpm-tcg.log` | — | — | swtpm level-5 command trace, TCG run | `de16f8e8dd230590e8295a04ab08f18e806e20e1fea28257149570627e6fa9cc` |
+| `m36-swtpm-kvm.log` | — | — | swtpm level-5 command trace, KVM run | `0d7e52d5cc7f1393332f342856660e8d0779a792c42d7ceb689d07001afbed42` |
+
+Each positive log contains 295 test PASS lines, no FAIL, and
+`[TEST] exit: PASS`. The six M36 tests are `keyring.certificate`,
+`keyring.chain`, `keyring.expiry`, `keyring.persist`, `keyring.store`, and
+`syscall.m36_table`. All six positive logs contain:
+
+```text
+[INFO] m36: certificate import subject=2 depth=1 certificates=1 denied=14
+[INFO] m36: certificate chain intermediate=2 leaf=3 short=4 depth=2 grandchild=denied module=loaded
+[INFO] m36: key expiry window=[1000,2000) now=2000 expired=1 terminal=yes
+[INFO] m36: key store persist records=4 trusted=2 revoked=1 expired=1 saves=1 loads=2 tombstones=preserved
+[INFO] m36: keyring final trusted=2 revoked=1 expired=1 certificates=3 chain_depth=2 store_saves=2
+[INFO] m36: key store validation rejects checksum size header duplicate linkage window conflict good=loaded errors=7
+[INFO] m36: syscall table unchanged count=71 abi=71 certificate=608 store=352
+[INFO] module-key: keyring capacity=8 trusted=2 revoked=1 provisions=4 rotations=0 revocations=1 verifications=0 failures=0 certificates=3 expired=1 chain_depth=2 store_saves=2 store_loads=1 store_errors=7
+```
+
+The final key slots are id 1 trusted at depth 0, id 2 intermediate trusted at
+depth 1, id 3 leaf revoked at depth 2, and id 4 short-window expired at depth
+2 with window `[1000,2000)`. The id 5 grandchild certificate at depth 3 is
+denied. The per-build subject fingerprints are:
+
+```text
+id 2  8521e47e94c74cf846bcd8a2d63aad61ad68f6de3d08828eadbf6d20bf77bd04
+id 3  1faded18b38404061d9e776719e74fea39c81b80e001fd4345e36a32870ee986
+id 4  aefcf1471bbb07b711f9ffe62460854570c215c9ec11fe1bb3f5fc9f0d1d4e6d
+id 5  3a33e116a661cebba3a5ce971519bab2254c7f9a0d58274cfeda23b550dbdeb9
+```
+
+The leaf, short-window, and grandchild private keys were generated under
+`build/m36-final-selftest/generated/` for this build only and are not
+committed. The intermediate key is the committed M31 test key; the root is the
+committed M25 anchor.
+
+The TPM cells retain the full M35 result
+(`state=ready`, 23,975-byte event log, 89 records, PCR 8/9 replay, eight
+measurements, `pcr10_match=1 final=79b76e8f`). The ordinary no-TPM cells retain
+the software chain (`final=0de7ae02` on BIOS, `final=79b76e8f` on UEFI). The
+`tpm-require` cell logs the same denial as M35 and exits 35 without a self-test
+PASS marker. The swtpm traces contain 393 commands: 2 Startup, 2 SelfTest, 190
+GetCapability, 98 PCR_Read, and 99 session-tagged PCR_Extend, with eight kernel
+PCR 10 extends and the persistent `tpm2-00.permall` state file present.
+
+### M36 artifacts
+
+```text
+build/m36-final-selftest/kernel.elf             15,440,136 bytes
+  5a3f32c8d3210dd27debd3954a135efdab0fed8a6dd6d2c711eba8e160d229e3
+build/m36-final-selftest/kernel.iso              20,301,824 bytes
+  43bb2a8802fb1535123a0fc90f9691c04786953fb6dde47e967e7983d9d57bcb
+build/m36-final-selftest/kernel-tpm-require.iso  20,301,824 bytes
+  d83767748d120dd8227d54de3b4d433cb00e793e24ad4b0390d206684d1d52c4
+build/m36-final-selftest/initramfs.cpio              46,080 bytes
+  4e145eb3dc8de1e819493425f3c139590b645047ae8511919e4406270524887f
+build/m36-final-release/kernel.elf              13,402,328 bytes
+  22b31422e8da084bfbb7f341c838c84d91ccfb5048fb7da80fe0569af9f46cde
+build/m36-final-release/kernel.iso              18,264,064 bytes
+  5bd01ba18c547a17e4f3fc75428e9d469ee27b13333bf4b445739324d017e540
+```
+
+M36 proves fixed-format certificate import and rejection, a depth-2 chain
+rooted at the M25 anchor with a leaf-signed module, half-open validity windows
+with terminal expiry, and a checksummed persistent store that preserves
+revocation/expiry tombstones across reload. It does not claim a hardware key
+root, revocation distribution, remote attestation, TPM sealing, production key
+custody, or wall-clock freshness across boots. Stage 11 remains **PARTIAL**
+until M37–M38 are complete.
