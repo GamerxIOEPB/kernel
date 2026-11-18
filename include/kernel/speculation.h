@@ -19,6 +19,7 @@
 #define SPEC_CTRL_IBRS  (1ull << 0)
 #define SPEC_CTRL_STIBP (1ull << 1)
 #define SPEC_CTRL_SSBD  (1ull << 2)
+#define SPEC_CTRL_BHI_DIS_S (1ull << 10)
 
 #define PRED_CMD_IBPB (1ull << 0)
 #define FLUSH_CMD_L1D (1ull << 0)
@@ -35,6 +36,8 @@
 #define ARCH_CAP_IF_PSCHANGE_MC_NO (1ull << 6)
 #define ARCH_CAP_TSX_CTRL          (1ull << 7)
 #define ARCH_CAP_TAA_NO            (1ull << 8)
+#define ARCH_CAP_RRSBA             (1ull << 19)
+#define ARCH_CAP_BHI_NO            (1ull << 20)
 
 /* CPUID.(EAX=7,ECX=0):EDX feature bits used by this milestone. */
 #define SPEC_CPUID_MD_CLEAR       (1u << 10)
@@ -44,6 +47,7 @@
 #define SPEC_CPUID_ARCH_CAPS      (1u << 29)
 #define SPEC_CPUID_SSBD           (1u << 31)
 #define SPEC_CPUID_RTM            (1u << 11)
+#define SPEC_CPUID_BHI_CTRL       (1u << 4)  /* CPUID.7.2:EDX */
 
 struct speculation_info {
     bool has_ibrs_ibpb;
@@ -56,6 +60,7 @@ struct speculation_info {
     bool has_rtm;
     bool rdcl_no;
     bool ibrs_all;
+    bool rsba;
     bool ssb_no;
     bool mds_no;
     bool taa_no;
@@ -63,6 +68,11 @@ struct speculation_info {
     bool taa_vulnerable;
     bool l1tf_vulnerable;
     bool ssb_vulnerable;
+    bool has_bhi_ctrl;
+    bool bhi_no;
+    bool bhi_vulnerable;
+    bool bhi_dis_s_on;
+    bool rsb_fill_on;
     bool ibrs_on;
     bool stibp_on;
     bool ssbd_on;
@@ -90,6 +100,24 @@ struct speculation_stats {
     uint64_t buffer_clear_verw;
     uint64_t buffer_clear_skips;
     uint64_t user_exits;
+    uint64_t rsb_fills;
+    uint64_t rsb_skips;
+    uint64_t rsb_context_fills;
+    uint64_t rsb_user_exit_fills;
+    uint64_t rsb_vm_entry_fills;
+    uint64_t rsb_context_skips;
+    uint64_t rsb_user_exit_skips;
+    uint64_t rsb_vm_entry_skips;
+    uint64_t bhi_ctrl_writes;
+    uint64_t bhi_ctrl_failures;
+    uint64_t bhi_ctrl_skips;
+};
+
+enum speculation_rsb_reason {
+    SPEC_RSB_CONTEXT_SWITCH = 0,
+    SPEC_RSB_USER_EXIT,
+    SPEC_RSB_VM_ENTRY,
+    SPEC_RSB_REASON_COUNT,
 };
 
 void speculation_init(void);
@@ -107,6 +135,23 @@ void speculation_context_switch(const void *old_process,
 
 /* Execute VERW unconditionally and account the explicit request. */
 void speculation_clear_buffers(void);
+
+/*
+ * M40 RSB fill. The fill is skipped only when enhanced IBRS is active and the
+ * CPU does not advertise RSBA; every reason is accounted separately.
+ */
+bool speculation_rsb_fill_required(bool ibrs_all, bool rsba);
+bool speculation_fill_rsb(enum speculation_rsb_reason reason);
+
+/*
+ * M40 BHI helpers. The pure decode functions let the self-tests check both
+ * capability outcomes without writing an unsupported MSR.
+ */
+bool speculation_bhi_decode_no(uint64_t arch_capabilities);
+bool speculation_bhi_decode_ctrl(uint32_t cpuid_7_2_edx);
+bool speculation_bhi_control_available(bool has_bhi_ctrl, bool vulnerable,
+                                       bool has_ibrs_ibpb);
+const char *speculation_bhi_state_name(void);
 
 /* Ring-3 return hook used by the assembly entry/exit paths. */
 void speculation_user_exit(void);

@@ -408,7 +408,7 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M39 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M40 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -460,6 +460,16 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
     fi
     if ! grep -q '^\[INFO\] spec: controls ' "$log"; then
         echo "FAIL: release speculation control report missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] spec: rsb ' "$log"; then
+        echo "FAIL: release RSB report missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] spec: bhi ' "$log"; then
+        echo "FAIL: release BHI report missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
@@ -790,7 +800,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M39 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M40 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -1181,6 +1191,11 @@ for marker in \
     '^\[INFO\] m39: microcode minimum ' \
     '^\[INFO\] m39: microcode report ' \
     '^\[INFO\] m39: syscall table unchanged ' \
+    '^\[INFO\] m40: rsb shape ' \
+    '^\[INFO\] m40: rsb accounting ' \
+    '^\[INFO\] m40: bhi decode ' \
+    '^\[INFO\] m40: bhi controls ' \
+    '^\[INFO\] m40: syscall table unchanged ' \
     '^\[INFO\] microcode: vendor=' \
     '^\[INFO\] tpm: state=' \
     '^\[INFO\] secureboot: firmware=' \
@@ -1188,6 +1203,8 @@ for marker in \
     '^\[INFO\] spec: features ' \
     '^\[INFO\] spec: policy spectre_v2=retpoline' \
     '^\[INFO\] spec: controls ' \
+    '^\[INFO\] spec: rsb ' \
+    '^\[INFO\] spec: bhi ' \
     '^\[INFO\] stack: canary rotations=' \
     '^\[INFO\] cet: ss=' \
     '^\[INFO\] kpti: roots created=' \

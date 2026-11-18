@@ -1,4 +1,4 @@
-# Architecture — Stage 12, M39
+# Architecture — Stage 12, M40
 
 ## Scope
 
@@ -565,8 +565,9 @@ in the relocated PIE image.
 Detection runs once on the BSP in `speculation_init()`. It reads CPUID leaf 7
 subleaf 0 for MD_CLEAR, IBRS/IBPB, STIBP, L1D_FLUSH, ARCH_CAPABILITIES, SSBD,
 and RTM, and, when ARCH_CAPABILITIES is reported, reads
-`IA32_ARCH_CAPABILITIES` for RDCL_NO, IBRS_ALL, SSB_NO, MDS_NO, TAA_NO, and
-TSX_CTRL. The policy is conservative: without a capability bit that proves the
+`IA32_ARCH_CAPABILITIES` for RDCL_NO, IBRS_ALL, RSBA, SSB_NO, MDS_NO, TAA_NO,
+BHI_NO, and TSX_CTRL, and CPUID.7.2:EDX for BHI_CTRL; the M40 section covers
+the RSB and BHI additions. The policy is conservative: without a capability bit that proves the
 CPU is unaffected, the matching vulnerability is treated as present. Thus
 `mds_vulnerable = !MDS_NO`, `l1tf_vulnerable = !RDCL_NO`,
 `ssb_vulnerable = !SSB_NO`, and `taa_vulnerable = !TAA_NO && RTM`. Controls are
@@ -887,17 +888,48 @@ signature and a UEFI/TCG below-minimum denial using the override on an Intel
 does not load microcode, does not verify a blob, and does not claim that any
 revision fixes a vulnerability.
 
-M19–M38 close Stage 11 for the recorded scope, and M39 begins Stage 12; they do
-not claim the following. Hardware-verified CET execution is absent on the
+M40 adds RSB filling and a conservative BHI policy. `kernel/arch/x86_64/rsb.asm`
+defines a 27-byte `__rsb_fill` sequence: `mov ecx,32`, a `call`/`pause`/
+`lfence` loop, `add rsp,0x100`, and one `ret`. The sequence is a direct-call
+target and clobbers only RCX and flags. `speculation_fill_rsb(reason)` is
+called on every context switch, on every ring-3 exit, and before VM entry. The
+fill is skipped only when enhanced IBRS is active and `ARCH_CAP_RSBA` is
+clear; the pure helper `speculation_rsb_fill_required(ibrs_all, rsba)` is
+tested for all four combinations, and fills and skips are counted per reason.
+The live skip path is not reachable on the recording host or QEMU TCG.
+
+`ARCH_CAP_BHI_NO` is bit 20 of `IA32_ARCH_CAPABILITIES`. `BHI_CTRL` is
+CPUID.7.2:EDX bit 4, read only for `GenuineIntel` with subleaf 2.
+`SPEC_CTRL.BHI_DIS_S` (bit 10) is attempted only when the control is
+enumerated, the CPU is BHI-vulnerable, and IBRS/IBPB is available. The code
+sets the bit, reads `IA32_SPEC_CTRL` back, requires it to stick, and restores
+the previous value on failure. The report state is `not-affected`, `disabled`,
+`unsupported`, or `failed`; an unsupported host is never reported as
+mitigated.
+
+Five tests (315–319) pin the linked RSB sequence, exercise the three fill
+reasons and the pure fill/skip helper, check both BHI decoders against a fresh
+CPUID read, cover the complete control-gating matrix and state names, and pin
+the unchanged 71-call ABI. All five self-test cells report `rsb policy=fill`
+with `skips=0`; BHI is `not-affected` on the AMD-family TCG model and
+`unsupported` on KVM and `Skylake-Client`. No live cell can exercise a
+successful `BHI_DIS_S` write or the enhanced-IBRS/no-RSBA skip path. M40 is
+structural and accounting evidence, not an attack-resistance proof.
+
+M19–M40 close Stage 11 and begin Stage 12 for the recorded scope; they do not
+claim the following. Hardware-verified CET execution is absent on the
 recording host.
-Speculation coverage beyond retpoline and the enumerated MSR policy is not
-claimed: there is no RSB filling, BHI mitigation, microcode loading or blob
-verification, AMD-specific alternative, SMT topology validation, per-thread
-STIBP, heterogeneous per-CPU detection, performance measurement, an
-attack-resistance proof, user-visible control ABI, or persistent policy.
+Speculation coverage beyond retpoline, the enumerated MSR policy, RSB filling,
+and the gated BHI policy is not claimed: there is no live enhanced-IBRS/no-RSBA
+skip path, no successful live `BHI_DIS_S` write, no hardware RSB-depth or
+predictor-state measurement, microcode loading or blob verification, an
+AMD-specific alternative, SMT topology validation, per-thread STIBP,
+heterogeneous per-CPU detection, performance measurement, an attack-resistance
+proof, user-visible control ABI, or persistent policy.
 QEMU TCG exposes none of the optional speculation MSRs on the recording host,
 so the TCG cells exercise retpoline plus the fallback and accounting paths;
-KVM executes the control writes, IBPB, VERW, and L1D flush. Neither cell proves
+KVM executes the control writes, IBPB, VERW, L1D flush, and RSB fills. Neither
+cell proves
 that a specific transient-execution attack is blocked. M38's side-channel
 suite is regression coverage and calibration, not an exploit: it does not
 prove that a specific transient-execution attack is blocked, and the
@@ -956,8 +988,8 @@ M28 PCID scope, the M29 CET scope, the M30 rotation scope, the M31
 key-lifecycle scope, the M32 retpoline/MSR speculation scope, the M33 CFI
 scope, the M34 Secure Boot scope, the M35 measured-boot scope, the M36
 certificate/key-store scope, the M37 instrumentation scope, the M38
-side-channel regression scope, and the M39 microcode revision-policy scope,
-not a claim that the full attack surface is
+side-channel regression scope, the M39 microcode revision-policy scope, and
+the M40 RSB/BHI scope, not a claim that the full attack surface is
 covered, and there is no reproducible exploit-regression suite.
 
 M15 still **does not** implement a general-purpose tracing framework. Rings are
@@ -1077,14 +1109,16 @@ event-log replay and a software fallback, and M36 adds certificate-chain
 verification, terminal validity windows, and a persistent key store with
 tombstones. Hardware-verified CET
 execution, backward-edge CFI, coverage of every indirect branch, targeted
-remote PCID shootdowns, RSB filling,
-BHI mitigation, microcode loading, AMD-specific alternatives, per-thread
-STIBP, heterogeneous per-CPU speculation detection, remote attestation or TPM
+remote PCID shootdowns, a live enhanced-IBRS/no-RSBA RSB-skip path, a
+successful live `BHI_DIS_S` write, hardware RSB-depth or predictor
+measurement, microcode loading, AMD-specific alternatives, per-thread STIBP,
+heterogeneous per-CPU speculation detection, remote attestation or TPM
 sealing, a hardware key root or revocation distribution, time-based or
 configurable rotation, per-thread userland canaries, compressed/remote audit
 sinks, patch modules, an attack-resistance proof, and an exploit-regression
 suite remain outside the recorded scope. M38 provides the consolidated
-side-channel regression suite, so Stage 11 is **COMPLETE** for that scope.
+side-channel regression suite, and M40 adds RSB filling and a gated BHI
+policy, so Stage 11 is **COMPLETE** for that scope.
 The kernel and system are still not general-purpose or Linux-compatible.
 
 ## Boot path
@@ -1105,7 +1139,7 @@ BIOS or UEFI firmware
                           +-- entry.asm: cli, cld, lea rsp, [rel kernel_stack_top]
                           +-- kmain:
                                 serial_init
-                                print the M39 build banner, instrumentation/measured-boot/Secure Boot/CFI/KPTI/PCID/CET/keyring/speculation/microcode lines, M38 side-channel and M39 microcode markers, rotation report, and runtime base
+                                print the M40 build banner, instrumentation/measured-boot/Secure Boot/CFI/KPTI/PCID/CET/keyring/speculation/microcode lines, M38 side-channel, M39 microcode, and M40 RSB/BHI markers, rotation report, and runtime base
                                 validate Limine base revision 6
                                 boot_snapshot (copy and detach Limine data, including the TCG2 event log)
                                 symbols_init (generated .ksymtab)
@@ -2951,11 +2985,11 @@ still does not cover CFI beyond ENDBR,
 per-thread userland canaries or a user TLS ABI, stack-clash protection,
 secure/measured boot, persistent module keys or
 certificate chains, KASLR entropy or physical/userland
-randomization, RSB filling, BHI mitigation, microcode loading,
+randomization, microcode loading,
 AMD-specific alternatives, per-thread STIBP, heterogeneous per-CPU
 speculation detection, an attack-resistance proof, or an
-exploit-regression suite. Hardware-verified CET execution is also absent on
-the recording host.
+exploit-regression suite. RSB filling and BHI policy arrive in M40.
+Hardware-verified CET execution is also absent on the recording host.
 
 ## Subsystems
 
@@ -3760,8 +3794,8 @@ cannot mistake the CPU for a nested exception.
 `user_process_wait()` spins with interrupts enabled until the thread is
 finished and the process completed, with a TSC deadline. The release path
 waits up to 30 seconds and panics unless init exits with status 0, prints
-`M39 boot complete; KASLR-relocated PIE kernel active; microcode revision
-policy validated; measured boot with TPM
+`M40 boot complete; KASLR-relocated PIE kernel active; microcode revision
+policy validated; RSB filling and BHI policy active; measured boot with TPM
 2.0 CRB PCR read/extend and Limine TCG2 event-log replay active; UEFI Secure
 Boot detection and fail-closed require policy active; typed forward-edge CFI
 active; kernel page-table
@@ -4020,7 +4054,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/lib/string.c` | Freestanding memory/string routines |
 | `kernel/lib/printf.c` | Formatter |
 | `kernel/tests/ktest.c` | Test registration, reporting, exit |
-| `kernel/tests/selftests.c` | M0–M39 test order and panic injection hook |
+| `kernel/tests/selftests.c` | M0–M40 test order and panic injection hook |
 | `kernel/tests/m0_tests.c` | Thirteen M0 boot/library tests |
 | `kernel/tests/m1_tests.c` | Fifteen M1 CPU/exception/diagnostic tests |
 | `kernel/tests/m2_tests.c` | Nineteen PMM/paging/heap/slab tests |
@@ -4061,10 +4095,12 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/tests/m37_tests.c` | Seven leaf-canary, coverage-growth, key-subsystem, recursion, per-CPU, module-coverage, and ABI tests plus the final coverage report |
 | `kernel/tests/m38_tests.c` | Seven map-isolation, transition, retpoline, exhaustive nospec-mask, dispatch/export, privileged-read probe, and cache-timing calibration tests plus the M38 markers |
 | `kernel/tests/m39_tests.c` | Five microcode discovery, policy-parsing, model-floor/override, read-only-report, and ABI tests plus the M39 markers |
+| `kernel/tests/m40_tests.c` | Five RSB-shape, RSB-accounting, BHI-decode, BHI-control, and ABI tests plus the M40 markers |
 | `kernel/microcode.c` | Intel IA32_BIOS_SIGN_ID discovery, vendor/CPU gating, family/model/stepping floor table, `off`/`warn`/`require` policy, per-CPU observation/agreement, self-test revision override, audit, and report |
 | `include/kernel/microcode.h` | Microcode policy/status/info API, MSR 0x8b, table evaluation, and the self-test revision hook |
-| `kernel/speculation.c` | CPUID/IA32_ARCH_CAPABILITIES detection, conservative vulnerability policy, per-CPU IA32_SPEC_CTRL/IA32_TSX_CTRL programming, IBPB, VERW exit hooks, L1TF VM-entry flush, counters, and report |
+| `kernel/speculation.c` | CPUID/IA32_ARCH_CAPABILITIES detection, conservative vulnerability policy, per-CPU IA32_SPEC_CTRL/IA32_TSX_CTRL programming, IBPB, VERW exit hooks, L1TF VM-entry flush, RSB fill/accounting, BHI decode/control, counters, and report |
 | `kernel/arch/x86_64/retpoline.asm` | Fifteen register-specific retpoline thunks for the `-mindirect-branch=thunk-extern` kernel build |
+| `kernel/arch/x86_64/rsb.asm` | Bounded 32-call return-stack-buffer fill sequence used on context switch, ring-3 exit, and VM entry |
 | `kernel/stack_protector.c` | TLS guard generation, per-CPU/BSP/thread FS binding, ring-3 rotation with reason counters, thread seed/retire, check API, failure attribution, and fail-closed failure path |
 | `kernel/instrumentation.c` | Generated `.kfncov` table parse, PIE-bias translation, exact address hash, per-CPU coverage/counters/cache, recursion guard, module text-range registry, prologue probe, and report |
 | `kernel/arch/x86_64/instrumentation.asm` | ENDBR64 `__cyg_profile_func_enter/exit` stubs that jump to the non-instrumented callback bodies |
@@ -4073,7 +4109,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/container.c` | Container pool, namespace composition, private tmpfs root, rootfs seeding, accounting, capabilities, seccomp |
 | `kernel/net/` | Packet buffers, checksums, Ethernet/ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, sockets, DHCP, DNS, and the device/route core |
 | `kernel/drivers/e1000.c` | Polled Intel 82540EM e1000 network driver |
-| `kernel/main.c` | Boot orchestration, first-statement stack-guard initialization and later BSP rebind, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, virtualization initialization, audit/lockdown/live-patch initialization, boot lockdown application, microcode initialization/policy/verification/report, persistent audit sync/rotation/streaming, loadable-module and keyring initialization, speculation initialization and reporting, CET user-shadow-stack enablement, rotation report, instrumentation initialization, and M39 ordering |
+| `kernel/main.c` | Boot orchestration, first-statement stack-guard initialization and later BSP rebind, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, virtualization initialization, audit/lockdown/live-patch initialization, boot lockdown application, microcode initialization/policy/verification/report, persistent audit sync/rotation/streaming, loadable-module and keyring initialization, speculation initialization and reporting, CET user-shadow-stack enablement, rotation report, instrumentation initialization, and M39/M40 ordering |
 | `kernel/linker.lds` | Base-0 PIE layout, page-aligned `.entry.text`, `PT_DYNAMIC`, `.dynamic` before `.data`, `.got` inputs in `.data`, `__ksymtab` and fixed-size `.kfncov` reservations |
 | `tools/gen-symbols.py` | Two-pass link-time runtime symbol table generator |
 | `tools/gen-functions.py` | Sorted `.kfncov` function-address table generator for the second link |
@@ -4091,7 +4127,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `tools/check-kaslr.py` | Static ET_DYN/PT_DYNAMIC/RELATIVE/DF_1_PIE gate |
 | `tools/check-kaslr-logs.py` | Multi-log distinct-base and plus-or-minus module-arena gate |
 | `tools/m11-peer.py` | Host TCP/UDP echo and DNS peer for the M11 live tests |
-| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M39 module paths, KASLR ELF/log gates, instrumentation/coverage markers, KPTI entry/transition, PCID, CET, rotation, keyring/certificate/store, speculation, M38 side-channel/nospec/probe/timing markers, M39 microcode markers and require/require-ok/denial gates, `QEMU_CPU` override, VMX capability checks, audit/lockdown/livepatch/TLS-canary/signature release markers, persistent-audit, rotation/streaming, canary, module-canary, boot-lockdown, key-lifecycle, key-store, speculation-policy, and unsigned/tampered signature gates, input/hotplug/AER monitor injection, result-marker validation |
+| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M40 module paths, KASLR ELF/log gates, instrumentation/coverage markers, KPTI entry/transition, PCID, CET, rotation, keyring/certificate/store, speculation, M38 side-channel/nospec/probe/timing markers, M39 microcode markers and require/require-ok/denial gates, M40 RSB/BHI markers, `QEMU_CPU` override, VMX capability checks, audit/lockdown/livepatch/TLS-canary/signature release markers, persistent-audit, rotation/streaming, canary, module-canary, boot-lockdown, key-lifecycle, key-store, speculation-policy, and unsigned/tampered signature gates, input/hotplug/AER monitor injection, result-marker validation |
 | `include/` | Kernel headers and freestanding C headers |
 | `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland |
 | `uapi/trace.h` | Shared tracing record/category/statistics/control ABI |
@@ -4119,7 +4155,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `third_party/limine/limine.h` | Pinned 0BSD Limine protocol header |
 | `third_party/fonts/font8x8_basic.h` | Pinned public-domain 8×8 font |
 
-## Ownership boundary after M39
+## Ownership boundary after M40
 
 The kernel owns:
 
@@ -4252,12 +4288,13 @@ e1000 test uses GSI 21. `exec`, signals, multi-threaded processes, SMP
 user execution, ACPI PCI hotplug, dynamic resource rebalancing, per-bridge
 `_PRT`, GSI sharing, interrupt affinity, streaming DMA/scatter-gather,
 bind mounts, overlays, `pivot_root`, and complete container isolation are later
-work. The M19–M39 security controls are likewise scoped: hardware-verified
+work. The M19–M40 security controls are likewise scoped: hardware-verified
 CET execution on this host, CFI beyond ENDBR, targeted remote PCID shootdowns,
 per-process kernel-half randomization,
 per-thread userland canaries or a
-user TLS ABI, stack-clash protection, RSB filling, BHI mitigation, microcode
-loading or blob verification, an exhaustive Intel model table or
+user TLS ABI, stack-clash protection, a live enhanced-IBRS/no-RSBA RSB-skip
+path, a successful live `BHI_DIS_S` write, hardware RSB-depth or predictor
+measurement, microcode loading or blob verification, an exhaustive Intel model table or
 vulnerability-specific patch guarantee, AMD-specific alternatives, per-thread STIBP, heterogeneous per-CPU
 speculation detection, speculation performance measurement, an
 attack-resistance proof, a user-visible speculation-control ABI, persistent
@@ -4307,10 +4344,11 @@ forward-edge CFI, M34 adds UEFI Secure Boot discovery with a fail-closed
 policy and test-signed chain, M35 adds TPM 2.0 CRB measured boot, M36 adds
 certificate-chain verification, validity windows, and a persistent key store,
 M37 adds exhaustive function-entry instrumentation with a host audit gate,
-M38 adds the consolidated side-channel regression suite, and M39 begins
-Stage 12 with Intel microcode revision discovery, a recorded model-floor
-table, and the `off`/`warn`/`require` fail-closed policy; Stage 11 is
-**COMPLETE** for the recorded scope and Stage 12 is in progress.
+M38 adds the consolidated side-channel regression suite, M39 begins Stage 12
+with Intel microcode revision discovery, a recorded model-floor table, and the
+`off`/`warn`/`require` fail-closed policy, and M40 adds bounded RSB filling
+and a conservative BHI policy; Stage 11 is **COMPLETE** for the recorded scope
+and Stage 12 is in progress.
 Modules
 execute in ring 0 and
 the guarded fault path is recovery, not isolation.

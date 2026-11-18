@@ -1,0 +1,284 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0002 "UEFI QEMU DVD-ROM QM00005 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x2,0xFFFF,0x0)
+BdsDxe: starting Boot0002 "UEFI QEMU DVD-ROM QM00005 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x2,0xFFFF,0x0)
+[001;001H[001;001H[001;001Hl[001;002Hi[001;003Hm[001;004Hi[001;005Hn[001;006He[001;007H:[001;008H [001;009HL[001;010Ho[001;011Ha[001;012Hd[001;013Hi[001;014Hn[001;015Hg[001;016H [001;017He[001;018Hx[001;019He[001;020Hc[001;021Hu[001;022Ht[001;023Ha[001;024Hb[001;025Hl[001;026He[001;027H [001;028H`[001;029Hb[001;030Ho[001;031Ho[001;032Ht[001;033H([001;034H)[001;035H:[001;036H/[001;037Hb[001;038Ho[001;039Ho[001;040Ht[001;041H/[001;042Hk[001;043He[001;044Hr[001;045Hn[001;046He[001;047Hl[001;048H.[001;049He[001;050Hl[001;051Hf[001;052H`[001;053H.[001;054H.[001;055H.[001;056H[001;001H[002;001Hl[002;002Hi[002;003Hm[002;004Hi[002;005Hn[002;006He[002;007H:[002;008H [002;009HP[002;010Hh[002;011Hy[002;012Hs[002;013Hi[002;014Hc[002;015Ha[002;016Hl[002;017H [002;018Hb[002;019Ha[002;020Hs[002;021He[002;022H:[002;023H [002;024H [002;025H [002;026H0[002;027Hx[002;028H1[002;029H7[002;030Hf[002;031H9[002;032H3[002;033H0[002;034H0[002;035H0[002;036H[002;001H[003;001Hl[003;002Hi[003;003Hm[003;004Hi[003;005Hn[003;006He[003;007H:[003;008H [003;009HV[003;010Hi[003;011Hr[003;012Ht[003;013Hu[003;014Ha[003;015Hl[003;016H [003;017Hb[003;018Ha[003;019Hs[003;020He[003;021H:[003;022H [003;023H [003;024H [003;025H [003;026H0[003;027Hx[003;028Hf[003;029Hf[003;030Hf[003;031Hf[003;032Hf[003;033Hf[003;034Hf[003;035Hf[003;036H9[003;037H0[003;038H5[003;039Hd[003;040H9[003;041H0[003;042H0[003;043H0[003;044H[003;001H[004;001Hl[004;002Hi[004;003Hm[004;004Hi[004;005Hn[004;006He[004;007H:[004;008H [004;009HS[004;010Hl[004;011Hi[004;012Hd[004;013He[004;014H:[004;015H [004;016H [004;017H [004;018H [004;019H [004;020H [004;021H [004;022H [004;023H [004;024H [004;025H [004;026H0[004;027Hx[004;028Hf[004;029Hf[004;030Hf[004;031Hf[004;032Hf[004;033Hf[004;034Hf[004;035Hf[004;036H9[004;037H0[004;038H5[004;039Hd[004;040H9[004;041H0[004;042H0[004;043H0[004;044H[004;001H[005;001Hl[005;002Hi[005;003Hm[005;004Hi[005;005Hn[005;006He[005;007H:[005;008H [005;009HE[005;010HL[005;011HF[005;012H [005;013He[005;014Hn[005;015Ht[005;016Hr[005;017Hy[005;018H [005;019Hp[005;020Ho[005;021Hi[005;022Hn[005;023Ht[005;024H:[005;025H [005;026H0[005;027Hx[005;028Hf[005;029Hf[005;030Hf[005;031Hf[005;032Hf[005;033Hf[005;034Hf[005;035Hf[005;036H9[005;037H0[005;038H6[005;039H8[005;040H0[005;041H6[005;042Hc[005;043H0[005;044H[005;001H[006;001Hl[006;002Hi[006;003Hm[006;004Hi[006;005Hn[006;006He[006;007H:[006;008H [006;009HB[006;010Ha[006;011Hs[006;012He[006;013H [006;014Hr[006;015He[006;016Hv[006;017Hi[006;018Hs[006;019Hi[006;020Ho[006;021Hn[006;022H:[006;023H [006;024H [006;025H [006;026H6[006;027H[006;001H[007;001Hl[007;002Hi[007;003Hm[007;004Hi[007;005Hn[007;006He[007;007H:[007;008H [007;009HR[007;010He[007;011Hq[007;012Hu[007;013He[007;014Hs[007;015Ht[007;016Hs[007;017H [007;018Hc[007;019Ho[007;020Hu[007;021Hn[007;022Ht[007;023H:[007;024H [007;025H [007;026H1[007;027H4[007;028H[007;001H[008;001Hl[008;002Hi[008;003Hm[008;004Hi[008;005Hn[008;006He[008;007H:[008;008H [008;009HT[008;010Ho[008;011Hp[008;012H [008;013Ho[008;014Hf[008;015H [008;016HH[008;017HH[008;018HD[008;019HM[008;020H:[008;021H [008;022H [008;023H [008;024H [008;025H [008;026H0[008;027Hx[008;028H4[008;029H0[008;030H0[008;031H0[008;032H0[008;033H0[008;034H0[008;035H0[008;036H[008;001H[009;001Hl[009;002Hi[009;003Hm[009;004Hi[009;005Hn[009;006He[009;007H:[009;008H [009;009HC[009;010HP[009;011HU[009;012H [009;013Hh[009;014Ha[009;015Hs[009;016H [009;017H5[009;018H-[009;019Hl[009;020He[009;021Hv[009;022He[009;023Hl[009;024H [009;025Hp[009;026Ha[009;027Hg[009;028Hi[009;029Hn[009;030Hg[009;031H [009;032Hs[009;033Hu[009;034Hp[009;035Hp[009;036Ho[009;037Hr[009;038Ht[009;039H[009;001H[010;001Ha[010;002Hc[010;003Hp[010;004Hi[010;005H:[010;006H [010;007HF[010;008Ho[010;009Hu[010;010Hn[010;011Hd[010;012H [010;013HR[010;014HS[010;015HD[010;016HP[010;017H [010;018Ha[010;019Ht[010;020H [010;021H0[010;022Hx[010;023H1[010;024Hf[010;025He[010;026H5[010;027H3[010;028H0[010;029H0[010;030H0[010;031H[010;001H[011;001Ha[011;002Hc[011;003Hp[011;004Hi[011;005H:[011;006H [011;007HF[011;008Ho[011;009Hu[011;010Hn[011;011Hd[011;012H [011;013HX[011;014HS[011;015HD[011;016HP[011;017H [011;018Ha[011;019Ht[011;020H [011;021H0[011;022Hx[011;023H1[011;024Hf[011;025He[011;026H5[011;027H3[011;028H0[011;029H1[011;030H4[011;031H[011;001H[012;001Hl[012;002Hi[012;003Hm[012;004Hi[012;005Hn[012;006He[012;007H:[012;008H [012;009HL[012;010Ho[012;011Ha[012;012Hd[012;013Hi[012;014Hn[012;015Hg[012;016H [012;017Hm[012;018Ho[012;019Hd[012;020Hu[012;021Hl[012;022He[012;023H [012;024H`[012;025Hb[012;026Ho[012;027Ho[012;028Ht[012;029H([012;030H)[012;031H:[012;032H/[012;033Hb[012;034Ho[012;035Ho[012;036Ht[012;037H/[012;038Hi[012;039Hn[012;040Hi[012;041Ht[012;042H.[012;043He[012;044Hl[012;045Hf[012;046H`[012;047H.[012;048H.[012;049H.[012;050H[012;001H[013;001Hl[013;002Hi[013;003Hm[013;004Hi[013;005Hn[013;006He[013;007H:[013;008H [013;009HL[013;010Ho[013;011Ha[013;012Hd[013;013Hi[013;014Hn[013;015Hg[013;016H [013;017Hm[013;018Ho[013;019Hd[013;020Hu[013;021Hl[013;022He[013;023H [013;024H`[013;025Hb[013;026Ho[013;027Ho[013;028Ht[013;029H([013;030H)[013;031H:[013;032H/[013;033Hb[013;034Ho[013;035Ho[013;036Ht[013;037H/[013;038Hm[013;039H6[013;040Ht[013;041He[013;042Hs[013;043Ht[013;044H.[013;045He[013;046Hl[013;047Hf[013;048H`[013;049H.[013;050H.[013;051H.[013;052H[013;001H[014;001Hl[014;002Hi[014;003Hm[014;004Hi[014;005Hn[014;006He[014;007H:[014;008H [014;009HL[014;010Ho[014;011Ha[014;012Hd[014;013Hi[014;014Hn[014;015Hg[014;016H [014;017Hm[014;018Ho[014;019Hd[014;020Hu[014;021Hl[014;022He[014;023H [014;024H`[014;025Hb[014;026Ho[014;027Ho[014;028Ht[014;029H([014;030H)[014;031H:[014;032H/[014;033Hb[014;034Ho[014;035Ho[014;036Ht[014;037H/[014;038Hm[014;039H7[014;040Ht[014;041He[014;042Hs[014;043Ht[014;044H.[014;045He[014;046Hl[014;047Hf[014;048H`[014;049H.[014;050H.[014;051H.[014;052H[014;001H[015;001Hl[015;002Hi[015;003Hm[015;004Hi[015;005Hn[015;006He[015;007H:[015;008H [015;009HL[015;010Ho[015;011Ha[015;012Hd[015;013Hi[015;014Hn[015;015Hg[015;016H [015;017Hm[015;018Ho[015;019Hd[015;020Hu[015;021Hl[015;022He[015;023H [015;024H`[015;025Hb[015;026Ho[015;027Ho[015;028Ht[015;029H([015;030H)[015;031H:[015;032H/[015;033Hb[015;034Ho[015;035Ho[015;036Ht[015;037H/[015;038Hi[015;039Hn[015;040Hi[015;041Ht[015;042Hr[015;043Ha[015;044Hm[015;045Hf[015;046Hs[015;047H.[015;048Hc[015;049Hp[015;050Hi[015;051Ho[015;052H`[015;053H.[015;054H.[015;055H.[015;056H[015;001H[016;001Hl[016;002Hi[016;003Hm[016;004Hi[016;005Hn[016;006He[016;007H:[016;008H [016;009HL[016;010Ho[016;011Ha[016;012Hd[016;013Hi[016;014Hn[016;015Hg[016;016H [016;017Hm[016;018Ho[016;019Hd[016;020Hu[016;021Hl[016;022He[016;023H [016;024H`[016;025Hb[016;026Ho[016;027Ho[016;028Ht[016;029H([016;030H)[016;031H:[016;032H/[016;033Hb[016;034Ho[016;035Ho[016;036Ht[016;037H/[016;038Hm[016;039H1[016;040H1[016;041Ht[016;042He[016;043Hs[016;044Ht[016;045H.[016;046He[016;047Hl[016;048Hf[016;049H`[016;050H.[016;051H.[016;052H.[016;053H[016;001H[017;001Hl[017;002Hi[017;003Hm[017;004Hi[017;005Hn[017;006He[017;007H:[017;008H [017;009HL[017;010Ho[017;011Ha[017;012Hd[017;013Hi[017;014Hn[017;015Hg[017;016H [017;017Hm[017;018Ho[017;019Hd[017;020Hu[017;021Hl[017;022He[017;023H [017;024H`[017;025Hb[017;026Ho[017;027Ho[017;028Ht[017;029H([017;030H)[017;031H:[017;032H/[017;033Hb[017;034Ho[017;035Ho[017;036Ht[017;037H/[017;038Hm[017;039H1[017;040H2[017;041Hs[017;042Ha[017;043Hm[017;044Hp[017;045Hl[017;046He[017;047H.[017;048He[017;049Hl[017;050Hf[017;051H`[017;052H.[017;053H.[017;054H.[017;055H[017;001H[018;001Hl[018;002Hi[018;003Hm[018;004Hi[018;005Hn[018;006He[018;007H:[018;008H [018;009HL[018;010Ho[018;011Ha[018;012Hd[018;013Hi[018;014Hn[018;015Hg[018;016H [018;017Hm[018;018Ho[018;019Hd[018;020Hu[018;021Hl[018;022He[018;023H [018;024H`[018;025Hb[018;026Ho[018;027Ho[018;028Ht[018;029H([018;030H)[018;031H:[018;032H/[018;033Hb[018;034Ho[018;035Ho[018;036Ht[018;037H/[018;038Hm[018;039H1[018;040H2[018;041Hf[018;042Ha[018;043Hu[018;044Hl[018;045Ht[018;046H.[018;047He[018;048Hl[018;049Hf[018;050H`[018;051H.[018;052H.[018;053H.[018;054H[018;001H[019;001Hl[019;002Hi[019;003Hm[019;004Hi[019;005Hn[019;006He[019;007H:[019;008H [019;009HL[019;010Ho[019;011Ha[019;012Hd[019;013Hi[019;014Hn[019;015Hg[019;016H [019;017Hm[019;018Ho[019;019Hd[019;020Hu[019;021Hl[019;022He[019;023H [019;024H`[019;025Hb[019;026Ho[019;027Ho[019;028Ht[019;029H([019;030H)[019;031H:[019;032H/[019;033Hb[019;034Ho[019;035Ho[019;036Ht[019;037H/[019;038Hm[019;039H1[019;040H2[019;041Hu[019;042Hn[019;043Hd[019;044He[019;045Hf[019;046H.[019;047He[019;048Hl[019;049Hf[019;050H`[019;051H.[019;052H.[019;053H.[019;054H[019;001H[020;001Hl[020;002Hi[020;003Hm[020;004Hi[020;005Hn[020;006He[020;007H:[020;008H [020;009HL[020;010Ho[020;011Ha[020;012Hd[020;013Hi[020;014Hn[020;015Hg[020;016H [020;017Hm[020;018Ho[020;019Hd[020;020Hu[020;021Hl[020;022He[020;023H [020;024H`[020;025Hb[020;026Ho[020;027Ho[020;028Ht[020;029H([020;030H)[020;031H:[020;032H/[020;033Hb[020;034Ho[020;035Ho[020;036Ht[020;037H/[020;038Hm[020;039H1[020;040H2[020;041Hb[020;042Ha[020;043Hd[020;044Hv[020;045He[020;046Hr[020;047H.[020;048He[020;049Hl[020;050Hf[020;051H`[020;052H.[020;053H.[020;054H.[020;055H[020;001H[021;001Hl[021;002Hi[021;003Hm[021;004Hi[021;005Hn[021;006He[021;007H:[021;008H [021;009HL[021;010Ho[021;011Ha[021;012Hd[021;013Hi[021;014Hn[021;015Hg[021;016H [021;017Hm[021;018Ho[021;019Hd[021;020Hu[021;021Hl[021;022He[021;023H [021;024H`[021;025Hb[021;026Ho[021;027Ho[021;028Ht[021;029H([021;030H)[021;031H:[021;032H/[021;033Hb[021;034Ho[021;035Ho[021;036Ht[021;037H/[021;038Hm[021;039H1[021;040H2[021;041Hf[021;042Ha[021;043Hi[021;044Hl[021;045H.[021;046He[021;047Hl[021;048Hf[021;049H`[021;050H.[021;051H.[021;052H.[021;053H[021;001H[022;001Hl[022;002Hi[022;003Hm[022;004Hi[022;005Hn[022;006He[022;007H:[022;008H [022;009HL[022;010Ho[022;011Ha[022;012Hd[022;013Hi[022;014Hn[022;015Hg[022;016H [022;017Hm[022;018Ho[022;019Hd[022;020Hu[022;021Hl[022;022He[022;023H [022;024H`[022;025Hb[022;026Ho[022;027Ho[022;028Ht[022;029H([022;030H)[022;031H:[022;032H/[022;033Hb[022;034Ho[022;035Ho[022;036Ht[022;037H/[022;038Hm[022;039H1[022;040H3[022;041Ht[022;042He[022;043Hs[022;044Ht[022;045H.[022;046He[022;047Hl[022;048Hf[022;049H`[022;050H.[022;051H.[022;052H.[022;053H[022;001H[023;001Hl[023;002Hi[023;003Hm[023;004Hi[023;005Hn[023;006He[023;007H:[023;008H [023;009HL[023;010Ho[023;011Ha[023;012Hd[023;013Hi[023;014Hn[023;015Hg[023;016H [023;017Hm[023;018Ho[023;019Hd[023;020Hu[023;021Hl[023;022He[023;023H [023;024H`[023;025Hb[023;026Ho[023;027Ho[023;028Ht[023;029H([023;030H)[023;031H:[023;032H/[023;033Hb[023;034Ho[023;035Ho[023;036Ht[023;037H/[023;038Hm[023;039H1[023;040H4[023;041Ht[023;042He[023;043Hs[023;044Ht[023;045H.[023;046He[023;047Hl[023;048Hf[023;049H`[023;050H.[023;051H.[023;052H.[023;053H[023;001H[024;001Hl[024;002Hi[024;003Hm[024;004Hi[024;005Hn[024;006He[024;007H:[024;008H [024;009HL[024;010Ho[024;011Ha[024;012Hd[024;013Hi[024;014Hn[024;015Hg[024;016H [024;017Hm[024;018Ho[024;019Hd[024;020Hu[024;021Hl[024;022He[024;023H [024;024H`[024;025Hb[024;026Ho[024;027Ho[024;028Ht[024;029H([024;030H)[024;031H:[024;032H/[024;033Hb[024;034Ho[024;035Ho[024;036Ht[024;037H/[024;038Hm[024;039H1[024;040H5[024;041Ht[024;042He[024;043Hs[024;044Ht[024;045H.[024;046He[024;047Hl[024;048Hf[024;049H`[024;050H.[024;051H.[024;052H.[024;053H[024;001H[042;160H [024;001H[024;001Hl[024;002Hi[024;003Hm[024;004Hi[024;005Hn[024;006He[024;007H:[024;008H [024;009HL[024;010Ho[024;011Ha[024;012Hd[024;013Hi[024;014Hn[024;015Hg[024;016H [024;017Hm[024;018Ho[024;019Hd[024;020Hu[024;021Hl[024;022He[024;023H [024;024H`[024;025Hb[024;026Ho[024;027Ho[024;028Ht[024;029H([024;030H)[024;031H:[024;032H/[024;033Hb[024;034Ho[024;035Ho[024;036Ht[024;037H/[024;038Hm[024;039H1[024;040H6[024;041Ht[024;042He[024;043Hs[024;044Ht[024;045H.[024;046He[024;047Hl[024;048Hf[024;049H`[024;050H.[024;051H.[024;052H.[024;053H[024;001H[042;160H [024;001H[024;001Hl[024;002Hi[024;003Hm[024;004Hi[024;005Hn[024;006He[024;007H:[024;008H [024;009HL[024;010Ho[024;011Ha[024;012Hd[024;013Hi[024;014Hn[024;015Hg[024;016H [024;017Hm[024;018Ho[024;019Hd[024;020Hu[024;021Hl[024;022He[024;023H [024;024H`[024;025Hb[024;026Ho[024;027Ho[024;028Ht[024;029H([024;030H)[024;031H:[024;032H/[024;033Hb[024;034Ho[024;035Ho[024;036Ht[024;037H/[024;038Hm[024;039H1[024;040H7[024;041Ht[024;042He[024;043Hs[024;044Ht[024;045H.[024;046He[024;047Hl[024;048Hf[024;049H`[024;050H.[024;051H.[024;052H.[024;053H[024;001H[042;160H [024;001H[024;001Hl[024;002Hi[024;003Hm[024;004Hi[024;005Hn[024;006He[024;007H:[024;008H [024;009HL[024;010Ho[024;011Ha[024;012Hd[024;013Hi[024;014Hn[024;015Hg[024;016H [024;017Hm[024;018Ho[024;019Hd[024;020Hu[024;021Hl[024;022He[024;023H [024;024H`[024;025Hb[024;026Ho[024;027Ho[024;028Ht[024;029H([024;030H)[024;031H:[024;032H/[024;033Hb[024;034Ho[024;035Ho[024;036Ht[024;037H/[024;038Hm[024;039H2[024;040H0[024;041Ht[024;042He[024;043Hs[024;044Ht[024;045H.[024;046He[024;047Hl[024;048Hf[024;049H`[024;050H.[024;051H.[024;052H.[024;053H[024;001H[042;160H [024;001H[024;001H[INFO] kernel: M37 build m40-dev (2026-11-18T15:19:06Z)
+[INFO] kernel: entered on the bootstrap processor
+[INFO] stack: canary armed source=rdrand low-byte=zero failures=0
+[INFO] symbols: 3000 runtime symbols
+[INFO] cpu: vendor="AuthenticAMD" brand="QEMU TCG CPU version 2.5+"
+[INFO] cpu: family=6 model=6 stepping=3 max_basic=0xd max_extended=0x80000021
+[INFO] cpu: msr=yes tsc=yes pse=yes pge=yes pcid=no invpcid=no fsgsbase=yes
+[INFO] cpu: apic=yes x2apic=yes nx=yes smep=yes smap=yes la57=yes rdtscp=yes tsc_deadline=no
+[INFO] cpu: cet_ss=no cet_ibt=no
+[INFO] cpu: tsc_frequency=2720270000 Hz
+[INFO] cpu: controls nx=yes wp=yes pge=yes smep=yes smap=yes cet=no ibt=no shstk=no
+[INFO] cpu: cr0=0x80010011 cr2=0x0 cr3=0x17eca000 cr4=0x3000a0 efer=0xd00
+[INFO] arch: GDT loaded selectors kernel=0x8/0x10 user=0x20/0x18 tss=0x28
+[INFO] arch: per-CPU GS base=0xffffffff90ea5000 bsp_index=0
+[INFO] arch: IDT loaded entries=256 IST: double-fault=1 NMI=2 machine-check=3
+[INFO] arch: 8259 PIC remapped to 0x20/0x28; all IRQs masked
+[WARN] pmm: physical memory above 4 GiB is outside the M2 allocator
+[INFO] pmm: total=1048576 frames free=110227 allocated=0 reserved=922232 deferred=16117
+[INFO] pmm: usable=126345 frames max_physical=4096 MiB reclaimed=0 frames first=0x0
+[INFO] paging: PML4=0x2000 kernel physical=0x17f93000 virtual=0xffffffff905d9000
+[INFO] kpti: kernel CR3=0x2000 entry_text=[0xffffffff905da000,0xffffffff905db000) idt=0xffffffff906a6000
+[INFO] paging: text=0xffffffff905da000->0x17f94000 flags=RXS
+[INFO] paging: rodata=0xffffffff90681000->0x1803b000 flags=R-S
+[INFO] paging: data=0xffffffff906a1000->0x1805b000 flags=W-S
+[INFO] pcid: supported=no enabled=no kernel_pcid=0 active=0 allocations=0 releases=0 invalidations=0
+[INFO] heap: 8192 KiB free=8192 KiB used=0 KiB allocated=0 KiB blocks=0/1
+[INFO] heap: peak=0 bytes allocations=0 frees=0 failures=0
+[INFO] instrumentation: functions=2500 covered=2 modules=0 cpus=4 entries=2
+[INFO] vm: vmas=64 managed_pages=8192 stats mmap=0 munmap=0 mprotect=0 faults=0 demand=0 cow=0 file=0
+[INFO] vm: reclaim=0 pressure=0 swap_out=0 swap_in=0 writeback=0 cache_hit=0 cache_miss=0 forks=0
+[INFO] vm: shadow_stack_maps=0 shadow_stack_pages=0
+[INFO] ata: primary master sectors=32768 (16 MiB)
+[INFO] ata: primary slave sectors=32768 (16 MiB)
+[INFO] swap: device=ata slots=4095 page_size=4096
+[INFO] swap: slots=4095 used=0 high=0 outs=0 ins=0 reads=0 writes=0 failures=0
+[INFO] module: copied=16 capacity=16 arena=515712/2097152 bytes
+[INFO] module: [0] path="/boot/init.elf" size=20928
+[INFO] module: [1] path="/boot/m6test.elf" size=41152
+[INFO] module: [2] path="/boot/m7test.elf" size=41080
+[INFO] module: [3] path="/boot/initramfs.cpio" size=66560
+[INFO] module: [4] path="/boot/m11test.elf" size=50904
+[INFO] module: [5] path="/boot/m12sample.elf" size=6576
+[INFO] module: [6] path="/boot/m12fault.elf" size=2144
+[INFO] module: [7] path="/boot/m12undef.elf" size=2192
+[INFO] module: [8] path="/boot/m12badver.elf" size=2120
+[INFO] module: [9] path="/boot/m12fail.elf" size=2120
+[INFO] module: [10] path="/boot/m13test.elf" size=51832
+[INFO] module: [11] path="/boot/m14test.elf" size=30344
+[INFO] module: [12] path="/boot/m15test.elf" size=29432
+[INFO] module: [13] path="/boot/m16test.elf" size=61320
+[INFO] module: [14] path="/boot/m17test.elf" size=66112
+[INFO] module: [15] path="/boot/m20test.elf" size=40832
+[INFO] module-key: keyring capacity=8 trusted=1 revoked=0 provisions=1 rotations=0 revocations=0 verifications=0 failures=0 certificates=0 expired=0 chain_depth=0 store_saves=0 store_loads=0 store_errors=0
+[INFO] module-key: [0] id=1 state=trusted depth=0 not-before=0 not-after=18446744073709551615 fingerprint=f79e1d4f438de3644c8631c582b3b3ae3496f309b1de5db5b46e103257aa81f5
+[INFO] kmod: loader ABI=1 export_version=1 exports=9 slots=8 region=0xffffffffb05d9000
+[INFO] kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1
+[INFO] ns: ready=1 created=6 destroyed=0 unshares=0 proxies=0/0
+[INFO] ns: initial user=1 uts=2 pid=3 mnt=4 net=5 ipc=6 hostname=kernel
+[INFO] ipc: ready=1 queues=0 creates=0 sends=0 receives=0 removes=0
+[INFO] container: ready objects=8 created=0 destroyed=0 enters=0 denials=0/0/0 rootfs=0/0
+[INFO] fb: 1280x800 pitch=5120 bpp=32 scale=2 console=80x50
+[INFO] boot: loader="Limine" version="12.10.0"
+[INFO] boot: firmware=UEFI64 requested_base_revision=6 loaded_base_revision=6
+[INFO] boot: cmdline="m4"
+[INFO] boot: HHDM offset=0xffff861e80000000
+[INFO] boot: kernel physical=0x17f93000 virtual=0xffffffff905d9000 size=12197904 bytes
+[INFO] boot: relocatable PIE link_base=0x0 runtime_base=0xffffffff905d9000
+[INFO] boot: paging_mode=4-level
+[INFO] boot: tsc_frequency=2720270000 Hz (2720 MHz)
+[INFO] boot: snapshot=ready memmap_entries=63 cmdline="m4"
+[INFO] boot: MP cpus=4 bsp_lapic=0 bsp_index=0 x2apic=0 records=live
+[INFO] acpi: RSDP at 0xffff861e9fe53014 revision=2 oem="BOCHS "
+[INFO] acpi: XSDT physical=0x1fe520e8 table_length=36
+[INFO] memmap[0]: type=usable base=0x0 length=0x1000
+[INFO] memmap[1]: type=bootloader-reclaimable base=0x1000 length=0x1000
+[INFO] memmap[2]: type=usable base=0x2000 length=0x85000
+[INFO] memmap[3]: type=bootloader-reclaimable base=0x87000 length=0x1000
+[INFO] memmap[4]: type=usable base=0x88000 length=0x18000
+[INFO] memmap[5]: type=usable base=0x100000 length=0x700000
+[INFO] memmap[6]: type=acpi-nvs base=0x800000 length=0x8000
+[INFO] memmap[7]: type=usable base=0x808000 length=0x3000
+[INFO] memmap[8]: type=acpi-nvs base=0x80b000 length=0x1000
+[INFO] memmap[9]: type=usable base=0x80c000 length=0x6000
+[INFO] memmap[10]: type=reserved-mapped base=0x812000 length=0x1000
+[INFO] memmap[11]: type=usable base=0x813000 length=0x1000
+[INFO] memmap[12]: type=acpi-nvs base=0x814000 length=0xec000
+[INFO] memmap[13]: type=bootloader-reclaimable base=0x900000 length=0xe80000
+[INFO] memmap[14]: type=usable base=0x1780000 length=0x166f6000
+[INFO] memmap[15]: type=bootloader-reclaimable base=0x17e76000 length=0xd2000
+[INFO] memmap[16]: type=executable-and-modules base=0x17f48000 length=0xa000
+[INFO] memmap[17]: type=bootloader-reclaimable base=0x17f52000 length=0x1000
+[INFO] memmap[18]: type=executable-and-modules base=0x17f53000 length=0x11000
+[INFO] memmap[19]: type=bootloader-reclaimable base=0x17f64000 length=0x1000
+[INFO] memmap[20]: type=executable-and-modules base=0x17f65000 length=0xf000
+[INFO] memmap[21]: type=bootloader-reclaimable base=0x17f74000 length=0x1000
+[INFO] memmap[22]: type=executable-and-modules base=0x17f75000 length=0x8000
+[INFO] memmap[23]: type=bootloader-reclaimable base=0x17f7d000 length=0x1000
+[INFO] memmap[24]: type=executable-and-modules base=0x17f7e000 length=0xbb8000
+[INFO] memmap[25]: type=bootloader-reclaimable base=0x18b36000 length=0xe06000
+[INFO] memmap[26]: type=usable base=0x1993c000 length=0x2600000
+[INFO] memmap[27]: type=bootloader-reclaimable base=0x1bf3c000 length=0x22000
+[INFO] memmap[28]: type=executable-and-modules base=0x1bf5e000 length=0x1000
+[INFO] memmap[29]: type=bootloader-reclaimable base=0x1bf5f000 length=0x1000
+[INFO] memmap[30]: type=executable-and-modules base=0x1bf60000 length=0x1000
+[INFO] memmap[31]: type=bootloader-reclaimable base=0x1bf61000 length=0x1000
+[INFO] memmap[32]: type=executable-and-modules base=0x1bf62000 length=0x1000
+[INFO] memmap[33]: type=bootloader-reclaimable base=0x1bf63000 length=0x1000
+[INFO] memmap[34]: type=executable-and-modules base=0x1bf64000 length=0x1000
+[INFO] memmap[35]: type=bootloader-reclaimable base=0x1bf65000 length=0x1000
+[INFO] memmap[36]: type=executable-and-modules base=0x1bf66000 length=0x2000
+[INFO] memmap[37]: type=bootloader-reclaimable base=0x1bf68000 length=0x1000
+[INFO] memmap[38]: type=executable-and-modules base=0x1bf69000 length=0xd000
+[INFO] memmap[39]: type=bootloader-reclaimable base=0x1bf76000 length=0x1000
+[INFO] memmap[40]: type=executable-and-modules base=0x1bf77000 length=0x11000
+[INFO] memmap[41]: type=bootloader-reclaimable base=0x1bf88000 length=0x1000
+[INFO] memmap[42]: type=executable-and-modules base=0x1bf89000 length=0xb000
+[INFO] memmap[43]: type=bootloader-reclaimable base=0x1bf94000 length=0x1000
+[INFO] memmap[44]: type=executable-and-modules base=0x1bf95000 length=0xb000
+[INFO] memmap[45]: type=bootloader-reclaimable base=0x1bfa0000 length=0x1000
+[INFO] memmap[46]: type=executable-and-modules base=0x1bfa1000 length=0x6000
+[INFO] memmap[47]: type=bootloader-reclaimable base=0x1bfa7000 length=0x8e000
+[INFO] memmap[48]: type=usable base=0x1c035000 length=0x19f6000
+[INFO] memmap[49]: type=bootloader-reclaimable base=0x1da2b000 length=0x1114000
+[INFO] memmap[50]: type=reserved-mapped base=0x1eb3f000 length=0xc1000
+[INFO] memmap[51]: type=bootloader-reclaimable base=0x1ec00000 length=0xfc2000
+[INFO] memmap[52]: type=reserved-mapped base=0x1fbc2000 length=0x200000
+[INFO] memmap[53]: type=reserved base=0x1fdc2000 length=0x80000
+[INFO] memmap[54]: type=acpi-reclaimable base=0x1fe42000 length=0x12000
+[INFO] memmap[55]: type=acpi-nvs base=0x1fe54000 length=0x80000
+[INFO] memmap[56]: type=bootloader-reclaimable base=0x1fed4000 length=0x8000
+[INFO] memmap[57]: type=reserved-mapped base=0x1fedc000 length=0x84000
+[INFO] memmap[58]: type=acpi-nvs base=0x1ff60000 length=0xa0000
+[INFO] memmap[59]: type=framebuffer base=0x80000000 length=0x3e8000
+[INFO] memmap[60]: type=reserved base=0xe0000000 length=0x10000000
+[INFO] memmap[61]: type=reserved base=0xffc00000 length=0x400000
+[INFO] memmap[62]: type=reserved base=0xfd00000000 length=0x300000000
+[INFO] memmap: entries=63 usable=430 MiB covered=13063 MiB overflow_entries=0
+[INFO] syscall: ABI=1..71 count=71 entry=0xffffffff905dab50 nospec_masks=0
+[INFO] user: ring-3 support ready (user base=0x400000 stack_top=0x7ffff00000)
+[INFO] cfi: targets=71 ranges=1 checks=0 allowed=0 denied=0 unregistered=0 type=0 range=0 endbr=0
+[INFO] acpi: root=XSDT rev=1 tables=7 invalid=0 root=0x1fe520e8
+[INFO] acpi: FADT rev=3 flags=0x84a5 pm_timer=0x608 width=4 24-bit
+[INFO] acpi: MADT lapic=0xfee00000 flags=0x1 lapics=4/4 ioapics=1 isos=5 nmis=1 x2apics=0
+[INFO] acpi: LAPIC[0] acpi_id=0 apic_id=0 flags=0x1
+[INFO] acpi: LAPIC[1] acpi_id=1 apic_id=1 flags=0x1
+[INFO] acpi: LAPIC[2] acpi_id=2 apic_id=2 flags=0x1
+[INFO] acpi: LAPIC[3] acpi_id=3 apic_id=3 flags=0x1
+[INFO] acpi: IOAPIC[0] id=0 address=0xfec00000 gsi_base=0
+[INFO] acpi: ISO[0] bus=0 source=0 gsi=2 flags=0x0
+[INFO] acpi: ISO[1] bus=0 source=5 gsi=5 flags=0xd
+[INFO] acpi: ISO[2] bus=0 source=9 gsi=9 flags=0xd
+[INFO] acpi: ISO[3] bus=0 source=10 gsi=10 flags=0xd
+[INFO] acpi: ISO[4] bus=0 source=11 gsi=11 flags=0xd
+[INFO] acpi: HPET id=0x8086a201 address=0xfed00000 min_tick=0 page_protection=0
+[INFO] apic: LAPIC id=0 version=0x50014 base=0xfee00000 svr=0x1ff bsp_id=0 x2apic=0
+[INFO] apic: IOAPIC id=0 version=0x20 redirections=24 base=0xfec00000 masked=1
+[INFO] apic: HPET base=0xfed00000 caps=0x9896808086a201 timers=3 counter=64-bit period=10000000 fs running=1
+[INFO] timer: source=ACPI-PM reference=3579545 Hz lapic=62718697 Hz divide=0x3
+[INFO] timer: calibration lapic_ticks=3135948 reference_ticks=178978 period=627187 ticks started=0
+[INFO] timer: PM timer port=0x608 width=24-bit
+[WARN] microcode: revision=0x0 status=unsupported; continuing under warn policy
+[INFO] audit: capacity=32 sequence=5 overwrites=0
+[INFO] lockdown: level=none transitions=0 denials=0 boot=default
+[INFO] secureboot: firmware=UEFI64 state=inactive active=0 setup=0 audit=0 deployed=0 variable_access=1 system_table=1 policy=detect checks=1 denials=0
+[INFO] tpm: state=unsupported policy=auto acpi=0 crb=0 started=0 selftest=0 pcr_reads=0 extends=0 event_log=0 records=0 replay=absent pcr8=0 pcr9=0 measurements=8 modules=5 pcr10=software errors=0 denials=0
+[INFO] livepatch: sites=0 applied=0 capacity=4 text=0xffffffff905da000-0xffffffff906809ac
+[INFO] iommu: DMAR host_width=47 flags=0x1 length=168
+[INFO] iommu: DRHD[0] base=0xfed90000 segment=0 flags=0x0
+[INFO] iommu: version=0x10 cap=0x80d2008c222f0606 ecap=0xf00f4a drhd=1 flags=0x0
+[INFO] iommu: DMA translation=1 identity_domain=1 ir=1 irtes=0 faults=0
+[INFO] iommu: DMA translation=1 identity_domain=1 ir=1 irtes=0 faults=0
+[INFO] smp: released cpu[1] lapic=1 stack=0xffffffff90ed1000 cr3=0x2000 fs=0xffffffff90ec7048
+[INFO] smp: released cpu[2] lapic=2 stack=0xffffffff90ef3000 cr3=0x2000 fs=0xffffffff90ee9048
+[INFO] smp: released cpu[3] lapic=3 stack=0xffffffff90f15000 cr3=0x2000 fs=0xffffffff90f0b048
+[INFO] smp: all 4 CPUs online; MP records detached
+[INFO] smp: detected=4 online=4 bsp_index=0 bsp_lapic=0 max_cpus=8
+[INFO] smp: cpu[0] lapic=0 online=1 bsp=1 stack_top=0xffffffff910f9000
+[INFO] smp: cpu[1] lapic=1 online=1 bsp=0 stack_top=0xffffffff90ed1000
+[INFO] smp: cpu[2] lapic=2 online=1 bsp=0 stack_top=0xffffffff90ef3000
+[INFO] smp: cpu[3] lapic=3 online=1 bsp=0 stack_top=0xffffffff90f15000
+[WARN] microcode: 4 of 4 CPUs are unknown or below the recorded floor
+[INFO] spec: features ibrs_ibpb=no stibp=no ssbd=no md_clear=no l1d_flush=no rtm=no arch_caps=no
+[INFO] spec: rsb policy=fill fills=0 skips=0 context=0 user_exit=0 vm_entry=0
+[INFO] spec: bhi state=not-affected bhi_no=no ctrl=no vulnerable=no writes=0 failures=0 skips=4
+[INFO] spec: caps arch=0x0 rdcl_no=no ibrs_all=no ssb_no=no mds_no=no taa_no=no tsx_ctrl=no
+[INFO] spec: policy spectre_v2=retpoline mds=unmitigated taa=not-affected l1tf=unmitigated ssb=unmitigated
+[INFO] spec: controls ibrs=no stibp=no ssbd=no ibpb=no tsx_disable=no verw=no l1d_flush=no cpus=4
+[INFO] spec: stats spec_ctrl_writes=0 ibrs_writes=0 stibp_writes=0 ssbd_writes=0 ibpb_requests=0 context_ibpb=0 l1d_flushes=0 l1d_skips=0 exits=0 verw=0 skips=0 tsx_writes=0
+[INFO] microcode: vendor="AuthenticAMD" family=6 model=6 stepping=3 revision=0x0 minimum=0x0
+[INFO] microcode: supported=no model_known=no status=unsupported policy=warn cpus=4 below=0 unknown=0 mismatches=0 override=no
+[INFO] stack: guards tls=fs:0x28 per-cpu=4 per-thread=1 active=yes
+[INFO] pmm: released 16117 bootloader-reclaimable frames
+[INFO] pmm: total=1048576 frames free=124003 allocated=2341 reserved=922232 deferred=0
+[INFO] pmm: usable=126345 frames max_physical=4096 MiB reclaimed=16117 frames first=0x1000
+[INFO] vmx: unsupported cpuid=0 locked=0 vmxon=0 ept=0/4=0/wb=0 unrestricted=0 hlt=0 efer=0/0
+[INFO] block: devices=4
+[INFO] block: [0] name="ata0" sectors=32768 sector_size=512 readonly=0
+[INFO] block: [1] name="ata1" sectors=32768 sector_size=512 readonly=0
+[INFO] block: [2] name="ram0" sectors=64 sector_size=512 readonly=0
+[INFO] block: [3] name="ram1" sectors=2048 sector_size=512 readonly=0
+[INFO] smp: cpu[1] online lapic=1 cr3=0x2000 gs=0xffffffff90ec7000
+[INFO] smp: cpu[2] online lapic=2 cr3=0x2000 gs=0xffffffff90ee9000
+[INFO] smp: cpu[3] online lapic=3 cr3=0x2000 gs=0xffffffff90f0b000
+[INFO] acpi: PCI routing entries=128
+[INFO] m10: hotplug port 00:07.0 secondary=2 slot_cap=0x7b control=0x3f9 status=0x50
+[INFO] m10: aer device 00:07.0 cap=0x100 severity=0x462030
+[INFO] m10: aer device 00:08.0 cap=0x100 severity=0x462030
+[INFO] display: vga0 1280x800 pitch=5120 bpp=32 bar=0 phys=0x80000000
+[INFO] virtio-blk: vda io=0x8000 capacity=32768 block_size=512 irq=80
+[INFO] virtio-input: input0 io=0x0 modern=1 irq=81 key_a=1
+[INFO] virtio-net: net0 mac=52:54:00:12:34:56 io=0x8100 irq=82
+[INFO] driver: registered=4 bound=4
+[INFO] pci: devices=15 used=15 ecam=1 drivers=4 buses=3 bridges=2
+[INFO] pci: [0] 00:00.0 vendor=0x8086 device=0x29c0 class=0x06:00 driver=none
+[INFO] pci: [1] 00:01.0 vendor=0x1234 device=0x1111 class=0x03:00 driver=framebuffer
+[INFO] pci: [2] 00:02.0 vendor=0x8086 device=0x7010 class=0x01:01 driver=none
+[INFO] pci: [3] 00:03.0 vendor=0x1af4 device=0x1001 class=0x01:00 driver=virtio-blk
+[INFO] pci: [4] 00:04.0 vendor=0x1b36 device=0x0001 class=0x06:04 driver=none
+[INFO] pci: [5] 01:01.0 vendor=0x8086 device=0x100e class=0x02:00 driver=none
+[INFO] pci: [6] 01:02.0 vendor=0x1af4 device=0x1110 class=0x05:00 driver=none
+[INFO] pci: [7] 00:05.0 vendor=0x1af4 device=0x1052 class=0x09:00 driver=virtio-input
+[INFO] pci: [8] 00:06.0 vendor=0x1af4 device=0x1000 class=0x02:00 driver=virtio-net
+[INFO] pci: [9] 00:07.0 vendor=0x1b36 device=0x000c class=0x06:04 driver=none
+[INFO] pci: [10] 02:00.0 vendor=0x8086 device=0x100e class=0x02:00 driver=none
+[INFO] pci: [11] 00:08.0 vendor=0x8086 device=0x10d3 class=0x02:00 driver=none
+[INFO] pci: [12] 00:1f.0 vendor=0x8086 device=0x2918 class=0x06:01 driver=none
+[INFO] pci: [13] 00:1f.2 vendor=0x8086 device=0x2922 class=0x01:06 driver=none
+[INFO] pci: [14] 00:1f.3 vendor=0x8086 device=0x2930 class=0x0c:05 driver=none
+[INFO] pci: resources mmio=[0xc0000000-0xcfffffff] io=[0x1000-0xefff] buses=3 bridges=2
+[INFO] pci: bridge [4] 00:04.0 secondary=1 subordinate=1 io=[0x7000-0x7fff] mem=[0x81200000-0x812fffff] pref=[0xc000000000-0xc0000fffff]
+[INFO] pci: bridge [9] 00:07.0 secondary=2 subordinate=2 io=[0x6000-0x6fff] mem=[0x81000000-0x810fffff] pref=[0x0-0x0]
+[INFO] driver: registered=4 bound=4
+[INFO] display: devices=1
+[INFO] display: [0] vga0 1280x800 bpp=32
+[INFO] e1000: eth1 mac=52:54:00:12:34:57 mmio=0x81200000 rx=16 tx=16
+[INFO] e1000: eth2 mac=52:54:00:12:34:58 mmio=0x81000000 rx=16 tx=16
+[INFO] net: stack ready interfaces=4 routes=2 default=eth0
+[INFO] net: lo driver=loopback mac=02:00:00:00:00:01 mtu=1500 ipv4=127.0.0.1 rx=0 tx=0 drop=0
+[INFO] net: eth0 driver=virtio-net mac=52:54:00:12:34:56 mtu=1500 ipv4=0.0.0.0 rx=0 tx=0 drop=0
+[INFO] net: eth1 driver=e1000 mac=52:54:00:12:34:57 mtu=1500 ipv4=0.0.0.0 rx=0 tx=0 drop=0
+[INFO] net: eth2 driver=e1000 mac=52:54:00:12:34:58 mtu=1500 ipv4=0.0.0.0 rx=0 tx=0 drop=0
+[INFO] net: stats rx=0 tx=0 malformed=0 arp=0/0 ipv4=0/0 ipv6=0/0 udp=0/0 tcp=0/0 sockets=0/0
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=83 exports=10
+[INFO] kmod: active=1/8 loads=1 unloads=0 failures=0 init_failures=0 faults=0 relocations=83 calls=0 signatures_verified=1 signature_failures=0
+[INFO] kmod: [0] name="m12sample" version="1.0" base=0xffffffffb05da000 pages=6 text=0xffffffffb05da000-0xffffffffb05da5fc data=0xffffffffb05dc000-0xffffffffb05dd018 refs=0 faults=0
+[INFO] module-key: keyring capacity=8 trusted=1 revoked=0 provisions=1 rotations=0 revocations=0 verifications=1 failures=0 certificates=0 expired=0 chain_depth=0 store_saves=0 store_loads=0 store_errors=0
+[INFO] module-key: [0] id=1 state=trusted depth=0 not-before=0 not-after=18446744073709551615 fingerprint=f79e1d4f438de3644c8631c582b3b3ae3496f309b1de5db5b46e103257aa81f5
+[INFO] kfs: persistent storage device=vda
+[INFO] kfs: fsck errors=0 fixed=0 free_blocks=4049 free_inodes=253
+[INFO] audit: persist path=/mnt/audit.log boot=2 records=7 syncs=1 errors=0 dropped=0 last=7 rotations=0 retired=0
+[INFO] kfs: persistent counter=2
+[INFO] vfs: ready=1 mounts=2 inodes=14 dentries=14 files=0 superblocks=2
+[INFO] vfs: lookups=0 opens=3 reads=3 writes=9 syncs=4 mounts=2 umounts=0 denials=0
+[INFO] sched: EEVDF initialized idle threads=4 threads=32 slice=20000000 ns nice0_weight=1024
+[INFO] sched: cpu[0] adopted boot context id=4 name=cpu0-boot
+[INFO] timer: started vector=0x40 period=627187 ticks frequency=62718697 Hz
+[INFO] sched: cpu[1] boot context id=5 parked; entering scheduler
+[INFO] sched: cpu[2] boot context id=6 parked; entering scheduler
+[INFO] sched: cpu[3] boot context id=7 parked; entering scheduler
+[INFO] sched: scheduler active on 4 CPUs
+[INFO] sched: created=0 finished=0 switches=3 preemptions=0 yields=0 idle=3 slices=0 deadline_preemptions=0
+[INFO] sched: cpu[0] enabled=1 current=4 name=cpu0-boot ready=0 switches=0 preemptions=0 ticks=0
+[INFO] sched: cpu[0] eevdf min_vruntime=0 runnable=0
+[INFO] sched: cpu[1] enabled=1 current=1 name=cpu1-idle ready=0 switches=1 preemptions=0 ticks=22
+[INFO] sched: cpu[1] eevdf min_vruntime=0 runnable=0
+[INFO] sched: cpu[2] enabled=1 current=2 name=cpu2-idle ready=0 switches=1 preemptions=0 ticks=29
+[INFO] sched: cpu[2] eevdf min_vruntime=0 runnable=0
+[INFO] sched: cpu[3] enabled=1 current=3 name=cpu3-idle ready=0 switches=1 preemptions=0 ticks=34
+[INFO] sched: cpu[3] eevdf min_vruntime=0 runnable=0
+[INFO] user: pid=1 scheduled as thread=8 on cpu[0]
+[INFO] user: entering pid=1 tid=9 entry=0x400000 rsp=0x7fffefffd0
+init: hello from ring 3
+init: invalid user pointer rejected
+init: ring 3 syscall checks passed
+[INFO] user: pid=1 tid=9 exited status=0
+[INFO] cet: ss=no ibt=no cr4_cet=no kernel_ibt=no user_shstk=no
+[INFO] cet: maps=0 pages=0 forks=0 ss_faults=0 user_cp=0 ret=0 iret=0 endbr=0 other=0
+[INFO] trace: events=1 overwritten=0 reads=0 clears=0 enabled=0 cpus=4 capacity=64 tsc_frequency=2720270000
+[INFO] trace: categories boot=1 sched=0 irq=0 syscall=0 kmod=0 user=0
+[INFO] stack: canary rotations=2042 seeds=6 retires=0 syscall_entry=1017 syscall_exit=1016 irq_entry=4 irq_exit=4 initial=1 test=0 failures=0
+[INFO] kernel: M40 boot complete; KASLR-relocated PIE kernel active; measured boot with TPM 2.0 CRB PCR read/extend and Limine TCG2 event-log replay active; UEFI Secure Boot detection and fail-closed require policy active; typed forward-edge CFI active for syscall, module, and live-patch indirect targets; kernel page-table isolation active; microcode revision policy validated; RSB filling and BHI policy active; PCID/INVPCID tagging active where supported; supervisor CET-IBT and user CET shadow stacks active where supported; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on 4 CPUs; container core ready; per-process chroot and container rootfs seeding active; VMX/EPT virtualization initialized; audit/lockdown policy active; user-visible audit/lockdown ABI active; boot lockdown parameters and persistent audit log active; lqemu-system-x86_64: terminating on signal 15 from pid 117041 (timeout)

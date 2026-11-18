@@ -1,4 +1,4 @@
-# Testing — Stage 12, M39
+# Testing — Stage 12, M40
 
 ## Tested environment
 
@@ -53,6 +53,12 @@ setup, and non-proof limitations are in
 its per-cell revision markers, audit counts, artifact hashes, and evidence
 hashes are in
 [`evidence/stage1/m39-manifest.txt`](evidence/stage1/m39-manifest.txt).
+The M40 build, RSB/BHI design, host capability split, and non-proof
+limitations are in
+[`evidence/stage1/m40-environment.txt`](evidence/stage1/m40-environment.txt);
+its per-cell fill/BHI markers, audit counts, artifact hashes, and evidence
+hashes are in
+[`evidence/stage1/m40-manifest.txt`](evidence/stage1/m40-manifest.txt).
 The M31 record remains at
 [`evidence/stage1/m31-environment.txt`](evidence/stage1/m31-environment.txt).
 The M30 record remains at
@@ -137,8 +143,8 @@ make BUILD_DIR=build/m32-release SELFTEST=0 iso
 The build is strict: all warnings are errors. Self-test, panic-test,
 canary-test, module-canary-test, and release builds use separate object
 directories and ISO paths, so switching modes cannot reuse a stale image. The
-M39 self-test suite is 314 tests (309 retained plus 5 new microcode
-discovery, policy, floor, report, and ABI tests). The kernel is
+M40 self-test suite is 319 tests (314 retained plus 5 new RSB-shape,
+RSB-accounting, BHI-decode, BHI-control, and ABI tests). The kernel is
 a static ET_DYN/PIE executable linked at virtual address 0 and relocated by
 Limine through PT_DYNAMIC and the `.rela.dyn` R_X86_64_RELATIVE table; with
 `kaslr: yes` Limine chooses its base in the topmost 2 GiB. Kernel and module
@@ -423,7 +429,7 @@ The `tpm` expectation starts a fresh swtpm socket and state directory, attaches
 Limine TCG2 event-log PCR 8/9 replay, a TPM-backed PCR 10 read-back match,
 all seven M35 PASS lines, all seven M36 evidence markers, all eight M37
 evidence markers, all seven M38 evidence markers, all five M39 evidence
-markers, a swtpm trace containing
+markers, all five M40 evidence markers, a swtpm trace containing
 TPM2_Startup and a
 password-session PCR_Extend, and the persistent `tpm2-00.permall` state file.
 `tpm-require` boots a generated `tpm=require` ISO without swtpm and requires
@@ -433,11 +439,12 @@ marker. Ordinary UEFI/BIOS runs without swtpm prove the `auto` software
 fallback and must still report eight measurements and five modules.
 
 Each run is killed after 180 seconds by default (`TIMEOUT` overrides this).
-The M39 TCG cells use `TIMEOUT=600` because the full 314-test boot exceeds the
-default on the recording host; KVM cells use 300 seconds.
+The M40 TCG cells use `TIMEOUT=900` because the full 319-test boot plus the
+added RSB work exceeds the previous 600-second allowance on the recording
+host; KVM cells use 300 seconds.
 Serial output is captured under
 `build/<kind>/logs/<firmware>-<accel>[-panic|-canary|-canary-module|-release|-lockdown].log`.
-Release mode expects exit 124 after the M39 idle banner and requires the
+Release mode expects exit 124 after the M40 idle banner and requires the
 `boot: relocatable PIE link_base=0x0`, `kpti: kernel CR3=`,
 `kfs: persistent counter=`, `pci: devices=`, `pci: bridge`, `driver: registered=`,
 `display: devices=`, `iommu: DMA translation=`, `m10: hotplug port`,
@@ -449,9 +456,10 @@ device=vda`, `kmod: signature policy=enforce`, `kmod: loaded "m12sample"`,
 `lockdown: level=none`, `stack: canary armed source=`,
 `stack: guards tls=fs:0x28`, `stack: canary rotations=`, `livepatch: sites=0`,
 `syscall: ABI=1..71 count=71`, `spec: features `,
-`spec: policy spectre_v2=retpoline`, `spec: controls `, the `cet: ss=` line,
+`spec: policy spectre_v2=retpoline`, `spec: controls `, `spec: rsb `,
+`spec: bhi `, the `cet: ss=` line,
 `m36: keyring final `, `instrumentation: functions=`, `tpm: state=`,
-`microcode: vendor=`, and `M39 boot complete` markers.
+`microcode: vendor=`, and `M40 boot complete` markers.
 Lockdown mode
 uses the same idle timeout and additionally requires the applied boot level,
 the module-load denial, the absence of `kmod: loaded "m12sample"`, and the
@@ -10778,6 +10786,73 @@ is not itself instrumented. The self-test tree audits at 2750 functions across
 | Full matrix and release | **PASS** | 302/302 in [`m37-bios-tcg.log`](evidence/stage1/m37-bios-tcg.log), [`m37-uefi-tcg.log`](evidence/stage1/m37-uefi-tcg.log), [`m37-bios-kvm.log`](evidence/stage1/m37-bios-kvm.log), [`m37-uefi-kvm.log`](evidence/stage1/m37-uefi-kvm.log), [`m37-tpm-tcg.log`](evidence/stage1/m37-tpm-tcg.log), and [`m37-tpm-kvm.log`](evidence/stage1/m37-tpm-kvm.log); release idles at the M37 banner with timeout 124 in [`m37-release.log`](evidence/stage1/m37-release.log). |
 | Fail-closed TPM policy retained | **PASS** | [`m37-tpm-require.log`](evidence/stage1/m37-tpm-require.log); `tpm=require` without swtpm exits 35 with no PASS marker. |
 | Scope limits | **NOT CLAIMED** | Branch/line coverage, collision-free module coverage, a performance budget, hardware CET enforcement, and coverage-guided fuzzing are out of scope. |
+
+## M40 test cases
+
+M40 adds tests 315–319. Tests 1–314 and their assertions are unchanged. The
+five M40 tests run in all five self-test cells (the four ordinary cells plus
+the alternate `Skylake-Client` TCG cell) and add no syscall, Limine module,
+initramfs file, or user program.
+
+| # | Test | Coverage |
+| --- | --- | --- |
+| 315 | `spec.rsb_shape` | Reads the linked `__rsb_fill`..`__rsb_fill_end` bytes and checks length 27, `mov ecx,32` at offset 0, exactly one `call`, `pause` before `lfence`, the `add rsp,0x100` adjustment, exactly one trailing `ret`, and no second return in the sequence. |
+| 316 | `spec.rsb_accounting` | Checks `speculation_rsb_fill_required()` against the recorded IBRS_ALL/RSBA state and exercises a context switch, a same-process context switch, a ring-3 exit, and a VM-entry call. Each increments exactly one total and one per-reason fill counter, or exactly one skip counter under the enhanced-IBRS/no-RSBA policy. The pure helper is separately evaluated for all four input combinations. |
+| 317 | `spec.bhi_decode` | Checks `ARCH_CAP_BHI_NO` bit 20 and CPUID.7.2:EDX bit 4 with zero and single-bit inputs, compares the recorded fields with a fresh CPUID read, and enforces that `bhi_vulnerable` is true only for `GenuineIntel` without `BHI_NO`. |
+| 318 | `spec.bhi_controls` | Checks the control-gating helper for all four combinations, then requires the live accounting to match: either at least one write per configured CPU with a readback success or a recorded failure, or zero writes with a skip and no claimed `bhi_dis_s_on`. Matches the state string to `not-affected`, `disabled`, `failed`, or `unsupported`. |
+| 319 | `syscall.m40_table` | Pins `UAPI_SYSCALL_MAX` and `UAPI_SYSCALL_M40_MAX` at 71, verifies all 71 names, and confirms 72 is invalid. |
+
+The M40 section prints:
+
+```text
+[INFO] m40: rsb shape length=27 mov-call-pause-lfence-adjust-ret=yes
+[INFO] m40: rsb accounting fills=<n> skips=<n> context=<n> user_exit=<n> vm_entry=<n> policy=<fill|skip-ibrs-all>
+[INFO] m40: bhi decode no=<yes|no> ctrl=<yes|no> vulnerable=<yes|no>
+[INFO] m40: bhi controls state=<not-affected|disabled|unsupported|failed> attempt=<yes|no> writes=<n> failures=<n> skips=<n>
+[INFO] m40: syscall table unchanged count=71 abi=71
+[INFO] spec: rsb policy=<fill|skip-ibrs-all> fills=<n> skips=<n> context=<n> user_exit=<n> vm_entry=<n>
+[INFO] spec: bhi state=<not-affected|disabled|unsupported|failed> bhi_no=<yes|no> ctrl=<yes|no> vulnerable=<yes|no> writes=<n> failures=<n> skips=<n>
+```
+
+The ordinary M40 matrix uses one frozen self-test build:
+
+```bash
+BUILD_DIR=build/m40-final-selftest TIMEOUT=900 \
+    tools/test-qemu.sh bios tcg normal
+BUILD_DIR=build/m40-final-selftest TIMEOUT=900 \
+    tools/test-qemu.sh uefi tcg normal
+BUILD_DIR=build/m40-final-selftest TIMEOUT=300 \
+    tools/test-qemu.sh bios kvm normal
+BUILD_DIR=build/m40-final-selftest TIMEOUT=300 \
+    tools/test-qemu.sh uefi kvm normal
+```
+
+The alternate Intel-model cell reuses the same ISO:
+
+```bash
+QEMU_CPU=Skylake-Client BUILD_DIR=build/m40-final-selftest TIMEOUT=900 \
+    tools/test-qemu.sh bios tcg normal
+```
+
+Every self-test cell must report `[TEST] summary: 319 passed, 0 failed`,
+`[TEST] exit: PASS`, the five `m40:` markers, `spec: rsb policy=fill` with
+`skips=0`, and a non-zero `vm_entry` count. The AMD-family TCG model reports
+`bhi state=not-affected`; KVM and `Skylake-Client` report
+`bhi state=unsupported` with `vulnerable=yes` and `writes=0`. The release idle
+cells are:
+
+```bash
+BUILD_DIR=build/m40-final-release TIMEOUT=90 \
+    tools/test-qemu.sh uefi tcg release
+BUILD_DIR=build/m40-final-release TIMEOUT=90 \
+    tools/test-qemu.sh bios kvm release
+```
+
+Both require the `M40 boot complete` banner plus the `spec: rsb` and
+`spec: bhi` report lines, and idle until the expected timeout. A
+BIOS/TCG framebuffer/AP-logging race and a separate BIOS/TCG M16 timeout were
+observed once each and passed on the next boot of the same frozen ISO; they
+are recorded as flakes, not M40 regressions.
 
 ## M39 test cases
 

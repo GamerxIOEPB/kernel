@@ -41,6 +41,7 @@
 #include <kernel/m37_tests.h>
 #include <kernel/m38_tests.h>
 #include <kernel/m39_tests.h>
+#include <kernel/m40_tests.h>
 #include <kernel/cet.h>
 #include <kernel/cfi.h>
 #include <kernel/module_keyring.h>
@@ -444,6 +445,13 @@ void kernel_selftests_run(void)
     ktest_run("microcode.minimum", m39_test_minimum);
     ktest_run("microcode.report", m39_test_report);
     ktest_run("syscall.m39_table", m39_test_syscall_table);
+
+    pr_info("selftest: starting M40 RSB/BHI tests");
+    ktest_run("spec.rsb_shape", m40_test_rsb_shape);
+    ktest_run("spec.rsb_accounting", m40_test_rsb_accounting);
+    ktest_run("spec.bhi_decode", m40_test_bhi_decode);
+    ktest_run("spec.bhi_controls", m40_test_bhi_controls);
+    ktest_run("syscall.m40_table", m40_test_syscall_table);
 
     paging_report_kpti();
     paging_report_pcid();

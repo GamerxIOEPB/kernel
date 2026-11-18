@@ -12,9 +12,69 @@ static struct speculation_info spec_info;
 static struct speculation_stats spec_stats;
 static bool spec_initialized;
 
+extern void __rsb_fill(void);
+
 static void stats_add(uint64_t *counter)
 {
     (void)__atomic_fetch_add(counter, 1u, __ATOMIC_RELAXED);
+}
+
+bool speculation_rsb_fill_required(bool ibrs_all, bool rsba)
+{
+    /*
+     * Enhanced IBRS covers the kernel's own returns, so the RSB only needs
+     * filling if the CPU still predicts returns through alternative
+     * predictors (RSBA). Without enhanced IBRS the fill always runs.
+     */
+    return !(ibrs_all && !rsba);
+}
+
+bool speculation_bhi_decode_no(uint64_t arch_capabilities)
+{
+    return (arch_capabilities & ARCH_CAP_BHI_NO) != 0;
+}
+
+bool speculation_bhi_decode_ctrl(uint32_t cpuid_7_2_edx)
+{
+    return (cpuid_7_2_edx & SPEC_CPUID_BHI_CTRL) != 0;
+}
+
+bool speculation_bhi_control_available(bool has_bhi_ctrl, bool vulnerable,
+                                       bool has_ibrs_ibpb)
+{
+    return has_bhi_ctrl && vulnerable && has_ibrs_ibpb;
+}
+
+bool speculation_fill_rsb(enum speculation_rsb_reason reason)
+{
+    if (!spec_initialized) {
+        speculation_init();
+    }
+    if (reason >= SPEC_RSB_REASON_COUNT) {
+        return false;
+    }
+    if (!spec_info.rsb_fill_on) {
+        stats_add(&spec_stats.rsb_skips);
+        if (reason == SPEC_RSB_CONTEXT_SWITCH) {
+            stats_add(&spec_stats.rsb_context_skips);
+        } else if (reason == SPEC_RSB_USER_EXIT) {
+            stats_add(&spec_stats.rsb_user_exit_skips);
+        } else {
+            stats_add(&spec_stats.rsb_vm_entry_skips);
+        }
+        return false;
+    }
+
+    __rsb_fill();
+    stats_add(&spec_stats.rsb_fills);
+    if (reason == SPEC_RSB_CONTEXT_SWITCH) {
+        stats_add(&spec_stats.rsb_context_fills);
+    } else if (reason == SPEC_RSB_USER_EXIT) {
+        stats_add(&spec_stats.rsb_user_exit_fills);
+    } else {
+        stats_add(&spec_stats.rsb_vm_entry_fills);
+    }
+    return true;
 }
 
 const char *speculation_spectre_v2_mode(void)
@@ -50,6 +110,13 @@ void speculation_init(void)
     spec_info.has_arch_capabilities = (leaf7.edx & SPEC_CPUID_ARCH_CAPS) != 0;
     spec_info.has_ssbd = (leaf7.edx & SPEC_CPUID_SSBD) != 0;
     spec_info.has_rtm = (leaf7.ebx & SPEC_CPUID_RTM) != 0;
+    if (cpu != NULL && strcmp(cpu->vendor, "GenuineIntel") == 0 &&
+        leaf7.eax >= 2u) {
+        struct cpuid_result bhi = cpu_cpuid(7, 2);
+
+        spec_info.has_bhi_ctrl =
+            speculation_bhi_decode_ctrl(bhi.edx);
+    }
 
     if (spec_info.has_arch_capabilities) {
         spec_info.arch_capabilities =
@@ -59,6 +126,8 @@ void speculation_init(void)
         (spec_info.arch_capabilities & ARCH_CAP_RDCL_NO) != 0;
     spec_info.ibrs_all =
         (spec_info.arch_capabilities & ARCH_CAP_IBRS_ALL) != 0;
+    spec_info.rsba =
+        (spec_info.arch_capabilities & ARCH_CAP_RSBA) != 0;
     spec_info.ssb_no =
         (spec_info.arch_capabilities & ARCH_CAP_SSB_NO) != 0;
     spec_info.mds_no =
@@ -77,6 +146,13 @@ void speculation_init(void)
     spec_info.taa_vulnerable = !spec_info.taa_no && spec_info.has_rtm;
     spec_info.l1tf_vulnerable = !spec_info.rdcl_no;
     spec_info.ssb_vulnerable = !spec_info.ssb_no;
+    spec_info.bhi_no =
+        speculation_bhi_decode_no(spec_info.arch_capabilities);
+    spec_info.bhi_vulnerable =
+        cpu != NULL && strcmp(cpu->vendor, "GenuineIntel") == 0 &&
+        !spec_info.bhi_no;
+    spec_info.rsb_fill_on =
+        speculation_rsb_fill_required(spec_info.ibrs_all, spec_info.rsba);
 
     spec_info.ibpb_on = spec_info.has_ibrs_ibpb;
     spec_info.l1d_flush_on =
@@ -131,6 +207,34 @@ void speculation_apply_controls(void)
         if (spec_info.ssbd_on) {
             stats_add(&spec_stats.ssbd_writes);
         }
+    }
+
+    /*
+     * Add BHI_DIS_S only when CPUID enumerates the control. Set the bit,
+     * require it to survive readback, and restore the previous value if it
+     * does not. On hosts without the control the RSB fill remains the
+     * mitigation and the report says so.
+     */
+    if (speculation_bhi_control_available(spec_info.has_bhi_ctrl,
+                                          spec_info.bhi_vulnerable,
+                                          spec_info.has_ibrs_ibpb)) {
+        uint64_t previous = spec_info.spec_ctrl;
+        uint64_t with_bhi = previous | SPEC_CTRL_BHI_DIS_S;
+
+        cpu_write_msr(MSR_IA32_SPEC_CTRL, with_bhi);
+        readback = cpu_read_msr(MSR_IA32_SPEC_CTRL);
+        stats_add(&spec_stats.bhi_ctrl_writes);
+        if ((readback & SPEC_CTRL_BHI_DIS_S) != 0) {
+            spec_info.bhi_dis_s_on = true;
+            spec_info.spec_ctrl = readback;
+        } else {
+            spec_info.bhi_dis_s_on = false;
+            stats_add(&spec_stats.bhi_ctrl_failures);
+            cpu_write_msr(MSR_IA32_SPEC_CTRL, previous);
+            spec_info.spec_ctrl = cpu_read_msr(MSR_IA32_SPEC_CTRL);
+        }
+    } else {
+        stats_add(&spec_stats.bhi_ctrl_skips);
     }
 
     if (spec_info.taa_vulnerable && spec_info.has_tsx_ctrl) {
@@ -189,6 +293,7 @@ void speculation_context_switch(const void *old_process,
     if (!spec_initialized) {
         speculation_init();
     }
+    (void)speculation_fill_rsb(SPEC_RSB_CONTEXT_SWITCH);
     if (next_process == NULL || old_process == next_process) {
         return;
     }
@@ -224,6 +329,7 @@ void speculation_user_exit(void)
     if (!spec_initialized) {
         speculation_init();
     }
+    (void)speculation_fill_rsb(SPEC_RSB_USER_EXIT);
     stats_add(&spec_stats.user_exits);
     stats_add(&spec_stats.buffer_clear_calls);
     if (spec_info.verw_on) {
@@ -253,11 +359,29 @@ void speculation_l1tf_vm_entry(void)
     if (!spec_initialized) {
         speculation_init();
     }
+    (void)speculation_fill_rsb(SPEC_RSB_VM_ENTRY);
     if (spec_info.l1tf_vulnerable && spec_info.has_l1d_flush) {
         (void)speculation_l1d_flush();
     } else {
         stats_add(&spec_stats.l1d_flush_skips);
     }
+}
+
+const char *speculation_bhi_state_name(void)
+{
+    if (!spec_initialized) {
+        speculation_init();
+    }
+    if (!spec_info.bhi_vulnerable) {
+        return "not-affected";
+    }
+    if (spec_info.bhi_dis_s_on) {
+        return "disabled";
+    }
+    if (spec_stats.bhi_ctrl_failures != 0) {
+        return "failed";
+    }
+    return "unsupported";
 }
 
 void speculation_report(void)
@@ -313,6 +437,21 @@ void speculation_report(void)
             cpu_bool_string(spec_info.has_l1d_flush),
             cpu_bool_string(spec_info.has_rtm),
             cpu_bool_string(spec_info.has_arch_capabilities));
+    pr_info("spec: rsb policy=%s fills=%llu skips=%llu context=%llu user_exit=%llu vm_entry=%llu",
+            spec_info.rsb_fill_on ? "fill" : "skip-ibrs-all",
+            (unsigned long long)spec_stats.rsb_fills,
+            (unsigned long long)spec_stats.rsb_skips,
+            (unsigned long long)spec_stats.rsb_context_fills,
+            (unsigned long long)spec_stats.rsb_user_exit_fills,
+            (unsigned long long)spec_stats.rsb_vm_entry_fills);
+    pr_info("spec: bhi state=%s bhi_no=%s ctrl=%s vulnerable=%s writes=%llu failures=%llu skips=%llu",
+            speculation_bhi_state_name(),
+            cpu_bool_string(spec_info.bhi_no),
+            cpu_bool_string(spec_info.has_bhi_ctrl),
+            cpu_bool_string(spec_info.bhi_vulnerable),
+            (unsigned long long)spec_stats.bhi_ctrl_writes,
+            (unsigned long long)spec_stats.bhi_ctrl_failures,
+            (unsigned long long)spec_stats.bhi_ctrl_skips);
     pr_info("spec: caps arch=0x%llx rdcl_no=%s ibrs_all=%s ssb_no=%s mds_no=%s taa_no=%s tsx_ctrl=%s",
             (unsigned long long)spec_info.arch_capabilities,
             cpu_bool_string(spec_info.rdcl_no),

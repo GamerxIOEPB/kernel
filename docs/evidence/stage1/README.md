@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M39)
+# Stage 1 evidence (M0–M40)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -18,11 +18,12 @@ the `m28-` prefix, M29 files use the `m29-` prefix, M30 files use the
 `m30-` prefix, M31 files use the `m31-` prefix, M32 files use the `m32-`
 prefix, M33 files use the `m33-` prefix, M34 files use the `m34-` prefix,
 M35 files use the `m35-` prefix, M36 files use the `m36-` prefix, M37 files
-use the `m37-` prefix, M38 files use the `m38-` prefix, and M39 files use the
-`m39-` prefix. M0–M38 evidence is preserved byte-for-byte, including every
-M0–M38 matrix, panic, canary, release, lockdown, signature-gate, Secure Boot,
-TPM, side-channel, and framebuffer artifact; M37–M39 add only new prefixed
-files and leave every `m32-final-*` output intact.
+use the `m37-` prefix, M38 files use the `m38-` prefix, M39 files use the
+`m39-` prefix, and M40 files use the `m40-` prefix. M0–M39 evidence is
+preserved byte-for-byte, including every M0–M39 matrix, panic, canary,
+release, lockdown, signature-gate, Secure Boot, TPM, side-channel, and
+framebuffer artifact; M37–M40 add only new prefixed files and leave every
+`m32-final-*` output intact.
 
 ## M0 (unchanged)
 
@@ -7551,3 +7552,106 @@ on both an unsupported signature and a below-floor revision. It does not load
 microcode, verify a microcode blob, enumerate every Intel model, or prove that
 any revision fixes a vulnerability. An at-or-above-floor result is a policy
 outcome, not an attack-resistance claim. Stage 12 is in progress with M39.
+
+## M40
+
+The five self-test M40 logs share the frozen build `m40-dev
+(2026-11-18T15:18:57Z)`; the release logs use `m40-dev
+(2026-11-18T15:19:06Z)`. M40 adds no Limine module, initramfs file, or user
+program; its five tests are kernel-only. `m40-environment.txt` records the
+host, toolchain, 27-byte RSB sequence, BHI decode/gating rules, build and
+evidence procedure, audit command, QEMU TCG/KVM capability split, timeout
+increase, and non-proof disclaimer; `m40-manifest.txt` records the per-cell
+markers, artifact and evidence hashes, accounting deltas, audit counts, and
+retained runtime instrumentation.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m40-bios-tcg.log` | BIOS | QEMU TCG | 319 passed, 0 failed; AMD-family `-cpu max`, RSB `fill`, BHI `not-affected` | `15ecdfc5ee92f7e10e5ba7896a4df3d75e2df0bb1d18942c22dc2289e1d32014` |
+| `m40-uefi-tcg.log` | UEFI64 | QEMU TCG | 319 passed, 0 failed; AMD-family `-cpu max`, RSB `fill`, BHI `not-affected` | `bd5c95edef2e222a8722c5dddb87a6c476fd249cb1970721a11ea6d1714c8df9` |
+| `m40-bios-kvm.log` | BIOS | QEMU KVM | 319 passed, 0 failed; host i5-7200U, RSB `fill`, BHI `unsupported` | `f117cfdf6a992516d352a08f003d0b0fed5a37948981ea4a184c2b757c0cc77c` |
+| `m40-uefi-kvm.log` | UEFI64 | QEMU KVM | 319 passed, 0 failed; host i5-7200U, RSB `fill`, BHI `unsupported` | `0b45716a3c9e747ffdc5e0b548b4321332ebc8221d0aa71ebc591fbd99596695` |
+| `m40-bios-tcg-skylake.log` | BIOS | QEMU TCG | 319 passed, 0 failed; `QEMU_CPU=Skylake-Client`, RSB `fill`, BHI `unsupported` | `e61c87771f896c4a38a8774a89c7400e2135ecd3d30aa0a61ea0c5e78dededf9` |
+| `m40-release-tcg.log` | UEFI64 | QEMU TCG | SELFTEST=0 idle, M40 banner, RSB/BHI markers, expected timeout 124 | `fb2525ae235e3c26cc75de0c9c7949a0bb96eec8aa563d31d021a6375e833209` |
+| `m40-release-kvm.log` | BIOS | QEMU KVM | SELFTEST=0 idle, M40 banner, RSB/BHI markers, expected timeout 124 | `6b3348883f2376776af78f6ed5a9c72e10679654fdd0041c2b0477696acec2be` |
+| `m40-instrumentation-audit.txt` | — | — | host audit of both frozen trees | `cfd6e7debb5af90174cedc9ed1a7983ea0309e31381ef9365c8e7a2cd0f91ffc` |
+
+Each self-test log contains 320 test PASS lines (319 tests plus the exit line),
+no FAIL, and `[TEST] exit: PASS`. The five M40 tests are `spec.rsb_shape`,
+`spec.rsb_accounting`, `spec.bhi_decode`, `spec.bhi_controls`, and
+`syscall.m40_table`; the suite grows from 314 to 319 tests. Each self-test log
+contains the five markers:
+
+```text
+[INFO] m40: rsb shape length=27 mov-call-pause-lfence-adjust-ret=yes
+[INFO] m40: rsb accounting fills=<n> skips=<n> context=<n> user_exit=<n> vm_entry=<n> policy=<fill|skip-ibrs-all>
+[INFO] m40: bhi decode no=<yes|no> ctrl=<yes|no> vulnerable=<yes|no>
+[INFO] m40: bhi controls state=<not-affected|disabled|unsupported|failed> attempt=<yes|no> writes=<n> failures=<n> skips=<n>
+[INFO] m40: syscall table unchanged count=71 abi=71
+[INFO] spec: rsb policy=<fill|skip-ibrs-all> fills=<n> skips=<n> context=<n> user_exit=<n> vm_entry=<n>
+[INFO] spec: bhi state=<not-affected|disabled|unsupported|failed> bhi_no=<yes|no> ctrl=<yes|no> vulnerable=<yes|no> writes=<n> failures=<n> skips=<n>
+```
+
+The boot-time `spec: rsb` line reports zero counters because it is printed
+before any transition; the `m40: rsb accounting` marker is the exercised
+delta. All five self-test cells report `policy=fill`, `skips=0`, and a non-zero
+VM-entry count (2 on TCG, 7 on KVM). The AMD-family TCG model reports
+`bhi state=not-affected bhi_no=no ctrl=no vulnerable=no`; KVM and
+`Skylake-Client` report `bhi state=unsupported bhi_no=no ctrl=no
+vulnerable=yes`. All cells report `writes=0 failures=0` and `skips=4` (one
+policy-evaluation skip per configured CPU). No live cell claims
+`state=disabled`.
+
+`spec.rsb_shape` reads the linked 27-byte sequence: `mov ecx,32`, one `call`,
+`pause`, `lfence`, `add rsp,0x100`, and one `ret`. `spec.rsb_accounting`
+checks the fill/skip helper for all four IBRS_ALL/RSBA combinations and then
+requires exactly one total and per-reason counter to move for a context
+switch, a same-process context switch, a ring-3 exit, and a VM-entry call.
+`spec.bhi_decode` checks bit 20 and CPUID.7.2:EDX bit 4 against a fresh CPUID
+read and enforces the Intel-only vulnerability rule. `spec.bhi_controls`
+checks the full gating matrix and matches the live write/skip accounting and
+state name to the recorded capability set. `syscall.m40_table` pins the
+unchanged 71-call ABI and confirms 72 is invalid.
+
+One BIOS/TCG attempt failed `fb.console` when an AP online message raced the
+framebuffer cursor check, and a separate BIOS/TCG attempt timed out in the M16
+user-program cell; both passed unchanged on the next boot of the same frozen
+ISO and are recorded as timing flakes, not M40 regressions. The frozen
+`m40-bios-tcg.log` is the passing run.
+
+The M37 `coverage.growth` snapshot is taken inside the M37 block, before the
+M38–M40 tests: covered=2428 (BIOS/TCG, UEFI/TCG), 2420 (BIOS/KVM), 2446
+(UEFI/KVM), and 2434 (Skylake TCG). The end-of-suite instrumentation line
+reports 2439, 2439, 2431, 2457, and 2445 respectively. The host audit reports
+2829 self-test functions across 135 objects (2829 ENDBR64, 2815 canaries, 14
+documented exceptions) and 2183 release functions across 92 objects (2183
+ENDBR64, 2170 canaries, 13 exceptions, one expected unused-exception warning).
+
+### M40 artifacts
+
+```text
+build/m40-final-selftest/kernel.elf                17,105,576 bytes
+  cbebb22faa91783816ce5b9696512d24ae67b1c97591d5a41508769c8f7b060f
+build/m40-final-selftest/kernel.iso                21,997,568 bytes
+  48fe287210efdb78da3f2c99f2e8f3ba9da77bfae37f6217c2a5d03f45f1547f
+build/m40-final-selftest/initramfs.cpio                66,560 bytes
+  063edacfe2b14fedadb417b34b952ae544e25b2dc2e85d9bfd405b0330b02a3e
+build/m40-final-release/kernel.elf                 14,701,600 bytes
+  4b12b63962e7b461d32539343d8f34e58fbed75ab6f401c77e4ca5f5e652e6b0
+build/m40-final-release/kernel.iso                 19,593,216 bytes
+  e83b21435ae63e0beb0a6812d648a5fea644cb394a3773b10211aa1bbf8bdc0c
+build/m40-final-release/initramfs.cpio                 66,560 bytes
+  858c8c5406204a75a22694e0336e95880a85963e9c485a7e1ad2d7ae66cd39c2
+```
+
+The ISO-embedded `/boot/kernel.elf` hashes match the tree ELFs above.
+
+M40 proves that the linked RSB sequence has the documented shape, that a fill
+or skip is accounted at every context-switch, ring-3-exit, and VM-entry call,
+that the enhanced-IBRS/RSBA fill decision is evaluated correctly, that both
+BHI capability bits are decoded conservatively, and that no host without the
+enumerated control is reported as mitigated. It does not read a hardware RSB
+depth, measure predictor state, exercise the live enhanced-IBRS/no-RSBA skip
+path, exercise a successful live `BHI_DIS_S` write/readback, load microcode, or
+prove that a specific transient-execution attack is blocked. Stage 12 is in
+progress with M40.
