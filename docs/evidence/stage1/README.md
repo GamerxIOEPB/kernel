@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M38)
+# Stage 1 evidence (M0–M39)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -18,10 +18,11 @@ the `m28-` prefix, M29 files use the `m29-` prefix, M30 files use the
 `m30-` prefix, M31 files use the `m31-` prefix, M32 files use the `m32-`
 prefix, M33 files use the `m33-` prefix, M34 files use the `m34-` prefix,
 M35 files use the `m35-` prefix, M36 files use the `m36-` prefix, M37 files
-use the `m37-` prefix, and M38 files use the `m38-` prefix. M0–M37 evidence is
-preserved byte-for-byte, including every M0–M37 matrix, panic, canary, release,
-lockdown, signature-gate, Secure Boot, TPM, and framebuffer artifact; M37 and
-M38 add only new prefixed files and leave every `m32-final-*` output intact.
+use the `m37-` prefix, M38 files use the `m38-` prefix, and M39 files use the
+`m39-` prefix. M0–M38 evidence is preserved byte-for-byte, including every
+M0–M38 matrix, panic, canary, release, lockdown, signature-gate, Secure Boot,
+TPM, side-channel, and framebuffer artifact; M37–M39 add only new prefixed
+files and leave every `m32-final-*` output intact.
 
 ## M0 (unchanged)
 
@@ -7440,3 +7441,113 @@ probe is calibration only, TCG cannot distinguish cold/warm in the recorded
 runs, KVM can distinguish them but this does not establish a user-visible
 covert channel, and hardware CET execution remains unavailable on TCG and on
 the i5-7200U host. Stage 11 is **COMPLETE** for the recorded scope.
+
+## M39
+
+The four ordinary M39 logs share the frozen self-test build `m39-dev
+(2026-11-17T17:18:31Z)`. The two denial logs use the same build and generated
+variant ISOs, and the release logs use `m39-dev (2026-11-17T17:19:01Z)`. M39
+adds no Limine module, initramfs file, or user program; its five tests are
+kernel-only. `m39-environment.txt` records the host, toolchain, Intel signature
+sequence, model table, build and denial-ISO procedure, audit command, QEMU
+TCG/KVM split, and non-proof disclaimer; `m39-manifest.txt` records the
+per-cell markers, artifact and evidence hashes, audit counts, and the runtime
+instrumentation retained from M37.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m39-bios-tcg.log` | BIOS | QEMU TCG | 314 passed, 0 failed; AuthenticAMD signature `unsupported`, policy `warn` | `e4b83d0e81b04ebb7274040f3345db0b30e5e9a075ac5af9b90c3291d770bacf` |
+| `m39-uefi-tcg.log` | UEFI64 | QEMU TCG | 314 passed, 0 failed; AuthenticAMD signature `unsupported`, policy `warn` | `998896356bcb46b942127cd2fb663622c788c669ebd5639b6ac14babebf98105` |
+| `m39-bios-kvm.log` | BIOS | QEMU KVM | 314 passed, 0 failed; GenuineIntel revision `0xf6`, floor `0xf6`, status `ok` | `2990df587d724b4c2256416640a492539e3e86f91f069f990854f5c600107504` |
+| `m39-uefi-kvm.log` | UEFI64 | QEMU KVM | 314 passed, 0 failed; GenuineIntel revision `0xf6`, floor `0xf6`, status `ok` | `a483aafa522db35170c5b8d5841d42efb2a019af25a3a0a99639cfff231bf1c8` |
+| `m39-require-unsupported.log` | BIOS | QEMU TCG | `require` denial, `revision=0x0 status=unsupported`, panic exit 35 | `ff72602c957a9f7cf51d6df7bcb7722693d97a7fc59b0d5fc7330cf8554f2a04` |
+| `m39-require-below-minimum.log` | UEFI64 | QEMU TCG | `require` denial, `QEMU_CPU=Skylake-Client`, override `0xef`, `status=below-minimum`, panic exit 35 | `552731a0d0cbd93fa5adabc46e3f803865d5e85e2a830eca38e0e434963da5ea` |
+| `m39-release.log` | UEFI64 | QEMU TCG | SELFTEST=0 idle, M39 banner, expected timeout 124 | `a975271784d0dff5d1838064c1bed929679f3e88b9068a6d68049acf8e246798` |
+| `m39-release-require.log` | BIOS | QEMU KVM | SELFTEST=0 idle, real host revision `0xf6`, `policy=require status=ok`, expected timeout 124 | `e58fe45aa4de3f8392cc91e416f8a4f29597d50499287fc7a916e8ac3b881763` |
+| `m39-instrumentation-audit.txt` | — | — | host audit of both frozen trees | `412d49614731c0598ac23e58b7ebd60356687f560a9aab48439e4ac7ad0e36fa` |
+
+Each ordinary log contains 315 test PASS lines (314 tests plus the exit line),
+no FAIL, and `[TEST] exit: PASS`. The five M39 tests are
+`microcode.discovery`, `microcode.policy`, `microcode.minimum`,
+`microcode.report`, and `syscall.m39_table`; the suite grows from 309 to 314
+tests. Each ordinary log contains the five markers:
+
+```text
+[INFO] m39: microcode discovery vendor="<vendor>" family=<n> model=<n> stepping=<n> revision=0x<hex> supported=<yes|no> known=<yes|no> status=<state> cpus=<n>
+[INFO] m39: microcode policy tokens off/warn/require parsed, malformed rejected
+[INFO] m39: microcode minimum below=<yes|no> floor=<yes|no> override=restored
+[INFO] m39: microcode report revision=0x<hex> status=<state> policy=<policy> cpus=<n> audit=<sequence>
+[INFO] m39: syscall table unchanged count=71 abi=71
+[INFO] microcode: vendor="<vendor>" family=<n> model=<n> stepping=<n> revision=0x<hex> minimum=0x<hex>
+[INFO] microcode: supported=<yes|no> model_known=<yes|no> status=<state> policy=<policy> cpus=<n> below=<n> unknown=<n> mismatches=<n> override=<yes|no>
+```
+
+The TCG cells identify an AMD-family `-cpu max` model and report
+`revision=0x0 status=unsupported`; no Intel floor is applied. The KVM cells
+read the host's real Intel revision `0xf6`, which meets the 0x8E stepping-9
+floor, and report `supported=yes model_known=yes status=ok`. All four ordinary
+cells report `cpus=4 below=0 unknown=0 mismatches=0 override=no`.
+
+`microcode.discovery` compares the recorded identity and per-CPU agreement
+with `cpu_get_info()` and `percpu_online_count()`. `microcode.policy` checks
+the empty default (`warn`), `off`/`warn`/`require`, last-token-wins ordering,
+and rejection of empty, uppercase, suffixed, unknown, and NULL input.
+`microcode.minimum` checks 0x8E stepping 9 at/below/above `0xf6`, 0x8E stepping
+12 `0x100`, the unknown-stepping fallback, 0x9E stepping 13 `0x104`, an
+unknown model, and the self-test override driving `below-minimum` and `ok`
+before restoring the real revision. `microcode.report` proves the report path
+is read-only. `syscall.m39_table` pins the unchanged 71-call ABI and confirms
+72 is invalid.
+
+The unsupported denial boots `kernel-microcode-require.iso`
+(`cmdline: m4 microcode=require`) and stops before the tests:
+
+```text
+[ERROR] microcode: require policy denied revision=0x0 status=unsupported
+*** KERNEL PANIC ***
+detail: microcode: require policy but the revision is unknown or below the recorded floor
+```
+
+The below-minimum denial boots `kernel-microcode-below.iso` with
+`QEMU_CPU=Skylake-Client` and `microcode_test_revision=0xef`, below the 0x5E
+fallback floor `0xf0`, and stops with `status=below-minimum` and the same panic
+detail. Both denial logs contain no `[TEST] exit: PASS` and exit 35. The
+`m39-release-require.log` positive path uses the release image, which does not
+parse the self-test override, and reaches the M39 banner on the real host
+revision.
+
+The M37 end-of-suite report runs before the M39 block: the self-test function
+table has 3134 entries (release 2490), and the reported covered counts are
+2436 (BIOS/TCG, UEFI/TCG), 2422 (BIOS/KVM), and 2460 (UEFI/KVM) after tests
+1–309. The host audit reports 2814 self-test functions across 134 objects
+(2814 ENDBR64, 2800 canaries, 14 documented exceptions) and 2177 release
+functions across 92 objects (2177 ENDBR64, 2164 canaries, 13 exceptions, one
+expected unused-exception warning).
+
+### M39 artifacts
+
+```text
+build/m39-final-selftest/kernel.elf                17,067,688 bytes
+  69ddca12c8919b0677386f46c6e1679a9eb82970c488960ef8a5a6c31b120080
+build/m39-final-selftest/kernel.iso                21,958,656 bytes
+  2f5802b006246fe0c87f816c72e43b896c454c556bf96e60bc364de3329e18f9
+build/m39-final-selftest/kernel-microcode-require.iso  21,958,656 bytes
+  1cd44f95be6353606fdb0871f34ef67a7dbd855833e86741171c6f4b6037c31d
+build/m39-final-selftest/kernel-microcode-below.iso    21,958,656 bytes
+  e11f151063354b4e0353f78cc20f76947fcb4b7d67b53b0c09dc33eb3fb8e6b8
+build/m39-final-selftest/initramfs.cpio                66,560 bytes
+  dbda7d4b238276be6775335f64ba0e26c4b0f5f8351220c88bd7df59a9838a10
+build/m39-final-release/kernel.elf                 14,692,720 bytes
+  be081b7fb2cf3ecc2d5c27388a6cc9bf945a87814a5c564ef64244840a037608
+build/m39-final-release/kernel.iso                 19,585,024 bytes
+  60769ece9d840604bdb3c9c76a1e22d3ae2b44a83b66deed0423647b080616c0
+```
+
+M39 proves that the recorded Intel signature sequence is followed, that a
+non-Intel platform is not coerced into the Intel table, that per-CPU reporting
+agrees on the recorded cells, that the model-floor evaluation covers the
+documented families and conservative fallbacks, and that `require` fails closed
+on both an unsupported signature and a below-floor revision. It does not load
+microcode, verify a microcode blob, enumerate every Intel model, or prove that
+any revision fixes a vulnerability. An at-or-above-floor result is a policy
+outcome, not an attack-resistance claim. Stage 12 is in progress with M39.

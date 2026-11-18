@@ -11,9 +11,10 @@
 **Stage 9: COMPLETE (M17) — container lifecycle API, six-namespace composition, a private tmpfs mount root, per-process chroot, container rootfs seeding, a capability bitmap, CPU/memory/I/O/PID limits, and monotonic seccomp-style filtering**
 **Stage 10: COMPLETE (M18) — Intel VT-x/EPT detection and enablement, VMCS lifecycle, a four-level EPT, three 64-bit guest images, VM exits for HLT/EPT violation/VMCALL, guest isolation, and host resource reclamation**
 **Stage 11: COMPLETE (M38) — UEFI Secure Boot discovery and fail-closed policy, TPM 2.0 CRB measured boot with TCG2 event-log replay and software fallback, typed forward-edge control-flow integrity for syscall, module, and live-patch indirect targets, live patching with atomic apply/rollback and safety checks, a 32-record audit ring, a monotonic lockdown policy with a boot-time parameter, persistent audit storage with bounded rotation/retention and streaming retrieval, hardening self-tests, a user-visible audit/lockdown syscall ABI with privileged sync/stream, compiler stack canaries with TLS per-CPU/per-thread guards, per-process userland instrumentation, an exercised module canary, per-transition TLS kernel guard rotation at ring-3 boundaries with thread-lifecycle seed and retirement, mandatory RSA-2048/SHA-256 module-signature verification with unsigned/tampered/malformed denial, an eight-slot module-signing keyring with fingerprint-validated provisioning, atomic rotation, permanent revocation, reuse denial, verification accounting, and key-lifecycle audit records, certificate-chain import rooted at the M25 anchor with fixed 608-byte RSA-2048/SHA-256 certificates, monotonic-boot-time validity windows with terminal expiry, a checksummed KFS key store that preserves revocation/expiry tombstones across save/load, a fail-closed seccomp boundary above syscall 63, kernel-image KASLR through a relocated static ET_DYN/PIE image with a rebased symbol table and a KASLR-aware module arena, kernel page-table isolation with a full kernel root, per-process minimal user roots, and CR3 switches confined to ring-3 entry/return assembly, PCID/INVPCID tagging gated on both features with per-process identifiers, single-context invalidation, and a tested no-PCID fallback, supervisor CET-IBT plus per-process user CET shadow stacks with fork deep-copy, scheduler SSP restore, #CP accounting, and a tested no-CET fallback, and retpoline indirect branches with CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, VERW buffer clearing, and L1D flush before VM entry, exhaustive C-function instrumentation with a generated function-coverage table, per-CPU recursion-safe coverage bitmaps, module text-range coverage registration, and a host audit gate over every kernel and module C object, and a consolidated side-channel regression suite with branchless speculative-index masks at syscall dispatch and module-export lookup, a CPL3 kernel-read denial probe, and cache-timing calibration; the suite is a regression harness, not proof of attack resistance**
-**Next: Stage 12 planning (Stage 11 complete through M38)**
+**Stage 12: IN PROGRESS (M39) — Intel microcode revision discovery, a recorded family/model/stepping floor table, per-CPU revision agreement, and a fail-closed `microcode=off|warn|require` boot policy with audit and report; no microcode loading, blob verification, or attack-resistance claim**
+**Next: Stage 12 continues with M40 (RSB filling and BHI policy)**
 
-Last verified: 2026-11-17 (Asia/Kolkata); the M38 evidence builds are stamped
+Last verified: 2026-11-18 (Asia/Kolkata); the M39 evidence builds are stamped
 2026-11-17 in UTC.
 
 This is a living status document. A feature is listed as **complete** only
@@ -230,19 +231,30 @@ cache-timing calibration. The frozen self-test suite passes 309/309 in all
 six positive cells; `tpm=require` still fails closed, and the release image
 idles at the M38 banner. Stage 11 is **COMPLETE** for the recorded scope; the
 suite is a regression harness, not a proof that transient-execution attacks
-are blocked.
+are blocked. M39 opens Stage 12: it reads Intel's IA32_BIOS_SIGN_ID revision
+with the documented zero/CPUID.1/read sequence, records vendor/family/model/
+stepping and per-CPU agreement, compares the revision with a small recorded
+model-floor table, and enforces `microcode=off|warn|require` with audit types
+44/45. Unknown models are `unknown`, never `patched`; `require` fails closed on
+an unreadable signature, an unknown model, a missing or disagreeing AP, or a
+below-floor revision. The suite is now 314 tests in all four ordinary cells;
+two denial cells prove `unsupported` and `below-minimum` fail-closed behavior,
+and a release `require` boot on the real host revision 0xf6 reaches the M39
+banner. M39 does not load microcode or prove that a revision fixes a
+vulnerability.
 
 ## Current snapshot
 
 | Item | Value |
 | --- | --- |
-| Architecture | x86-64, 4-level paging; branchless speculative-index masks for syscall and module-export lookups; static ET_DYN/PIE kernel linked at 0 and relocated by Limine with KASLR; UEFI Secure Boot discovery through Limine's EFI system table with a fail-closed boot policy; typed forward-edge CFI registry for syscall, module, and live-patch indirect targets; one full kernel PML4 plus per-process minimal user PML4s with private upper-level tables; PCID/INVPCID tagging where supported; supervisor CET-IBT and user CET shadow stacks where supported; per-transition TLS canary rotation at ring-3 boundaries; an eight-slot RSA-2048 module-signing keyring with provisioning, rotation, and permanent revocation; retpoline indirect branches with CPUID/MSR-gated speculation controls; 4 CPUs tested, 8-CPU static limit; xAPIC with one I/O APIC; Intel VMX/EPT with three 64-bit guests under QEMU KVM |
+| Architecture | x86-64, 4-level paging; branchless speculative-index masks for syscall and module-export lookups; static ET_DYN/PIE kernel linked at 0 and relocated by Limine with KASLR; UEFI Secure Boot discovery through Limine's EFI system table with a fail-closed boot policy; Intel microcode revision policy with recorded model floors; typed forward-edge CFI registry for syscall, module, and live-patch indirect targets; one full kernel PML4 plus per-process minimal user PML4s with private upper-level tables; PCID/INVPCID tagging where supported; supervisor CET-IBT and user CET shadow stacks where supported; per-transition TLS canary rotation at ring-3 boundaries; an eight-slot RSA-2048 module-signing keyring with provisioning, rotation, and permanent revocation; retpoline indirect branches with CPUID/MSR-gated speculation controls; 4 CPUs tested, 8-CPU static limit; xAPIC with one I/O APIC; Intel VMX/EPT with three 64-bit guests under QEMU KVM |
 | Bootloader | Limine 12.10.0, Limine boot protocol base revision 6, Limine MP request with x2APIC disabled, Limine module request in `limine.conf` order: `init.elf`, `m6test.elf`, `m7test.elf`, `initramfs.cpio`, `m11test.elf`, the five M12 module ELFs, `m13test.elf`, `m14test.elf`, `m15test.elf`, `m16test.elf`, `m17test.elf`, and `m20test.elf`; `cmdline: m4`, `kaslr: yes`, sixteen module paths |
-| KASLR | Kernel image is ET_DYN/PIE with `PT_DYNAMIC`, 3,023 self-test or 2,535 release `R_X86_64_RELATIVE` entries, `DF_1_PIE`, and no `PT_INTERP`; Limine chooses a page-aligned base in the topmost 2 GiB and applies the relocations; runtime symbols rebase through `__kernel_start`; the module arena is plus or minus 512 MiB from the image |
+| KASLR | Kernel image is ET_DYN/PIE with `PT_DYNAMIC`, 4,354 self-test or 3,533 release `R_X86_64_RELATIVE` entries, `DF_1_PIE`, and no `PT_INTERP`; Limine chooses a page-aligned base in the topmost 2 GiB and applies the relocations; runtime symbols rebase through `__kernel_start`; the module arena is plus or minus 512 MiB from the image |
 | Firmware | x86 BIOS and UEFI64 |
 | CPU mode | Long mode, ring 0 and ring 3; ring 0 runs on the full kernel PML4, each process has a minimal user PML4, and the entry/return stubs switch CR3 at the ring boundary |
 | KPTI | `.entry.text` is page-aligned and contains every ISR stub, `isr_common`, `syscall_entry`, `usermode_enter`, and `usermode_resume`; each user root maps that page, the page-aligned IDT, one metadata page per CPU (GDT/TSS/transition fields), the three IST stacks per CPU, and all 32 scheduler stacks as supervisor-only; ordinary kernel text/rodata/data/BSS, heap, and HHDM are absent; ISR entry saves the interrupted CR3 and switches to `kernel_cr3`, return restores it before `iretq`; syscall entry switches to `kernel_cr3` and return restores `user_cr3`; HHDM mappings are non-global so CR3 writes flush them |
 | PCID | Enabled only when both CPUID PCID and INVPCID are present; CR4.PCIDE is set on the BSP and every AP; PCID 0 is reserved for the kernel root and ring 0 never runs under another identifier; each process stores an untagged table root and publishes `user_cr3 = root | pcid`, with identifiers allocated from bitmap entries 1–4095; teardown issues INVPCID type 1 for the context, shoots down peers, and only then clears the bitmap bit; full flushes use INVPCID type 2 (all contexts including globals) when active and the CR4.PGE toggle otherwise; CPUs without both features keep the M27 untagged fallback |
+| Microcode | Intel IA32_BIOS_SIGN_ID (MSR `0x8b`) read after zeroing the MSR and executing `CPUID.1`; bits 63:32 are the revision. Vendor-gated discovery records family/model/stepping and per-CPU revision agreement. Recorded floors cover 0x4E/0x5E, 0x8E, 0x9E, and 0xA6 steppings with conservative fallbacks. `microcode=off|warn|require` defaults to `warn`; `require` panics on an unreadable/unknown signature, a missing or disagreeing AP, or a below-floor revision. Audit types 44/45 record state and denial; the `microcode_test_revision=<hex>` boot token is parsed only by self-test builds. No microcode is loaded or verified |
 | CET | `-fcf-protection=branch` kernel image; supervisor IBT enabled with CR4.CET and `IA32_S_CET = ENDBR_EN` only when CPUID reports CET-IBT, with kernel shadow stacks deliberately disabled; user shadow stacks enabled with `IA32_U_CET = CET_SHSTK_EN` only when CPUID reports CET-SS; every process gets a private 16 KiB region at `0x7000000000`, mapped Write=0/Dirty=1/NX, initial SSP at the top; fork deep-copies pages and resumes at the captured PL3 SSP; scheduler saves/restores per-thread SSP; user #CP exits 149 and is accounted; CPUs without CET keep the unmodified path |
 | Userland | Separate `user/` build producing `init.elf`, `m6test.elf`, `m7test.elf`, `m11test.elf`, `m13test.elf`, `m14test.elf`, `m15test.elf`, `m16test.elf`, `m17test.elf`, `m20test.elf`, `m29test.elf`, `m30test.elf`, and `m38test.elf` plus a reproducible newc `initramfs.cpio`; none is linked into the kernel; installed as `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`, `/boot/m13test.elf`, `/boot/m14test.elf`, `/boot/m15test.elf`, `/boot/m16test.elf`, `/boot/m17test.elf`, `/boot/m20test.elf`, and `/boot/initramfs.cpio`; `m29test.elf`, `m30test.elf`, and `m38test.elf` are packed into the initramfs as `/bin/m29test`, `/bin/m30test`, and `/bin/m38test`; the key-2-signed `m31sample.elf` fixture is `/bin/m31module` and the leaf-signed `m36sample.elf` fixture is `/bin/m36module`; all are snapshotted from the Limine module response |
 | Syscalls | Custom ABI (`rax` number, `rdi/rsi/rdx/r10/r8/r9`, negative `UAPI_E*`); 71 calls: M5 `write`–`gettid`, M6 `mmap`–`close`, M7 `open`–`umount`, M11 `socket`–`recv`, M13 `unshare`–`msgctl`, M14 `schedset`–`schedget`, M15 `tracectl`–`traceread`, M16 `container_create`–`capget`, M17 `chroot`–`container_rootfs`, M20 `audit_info`–`lockdown_set`, M21 `audit_sync`, and M22 `audit_stream` |
@@ -308,23 +320,24 @@ are blocked.
 | Module-canary-test build | `m32-dev`, `2026-11-13T15:45:48Z` |
 | Module-canary-test kernel | `build/m32-final-canary-module/kernel.elf`, 14,686,088 bytes |
 | Module-canary-test ISO | `build/m32-final-canary-module/kernel.iso`, 19,517,440 bytes |
-| Self-test build | `m38-dev`, `2026-11-17T15:59:12Z` |
-| Self-test kernel | `build/m38-final-selftest/kernel.elf`, 17,011,160 bytes |
-| Self-test ISO | `build/m38-final-selftest/kernel.iso`, 21,903,360 bytes |
-| TPM-require ISO | `build/m38-final-selftest/kernel-tpm-require.iso`, 21,903,360 bytes |
-| Initramfs | `build/m38-final-selftest/initramfs.cpio`, 66,560 bytes; retains `/bin/m29test`, `/bin/m30test`, `/bin/m31module`, and the leaf-signed `/bin/m36module`, and adds the initramfs-only `/bin/m38test` |
-| Release build | `m38-dev`, `2026-11-17T15:47:13Z` |
-| Release kernel | `build/m38-final-release/kernel.elf`, 14,653,152 bytes |
-| Release ISO | `build/m38-final-release/kernel.iso`, 19,544,064 bytes |
-| In-kernel tests | 309 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19 + 5 M20 + 4 M21 + 4 M22 + 2 M23 + 5 M24 + 5 M25 + 6 M26 + 6 M27 + 6 M28 + 9 M29 + 5 M30 + 6 M31 + 6 M32 + 5 M33 + 6 M34 + 7 M35 + 6 M36 + 7 M37 + 7 M38) |
-| Runtime symbols | 3,698 in self-test builds; 2,958 in release builds (7,400 and 5,920 total `nm` symbols) |
+| Self-test build | `m39-dev`, `2026-11-17T17:18:31Z` |
+| Self-test kernel | `build/m39-final-selftest/kernel.elf`, 17,067,688 bytes |
+| Self-test ISO | `build/m39-final-selftest/kernel.iso`, 21,958,656 bytes |
+| Require ISOs | `build/m39-final-selftest/kernel-microcode-require.iso`, 21,958,656 bytes; `kernel-microcode-below.iso`, 21,958,656 bytes |
+| Initramfs | `build/m39-final-selftest/initramfs.cpio`, 66,560 bytes; retains `/bin/m29test`, `/bin/m30test`, `/bin/m31module`, `/bin/m36module`, and the initramfs-only `/bin/m38test`; M39 adds no file |
+| Release build | `m39-dev`, `2026-11-17T17:19:01Z` |
+| Release kernel | `build/m39-final-release/kernel.elf`, 14,692,720 bytes |
+| Release ISO | `build/m39-final-release/kernel.iso`, 19,585,024 bytes |
+| In-kernel tests | 314 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19 + 5 M20 + 4 M21 + 4 M22 + 2 M23 + 5 M24 + 5 M25 + 6 M26 + 6 M27 + 6 M28 + 9 M29 + 5 M30 + 6 M31 + 6 M32 + 5 M33 + 6 M34 + 7 M35 + 6 M36 + 7 M37 + 7 M38 + 5 M39) |
+| Runtime symbols | 3,738 in self-test builds; 2,990 in release builds (7,480 and 5,984 total `nm` symbols) |
 
 The self-test ELF and ISO hashes for the recorded matrix are:
 
 ```text
-ELF  5a3f32c8d3210dd27debd3954a135efdab0fed8a6dd6d2c711eba8e160d229e3
-ISO  43bb2a8802fb1535123a0fc90f9691c04786953fb6dde47e967e7983d9d57bcb
-TPM  d83767748d120dd8227d54de3b4d433cb00e793e24ad4b0390d206684d1d52c4
+ELF  69ddca12c8919b0677386f46c6e1679a9eb82970c488960ef8a5a6c31b120080
+ISO  2f5802b006246fe0c87f816c72e43b896c454c556bf96e60bc364de3329e18f9
+REQ  1cd44f95be6353606fdb0871f34ef67a7dbd855833e86741171c6f4b6037c31d
+BELOW e11f151063354b4e0353f78cc20f76947fcb4b7d67b53b0c09dc33eb3fb8e6b8
 ```
 
 The separate userland artifacts are
@@ -366,7 +379,19 @@ deliberate page-fault panic build is
 (ISO). The module canary panic build is
 `dd68109891428fd61398ca9ca37412edb294648155b11af8a16462ea954ae2f4`
 (ELF) and `69d3d3c72824bebec160b0dbe50da24d06e1cceefad3c31247a0182cdafbab41`
-(ISO). The M38 self-test build is
+(ISO). The M39 self-test build is
+`69ddca12c8919b0677386f46c6e1679a9eb82970c488960ef8a5a6c31b120080`
+(ELF, 17,067,688 bytes),
+`2f5802b006246fe0c87f816c72e43b896c454c556bf96e60bc364de3329e18f9`
+(ISO, 21,958,656 bytes),
+`1cd44f95be6353606fdb0871f34ef67a7dbd855833e86741171c6f4b6037c31d`
+(`kernel-microcode-require.iso`), and
+`e11f151063354b4e0353f78cc20f76947fcb4b7d67b53b0c09dc33eb3fb8e6b8`
+(`kernel-microcode-below.iso`); the M39 release build is
+`be081b7fb2cf3ecc2d5c27388a6cc9bf945a87814a5c564ef64244840a037608`
+(ELF, 14,692,720 bytes) and
+`60769ece9d840604bdb3c9c76a1e22d3ae2b44a83b66deed0423647b080616c0`
+(ISO, 19,585,024 bytes). The M38 self-test build is
 `df454726d2ccab2fa42585558179ad6e7d4ca0ab7049e3991af0b11f5935c8b5`
 (ELF, 17,011,160 bytes),
 `0042798b55fd0ab152b1b769d8bd51d25960de0f1a2fa64a43803c2d965c8328`
@@ -421,6 +446,25 @@ was run between those boots and the hash capture.
 The harness trusts only QEMU exit status **and** a kernel log marker. For a
 normal run it requires exit 33 and `[TEST] exit: PASS`; for a panic run it
 requires exit 35 and the structured panic markers.
+
+### M39 matrix
+
+All M39 ordinary self-test cells share the frozen
+`m39-dev (2026-11-17T17:18:31Z)` build; the release cells use
+`m39-dev (2026-11-17T17:19:01Z)`. The two denial cells use the self-test build
+and generated variant ISOs. TCG uses `TIMEOUT=600`; KVM and release idles use
+shorter limits.
+
+| Firmware | Acceleration | Result | Evidence |
+| --- | --- | --- | --- |
+| BIOS | QEMU TCG | **PASS**, 314/314, AuthenticAMD signature `unsupported`, policy `warn` | [`m39-bios-tcg.log`](docs/evidence/stage1/m39-bios-tcg.log) |
+| UEFI64 | QEMU TCG | **PASS**, 314/314, AuthenticAMD signature `unsupported`, policy `warn` | [`m39-uefi-tcg.log`](docs/evidence/stage1/m39-uefi-tcg.log) |
+| BIOS | QEMU KVM | **PASS**, 314/314, GenuineIntel revision `0xf6`, floor `0xf6`, status `ok` | [`m39-bios-kvm.log`](docs/evidence/stage1/m39-bios-kvm.log) |
+| UEFI64 | QEMU KVM | **PASS**, 314/314, GenuineIntel revision `0xf6`, floor `0xf6`, status `ok` | [`m39-uefi-kvm.log`](docs/evidence/stage1/m39-uefi-kvm.log) |
+| BIOS | QEMU TCG | **REQUIRE DENIAL PASS**, `revision=0x0 status=unsupported`, panic exit 35, no self-test PASS | [`m39-require-unsupported.log`](docs/evidence/stage1/m39-require-unsupported.log) |
+| UEFI64 | QEMU TCG | **REQUIRE DENIAL PASS**, `QEMU_CPU=Skylake-Client`, override `0xef`, `status=below-minimum`, panic exit 35 | [`m39-require-below-minimum.log`](docs/evidence/stage1/m39-require-below-minimum.log) |
+| BIOS | QEMU KVM | **REQUIRE PASS**, release idle, real host revision `0xf6`, `policy=require status=ok`, timeout 124 expected | [`m39-release-require.log`](docs/evidence/stage1/m39-release-require.log) |
+| UEFI64 | QEMU TCG | **PERSIST**, release SELFTEST=0 idle, 2,490 functions, M39 banner, timeout 124 expected | [`m39-release.log`](docs/evidence/stage1/m39-release.log) |
 
 ### M38 matrix
 
@@ -941,6 +985,67 @@ the M16 matrix 180/180 from `m16-dev (2026-11-05T10:09:30Z)`, the M15 matrix
 M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13. None of the historical
 matrices is rewritten by M32; see
 [`docs/evidence/stage1/README.md`](docs/evidence/stage1/README.md).
+
+### M39: microcode revision policy
+
+M39 opens Stage 12. It verifies the microcode revision the platform reports,
+compares it with a small recorded Intel model-floor table, and enforces a
+fail-closed boot policy. It does not load microcode, verify a microcode blob,
+or claim that a revision fixes a specific vulnerability.
+
+- **Discovery:** `microcode_read_revision()` zeroes `IA32_BIOS_SIGN_ID`
+  (MSR `0x8b`), executes `CPUID.1`, then reads the MSR and uses bits 63:32.
+  The BSP and every AP record vendor, family, model, stepping, revision, and
+  agreement. Discovery is gated on `GenuineIntel`; the AMD-family QEMU TCG
+  model reports `unsupported` instead of being compared with the Intel table.
+- **Floors and policy:** the table covers 0x4E/0x5E fallback `0xf0`, 0x8E
+  stepping 9-11 `0xf6` and 12 `0x100`, 0x9E stepping 9 `0xf8`, 10 `0xfa`,
+  11 `0xf6`, 12 `0xf8`, 13 `0x104`, and 0xA6 stepping 0 `0x102`, 1 `0x100`.
+  Unlisted steppings use a conservative per-model fallback; unknown models are
+  `unknown`, never `patched`. `microcode=off|warn|require` defaults to `warn`.
+  `require` panics on an unreadable signature, an unknown model, a missing or
+  disagreeing AP, or any CPU below the floor. `off` still records and audits
+  state but does not gate boot, and invalid tokens fail boot.
+- **Audit and override:** `AUDIT_TYPE_MICROCODE_STATE=44` and
+  `AUDIT_TYPE_MICROCODE_DENIED=45`; the state detail packs policy, status,
+  below/unknown/mismatch counts, and a non-ok AP observation uses the CPU index
+  as its subject. The `microcode_test_revision=<hex>` boot token is parsed
+  only by self-test builds and exists only to execute the fail-closed path
+  under QEMU; release builds never accept it.
+- **Five tests (310-314):** `microcode.discovery` checks the recorded
+  identity and four-CPU agreement; `microcode.policy` checks defaults, last
+  token wins, invalid tokens, and names; `microcode.minimum` checks at/above/
+  below floors, unknown steppings and models, then drives the override to
+  `below-minimum` and `ok` and restores the real revision; `microcode.report`
+  proves the report path is read-only; `syscall.m39_table` pins the unchanged
+  71-call ABI.
+- **Matrix and limits:** all four ordinary cells pass 314/314. KVM reads the
+  host revision `0xf6`; TCG records `unsupported` and continues under `warn`.
+  The unsupported denial exits 35 with `status=unsupported`; the Intel
+  0x5E override denial exits 35 with `status=below-minimum`; a release
+  `require` boot on the real host reaches the M39 banner. This is revision
+  policy evidence, not a patch guarantee.
+- **Artifacts:** M39 adds no syscall, Limine module, initramfs file, or user
+  program, keeps `VFS_MAX_MOUNTS` at 32 and the ABI at 71 calls, and adds
+  `kernel/microcode.c`, `include/kernel/microcode.h`,
+  `kernel/tests/m39_tests.c`, and `include/kernel/m39_tests.h`.
+
+### M39 gate
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Intel signature sequence | **PASS** | KVM reports `revision=0xf6`, matching `/proc/cpuinfo`; the read zeroes the MSR, executes CPUID.1, and takes bits 63:32, not the raw MSR |
+| Vendor gating | **PASS** | TCG reports `AuthenticAMD family=6 model=6 stepping=3 status=unsupported`; no Intel floor is applied and `warn` continues |
+| Per-CPU agreement | **PASS** | All four ordinary cells report `cpus=4 below=0 unknown=0 mismatches=0`; `microcode.discovery` requires every online CPU to have reported |
+| Model-floor evaluation | **PASS** | `microcode.minimum` checks 0x8E stepping 9 at/below/above `0xf6`, 0x8E stepping 12 `0x100`, the unknown-stepping fallback, 0x9E stepping 13 `0x104`, and an unknown model |
+| Fail-closed `require` | **PASS** | [`m39-require-unsupported.log`](docs/evidence/stage1/m39-require-unsupported.log) and [`m39-require-below-minimum.log`](docs/evidence/stage1/m39-require-below-minimum.log); both exit 35 with the exact denial and panic detail and no self-test PASS |
+| Satisfied `require` | **PASS** | [`m39-release-require.log`](docs/evidence/stage1/m39-release-require.log); the real host revision `0xf6` meets the floor, `policy=require status=ok`, and the release image idles at the M39 banner |
+| Token parsing | **PASS** | `microcode.policy`; empty default `warn`, `off`/`warn`/`require`, last-token-wins, empty/uppercase/suffixed/unknown rejection, NULL rejection |
+| Read-only report and audit | **PASS** | `microcode.report`; audit sequence and snapshot fields are unchanged by two report calls; state/denial records use types 44/45 and non-ok APs are audited with the CPU index |
+| Unchanged ABI and modules | **PASS** | `syscall.m39_table`; `UAPI_SYSCALL_MAX` and `UAPI_SYSCALL_M39_MAX` are 71, all 71 names exist, 72 is invalid, and M39 adds no Limine module or user program |
+| Full matrix | **PASS** | 314/314 in the four ordinary cells and the release/denial cells above, from frozen `m39-final-*` builds |
+| Host audit | **PASS** | [`m39-instrumentation-audit.txt`](docs/evidence/stage1/m39-instrumentation-audit.txt); 2,814/2,814 self-test ENDBR64 with 2,800 canaries and 14 exceptions; 2,177/2,177 release ENDBR64 with 2,164 canaries and 13 exceptions |
+| Patch guarantee and microcode loading | **NOT CLAIMED** | The table is a small recorded project floor; an at-or-above result does not prove any vulnerability is fixed, and no microcode blob is loaded, verified, or signed |
 
 ### M38: side-channel regression suite
 

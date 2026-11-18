@@ -1,7 +1,7 @@
-# x86-64 Kernel — Stage 11 (M38)
+# x86-64 Kernel — Stage 12 (M39)
 
 A freestanding monolithic x86-64 kernel built from scratch. The current
-milestone, **M38**, boots through Limine 12.10.0 under BIOS and UEFI64, owns its
+milestone, **M39**, boots through Limine 12.10.0 under BIOS and UEFI64, owns its
 physical frame allocator, per-process 4-level page tables, heap, and slab
 caches, enforces W^X/NX policy and guard pages, discovers ACPI tables, brings up
 the local APIC, one I/O APIC, and the HPET, dispatches external IRQ vectors, and
@@ -165,11 +165,15 @@ coverage engine, and a host audit proves ENDBR64 and canary prologues across
 the frozen objects. M38 closes Stage 11 with a consolidated side-channel
 regression suite: branchless `nospec` masks at syscall dispatch and
 module-export lookup, a CPL3 kernel-read denial probe, and cache-timing
-calibration across BIOS/UEFI and TCG/KVM. It runs 309 in-kernel self-tests and
-drives both a serial console and a framebuffer console.
+calibration across BIOS/UEFI and TCG/KVM. M39 opens Stage 12 with Intel
+microcode revision discovery, a model-specific minimum table, and an
+`off`/`warn`/`require` boot policy that fails closed on an unknown, unreadable,
+or below-floor revision. It runs 314 in-kernel self-tests and drives both a
+serial console and a framebuffer console.
 
-**Status:** M0 through M38 are delivered and tested under BIOS/UEFI64 with QEMU
-TCG and KVM, using four emulated CPUs. Stages 1–8 are complete. Stage 6
+**Status:** M0 through M39 are delivered and tested under BIOS/UEFI64 with QEMU
+TCG and KVM, using four emulated CPUs. Stages 1–11 are complete; Stage 12 is in
+progress. Stages 1–8 are complete. Stage 6
 delivers PCI, the driver core, MSI/MSI-X, DMA, virtio, display, bridge-aware
 resource assignment, ACPI INTx routing, PCIe native hotplug, VT-d
 DMA/interrupt remapping, and AER recovery; Stage 7 delivers Ethernet,
@@ -210,7 +214,10 @@ instrumentation with per-CPU coverage and a host audit gate, and M38 adds the
 consolidated side-channel regression suite with masked speculative indices, a
 privileged-read denial probe, and cache-timing calibration. Stage 11 is
 **complete** for the recorded scope; M38 is a regression harness, not proof of
-attack resistance. See
+attack resistance. Stage 12 opens with M39, which reads the Intel
+IA32_BIOS_SIGN_ID revision, compares it with a small recorded model table,
+records per-CPU agreement, and enforces `microcode=off|warn|require`; it does
+not load microcode or prove that a revision fixes a vulnerability. See
 [`KERNEL_STATUS.md`](KERNEL_STATUS.md)
 for the living status, limitations, roadmap, and evidence.
 
@@ -256,7 +263,9 @@ instrumentation/ABI tests, and seven M38
 side-channel/nospec/probe/timing tests are kernel-only except for those ring-3
 workloads,
 and
-the M19 patch targets exist only in self-test builds. The M12 mutation tests
+the M19 patch targets exist only in self-test builds. M39 adds no Limine
+module, user program, initramfs file, or runtime workload; its five tests are
+kernel-only. The M12 mutation tests
 use the selftest-only unchecked loader entry because they deliberately rewrite
 module metadata; the M24 module canary uses that same self-test-only path
 because the M31 suite ends with every key revoked, the M25 enforcement test and
@@ -385,7 +394,7 @@ release path prefers `vda` and falls back to `ata1` only when virtio-blk is
 absent. The virtio-blk image is reused across release boots, which is what
 makes the persistence check observable.
 
-## What M38 actually does
+## What M39 actually does
 
 - Retains the M0–M38 boot snapshot, physical frame allocator, kernel-owned
   4-level page tables, W^X/NX image policy, guard pages, 8 MiB heap, slab
@@ -397,7 +406,8 @@ makes the persistence check observable.
   tracing, the container core, the chroot/rootfs filesystem view, the
   Intel VT-x/EPT hypervisor, live patching/audit/lockdown, persistent audit,
   TLS stack canaries, mandatory module signatures, the module-signing
-  keyring, and speculative-execution mitigations.
+  keyring, speculative-execution mitigations, and M39 microcode revision
+  discovery and boot policy.
 - Implements a VFS object model with static pools of 256 inodes, 512 dentries,
   64 open files, 8 superblocks, and 32 mounts under one IRQ-safe spinlock.
   Paths are absolute, shorter than 256 bytes, and resolved through `.`, `..`,
@@ -487,7 +497,7 @@ makes the persistence check observable.
   `socket`, `bind`, `connect`, `listen`, `accept`, `sendto`, `recvfrom`, `send`,
   and `recv`, then exits 0. The kernel test asserts the process status and the
   socket/send/receive statistics.
-- Runs 309 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/
+- Runs 314 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/
   virtio/display tests, 6 M9 bridge/resource/INTx/IRQ-stress/DMA-stress tests,
   8 M10 DMAR/DMA/fault/interrupt-remapping/hotplug/AER tests, 14 M11
   packet-buffer/checksum/stack/loopback/IPv6/fuzz/DHCP/routing/live/DNS/
@@ -518,8 +528,9 @@ makes the persistence check observable.
   7 M35 ACPI/startup/PCR/measurement/extend/policy/ABI tests,
   6 M36 certificate/chain/expiry/persist/store/ABI tests, and
   7 M37 leaf-canary/coverage-growth/key-subsystem/recursion/per-CPU/module/
-  ABI tests, and 7 M38 map-isolation/transition/retpoline/mask/dispatch/
-  privileged-probe/cache-timing tests.
+  ABI tests, 7 M38 map-isolation/transition/retpoline/mask/dispatch/
+  privileged-probe/cache-timing tests, and 5 M39
+  discovery/policy/minimum/report/ABI tests.
   Pass writes `0x10` to QEMU port `0x501` (exit 33); failure or panic writes
   `0x11` (exit 35).
 - M8 adds a 64-device static PCI registry scanned through ACPI MCFG ECAM with
@@ -1273,6 +1284,20 @@ makes the persistence check observable.
   2783 functions (2783 ENDBR64, 2769 canaries, 14 documented exceptions); the
   release tree audits 2154 functions (2154 ENDBR64, 2141 canaries, 13
   exceptions).
+- M39 adds `kernel/microcode.c` and `include/kernel/microcode.h`. It reads
+  Intel's IA32_BIOS_SIGN_ID (MSR 0x8b) with the documented zero/CPUID.1/read
+  sequence, takes bits 63:32 as the revision, and records vendor, family,
+  model, stepping, revision, and per-CPU agreement. A small family/model/
+  stepping table supplies project revision floors for the Intel families this
+  project boots; an unknown model is `unknown`, never `patched`. The boot token
+  `microcode=off|warn|require` defaults to `warn`; `require` fails closed when
+  the signature is unreadable, the model is unknown, an AP is missing or
+  disagrees, or any CPU is below the floor. Five tests cover discovery,
+  token parsing, at/above/below-floor and unknown-model evaluation, the
+  read-only report, and the unchanged 71-call ABI. Audit types 44 and 45
+  record state and denial, and the self-test-only
+  `microcode_test_revision=<hex>` override makes the fail-closed path
+  executable under QEMU. M39 does not load or verify microcode.
 - Binds PCI class `0x03` to the Limine framebuffer through a display driver
   that records the physical address, geometry, pitch, and bits per pixel; the
   M1 framebuffer console remains the output path.
@@ -1291,7 +1316,8 @@ makes the persistence check observable.
   live patching with zero sites, enable
   interrupts, launch the separate init module, wait for status 0, sync the
   audit ring to `/mnt/audit.log`, print
-  `M38 boot complete; KASLR-relocated PIE kernel active; measured boot with
+  `M39 boot complete; KASLR-relocated PIE kernel active; microcode revision
+  policy validated; measured boot with
   TPM 2.0 CRB PCR read/extend and Limine TCG2 event-log replay active; UEFI
   Secure Boot detection and fail-closed require policy active; typed
   forward-edge CFI active for syscall, module, and live-patch indirect
@@ -1321,13 +1347,13 @@ makes the persistence check observable.
   self-test suite,
   and the seven M18, nine M19, five M20, four M21, four M22, two M23, five
   M24, five M25, six M26, six M27, six M28, nine M29, five M30, six M31, six
-  M32, five M33, six M34, seven M35, six M36, seven M37, and seven M38
-  tests are
+  M32, five M33, six M34, seven M35, six M36, seven M37, seven M38, and five
+  M39 tests are
   kernel-only
   (except for the reused M20 ring-3 workload, the M29/M30 `/bin` ring-3
   workloads, and the M38 `/bin/m38test` probe; M32 reuses `/bin/m30test`).
 
-## What M38 does not do
+## What M39 does not do
 
 Key management is rooted in the committed test anchors, not a hardware root of
 trust. Per-build leaf, short-window, and grandchild private keys exist only
@@ -1575,7 +1601,8 @@ Those boundaries are
 listed in [`KERNEL_STATUS.md`](KERNEL_STATUS.md) and
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
-Stage 11 is complete for the recorded scope with M38. Live patching supports four sites, a five-byte NOP-sled
+Stage 11 is complete for the recorded scope with M38; Stage 12 is in progress
+with M39. Live patching supports four sites, a five-byte NOP-sled
 entry only, and a `rel32` replacement; there is no patch module, general
 instruction relocation, per-task/thread consistency protocol, `stop_machine`
 semantics, unwinder/ORC metadata update, patch dependency/versioning, or
@@ -1642,8 +1669,12 @@ a reproducible exploit-regression suite or attack-resistance proof, RSB
 filling, BHI mitigation, microcode loading, AMD-specific alternatives, SMT
 topology validation, per-thread STIBP, heterogeneous per-CPU detection,
 speculation performance measurement, a user-visible speculation-control ABI,
-or persistent speculation policy. None of those deferred items is claimed
-complete. M38 does not run a Spectre, Meltdown, MDS, TAA, or L1TF exploit. The
+persistent speculation policy, microcode loading or blob verification, an
+exhaustive Intel model table, or a vulnerability-specific patch guarantee.
+None of those deferred items is claimed complete. M39 checks a reported
+revision against recorded floors; it does not prove that any revision fixes a
+specific issue, and an at-floor result is not an attack-resistance claim. M38
+does not run a Spectre, Meltdown, MDS, TAA, or L1TF exploit. The
 cache-timing test is calibration only: TCG reports indistinguishable medians
 and KVM distinguishable medians, but neither demonstrates a usable
 user-visible covert channel or its absence. The privileged-read probe checks
@@ -2033,7 +2064,7 @@ M5 72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13.
 ## Documentation
 
 - [`KERNEL_STATUS.md`](KERNEL_STATUS.md) — implemented / partial / planned
-  status, M38 and retained M37–M1 gates, M0–M38 test matrix, Stage 1–11
+  status, M39 and retained M38–M1 gates, M0–M39 test matrix, Stage 1–12
   roadmap, and evidence rules.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — boot flow, linker layout,
   boot snapshot, PMM, per-process page tables, VMAs, page cache, COW, reclaim,
@@ -2142,7 +2173,7 @@ kernel/drivers/           framebuffer console, ATA PIO disk, virtio PCI transpor
                           virtio-blk, virtio-net, virtio-input, and e1000
 kernel/debug/             logging, console lock, panic, symbols, unwinder
 kernel/lib/               string/memory and formatter
-kernel/tests/             in-kernel test framework, M0–M38 tests
+kernel/tests/             in-kernel test framework, M0–M39 tests
 kernel/boot.c             Limine requests, boot snapshot, MP snapshot, report
 kernel/acpi.c             RSDP/RSDT/XSDT/FADT/MADT/HPET/DMAR discovery
 kernel/acpi_pci.c         root _PRT/PRTA parsing and GSI-link resolution

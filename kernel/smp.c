@@ -10,6 +10,7 @@
 #include <kernel/io.h>
 #include <kernel/irq.h>
 #include <kernel/log.h>
+#include <kernel/microcode.h>
 #include <kernel/panic.h>
 #include <kernel/paging.h>
 #include <kernel/percpu.h>
@@ -422,6 +423,7 @@ void ap_main(struct ap_bootstrap *bootstrap)
     cpu_write_msr(MSR_IA32_FS_BASE, bootstrap->fs_base);
     idt_load();
     cpu_apply_controls();
+    microcode_observe_cpu(index);
     cpu_enable_user_shstk();
     paging_enable_pcid_local();
 

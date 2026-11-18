@@ -1,0 +1,186 @@
+M39 microcode revision-policy manifest
+======================================
+
+Frozen builds
+-------------
+Self-test: m39-dev (2026-11-17T17:18:31Z), SELFTEST=1
+Release:   m39-dev (2026-11-17T17:19:01Z), SELFTEST=0
+
+Both build directories contain kernel.elf, the ISO(s), all seven signed module
+ELFs, their retained module objects, and initramfs.cpio from the same link. The
+ISO embeds a kernel.elf whose SHA-256 equals the tree ELF for both normal ISOs:
+
+  69ddca12c8919b0677386f46c6e1679a9eb82970c488960ef8a5a6c31b120080
+  be081b7fb2cf3ecc2d5c27388a6cc9bf945a87814a5c564ef64244840a037608
+
+Self-test artifacts
+-------------------
+build/m39-final-selftest/kernel.elf
+  17,067,688 bytes
+  69ddca12c8919b0677386f46c6e1679a9eb82970c488960ef8a5a6c31b120080
+build/m39-final-selftest/kernel.iso
+  21,958,656 bytes
+  2f5802b006246fe0c87f816c72e43b896c454c556bf96e60bc364de3329e18f9
+build/m39-final-selftest/kernel-microcode-require.iso
+  21,958,656 bytes
+  1cd44f95be6353606fdb0871f34ef67a7dbd855833e86741171c6f4b6037c31d
+build/m39-final-selftest/kernel-microcode-below.iso
+  21,958,656 bytes
+  e11f151063354b4e0353f78cc20f76947fcb4b7d67b53b0c09dc33eb3fb8e6b8
+build/m39-final-selftest/initramfs.cpio
+  66,560 bytes
+  dbda7d4b238276be6775335f64ba0e26c4b0f5f8351220c88bd7df59a9838a10
+
+Release artifacts
+-----------------
+build/m39-final-release/kernel.elf
+  14,692,720 bytes
+  be081b7fb2cf3ecc2d5c27388a6cc9bf945a87814a5c564ef64244840a037608
+build/m39-final-release/kernel.iso
+  19,585,024 bytes
+  60769ece9d840604bdb3c9c76a1e22d3ae2b44a83b66deed0423647b080616c0
+build/m39-final-release/kernel-microcode-require.iso
+  19,585,024 bytes
+  5d020ed11e0f7031610fb9b8cc6706fc07f1ad03d49f0fd3a5837ccf763e2ad2
+build/m39-final-release/initramfs.cpio
+  66,560 bytes
+  b559e747de7807ebbdecdb83b1bbb2d6f8715aa72bc004003fe02d6ea1196f19
+
+Evidence log hashes
+-------------------
+e4b83d0e81b04ebb7274040f3345db0b30e5e9a075ac5af9b90c3291d770bacf  m39-bios-tcg.log
+998896356bcb46b942127cd2fb663622c788c669ebd5639b6ac14babebf98105  m39-uefi-tcg.log
+2990df587d724b4c2256416640a492539e3e86f91f069f990854f5c600107504  m39-bios-kvm.log
+a483aafa522db35170c5b8d5841d42efb2a019af25a3a0a99639cfff231bf1c8  m39-uefi-kvm.log
+ff72602c957a9f7cf51d6df7bcb7722693d97a7fc59b0d5fc7330cf8554f2a04  m39-require-unsupported.log
+552731a0d0cbd93fa5adabc46e3f803865d5e85e2a830eca38e0e434963da5ea  m39-require-below-minimum.log
+e58fe45aa4de3f8392cc91e416f8a4f29597d50499287fc7a916e8ac3b881763  m39-release-require.log
+a975271784d0dff5d1838064c1bed929679f3e88b9068a6d68049acf8e246798  m39-release.log
+412d49614731c0598ac23e58b7ebd60356687f560a9aab48439e4ac7ad0e36fa  m39-instrumentation-audit.txt
+
+Self-test result
+----------------
+All four ordinary boots report `[TEST] summary: 314 passed, 0 failed` and
+`[TEST] exit: PASS`. The five M39 tests are `microcode.discovery`,
+`microcode.policy`, `microcode.minimum`, `microcode.report`, and
+`syscall.m39_table`. M39 brings the suite from 309 to 314 tests. Each ordinary
+log contains 315 `[TEST] ... PASS` lines (314 tests plus the exit line), five
+`[INFO] m39:` markers, and no FAIL.
+
+Test coverage
+-------------
+- `microcode.discovery` compares the recorded vendor/family/model/stepping and
+  per-CPU counts with `cpu_get_info()` and `percpu_online_count()`. It requires
+  four CPUs to have reported, checks the below/unknown counters, and confirms
+  the vendor gate: non-Intel TCG reports `unsupported`, while KVM reports
+  `supported=yes model_known=yes status=ok revision=0xf6`.
+- `microcode.policy` parses the empty default (`warn`), `off`, `warn`, and
+  `require`; verifies last-token-wins ordering; rejects empty, uppercase,
+  suffixed, and unknown values with `-EINVAL`; rejects a NULL command line; and
+  checks the policy/status name strings.
+- `microcode.minimum` checks the 0x8E stepping-9 floor 0xf6 at, below, and
+  above the floor; the 0x8E stepping-12 floor 0x100; the unknown-stepping
+  fallback; the 0x9E stepping-13 floor 0x104; and an unknown model returning
+  `unknown` with no minimum. On the KVM host model it also drives the
+  self-test-only revision override to 0 and to the floor, verifies the
+  `below-minimum` and `ok` states, and restores the real revision.
+- `microcode.report` captures the audit sequence and snapshot fields, calls the
+  report twice, and proves the report path is read-only: sequence, revision,
+  minimum, status, and policy do not change. It prints the revision, status,
+  policy, CPU count, and current audit sequence.
+- `syscall.m39_table` pins `UAPI_SYSCALL_MAX` and `UAPI_SYSCALL_M39_MAX` at 71,
+  verifies all 71 names, and confirms `72` is invalid.
+
+Per-cell evidence markers
+-------------------------
+| Log | Vendor | Revision | Status | Policy | CPUs |
+| --- | --- | --- | --- | --- | --- |
+| `m39-bios-tcg.log` | AuthenticAMD | 0x0 | unsupported | warn | 4 |
+| `m39-uefi-tcg.log` | AuthenticAMD | 0x0 | unsupported | warn | 4 |
+| `m39-bios-kvm.log` | GenuineIntel | 0xf6 | ok | warn | 4 |
+| `m39-uefi-kvm.log` | GenuineIntel | 0xf6 | ok | warn | 4 |
+
+Every ordinary cell reports `cpus=4 below=0 unknown=0 mismatches=0 override=no`
+and identical `m39:` report audit sequence 1889. The KVM cells match the host
+`/proc/cpuinfo` revision `0xf6`; the TCG cells correctly remain unsupported
+rather than claiming an Intel patch level.
+
+Fail-closed cells
+-----------------
+`m39-require-unsupported.log` is a BIOS/TCG self-test boot of
+`kernel-microcode-require.iso` (`cmdline: m4 microcode=require`). The AMD-family
+TCG model has no Intel signature MSR, so the boot stops before the tests:
+
+  [ERROR] microcode: require policy denied revision=0x0 status=unsupported
+  *** KERNEL PANIC ***
+  detail: microcode: require policy but the revision is unknown or below the recorded floor
+
+`m39-require-below-minimum.log` is a UEFI/TCG self-test boot of
+`kernel-microcode-below.iso` with `QEMU_CPU=Skylake-Client` and
+`cmdline: m4 microcode=require microcode_test_revision=0xef`. The Intel
+fallback floor for model 0x5E is 0xf0, so the override is below the floor:
+
+  [ERROR] microcode: require policy denied revision=0xef status=below-minimum
+  *** KERNEL PANIC ***
+  detail: microcode: require policy but the revision is unknown or below the recorded floor
+
+Both denial logs contain no `[TEST] exit: PASS`; QEMU exits 35.
+
+Audit records
+-------------
+M39 adds `AUDIT_TYPE_MICROCODE_STATE = 44` and
+`AUDIT_TYPE_MICROCODE_DENIED = 45`. The state record carries the revision as
+its subject and packs the policy, status, below/unknown/mismatch counts into
+the detail word. A per-CPU observation that is not `ok` emits a state record
+with the CPU index as the subject. A denied `require` boot emits the denied
+record with `-EPERM` before the panic. `off` still records state but never
+denies.
+
+Release cells
+-------------
+`m39-release.log` is a normal UEFI/TCG release boot. It reports the unsupported
+AMD-family TCG signature under `policy=warn`, initializes 2,490 functions, and
+reaches the M39 boot-complete banner before the expected 90-second timeout.
+
+`m39-release-require.log` is a BIOS/KVM release boot of the require ISO. The
+real host revision 0xf6 meets the 0xf6 floor and the boot continues:
+
+  [INFO] microcode: supported=yes model_known=yes status=ok policy=require
+         cpus=4 below=0 unknown=0 mismatches=0 override=no
+
+It reaches the M39 banner and idles until the expected timeout. This is the
+positive `require` path; the release image does not accept the self-test
+revision override.
+
+Runtime instrumentation retained from M37
+-----------------------------------------
+The self-test function table contains 3134 entries (release 2490) against the
+8192-function capacity. The M37 report is emitted before the M39 block, so its
+coverage count covers tests 1-309, not the five M39 tests. The ordinary cells
+report covered=2436 (BIOS/TCG, UEFI/TCG), 2422 (BIOS/KVM), and 2460
+(UEFI/KVM); all report `modules=0 cpus=4` after the module fixture is unloaded.
+The host audit of the frozen self-test objects reports 134 C objects plus 7
+module objects, 2814 functions, 2814 ENDBR64 prologues with zero ENDBR
+exceptions, 2800 stack-canary prologues, and 14 documented canary exceptions.
+The release tree audits at 92 objects, 2177 functions, 2177 ENDBR64, 2164
+canaries, and 13 canary exceptions, with one expected unused-exception warning
+for `m30_rotation_roundtrip`.
+
+Invariants preserved
+--------------------
+- `limine.conf` keeps `cmdline: m4`, exactly 16 `module_path` entries,
+  `kaslr: yes`, and `measured_boot: yes`. The require and below variants differ
+  only in the generated build-tree cmdline.
+- `VFS_MAX_MOUNTS` remains 32u and the syscall ABI remains 71 calls. M39 adds
+  no syscall, Limine module, initramfs file, or user program.
+- M0-M38 evidence and every `m32-final-*` artifact are untouched; all new
+  evidence uses the `m39-*` prefix.
+
+Non-claims
+----------
+M39 does not load microcode, does not verify a microcode blob, does not prove
+that any revision fixes a vulnerability, and does not claim attack resistance.
+The model table is a small conservative project floor: an unknown model is
+`unknown` and fails `require`. The below-minimum cell uses the self-test-only
+override and is a policy-path proof, not a statement about the host's physical
+microcode.

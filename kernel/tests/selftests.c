@@ -40,6 +40,7 @@
 #include <kernel/m36_tests.h>
 #include <kernel/m37_tests.h>
 #include <kernel/m38_tests.h>
+#include <kernel/m39_tests.h>
 #include <kernel/cet.h>
 #include <kernel/cfi.h>
 #include <kernel/module_keyring.h>
@@ -436,6 +437,13 @@ void kernel_selftests_run(void)
     ktest_run("nospec.dispatch", m38_test_nospec_dispatch);
     ktest_run("sidechannel.user_probe", m38_test_user_probe);
     ktest_run("sidechannel.cache_timing", m38_test_cache_timing);
+
+    pr_info("selftest: starting M39 microcode tests");
+    ktest_run("microcode.discovery", m39_test_discovery);
+    ktest_run("microcode.policy", m39_test_policy);
+    ktest_run("microcode.minimum", m39_test_minimum);
+    ktest_run("microcode.report", m39_test_report);
+    ktest_run("syscall.m39_table", m39_test_syscall_table);
 
     paging_report_kpti();
     paging_report_pcid();

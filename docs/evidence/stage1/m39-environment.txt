@@ -1,0 +1,158 @@
+M39 microcode revision-policy evidence
+=====================================
+
+Source revision
+---------------
+Git commit before M39: 9eedf8b (M38: add side-channel regression suite)
+Working tree: M39 implementation, tests, harness, and documentation
+Kernel build ID: m39-dev
+Self-test build date: 2026-11-17T17:18:31Z (SELFTEST=1)
+Release build date: 2026-11-17T17:19:01Z (SELFTEST=0)
+Kernel command line: m4
+Limine: 12.10.0-1
+limine.conf: cmdline: m4, 16 module_path entries, kaslr: yes,
+measured_boot: yes
+
+Host and toolchain
+------------------
+Host CPU: Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+Host topology: family 6 model 142 (0x8E) stepping 9, microcode 0xf6
+OS: Arch Linux (rolling), kernel 7.3.4-arch1-2
+QEMU: 11.1.3-1
+edk2-ovmf: 202608-1
+swtpm: 0.10.2-2
+GCC: 16.2.1 20260810
+OpenSSL: 4.1.0 23 Oct 2026
+Python cryptography: 50.0.2
+Limine host utility: /usr/bin/limine 12.10.0
+
+QEMU TCG with `-cpu max` identifies an AMD-family CPU in this QEMU release
+(`AuthenticAMD`, family 6, model 6, stepping 3) and exposes no Intel microcode
+signature MSR. The ordinary TCG cells therefore record
+`status=unsupported`, not a fabricated Intel revision. KVM with `-cpu host`
+reads the host's real IA32_BIOS_SIGN_ID revision 0xf6 and reports
+`status=ok`. The below-minimum denial cell uses `QEMU_CPU=Skylake-Client`
+with the self-test-only revision override so the Intel model-table floor path
+is executed deliberately.
+
+Detection and policy
+--------------------
+`microcode_read_revision()` follows Intel's documented sequence: write zero to
+IA32_BIOS_SIGN_ID (MSR 0x8b), execute CPUID.1, then read the MSR and take bits
+63:32. The value is recorded per CPU; bits 31:0 are not the revision. Discovery
+is gated on the `GenuineIntel` vendor string, so AMD-family TCG models remain
+`unsupported` rather than being compared with an Intel table.
+
+The model table is keyed by family/model/stepping and covers the Intel
+families this project has booted: 0x4E and 0x5E (fallback floor 0xf0), 0x8E
+(stepping 9-11 floor 0xf6, stepping 12 floor 0x100, fallback 0xf6), 0x9E
+(stepping 9 floor 0xf8, 10 floor 0xfa, 11 floor 0xf6, 12 floor 0xf8,
+13 floor 0x104, fallback 0xf6), and 0xA6 (stepping 0 floor 0x102, 1 floor
+0x100, fallback 0x100). The floors come from the revision field at offset 4 of
+the hosted `intel-ucode` blobs and are project floors, not an Intel support
+statement.
+
+The boot policy defaults to `warn`. `require` panics when the revision is
+unreadable, the model is unknown, an AP did not report, CPUs disagree, or any
+CPU is below the recorded floor. `off` still records and audits state but does
+not gate boot. Invalid policy tokens are rejected and also fail boot. The
+`microcode_test_revision=<hex>` token is parsed only under `CONFIG_SELFTEST`;
+release builds never accept it. The test hook changes the observed revision
+for policy testing and is never a claim that the physical microcode changed.
+
+Build procedure
+---------------
+The frozen self-test tree was built with:
+
+  make -j"$(nproc)" SELFTEST=1 BUILD_DIR=build/m39-final-selftest \
+      iso microcode-require-iso
+
+The below-minimum denial ISO was derived from that frozen ELF without running
+make again:
+
+  BUILD_DIR=build/m39-final-selftest ISO_VARIANT=microcode-below \
+      tools/make-variant-iso.sh build/m39-final-selftest/kernel.elf \
+      build/m39-final-selftest/kernel-microcode-below.iso \
+      microcode=require microcode_test_revision=0xef
+
+The frozen release tree was built with:
+
+  make -j"$(nproc)" SELFTEST=0 BUILD_DIR=build/m39-final-release \
+      iso microcode-require-iso
+
+`.SECONDARY` retains the seven module objects in both trees for the host audit.
+No `make` was run after the final builds and before the matrix, audits, and
+hash capture.
+
+Host audit procedure
+--------------------
+Run directly against the frozen trees, without invoking make:
+
+  python3 tools/check-instrumentation.py \
+      --build-dir build/m39-final-selftest \
+      --exceptions tools/instrumentation-exceptions.txt
+  python3 tools/check-instrumentation.py \
+      --build-dir build/m39-final-release \
+      --exceptions tools/instrumentation-exceptions.txt
+
+The self-test tree audits 134 objects plus 7 module objects: 2814 C functions,
+2814 ENDBR64 prologues, 2800 stack-canary prologues, 14 documented canary
+exceptions, and zero ENDBR exceptions. The release tree audits 92 objects plus
+7 module objects: 2177 functions, 2177 ENDBR64, 2164 canaries, 13 canary
+exceptions, and one expected warning for the unused `m30_rotation_roundtrip`
+exception.
+
+Evidence procedure
+------------------
+Ordinary matrix (TCG needs the longer timeout for the full 314-test boot):
+
+  BUILD_DIR=build/m39-final-selftest TIMEOUT=600 \
+      tools/test-qemu.sh bios tcg normal
+  BUILD_DIR=build/m39-final-selftest TIMEOUT=300 \
+      tools/test-qemu.sh bios kvm normal
+  BUILD_DIR=build/m39-final-selftest TIMEOUT=600 \
+      tools/test-qemu.sh uefi tcg normal
+  BUILD_DIR=build/m39-final-selftest TIMEOUT=300 \
+      tools/test-qemu.sh uefi kvm normal
+
+Fail-closed policy, unsupported signature (self-test build, no override):
+
+  BUILD_DIR=build/m39-final-selftest TIMEOUT=600 \
+      tools/test-qemu.sh bios tcg microcode-require
+
+Fail-closed policy, below the recorded Intel floor (self-test build,
+`QEMU_CPU=Skylake-Client`, override revision 0xef):
+
+  QEMU_CPU=Skylake-Client BUILD_DIR=build/m39-final-selftest TIMEOUT=600 \
+      ISO=build/m39-final-selftest/kernel-microcode-below.iso \
+      tools/test-qemu.sh uefi tcg microcode-require
+
+Satisfied `require` policy on the real host (release build, expected timeout
+status 124):
+
+  BUILD_DIR=build/m39-final-release TIMEOUT=90 \
+      tools/test-qemu.sh bios kvm microcode-require-ok
+
+Release idle boot (expected timeout status 124):
+
+  BUILD_DIR=build/m39-final-release TIMEOUT=90 \
+      tools/test-qemu.sh uefi tcg release
+
+The four positive cells require 315 `[TEST] ... PASS` lines (314 tests plus the
+exit line), `[TEST] exit: PASS`, and the M39 markers listed in
+`m39-manifest.txt`. The denial expectations require QEMU status 35, the exact
+microcode denial and panic detail, and the absence of the self-test PASS
+marker. The release `require` cell requires the release-idle timeout and a
+`policy=require ... status=ok` report.
+
+Limitations and non-proof disclaimer
+------------------------------------
+M39 verifies the revision the platform reports and enforces a recorded floor.
+It does not load microcode, does not validate a microcode blob signature, does
+not enumerate every Intel model, and does not claim that a revision at or above
+the floor fixes any specific vulnerability. The table is intentionally small
+and conservative: an unknown model is `unknown` and fails `require`. The
+`microcode_test_revision` override is a self-test mechanism only; the release
+image does not parse it. QEMU TCG does not execute the Intel signature MSR
+path, and the AMD-family TCG model is reported as unsupported rather than
+being coerced into the Intel table.

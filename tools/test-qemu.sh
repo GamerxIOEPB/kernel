@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Boot the hybrid ISO in QEMU and validate the kernel self-test result.
 #
-# Usage: test-qemu.sh <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|tpm|tpm-require]
+# Usage: test-qemu.sh <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|tpm|tpm-require|microcode-require|microcode-require-ok]
 # Environment:
 #   BUILD_DIR   build kind directory (default: build/selftest)
 #   ISO         ISO path (default: $BUILD_DIR/kernel.iso)
@@ -30,7 +30,7 @@
 set -euo pipefail
 
 if [[ $# -lt 2 || $# -gt 3 ]]; then
-    echo "usage: $0 <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|tpm|tpm-require]" >&2
+    echo "usage: $0 <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|tpm|tpm-require|microcode-require|microcode-require-ok]" >&2
     exit 2
 fi
 
@@ -42,6 +42,8 @@ case "${3:-normal}" in
     secureboot) iso=${ISO:-$build_dir/kernel-secureboot.iso} ;;
     secureboot-require) iso=${ISO:-$build_dir/kernel-require.iso} ;;
     tpm-require) iso=${ISO:-$build_dir/kernel-tpm-require.iso} ;;
+    microcode-require|microcode-require-ok)
+        iso=${ISO:-$build_dir/kernel-microcode-require.iso} ;;
     *) iso=${ISO:-$build_dir/kernel.iso} ;;
 esac
 timeout_seconds=${TIMEOUT:-180}
@@ -113,7 +115,9 @@ case "$expect" in
     secureboot-require) log_suffix="-secureboot-require" ;;
     tpm) log_suffix="-tpm" ;;
     tpm-require) log_suffix="-tpm-require" ;;
-    *) echo "error: expectation must be normal, panic, canary, canary-module, release, lockdown, sig-unsigned, sig-tampered, secureboot, secureboot-require, tpm, or tpm-require" >&2
+    microcode-require) log_suffix="-microcode-require" ;;
+    microcode-require-ok) log_suffix="-microcode-require-ok" ;;
+    *) echo "error: expectation must be normal, panic, canary, canary-module, release, lockdown, sig-unsigned, sig-tampered, secureboot, secureboot-require, tpm, tpm-require, microcode-require, or microcode-require-ok" >&2
        exit 2 ;;
 esac
 monitor_socket=$build_dir/logs/monitor-${mode}-${accel}${log_suffix}.sock
@@ -398,13 +402,13 @@ fi
 rm -f "$monitor_socket"
 
 if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
-      "$expect" == "sig-tampered" ]]; then
+      "$expect" == "sig-tampered" || "$expect" == "microcode-require-ok" ]]; then
     if [[ $rc -ne 124 ]]; then
         echo "FAIL: release boot exited $rc instead of idling; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M38 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M39 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -458,6 +462,18 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
         echo "FAIL: release speculation control report missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
+    fi
+    if ! grep -q '^\[INFO\] microcode: vendor=' "$log"; then
+        echo "FAIL: release microcode report missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if [[ "$expect" == "microcode-require-ok" ]]; then
+        if ! grep -q '^\[INFO\] microcode: supported=yes model_known=yes status=ok policy=require ' "$log"; then
+            echo "FAIL: microcode=require boot did not report a satisfied policy; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
     fi
     if ! grep -q '^\[INFO\] audit: capacity=' "$log"; then
         echo "FAIL: audit ring marker missing; log: $log" >&2
@@ -774,7 +790,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M38 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M39 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -878,6 +894,38 @@ if [[ "$expect" == "secureboot-require" ]]; then
     fi
     echo "PASS: $mode/$accel secureboot=require fail-closed panic"
     grep -E '^\[INFO\] (kernel|secureboot|boot)|^\*\*\* KERNEL PANIC|^detail:' "$log" \
+        | tail -n 20 || true
+    exit 0
+fi
+
+if [[ "$expect" == "microcode-require" ]]; then
+    if [[ $rc -ne 35 ]]; then
+        echo "FAIL: expected QEMU exit 35 for the microcode=require panic, got $rc; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[ERROR\] microcode: require policy denied revision=' "$log"; then
+        echo "FAIL: microcode=require denial reason missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^detail: microcode: require policy but the revision is unknown or below the recorded floor' "$log"; then
+        echo "FAIL: microcode=require panic detail missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\*\*\* KERNEL PANIC \*\*\*' "$log"; then
+        echo "FAIL: microcode fail-closed panic banner missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if grep -q '^\[TEST\] exit: PASS' "$log"; then
+        echo "FAIL: microcode=require boot reached the self-test PASS marker; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    echo "PASS: $mode/$accel microcode=require fail-closed panic"
+    grep -E '^\[INFO\] (kernel|microcode)|^\[ERROR\] microcode|^\*\*\* KERNEL PANIC|^detail:' "$log" \
         | tail -n 20 || true
     exit 0
 fi
@@ -1128,6 +1176,12 @@ for marker in \
     '^\[INFO\] m38: nospec dispatch ' \
     '^\[INFO\] m38: user probe ' \
     '^\[INFO\] m38: cache timing ' \
+    '^\[INFO\] m39: microcode discovery ' \
+    '^\[INFO\] m39: microcode policy ' \
+    '^\[INFO\] m39: microcode minimum ' \
+    '^\[INFO\] m39: microcode report ' \
+    '^\[INFO\] m39: syscall table unchanged ' \
+    '^\[INFO\] microcode: vendor=' \
     '^\[INFO\] tpm: state=' \
     '^\[INFO\] secureboot: firmware=' \
     '^\[INFO\] cfi: targets=' \

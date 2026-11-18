@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Build a Limine ISO whose kernel command line is the repository default plus
-# one extra token.  This exists for fail-closed boot-policy evidence, where the
-# normal image must keep its canonical `cmdline: m4` line.
+# one or more extra tokens.  This exists for fail-closed boot-policy evidence,
+# where the normal image must keep its canonical `cmdline: m4` line.
 #
-# Usage: make-variant-iso.sh <kernel.elf> <output.iso> <token>
+# Usage: make-variant-iso.sh <kernel.elf> <output.iso> <token>...
 # Environment: BUILD_DIR, USER_ELF, USER_M6_ELF, USER_M7_ELF, USER_M11_ELF,
 #              USER_M13_ELF, USER_M14_ELF, USER_M15_ELF, USER_M16_ELF,
 #              USER_M17_ELF, USER_M20_ELF, MODULE_ELVES, INITRAMFS, LIMINE,
@@ -11,14 +11,15 @@
 
 set -euo pipefail
 
-if [[ $# -ne 3 ]]; then
-    echo "usage: $0 <kernel.elf> <output.iso> <token>" >&2
+if [[ $# -lt 3 ]]; then
+    echo "usage: $0 <kernel.elf> <output.iso> <token>..." >&2
     exit 2
 fi
 
 kernel=$1
 iso=$2
-token=$3
+shift 2
+tokens="$*"
 build_dir=${BUILD_DIR:-build/selftest}
 limine_conf=${LIMINE_CONF:-limine.conf}
 variant=${ISO_VARIANT:-variant}
@@ -30,17 +31,19 @@ fail() {
 }
 
 [[ -f "$limine_conf" ]] || fail "configuration not found: $limine_conf"
-[[ "$token" =~ ^[A-Za-z0-9_=.,:+-]+$ ]] ||
-    fail "token contains unsupported characters: $token"
+for token in "$@"; do
+    [[ "$token" =~ ^[A-Za-z0-9_=.,:+-]+$ ]] ||
+        fail "token contains unsupported characters: $token"
+done
 
 mkdir -p "$build_dir"
-awk -v token="$token" '
+awk -v tokens="$tokens" '
     /^[[:space:]]*cmdline:/ {
         if (done) {
             print "make-variant-iso: duplicate cmdline entry" > "/dev/stderr"
             exit 1
         }
-        print $0 " " token
+        print $0 " " tokens
         done = 1
         next
     }

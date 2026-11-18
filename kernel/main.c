@@ -25,6 +25,7 @@
 #include <kernel/ipc.h>
 #include <kernel/livepatch.h>
 #include <kernel/lockdown.h>
+#include <kernel/microcode.h>
 #include <kernel/log.h>
 #include <kernel/main.h>
 #include <kernel/module.h>
@@ -216,6 +217,8 @@ KERNEL_NO_STACK_PROTECTOR void kmain(void)
             (unsigned long long)(uintptr_t)percpu_bsp(),
             (unsigned int)percpu_bsp()->index);
 
+    microcode_init();
+
     if (!trace_init()) {
         kpanic("tracing initialization failed");
     }
@@ -379,6 +382,16 @@ KERNEL_NO_STACK_PROTECTOR void kmain(void)
         }
     }
     (void)lockdown_apply_boot(boot_cmdline());
+    {
+        int microcode_status = microcode_apply_boot(boot_cmdline());
+
+        if (microcode_status == -UAPI_EPERM) {
+            kpanic("microcode: require policy but the revision is unknown or below the recorded floor");
+        }
+        if (microcode_status != 0) {
+            kpanic("microcode: invalid boot policy");
+        }
+    }
     livepatch_init();
     audit_report();
     lockdown_report();
@@ -406,7 +419,9 @@ KERNEL_NO_STACK_PROTECTOR void kmain(void)
         kpanic("SMP bring-up failed");
     }
     smp_report();
+    microcode_verify_all();
     speculation_report();
+    microcode_report();
     stack_protector_topology_report();
 
     /*
@@ -460,7 +475,7 @@ KERNEL_NO_STACK_PROTECTOR void kmain(void)
     cet_report();
     trace_report();
     stack_protector_rotation_report();
-    pr_info("kernel: M38 boot complete; KASLR-relocated PIE kernel active; measured boot with TPM 2.0 CRB PCR read/extend and Limine TCG2 event-log replay active; UEFI Secure Boot detection and fail-closed require policy active; typed forward-edge CFI active for syscall, module, and live-patch indirect targets; kernel page-table isolation active; PCID/INVPCID tagging active where supported; supervisor CET-IBT and user CET shadow stacks active where supported; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on %u CPUs; container core ready; per-process chroot and container rootfs seeding active; VMX/EPT virtualization initialized; audit/lockdown policy active; user-visible audit/lockdown ABI active; boot lockdown parameters and persistent audit log active; log rotation and streaming active; TLS stack canaries with per-CPU/per-thread guards, per-transition rotation, and userland instrumentation active; exhaustive -fstack-protector-all/-finstrument-functions function-entry coverage active; speculative-index masking and the side-channel regression suite active; RSA-2048/SHA-256 module signatures, certificate-chain verification, key validity windows, persistent key-store tombstones, and key provisioning/rotation/revocation enforced; speculative-execution mitigations active (IBRS/IBPB/STIBP/SSBD where enumerated, retpoline indirect branches, MDS/TAA/L1TF policy); live patching ready; tracing ready, idling",
+    pr_info("kernel: M39 boot complete; KASLR-relocated PIE kernel active; measured boot with TPM 2.0 CRB PCR read/extend and Limine TCG2 event-log replay active; UEFI Secure Boot detection and fail-closed require policy active; typed forward-edge CFI active for syscall, module, and live-patch indirect targets; kernel page-table isolation active; microcode revision policy validated; PCID/INVPCID tagging active where supported; supervisor CET-IBT and user CET shadow stacks active where supported; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on %u CPUs; container core ready; per-process chroot and container rootfs seeding active; VMX/EPT virtualization initialized; audit/lockdown policy active; user-visible audit/lockdown ABI active; boot lockdown parameters and persistent audit log active; log rotation and streaming active; TLS stack canaries with per-CPU/per-thread guards, per-transition rotation, and userland instrumentation active; exhaustive -fstack-protector-all/-finstrument-functions function-entry coverage active; speculative-index masking and the side-channel regression suite active; RSA-2048/SHA-256 module signatures, certificate-chain verification, key validity windows, persistent key-store tombstones, and key provisioning/rotation/revocation enforced; speculative-execution mitigations active (IBRS/IBPB/STIBP/SSBD where enumerated, retpoline indirect branches, MDS/TAA/L1TF policy); live patching ready; tracing ready, idling",
             (unsigned int)percpu_online_count());
     sched_enter_idle();
 #endif

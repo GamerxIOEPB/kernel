@@ -1,4 +1,4 @@
-# Testing — Stage 11, M38
+# Testing — Stage 12, M39
 
 ## Tested environment
 
@@ -47,6 +47,12 @@ non-proof limitations are in
 its per-cell markers, audit counts, artifact hashes, TPM/key records, and
 evidence hashes are in
 [`evidence/stage1/m38-manifest.txt`](evidence/stage1/m38-manifest.txt).
+The M39 build, Intel signature-sequence/model-table/policy design, denial-cell
+setup, and non-proof limitations are in
+[`evidence/stage1/m39-environment.txt`](evidence/stage1/m39-environment.txt);
+its per-cell revision markers, audit counts, artifact hashes, and evidence
+hashes are in
+[`evidence/stage1/m39-manifest.txt`](evidence/stage1/m39-manifest.txt).
 The M31 record remains at
 [`evidence/stage1/m31-environment.txt`](evidence/stage1/m31-environment.txt).
 The M30 record remains at
@@ -131,8 +137,8 @@ make BUILD_DIR=build/m32-release SELFTEST=0 iso
 The build is strict: all warnings are errors. Self-test, panic-test,
 canary-test, module-canary-test, and release builds use separate object
 directories and ISO paths, so switching modes cannot reuse a stale image. The
-M38 self-test suite is 309 tests (302 retained plus 7 new side-channel,
-nospec, privileged-probe, and cache-timing tests). The kernel is
+M39 self-test suite is 314 tests (309 retained plus 5 new microcode
+discovery, policy, floor, report, and ABI tests). The kernel is
 a static ET_DYN/PIE executable linked at virtual address 0 and relocated by
 Limine through PT_DYNAMIC and the `.rela.dyn` R_X86_64_RELATIVE table; with
 `kaslr: yes` Limine chooses its base in the topmost 2 GiB. Kernel and module
@@ -416,7 +422,8 @@ The `tpm` expectation starts a fresh swtpm socket and state directory, attaches
 `-device tpm-crb`, and requires the ACPI/CRB report, Startup/SelfTest, the
 Limine TCG2 event-log PCR 8/9 replay, a TPM-backed PCR 10 read-back match,
 all seven M35 PASS lines, all seven M36 evidence markers, all eight M37
-evidence markers, all seven M38 evidence markers, a swtpm trace containing
+evidence markers, all seven M38 evidence markers, all five M39 evidence
+markers, a swtpm trace containing
 TPM2_Startup and a
 password-session PCR_Extend, and the persistent `tpm2-00.permall` state file.
 `tpm-require` boots a generated `tpm=require` ISO without swtpm and requires
@@ -426,11 +433,11 @@ marker. Ordinary UEFI/BIOS runs without swtpm prove the `auto` software
 fallback and must still report eight measurements and five modules.
 
 Each run is killed after 180 seconds by default (`TIMEOUT` overrides this).
-The M38 TCG cells use `TIMEOUT=600` because the full 309-test boot exceeds the
+The M39 TCG cells use `TIMEOUT=600` because the full 314-test boot exceeds the
 default on the recording host; KVM cells use 300 seconds.
 Serial output is captured under
 `build/<kind>/logs/<firmware>-<accel>[-panic|-canary|-canary-module|-release|-lockdown].log`.
-Release mode expects exit 124 after the M38 idle banner and requires the
+Release mode expects exit 124 after the M39 idle banner and requires the
 `boot: relocatable PIE link_base=0x0`, `kpti: kernel CR3=`,
 `kfs: persistent counter=`, `pci: devices=`, `pci: bridge`, `driver: registered=`,
 `display: devices=`, `iommu: DMA translation=`, `m10: hotplug port`,
@@ -443,8 +450,8 @@ device=vda`, `kmod: signature policy=enforce`, `kmod: loaded "m12sample"`,
 `stack: guards tls=fs:0x28`, `stack: canary rotations=`, `livepatch: sites=0`,
 `syscall: ABI=1..71 count=71`, `spec: features `,
 `spec: policy spectre_v2=retpoline`, `spec: controls `, the `cet: ss=` line,
-`m36: keyring final `, `instrumentation: functions=`, `tpm: state=`, and
-`M38 boot complete` markers.
+`m36: keyring final `, `instrumentation: functions=`, `tpm: state=`,
+`microcode: vendor=`, and `M39 boot complete` markers.
 Lockdown mode
 uses the same idle timeout and additionally requires the applied boot level,
 the module-load denial, the absence of `kmod: loaded "m12sample"`, and the
@@ -10771,6 +10778,75 @@ is not itself instrumented. The self-test tree audits at 2750 functions across
 | Full matrix and release | **PASS** | 302/302 in [`m37-bios-tcg.log`](evidence/stage1/m37-bios-tcg.log), [`m37-uefi-tcg.log`](evidence/stage1/m37-uefi-tcg.log), [`m37-bios-kvm.log`](evidence/stage1/m37-bios-kvm.log), [`m37-uefi-kvm.log`](evidence/stage1/m37-uefi-kvm.log), [`m37-tpm-tcg.log`](evidence/stage1/m37-tpm-tcg.log), and [`m37-tpm-kvm.log`](evidence/stage1/m37-tpm-kvm.log); release idles at the M37 banner with timeout 124 in [`m37-release.log`](evidence/stage1/m37-release.log). |
 | Fail-closed TPM policy retained | **PASS** | [`m37-tpm-require.log`](evidence/stage1/m37-tpm-require.log); `tpm=require` without swtpm exits 35 with no PASS marker. |
 | Scope limits | **NOT CLAIMED** | Branch/line coverage, collision-free module coverage, a performance budget, hardware CET enforcement, and coverage-guided fuzzing are out of scope. |
+
+## M39 test cases
+
+M39 adds tests 310–314. Tests 1–309 and their assertions are unchanged. The
+five M39 tests run in all four ordinary cells and add no syscall, Limine
+module, initramfs file, or user program. The fail-closed cells stop before the
+test suite, so they contain no `[TEST]` lines.
+
+| # | Test | Coverage |
+| --- | --- | --- |
+| 310 | `microcode.discovery` | Compares the recorded vendor/family/model/stepping and per-CPU counts with `cpu_get_info()` and `percpu_online_count()`. Requires every online CPU to have reported, checks the below/unknown counters, and pins the vendor gate: AMD-family TCG reports `unsupported`; KVM reports `supported=yes model_known=yes status=ok revision=0xf6`. |
+| 311 | `microcode.policy` | Parses the empty default (`warn`), `off`, `warn`, and `require`; verifies last-token-wins ordering; rejects empty, uppercase, suffixed, and unknown values with `-EINVAL`; rejects a NULL command line; and checks the policy/status name strings. |
+| 312 | `microcode.minimum` | Checks 0x8E stepping-9 floor 0xf6 at, below, and above the floor; 0x8E stepping-12 floor 0x100; the unknown-stepping fallback; 0x9E stepping-13 floor 0x104; and an unknown model returning `unknown` with no minimum. On the KVM host model it drives the self-test revision override to 0 and to the floor, verifies `below-minimum` and `ok`, and restores the real revision. |
+| 313 | `microcode.report` | Captures the audit sequence and snapshot fields, calls the report twice, and proves the report path is read-only: sequence, revision, minimum, status, and policy do not change. Prints revision, status, policy, CPU count, and audit sequence. |
+| 314 | `syscall.m39_table` | Pins `UAPI_SYSCALL_MAX` and `UAPI_SYSCALL_M39_MAX` at 71, verifies all 71 names, and confirms 72 is invalid. |
+
+The M39 section prints:
+
+```text
+[INFO] m39: microcode discovery vendor="<vendor>" family=<n> model=<n> stepping=<n> revision=0x<hex> supported=<yes|no> known=<yes|no> status=<ok|below-minimum|unsupported|unknown> cpus=<n>
+[INFO] m39: microcode policy tokens off/warn/require parsed, malformed rejected
+[INFO] m39: microcode minimum below=<yes|no> floor=<yes|no> override=restored
+[INFO] m39: microcode report revision=0x<hex> status=<state> policy=<policy> cpus=<n> audit=<sequence>
+[INFO] m39: syscall table unchanged count=71 abi=71
+[INFO] microcode: vendor="<vendor>" family=<n> model=<n> stepping=<n> revision=0x<hex> minimum=0x<hex>
+[INFO] microcode: supported=<yes|no> model_known=<yes|no> status=<state> policy=<policy> cpus=<n> below=<n> unknown=<n> mismatches=<n> override=<yes|no>
+```
+
+The ordinary M39 matrix uses one frozen self-test build:
+
+```bash
+BUILD_DIR=build/m39-final-selftest TIMEOUT=600 \
+    tools/test-qemu.sh bios tcg normal
+BUILD_DIR=build/m39-final-selftest TIMEOUT=300 \
+    tools/test-qemu.sh bios kvm normal
+BUILD_DIR=build/m39-final-selftest TIMEOUT=600 \
+    tools/test-qemu.sh uefi tcg normal
+BUILD_DIR=build/m39-final-selftest TIMEOUT=300 \
+    tools/test-qemu.sh uefi kvm normal
+```
+
+The fail-closed cells use generated variant ISOs:
+
+```bash
+BUILD_DIR=build/m39-final-selftest TIMEOUT=600 \
+    tools/test-qemu.sh bios tcg microcode-require
+QEMU_CPU=Skylake-Client BUILD_DIR=build/m39-final-selftest TIMEOUT=600 \
+    ISO=build/m39-final-selftest/kernel-microcode-below.iso \
+    tools/test-qemu.sh uefi tcg microcode-require
+```
+
+The first denial reports `revision=0x0 status=unsupported`; the second uses
+`microcode_test_revision=0xef` on the Intel 0x5E fallback floor 0xf0 and
+reports `status=below-minimum`. Both require QEMU exit 35, the exact denial
+and panic detail, and no `[TEST] exit: PASS`. The satisfied policy cell is a
+release boot on the real host:
+
+```bash
+BUILD_DIR=build/m39-final-release TIMEOUT=90 \
+    tools/test-qemu.sh bios kvm microcode-require-ok
+```
+
+It must print `status=ok policy=require` and idle at the M39 banner. The
+release idle cell is:
+
+```bash
+BUILD_DIR=build/m39-final-release TIMEOUT=90 \
+    tools/test-qemu.sh uefi tcg release
+```
 
 ## M38 test cases
 

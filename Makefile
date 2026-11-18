@@ -6,6 +6,7 @@
 #   make secureboot-iso  build the M34 Secure Boot test ISO
 #   make require-iso     build a secureboot=require fail-closed test ISO
 #   make tpm-require-iso build a tpm=require fail-closed test ISO
+#   make microcode-require-iso build a microcode=require fail-closed test ISO
 #   make test            boot under BIOS and UEFI with QEMU TCG
 #   make test-kvm        boot under BIOS and UEFI with QEMU KVM (if available)
 #   make test-panic      build and boot the deliberate page-fault panic test
@@ -52,6 +53,7 @@ ISO       := $(BUILD_DIR)/kernel.iso
 SECUREBOOT_ISO := $(BUILD_DIR)/kernel-secureboot.iso
 REQUIRE_ISO := $(BUILD_DIR)/kernel-require.iso
 TPM_REQUIRE_ISO := $(BUILD_DIR)/kernel-tpm-require.iso
+MICROCODE_REQUIRE_ISO := $(BUILD_DIR)/kernel-microcode-require.iso
 USER_DIR  := user
 USER_BUILD_DIR := $(BUILD_DIR)/user
 USER_ELF  := $(USER_BUILD_DIR)/init.elf
@@ -145,7 +147,7 @@ SYMBOLS_STAGE := $(BUILD_DIR)/generated/kernel.pre-symbols.elf
 OBJECTS       := $(BASE_OBJECTS) $(SYMBOLS_OBJECT) $(FUNCTIONS_OBJECT)
 DEPS          := $(BASE_OBJECTS:.o=.d)
 
-.PHONY: all user iso secureboot-iso require-iso tpm-require-iso test test-bios test-uefi \
+.PHONY: all user iso secureboot-iso require-iso tpm-require-iso microcode-require-iso test test-bios test-uefi \
         test-kvm test-bios-kvm \
         test-uefi-kvm test-panic test-panic-run test-panic-kvm inspect \
         test-canary test-canary-run test-canary-module \
@@ -290,6 +292,11 @@ require-iso: $(ISO)
 tpm-require-iso: $(ISO)
 	BUILD_DIR=$(BUILD_DIR) ISO_VARIANT=tpm-require tools/make-variant-iso.sh \
 	    $(KERNEL) $(TPM_REQUIRE_ISO) tpm=require
+
+microcode-require-iso: $(ISO)
+	BUILD_DIR=$(BUILD_DIR) ISO_VARIANT=microcode-require \
+	    tools/make-variant-iso.sh $(KERNEL) $(MICROCODE_REQUIRE_ISO) \
+	    microcode=require
 
 $(ISO): $(KERNEL) $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) \
         $(USER_M11_ELF) $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) \
