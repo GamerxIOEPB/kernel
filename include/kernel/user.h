@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <uapi/spec.h>
+
 #include <kernel/compiler.h>
 #include <kernel/elf.h>
 #include <kernel/ns.h>
@@ -43,6 +45,13 @@ struct user_process {
 
     uint32_t uid;
     uint32_t gid;
+    /*
+     * M42 per-process SSBD policy (UAPI_SPEC_SSBD_*). AUTO follows the
+     * kernel-wide default; ON/OFF request a per-thread override that the
+     * scheduler applies on every switch into this process. Inherited by
+     * fork and reset when the process slot is released.
+     */
+    uint32_t ssbd_policy;
     uint64_t capabilities;
     uint64_t seccomp_allow[UAPI_CONTAINER_SECCOMP_WORDS];
     bool seccomp_active;

@@ -408,7 +408,7 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M41 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M42 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -438,7 +438,7 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] syscall: ABI=1..71 count=71 ' "$log"; then
+    if ! grep -q '^\[INFO\] syscall: ABI=1..73 count=73 ' "$log"; then
         echo "FAIL: release syscall ABI marker missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -800,7 +800,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M41 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M42 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -830,7 +830,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] syscall: ABI=1..71 count=71 ' "$log"; then
+    if ! grep -q '^\[INFO\] syscall: ABI=1..73 count=73 ' "$log"; then
         echo "FAIL: lockdown syscall ABI marker missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -1148,7 +1148,7 @@ for marker in \
     '^\[INFO\] m32: buffers ' \
     '^\[INFO\] m32: syscall table unchanged ' \
     '^\[INFO\] m33: typed targets ' \
-    '^\[INFO\] m33: syscall targets typed=71 ' \
+    '^\[INFO\] m33: syscall targets typed=73 ' \
     '^\[INFO\] m33: livepatch replacements typed=' \
     '^\[INFO\] m33: module targets typed=' \
     '^\[INFO\] m33: syscall table unchanged ' \
@@ -1156,14 +1156,14 @@ for marker in \
     '^\[INFO\] m34: policy matrix evaluations=15 required-denials=4' \
     '^\[INFO\] m34: firmware=' \
     '^\[INFO\] m34: secureboot state audited; require fail-closed path exercised' \
-    '^\[INFO\] m34: syscall table unchanged count=71 abi=71 cfi-denials=0' \
+    '^\[INFO\] m34: syscall table unchanged count=73 abi=73 cfi-denials=0' \
     '^\[INFO\] m35: acpi=' \
     '^\[INFO\] m35: startup ' \
     '^\[INFO\] m35: pcr events=' \
     '^\[INFO\] m35: measurements=' \
     '^\[INFO\] m35: extend software=' \
     '^\[INFO\] m35: policy parse=' \
-    '^\[INFO\] m35: syscall table unchanged count=71 abi=71 cfi-denials=0' \
+    '^\[INFO\] m35: syscall table unchanged count=73 abi=73 cfi-denials=0' \
     '^\[INFO\] m36: certificate import ' \
     '^\[INFO\] m36: certificate chain ' \
     '^\[INFO\] m36: key expiry ' \
@@ -1200,6 +1200,12 @@ for marker in \
     '^\[INFO\] m41: spectre v1 ' \
     '^\[INFO\] m41: spectre v2 ' \
     '^\[INFO\] m41: contract ' \
+    '^\[INFO\] m42: info ' \
+    '^\[INFO\] m42: control ' \
+    '^\[INFO\] m42: switch ' \
+    '^\[INFO\] m42: report ' \
+    '^\[INFO\] m42: syscall table ' \
+    '^\[INFO\] spec: ssbd ' \
     '^\[INFO\] microcode: vendor=' \
     '^\[INFO\] tpm: state=' \
     '^\[INFO\] secureboot: firmware=' \

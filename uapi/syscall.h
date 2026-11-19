@@ -109,7 +109,11 @@
 /* M22 persistent audit rotation and streaming. */
 #define UAPI_SYS_AUDIT_STREAM      71u
 
-#define UAPI_SYSCALL_MAX UAPI_SYS_AUDIT_STREAM
+/* M42 speculation status and per-process SSBD control. */
+#define UAPI_SYS_SPEC_INFO         72u
+#define UAPI_SYS_SPEC_CONTROL      73u
+
+#define UAPI_SYSCALL_MAX UAPI_SYS_SPEC_CONTROL
 
 /*
  * M24 userland stack protection. The user image is linked with a global
@@ -146,44 +150,26 @@
 #define UAPI_SYSCALL_M21_MAX UAPI_SYS_AUDIT_SYNC
 #define UAPI_SYSCALL_M22_MAX UAPI_SYS_AUDIT_STREAM
 
-/* M24 adds no syscalls; the frozen ABI remains at the M22 bound. */
-#define UAPI_SYSCALL_M24_MAX UAPI_SYSCALL_MAX
+/*
+ * M24–M41 add no syscalls. These historical bounds stay pinned to the M22
+ * value (71) even after M42 extends UAPI_SYSCALL_MAX to 73.
+ */
+#define UAPI_SYSCALL_M24_MAX UAPI_SYSCALL_M22_MAX
+#define UAPI_SYSCALL_M25_MAX UAPI_SYSCALL_M22_MAX
+#define UAPI_SYSCALL_M26_MAX UAPI_SYSCALL_M22_MAX
+#define UAPI_SYSCALL_M27_MAX UAPI_SYSCALL_M22_MAX
+#define UAPI_SYSCALL_M28_MAX UAPI_SYSCALL_M22_MAX
+#define UAPI_SYSCALL_M29_MAX UAPI_SYSCALL_M22_MAX
+#define UAPI_SYSCALL_M30_MAX UAPI_SYSCALL_M22_MAX
+#define UAPI_SYSCALL_M31_MAX UAPI_SYSCALL_M22_MAX
+#define UAPI_SYSCALL_M32_MAX UAPI_SYSCALL_M22_MAX
+#define UAPI_SYSCALL_M33_MAX UAPI_SYSCALL_M22_MAX
+#define UAPI_SYSCALL_M39_MAX UAPI_SYSCALL_M22_MAX
+#define UAPI_SYSCALL_M40_MAX UAPI_SYSCALL_M22_MAX
+#define UAPI_SYSCALL_M41_MAX UAPI_SYSCALL_M22_MAX
 
-/* M25 adds no syscalls; the frozen ABI remains at the M22 bound. */
-#define UAPI_SYSCALL_M25_MAX UAPI_SYSCALL_MAX
-
-/* M26 adds no syscalls; the frozen ABI remains at the M22 bound. */
-#define UAPI_SYSCALL_M26_MAX UAPI_SYSCALL_MAX
-
-/* M27 adds no syscalls; the frozen ABI remains at the M22 bound. */
-#define UAPI_SYSCALL_M27_MAX UAPI_SYSCALL_MAX
-
-/* M28 adds no syscalls; the frozen ABI remains at the M22 bound. */
-#define UAPI_SYSCALL_M28_MAX UAPI_SYSCALL_MAX
-
-/* M29 adds no syscalls; the frozen ABI remains at the M22 bound. */
-#define UAPI_SYSCALL_M29_MAX UAPI_SYSCALL_MAX
-
-/* M30 adds no syscalls; the frozen ABI remains at the M22 bound. */
-#define UAPI_SYSCALL_M30_MAX UAPI_SYSCALL_MAX
-
-/* M31 adds no syscalls; the frozen ABI remains at the M22 bound. */
-#define UAPI_SYSCALL_M31_MAX UAPI_SYSCALL_MAX
-
-/* M32 adds no syscalls; the frozen ABI remains at the M22 bound. */
-#define UAPI_SYSCALL_M32_MAX UAPI_SYSCALL_MAX
-
-/* M33 adds no syscalls; the frozen ABI remains at the M22 bound. */
-#define UAPI_SYSCALL_M33_MAX UAPI_SYSCALL_MAX
-
-/* M39 adds no syscalls; the frozen ABI remains at the M22 bound. */
-#define UAPI_SYSCALL_M39_MAX UAPI_SYSCALL_MAX
-
-/* M40 adds no syscalls; the frozen ABI remains at the M22 bound. */
-#define UAPI_SYSCALL_M40_MAX UAPI_SYSCALL_MAX
-
-/* M41 adds no syscalls; the frozen ABI remains at the M22 bound. */
-#define UAPI_SYSCALL_M41_MAX UAPI_SYSCALL_MAX
+/* M42 is the only Stage 12 ABI extension: 72 spec_info, 73 spec_control. */
+#define UAPI_SYSCALL_M42_MAX UAPI_SYSCALL_MAX
 
 /* M16 container ABI. Zero limits mean unlimited. */
 #define UAPI_CONTAINER_NAME_MAX 32u

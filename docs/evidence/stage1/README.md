@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M41)
+# Stage 1 evidence (M0–M42)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -19,11 +19,12 @@ the `m28-` prefix, M29 files use the `m29-` prefix, M30 files use the
 prefix, M33 files use the `m33-` prefix, M34 files use the `m34-` prefix,
 M35 files use the `m35-` prefix, M36 files use the `m36-` prefix, M37 files
 use the `m37-` prefix, M38 files use the `m38-` prefix, M39 files use the
-`m39-` prefix, M40 files use the `m40-` prefix, and M41 files use the `m41-`
-prefix. M0–M40 evidence is preserved byte-for-byte, including every M0–M40
-matrix, panic, canary, release, lockdown, signature-gate, Secure Boot, TPM,
-side-channel, microcode, RSB/BHI, and framebuffer artifact; M37–M41 add only
-new prefixed files and leave every `m32-final-*` output intact.
+`m39-` prefix, M40 files use the `m40-` prefix, M41 files use the `m41-`
+prefix, and M42 files use the `m42-` prefix. M0–M41 evidence is preserved
+byte-for-byte, including every M0–M41 matrix, panic, canary, release,
+lockdown, signature-gate, Secure Boot, TPM, side-channel, microcode, RSB/BHI,
+exploit-probe, and framebuffer artifact; M37–M42 add only new prefixed files
+and leave every `m32-final-*` output intact.
 
 ## M0 (unchanged)
 
@@ -7747,4 +7748,108 @@ that TCG is reported as `no-speculation` rather than a fabricated leak or
 mitigation. It does not prove that kernel data is reachable, that no other
 Spectre-v1 shape exists, that v2 is mitigated, or that the kernel is resistant
 to transient-execution attacks. The probe never scans kernel address space and
-never receives a kernel address or secret. Stage 12 is in progress with M41.
+never receives a kernel address or secret. Stage 12 continues with M42.
+
+## M42
+
+The eight self-test M42 logs share the frozen build `m42-dev
+(2026-11-19T09:32:48Z)`; the release logs use `m42-dev
+(2026-11-19T09:33:13Z)`. M42 raises the syscall ABI from 71 to 73 with
+`spec_info` (72) and `spec_control` (73), adds per-process SSBD policy with
+scheduler apply/restore, and extends `/bin/specprobe` with mode 5 for a ring-3
+info/control/inheritance/denial run. It adds no Limine module and keeps
+`VFS_MAX_MOUNTS` at 32. `m42-environment.txt` records the host, toolchain, ABI
+semantics, policy/lockdown rules, probe mode, build/evidence procedures, and
+non-proof disclaimer; `m42-manifest.txt` records the per-cell markers, artifact
+and evidence hashes, audit counts, and ABI transition.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m42-bios-tcg.log` | BIOS | QEMU TCG | 328 passed, 0 failed; AMD-family `-cpu max`, features `0x200`, vuln `0xd`, SSBD switch skips | `88c51f9a063bd5f690e0eb0f824af2b0e2fb439739358370e7b23546703d49a1` |
+| `m42-uefi-tcg.log` | UEFI64 | QEMU TCG | 328 passed, 0 failed; AMD-family `-cpu max`, features `0x200`, vuln `0xd`, SSBD switch skips | `bf96109b85d1e09836097262b064eec9f18a1635e115e62986b7fc78f9753050` |
+| `m42-bios-kvm.log` | BIOS | QEMU KVM | 328 passed, 0 failed; host i5-7200U, features `0x23f`, vuln `0x1d`, 2 SSBD writes | `af496fac96b8f57addbdf313f9f193de31f7b82de8398d3252124dd0db1523e1` |
+| `m42-uefi-kvm.log` | UEFI64 | QEMU KVM | 328 passed, 0 failed; host i5-7200U, features `0x23f`, vuln `0x1d`, 2 SSBD writes | `934bbcbdf03f461b8b3c0af6bd60bae7ff69c09e31f5a6e02ba49c9a37b4508b` |
+| `m42-bios-tcg-skylake.log` | BIOS | QEMU TCG | 328 passed, 0 failed; `QEMU_CPU=Skylake-Client`, features `0x200`, vuln `0x1d` | `5c935341cca709de169b299e44a7da3c988fc3c6c47a684e707853c00ecc7e80` |
+| `m42-uefi-tcg-skylake.log` | UEFI64 | QEMU TCG | 328 passed, 0 failed; `QEMU_CPU=Skylake-Client`, features `0x200`, vuln `0x1d` | `053ef3c1649bf65dae9ce2a18871c863fac31c5cb5c17fa9a7df9ff4dfeafb26` |
+| `m42-tpm-tcg.log` | UEFI64 | QEMU TCG | 328 passed, 0 failed; swtpm CRB, PCR 8/9/10 matches | `420992640c182bbe6d10363f45bf3664a1423d73cc619218d647d9e509662316` |
+| `m42-tpm-kvm.log` | UEFI64 | QEMU KVM | 328 passed, 0 failed; swtpm CRB, PCR 8/9/10 matches | `ea06594fe9be9862db196e3cee2d7028fb1f1a038d32f31b7c5b30a501ce62c8` |
+| `m42-tpm-require.log` | UEFI64 | QEMU TCG | `tpm=require` fail-closed panic, exit 35, no tests | `7b869cfe9a41f77749efdacb1beda49354f59deba01d3fca3ac5d6a99fa09038` |
+| `m42-release-tcg.log` | UEFI64 | QEMU TCG | SELFTEST=0 idle, M42 banner, expected timeout 124 | `a7d979720917ecaa39d51af5384645f4c336716e0448bb78fda2a079f1241f0f` |
+| `m42-release-kvm.log` | BIOS | QEMU KVM | SELFTEST=0 idle, M42 banner, expected timeout 124 | `d250b44b9062bbd4e1b0138e719990a9ba1abc813b9ac7a5672bf1bc0020e59d` |
+| `m42-instrumentation-audit.txt` | — | — | host audit of both frozen trees | `5106183d29b561af1dbfa66e959750838069c63df0d5aa9ac57c1c8de7638da9` |
+
+Each self-test log contains 329 test PASS lines (328 tests plus the exit line),
+no FAIL, and `[TEST] exit: PASS`. The five M42 tests are `spec.info`,
+`spec.control`, `spec.switch`, `spec.report`, and `syscall.m42_table`; the
+suite grows from 323 to 328. Each self-test log contains seven markers:
+
+```text
+[INFO] m42: spec probe status=0
+[INFO] m42: spec probe checks=10 verdict=4 reason=0
+[INFO] m42: info version=1 size=192 abi=73 features=<hex> vuln=<hex> controls=<hex> ring3=5 checks=10
+[INFO] m42: control uid0=set/off uid1000=off-denied lockdown=denied invalid=denied sets=<n> denials=<n> policy=<name>
+[INFO] m42: switch ssbd=<yes|no> ...
+[INFO] m42: report audit=<n> ssbd=<yes|no> policy=<name> cpus=4 counters=stable
+[INFO] m42: syscall table count=73 abi=73 frozen=71 names=spec_info,spec_control infos=<n> controls=<n>
+```
+
+The mode-5 ring-3 probe runs in every self-test cell and reports `status=0`,
+`checks=10`, `verdict=4`, `reason=0`. The live M21 confidentiality lockdown
+denies the root OFF request, so the record sets
+`UAPI_SPECPROBE_SPEC_FLAG_OFF_DENIED`, retains the ON policy, and the kernel
+test requires the flag to match the live lockdown level. Non-root ON/AUTO is
+allowed, non-root OFF is denied, and an invalid wide policy is rejected before
+narrowing. `spec.control` records 8 sets and 6 denials in each ordinary boot;
+the pure lockdown helper covers the confidentiality denial without mutating the
+live level. KVM `spec.switch` reads `IA32_SPEC_CTRL` back across ON, OFF, AUTO,
+and leave-process transitions with two writes (the initial ON is a
+no-op because the boot default already leaves SSBD set); TCG records four
+skips because it does not model SSBD.
+
+Both TPM cells report `tpm: state=ready` with 4 PCR reads, 8 extends, 89
+replayed event-log records, and matching PCR 8/9/10. `m42-tpm-require.log`
+contains the `tpm: denied policy=require state=unsupported` marker, the kernel
+panic banner, the exact panic reason, no `[TEST] tpm.` test, and no exit PASS.
+
+The release logs reach the M42 banner with the ABI 73/per-process SSBD
+description, print the `spec: ssbd` report line, run 2,510 instrumentation
+functions, and idle until the expected timeout 124 without starting tests.
+
+### M42 artifacts
+
+```text
+build/m42-final-selftest/kernel.elf                17,517,432 bytes
+  de393df09eabf4c644ada84f009a63e3d40d33499c2b19908540ec3abe9c40ea
+build/m42-final-selftest/kernel.iso                22,501,376 bytes
+  6d50152acb9444cf311b9602aea86d3f1a393a0f07a28100f429b90b6438dc0a
+build/m42-final-selftest/initramfs.cpio               159,744 bytes
+  32216dad556820227b48b28ad2f675e38394baebb51c06d036c2c7ef48877cc8
+build/m42-final-selftest/user/specprobe.elf            92,992 bytes
+  a3ecc5a3c768d2dc84644653e10cf4dbd061a06cd5d93aadc0bee14f19b250dd
+build/m42-final-release/kernel.elf                 14,721,288 bytes
+  8ee2929d730e2b40be7cf6a7bfc7db8e4c3887bb069f487c715204bb02aafa3b
+build/m42-final-release/kernel.iso                 19,705,856 bytes
+  5de5615904f7cfdd8344711c1b1930dd1a7eb740531b49d9fe1e10a756650e9e
+build/m42-final-release/initramfs.cpio                159,744 bytes
+  157cd5b83444b2ee77564eb60088e0e43d0f061682b8f956287e71df9f43383c
+```
+
+The ISO-embedded `/boot/kernel.elf` hashes match the tree ELFs above. The
+initramfs contains 11 entries, including the updated `bin/specprobe`; no other
+new program is added. `/bin/specprobe` is initramfs-only and is not a Limine
+module.
+
+The host audit reports 2871 self-test functions across 137 objects plus 7
+module objects (2871 ENDBR64, 2857 canaries, 14 documented exceptions) and
+2193 release functions across 92 objects plus 7 module objects (2193 ENDBR64,
+2180 canaries, 13 exceptions, one expected unused-exception warning).
+
+M42 proves that the ABI transition to 73 preserves the frozen 71-call prefixes;
+that `spec_info` matches the kernel snapshot and works from ring 3; that
+`spec_control` changes only the caller's SSBD policy, is denied for non-root
+OFF and under confidentiality lockdown, and is audited; and that the scheduler
+applies, releases, and restores the SSBD bit where the CPU models it. It does
+not prove attack resistance, microcode loading or blob verification, a
+successful live `BHI_DIS_S` write, or hardware CET execution. `spec_control`
+never disables mitigations for another process or for kernel execution. Stage
+12 is complete with M42 for the recorded scope.

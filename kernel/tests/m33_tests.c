@@ -171,9 +171,9 @@ void m33_test_syscall_targets(void)
     uint32_t checked = 0;
 
     cfi_snapshot(&before);
-    KTEST_ASSERT(UAPI_SYSCALL_M33_MAX == UAPI_SYSCALL_MAX);
-    KTEST_ASSERT(UAPI_SYSCALL_MAX == 71u);
-    KTEST_ASSERT(syscall_count() == 71u);
+    KTEST_ASSERT(UAPI_SYSCALL_M33_MAX == UAPI_SYSCALL_M22_MAX);
+    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M42_MAX);
+    KTEST_ASSERT(syscall_count() == UAPI_SYSCALL_MAX);
     KTEST_ASSERT(syscall_handler_address(0u) == 0u);
     KTEST_ASSERT(syscall_handler_address(UAPI_SYSCALL_MAX + 1u) == 0u);
 
@@ -193,14 +193,15 @@ void m33_test_syscall_targets(void)
     }
 
     cfi_snapshot(&after);
-    KTEST_ASSERT(checked == 71u);
-    KTEST_ASSERT(after.checks == before.checks + 142u);
-    KTEST_ASSERT(after.allowed == before.allowed + 71u);
-    KTEST_ASSERT(after.denied == before.denied + 71u);
+    KTEST_ASSERT(checked == UAPI_SYSCALL_MAX);
+    KTEST_ASSERT(after.checks == before.checks + 2u * UAPI_SYSCALL_MAX);
+    KTEST_ASSERT(after.allowed == before.allowed + UAPI_SYSCALL_MAX);
+    KTEST_ASSERT(after.denied == before.denied + UAPI_SYSCALL_MAX);
     KTEST_ASSERT(after.denials[CFI_DENY_TYPE] ==
-                 before.denials[CFI_DENY_TYPE] + 71u);
+                 before.denials[CFI_DENY_TYPE] + UAPI_SYSCALL_MAX);
 
-    pr_info("m33: syscall targets typed=71 wrong-type-denied=71");
+    pr_info("m33: syscall targets typed=%u wrong-type-denied=%u",
+            (unsigned int)UAPI_SYSCALL_MAX, (unsigned int)UAPI_SYSCALL_MAX);
 }
 
 void m33_test_livepatch(void)
@@ -316,9 +317,10 @@ void m33_test_module(void)
 void m33_test_syscall_table(void)
 {
     KTEST_ASSERT(UAPI_SYSCALL_M33_MAX == 71u);
-    KTEST_ASSERT(UAPI_SYSCALL_MAX == 71u);
-    KTEST_ASSERT(syscall_count() == 71u);
+    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M42_MAX);
+    KTEST_ASSERT(syscall_count() == UAPI_SYSCALL_MAX);
     KTEST_ASSERT(syscall_get_stats()->cfi_denials == 0u);
 
-    pr_info("m33: syscall table unchanged count=71 abi=71 cfi-denials=0");
+    pr_info("m33: syscall table unchanged count=%u abi=%u cfi-denials=0",
+            (unsigned int)syscall_count(), (unsigned int)UAPI_SYSCALL_MAX);
 }

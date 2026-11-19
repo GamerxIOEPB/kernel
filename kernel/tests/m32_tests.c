@@ -491,13 +491,14 @@ void m32_test_syscall_table(void)
     const struct speculation_info *info = speculation_get_info();
 
     KTEST_ASSERT(UAPI_SYSCALL_M32_MAX == 71u);
-    KTEST_ASSERT(UAPI_SYSCALL_MAX == 71u);
-    KTEST_ASSERT(syscall_count() == 71u);
+    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M42_MAX);
+    KTEST_ASSERT(syscall_count() == UAPI_SYSCALL_MAX);
     for (uint64_t number = 1u; number <= UAPI_SYSCALL_MAX; number++) {
         KTEST_ASSERT(syscall_is_valid(number));
         KTEST_ASSERT(syscall_name(number) != NULL);
     }
     KTEST_ASSERT(info->retpoline);
 
-    pr_info("m32: syscall table unchanged count=71 abi=71 retpoline=1");
+    pr_info("m32: syscall table unchanged count=%u abi=%u retpoline=1",
+            (unsigned int)syscall_count(), (unsigned int)UAPI_SYSCALL_MAX);
 }

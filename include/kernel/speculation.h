@@ -4,6 +4,12 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <uapi/spec.h>
+
+#include <kernel/lockdown.h>
+
+struct user_process;
+
 /*
  * M32 speculation controls. The kernel compiles all C code with a retpoline
  * thunk for indirect branches and programs the architectural MSRs below when
@@ -111,6 +117,15 @@ struct speculation_stats {
     uint64_t bhi_ctrl_writes;
     uint64_t bhi_ctrl_failures;
     uint64_t bhi_ctrl_skips;
+    uint64_t ssbd_policy_switches;
+    uint64_t ssbd_policy_writes;
+    uint64_t ssbd_policy_applies;
+    uint64_t ssbd_policy_releases;
+    uint64_t ssbd_policy_restores;
+    uint64_t ssbd_policy_noops;
+    uint64_t ssbd_policy_skips;
+    uint64_t spec_control_sets;
+    uint64_t spec_control_denials;
 };
 
 enum speculation_rsb_reason {
@@ -161,5 +176,20 @@ bool speculation_l1d_flush(void);
 void speculation_l1tf_vm_entry(void);
 
 const char *speculation_spectre_v2_mode(void);
+
+/*
+ * M42 status and control helpers. `speculation_fill_info` snapshots the
+ * kernel state and the supplied per-process policy into the fixed UAPI
+ * structure. `speculation_control_check` is the pure policy gate used by both
+ * the syscall and the self-tests. `speculation_process_control` validates,
+ * audits, stores, and immediately applies a policy for one process.
+ */
+bool speculation_fill_info(struct uapi_spec_info *info, uint32_t policy);
+long speculation_control_check(uint32_t uid, uint32_t policy,
+                               enum lockdown_level level);
+long speculation_process_control(struct user_process *process,
+                                 uint32_t policy);
+bool speculation_apply_process_policy(const void *process);
+const char *speculation_policy_name(uint32_t policy);
 
 #endif /* KERNEL_SPECULATION_H */

@@ -1,4 +1,4 @@
-# Testing — Stage 12, M41
+# Testing — Stage 12, M42
 
 ## Tested environment
 
@@ -65,6 +65,12 @@ measurement split, and non-proof limitations are in
 its per-cell probe markers, audit counts, artifact hashes, and evidence
 hashes are in
 [`evidence/stage1/m41-manifest.txt`](evidence/stage1/m41-manifest.txt).
+The M42 build, ABI 73 transition, per-process SSBD policy/lockdown rules,
+probe mode 5, build/evidence procedures, and non-proof limitations are in
+[`evidence/stage1/m42-environment.txt`](evidence/stage1/m42-environment.txt);
+its per-cell matrix markers, audit counts, artifact hashes, and evidence
+hashes are in
+[`evidence/stage1/m42-manifest.txt`](evidence/stage1/m42-manifest.txt).
 The M31 record remains at
 [`evidence/stage1/m31-environment.txt`](evidence/stage1/m31-environment.txt).
 The M30 record remains at
@@ -149,8 +155,8 @@ make BUILD_DIR=build/m32-release SELFTEST=0 iso
 The build is strict: all warnings are errors. Self-test, panic-test,
 canary-test, module-canary-test, and release builds use separate object
 directories and ISO paths, so switching modes cannot reuse a stale image. The
-M41 self-test suite is 323 tests (319 retained plus 4 new harness, Spectre-v1,
-Spectre-v2, and probe-contract tests). The kernel is
+M42 self-test suite is 328 tests (323 retained plus 5 new info, control,
+switch, report, and ABI-transition tests). The kernel is
 a static ET_DYN/PIE executable linked at virtual address 0 and relocated by
 Limine through PT_DYNAMIC and the `.rela.dyn` R_X86_64_RELATIVE table; with
 `kaslr: yes` Limine chooses its base in the topmost 2 GiB. Kernel and module
@@ -236,8 +242,10 @@ for the IBPB and buffer-clear ring-3 probes and adds six kernel tests plus
 `kernel/arch/x86_64/retpoline.asm`. M38 adds the initramfs-only
 `m38test.elf` as `/bin/m38test`; M39 and M40 add no user program or initramfs
 file. M41 adds the initramfs-only `specprobe.elf` as `/bin/specprobe`, with
-its header `uapi/specprobe.h`; it is not a Limine module. The kernel command
-line remains `m4`, and no Limine module or module path is added.
+its header `uapi/specprobe.h`; it is not a Limine module. M42 keeps that
+initramfs file, extends the probe with mode 5, and raises the syscall table to
+73 calls; it adds no Limine module, module path, or initramfs file. The kernel
+command line remains `m4`.
 
 The top-level Makefile also compiles every `modules/*.c` with the kernel flags
 plus `-g0` and links it with `ld -r` into a standalone `ET_REL` ELF under
@@ -440,8 +448,8 @@ The `tpm` expectation starts a fresh swtpm socket and state directory, attaches
 Limine TCG2 event-log PCR 8/9 replay, a TPM-backed PCR 10 read-back match,
 all seven M35 PASS lines, all seven M36 evidence markers, all eight M37
 evidence markers, all seven M38 evidence markers, all five M39 evidence
-markers, all five M40 evidence markers, all four M41 evidence markers, a
-swtpm trace containing
+markers, all five M40 evidence markers, all four M41 evidence markers, all
+seven M42 evidence markers, a swtpm trace containing
 TPM2_Startup and a
 password-session PCR_Extend, and the persistent `tpm2-00.permall` state file.
 `tpm-require` boots a generated `tpm=require` ISO without swtpm and requires
@@ -451,12 +459,12 @@ marker. Ordinary UEFI/BIOS runs without swtpm prove the `auto` software
 fallback and must still report eight measurements and five modules.
 
 Each run is killed after 180 seconds by default (`TIMEOUT` overrides this).
-The M41 TCG cells use `TIMEOUT=900` because the full 323-test boot plus the
-probe runtime exceeds the previous 600-second allowance on the recording host;
-KVM cells use 300 seconds.
+The M42 TCG cells use `TIMEOUT=900` because the full 328-test boot plus the
+probe runtime exceeds the previous allowance on the recording host; KVM cells
+use 400 seconds and release idles use 90 seconds.
 Serial output is captured under
 `build/<kind>/logs/<firmware>-<accel>[-panic|-canary|-canary-module|-release|-lockdown].log`.
-Release mode expects exit 124 after the M41 idle banner and requires the
+Release mode expects exit 124 after the M42 idle banner and requires the
 `boot: relocatable PIE link_base=0x0`, `kpti: kernel CR3=`,
 `kfs: persistent counter=`, `pci: devices=`, `pci: bridge`, `driver: registered=`,
 `display: devices=`, `iommu: DMA translation=`, `m10: hotplug port`,
@@ -467,11 +475,11 @@ device=vda`, `kmod: signature policy=enforce`, `kmod: loaded "m12sample"`,
 `audit: capacity=`, `audit: persist path=/mnt/audit.log boot=`,
 `lockdown: level=none`, `stack: canary armed source=`,
 `stack: guards tls=fs:0x28`, `stack: canary rotations=`, `livepatch: sites=0`,
-`syscall: ABI=1..71 count=71`, `spec: features `,
+`syscall: ABI=1..73 count=73`, `spec: features `,
 `spec: policy spectre_v2=retpoline`, `spec: controls `, `spec: rsb `,
-`spec: bhi `, the `cet: ss=` line,
+`spec: bhi `, `spec: ssbd `, the `cet: ss=` line,
 `m36: keyring final `, `instrumentation: functions=`, `tpm: state=`,
-`microcode: vendor=`, and `M41 boot complete` markers.
+`microcode: vendor=`, and `M42 boot complete` markers.
 Lockdown mode
 uses the same idle timeout and additionally requires the applied boot level,
 the module-load denial, the absence of `kmod: loaded "m12sample"`, and the
@@ -10798,6 +10806,81 @@ is not itself instrumented. The self-test tree audits at 2750 functions across
 | Full matrix and release | **PASS** | 302/302 in [`m37-bios-tcg.log`](evidence/stage1/m37-bios-tcg.log), [`m37-uefi-tcg.log`](evidence/stage1/m37-uefi-tcg.log), [`m37-bios-kvm.log`](evidence/stage1/m37-bios-kvm.log), [`m37-uefi-kvm.log`](evidence/stage1/m37-uefi-kvm.log), [`m37-tpm-tcg.log`](evidence/stage1/m37-tpm-tcg.log), and [`m37-tpm-kvm.log`](evidence/stage1/m37-tpm-kvm.log); release idles at the M37 banner with timeout 124 in [`m37-release.log`](evidence/stage1/m37-release.log). |
 | Fail-closed TPM policy retained | **PASS** | [`m37-tpm-require.log`](evidence/stage1/m37-tpm-require.log); `tpm=require` without swtpm exits 35 with no PASS marker. |
 | Scope limits | **NOT CLAIMED** | Branch/line coverage, collision-free module coverage, a performance budget, hardware CET enforcement, and coverage-guided fuzzing are out of scope. |
+
+## M42 test cases
+
+M42 adds tests 324–328. Tests 1–323 and their assertions are unchanged at the
+behavior level, with retained bound checks updated to compare historical ABI
+prefixes against `UAPI_SYSCALL_M22_MAX` (71) and the live table against
+`UAPI_SYSCALL_M42_MAX` (73). The five M42 tests run in all eight self-test
+boots (six positive cells plus both TPM cells). M42 raises the ABI from 71 to
+73, adds no Limine module, keeps the module count at 16 and `VFS_MAX_MOUNTS`
+at 32, and reuses the initramfs-only `/bin/specprobe` with mode 5.
+
+| # | Test | Coverage |
+| --- | --- | --- |
+| 324 | `spec.info` | Validates the packed 192-byte `struct uapi_spec_info`, magic `0x53504543`, version 1, live ABI maximum 73, caller policy field, feature/vulnerability/control bitmaps against `speculation_get_info()`, RSB/BHI/v2 state, raw `IA32_ARCH_CAPABILITIES`/`IA32_SPEC_CTRL`, and CPU count. Rejects a NULL kernel-side snapshot with `UAPI_EFAULT`, then runs mode 5 of `/bin/specprobe` from the initramfs, waits bounded, reads the result record through the VFS, and validates its fixed layout, PID, 10 counted checks, and status/verdict/reason. |
+| 325 | `spec.control` | Covers root ON, the live-lockdown OFF success/denial branch, non-root OFF denial, invalid policy rejection, the pure `speculation_control_check()` uid/policy/lockdown matrix, the stored policy after each outcome, audit types 46/47, and exact set/denial counter deltas. |
+| 326 | `spec.switch` | Uses synthetic processes and reads `IA32_SPEC_CTRL` back. On a CPU that enumerates SSBD and reports an SSB vulnerability it requires an ON apply, an OFF release, an AUTO restore, the kernel-default restore when leaving the process, and exact switch/write/no-op counters. Otherwise it requires the skipped path and exact skip count, and pins the policy names. |
+| 327 | `spec.report` | Calls the speculation report twice, requires no audit records and no counter changes, requires the info snapshot to clamp an invalid wide policy to AUTO, and prints the `spec: ssbd` state. |
+| 328 | `syscall.m42_table` | Pins calls 72/73, the 73-entry table, names `spec_info`/`spec_control`, validity for every number 1..73, historical M24/M40/M41 bounds at 71, `UAPI_SYSCALL_M42_MAX == UAPI_SYSCALL_MAX`, and the factory `spec_infos`/`spec_controls` counters. Also checks bad user pointers, invalid policies, and a non-root OFF denial without a live process. |
+
+The M42 section prints seven markers:
+
+```text
+[INFO] m42: spec probe status=0
+[INFO] m42: spec probe checks=10 verdict=4 reason=0
+[INFO] m42: info version=1 size=192 abi=73 features=<hex> vuln=<hex> controls=<hex> ring3=5 checks=10
+[INFO] m42: control uid0=set/off uid1000=off-denied lockdown=denied invalid=denied sets=<n> denials=<n> policy=<name>
+[INFO] m42: switch ssbd=<yes|no> ...
+[INFO] m42: report audit=<n> ssbd=<yes|no> policy=<name> cpus=4 counters=stable
+[INFO] m42: syscall table count=73 abi=73 frozen=71 names=spec_info,spec_control infos=<n> controls=<n>
+```
+
+The ordinary M42 matrix uses one frozen self-test build:
+
+```bash
+BUILD_DIR=build/m42-final-selftest TIMEOUT=400 \
+    tools/test-qemu.sh bios tcg normal
+BUILD_DIR=build/m42-final-selftest TIMEOUT=900 \
+    tools/test-qemu.sh uefi tcg normal
+BUILD_DIR=build/m42-final-selftest TIMEOUT=400 \
+    tools/test-qemu.sh bios kvm normal
+BUILD_DIR=build/m42-final-selftest TIMEOUT=400 \
+    tools/test-qemu.sh uefi kvm normal
+```
+
+The alternate Intel-model TCG cells reuse the same ISO:
+
+```bash
+QEMU_CPU=Skylake-Client BUILD_DIR=build/m42-final-selftest TIMEOUT=900 \
+    tools/test-qemu.sh bios tcg normal
+QEMU_CPU=Skylake-Client BUILD_DIR=build/m42-final-selftest TIMEOUT=900 \
+    tools/test-qemu.sh uefi tcg normal
+```
+
+Every self-test cell must report `[TEST] summary: 328 passed, 0 failed`,
+`[TEST] exit: PASS`, the seven `m42:` markers, the `spec: ssbd` report line,
+and no FAIL. The mode-5 probe must report `status=0 checks=10 verdict=4
+reason=0`; the root OFF request is denied by the live M21 confidentiality
+lockdown, so the record sets `UAPI_SPECPROBE_SPEC_FLAG_OFF_DENIED` and retains
+the ON policy. KVM records the SSBD ON/OFF/AUTO/leave-transition readback with
+`writes=2` (the initial ON is a no-op because the boot default already leaves
+SSBD set); TCG records `skips=4` because it does not model SSBD. The TPM and
+`tpm-require` cells keep their M35–M41 gates and add the M42 markers; both
+TPM cells pass 328/328, and `tpm=require` still exits 35 without a test PASS
+marker. The release idle cells are:
+
+```bash
+BUILD_DIR=build/m42-final-release TIMEOUT=90 \
+    tools/test-qemu.sh uefi tcg release
+BUILD_DIR=build/m42-final-release TIMEOUT=90 \
+    tools/test-qemu.sh bios kvm release
+```
+
+Both require the `M42 boot complete` banner, the ABI 73/per-process SSBD
+description, the `spec: ssbd` report line, and idle until the expected
+timeout; they run no tests.
 
 ## M41 test cases
 

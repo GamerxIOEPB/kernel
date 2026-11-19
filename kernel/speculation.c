@@ -2,11 +2,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <uapi/syscall.h>
+
+#include <kernel/audit.h>
 #include <kernel/cpu.h>
 #include <kernel/gdt.h>
+#include <kernel/lockdown.h>
 #include <kernel/log.h>
 #include <kernel/speculation.h>
 #include <kernel/string.h>
+#include <kernel/user.h>
 
 static struct speculation_info spec_info;
 static struct speculation_stats spec_stats;
@@ -83,6 +88,265 @@ const char *speculation_spectre_v2_mode(void)
         speculation_init();
     }
     return spec_info.ibrs_on ? "retpoline+ibrs" : "retpoline";
+}
+
+const char *speculation_policy_name(uint32_t policy)
+{
+    switch (policy) {
+    case UAPI_SPEC_SSBD_AUTO:
+        return "auto";
+    case UAPI_SPEC_SSBD_ON:
+        return "on";
+    case UAPI_SPEC_SSBD_OFF:
+        return "off";
+    default:
+        return "invalid";
+    }
+}
+
+static uint32_t speculation_feature_bits(const struct speculation_info *info)
+{
+    uint32_t bits = UAPI_SPEC_FEATURE_RETPOLINE;
+
+    if (info->has_ibrs_ibpb) {
+        bits |= UAPI_SPEC_FEATURE_IBRS_IBPB;
+    }
+    if (info->has_stibp) {
+        bits |= UAPI_SPEC_FEATURE_STIBP;
+    }
+    if (info->has_ssbd) {
+        bits |= UAPI_SPEC_FEATURE_SSBD;
+    }
+    if (info->has_l1d_flush) {
+        bits |= UAPI_SPEC_FEATURE_L1D_FLUSH;
+    }
+    if (info->has_md_clear) {
+        bits |= UAPI_SPEC_FEATURE_MD_CLEAR;
+    }
+    if (info->has_arch_capabilities) {
+        bits |= UAPI_SPEC_FEATURE_ARCH_CAPS;
+    }
+    if (info->has_tsx_ctrl) {
+        bits |= UAPI_SPEC_FEATURE_TSX_CTRL;
+    }
+    if (info->has_rtm) {
+        bits |= UAPI_SPEC_FEATURE_RTM;
+    }
+    if (info->has_bhi_ctrl) {
+        bits |= UAPI_SPEC_FEATURE_BHI_CTRL;
+    }
+    return bits;
+}
+
+static uint32_t speculation_vulnerability_bits(
+    const struct speculation_info *info)
+{
+    uint32_t bits = 0u;
+
+    if (info->mds_vulnerable) {
+        bits |= UAPI_SPEC_VULN_MDS;
+    }
+    if (info->taa_vulnerable) {
+        bits |= UAPI_SPEC_VULN_TAA;
+    }
+    if (info->l1tf_vulnerable) {
+        bits |= UAPI_SPEC_VULN_L1TF;
+    }
+    if (info->ssb_vulnerable) {
+        bits |= UAPI_SPEC_VULN_SSB;
+    }
+    if (info->bhi_vulnerable) {
+        bits |= UAPI_SPEC_VULN_BHI;
+    }
+    return bits;
+}
+
+static uint32_t speculation_control_bits(const struct speculation_info *info)
+{
+    uint32_t bits = UAPI_SPEC_CONTROL_RETPOLINE;
+
+    if (info->ibrs_on) {
+        bits |= UAPI_SPEC_CONTROL_IBRS;
+    }
+    if (info->stibp_on) {
+        bits |= UAPI_SPEC_CONTROL_STIBP;
+    }
+    if (info->ssbd_on) {
+        bits |= UAPI_SPEC_CONTROL_SSBD;
+    }
+    if (info->ibpb_on) {
+        bits |= UAPI_SPEC_CONTROL_IBPB;
+    }
+    if (info->tsx_disabled) {
+        bits |= UAPI_SPEC_CONTROL_TSX_DISABLED;
+    }
+    if (info->verw_on) {
+        bits |= UAPI_SPEC_CONTROL_VERW;
+    }
+    if (info->l1d_flush_on) {
+        bits |= UAPI_SPEC_CONTROL_L1D_FLUSH;
+    }
+    if (info->bhi_dis_s_on) {
+        bits |= UAPI_SPEC_CONTROL_BHI_DIS_S;
+    }
+    if (info->rsb_fill_on) {
+        bits |= UAPI_SPEC_CONTROL_RSB_FILL;
+    }
+    return bits;
+}
+
+bool speculation_fill_info(struct uapi_spec_info *info, uint32_t policy)
+{
+    const struct speculation_info *source;
+    struct speculation_stats stats;
+
+    if (info == NULL) {
+        return false;
+    }
+    if (!spec_initialized) {
+        speculation_init();
+    }
+    source = &spec_info;
+    speculation_snapshot(&stats);
+    memset(info, 0, sizeof(*info));
+    info->magic = UAPI_SPEC_INFO_MAGIC;
+    info->version = UAPI_SPEC_INFO_VERSION;
+    info->size = (uint16_t)sizeof(*info);
+    info->abi_max = UAPI_SYSCALL_MAX;
+    info->policy = policy <= UAPI_SPEC_SSBD_POLICY_MAX
+                       ? policy
+                       : UAPI_SPEC_SSBD_AUTO;
+    info->features = speculation_feature_bits(source);
+    info->vulnerabilities = speculation_vulnerability_bits(source);
+    info->controls = speculation_control_bits(source);
+    info->rsb_policy = source->rsb_fill_on ? UAPI_SPEC_RSB_FILL
+                                           : UAPI_SPEC_RSB_SKIP;
+    if (!source->bhi_vulnerable) {
+        info->bhi_state = UAPI_SPEC_BHI_NOT_AFFECTED;
+    } else if (source->bhi_dis_s_on) {
+        info->bhi_state = UAPI_SPEC_BHI_DISABLED;
+    } else if (stats.bhi_ctrl_failures != 0u) {
+        info->bhi_state = UAPI_SPEC_BHI_FAILED;
+    } else {
+        info->bhi_state = UAPI_SPEC_BHI_UNSUPPORTED;
+    }
+    info->v2_mode = source->ibrs_on ? UAPI_SPEC_V2_RETPOLINE_IBRS
+                                    : UAPI_SPEC_V2_RETPOLINE;
+    info->arch_capabilities = source->arch_capabilities;
+    info->spec_ctrl = source->spec_ctrl;
+    info->spec_ctrl_writes = stats.spec_ctrl_writes;
+    info->ssbd_writes = stats.ssbd_writes;
+    info->ibpb_requests = stats.ibpb_requests;
+    info->context_ibpb = stats.ibpb_context_switches;
+    info->user_exits = stats.user_exits;
+    info->rsb_fills = stats.rsb_fills;
+    info->rsb_skips = stats.rsb_skips;
+    info->bhi_ctrl_writes = stats.bhi_ctrl_writes;
+    info->bhi_ctrl_failures = stats.bhi_ctrl_failures;
+    info->bhi_ctrl_skips = stats.bhi_ctrl_skips;
+    info->policy_switches = stats.ssbd_policy_switches;
+    info->policy_writes = stats.ssbd_policy_writes;
+    info->policy_restores = stats.ssbd_policy_restores;
+    info->policy_skips = stats.ssbd_policy_skips;
+    info->policy_denials = stats.spec_control_denials;
+    info->cpus_configured = source->cpus_configured;
+    return true;
+}
+
+long speculation_control_check(uint32_t uid, uint32_t policy,
+                               enum lockdown_level level)
+{
+    if (policy > UAPI_SPEC_SSBD_POLICY_MAX) {
+        return -UAPI_EINVAL;
+    }
+    if (policy != UAPI_SPEC_SSBD_OFF) {
+        return 0;
+    }
+    if (level >= LOCKDOWN_CONFIDENTIALITY || uid != 0u) {
+        return -UAPI_EPERM;
+    }
+    return 0;
+}
+
+bool speculation_apply_process_policy(const void *process)
+{
+    const struct user_process *user = process;
+    uint32_t policy = UAPI_SPEC_SSBD_AUTO;
+    uint64_t control;
+    bool current;
+    bool desired;
+    bool default_on;
+
+    if (!spec_initialized) {
+        speculation_init();
+    }
+    if (!spec_info.has_ssbd || !spec_info.ssb_vulnerable) {
+        stats_add(&spec_stats.ssbd_policy_skips);
+        return false;
+    }
+    if (user != NULL && user->ssbd_policy <= UAPI_SPEC_SSBD_POLICY_MAX) {
+        policy = user->ssbd_policy;
+    }
+    default_on = spec_info.ssbd_on;
+    desired = policy == UAPI_SPEC_SSBD_ON ? true
+              : policy == UAPI_SPEC_SSBD_OFF ? false
+                                             : default_on;
+
+    control = cpu_read_msr(MSR_IA32_SPEC_CTRL);
+    current = (control & SPEC_CTRL_SSBD) != 0;
+    if (current == desired) {
+        stats_add(&spec_stats.ssbd_policy_noops);
+        return true;
+    }
+
+    if (desired) {
+        control |= SPEC_CTRL_SSBD;
+    } else {
+        control &= ~SPEC_CTRL_SSBD;
+    }
+    cpu_write_msr(MSR_IA32_SPEC_CTRL, control);
+    stats_add(&spec_stats.ssbd_policy_writes);
+    if (policy == UAPI_SPEC_SSBD_AUTO) {
+        stats_add(&spec_stats.ssbd_policy_restores);
+    } else if (desired) {
+        stats_add(&spec_stats.ssbd_policy_applies);
+    } else {
+        stats_add(&spec_stats.ssbd_policy_releases);
+    }
+    return true;
+}
+
+long speculation_process_control(struct user_process *process, uint32_t policy)
+{
+    uint32_t previous;
+    uint64_t subject;
+    uint64_t detail;
+    long status;
+
+    if (!spec_initialized) {
+        speculation_init();
+    }
+    subject = process != NULL ? (uint64_t)(int64_t)process->pid : 0u;
+    detail = ((uint64_t)policy << 32) | (uint64_t)lockdown_get();
+
+    status = process == NULL
+                 ? -UAPI_EPERM
+                 : speculation_control_check(process->uid, policy,
+                                              lockdown_get());
+    if (status != 0) {
+        stats_add(&spec_stats.spec_control_denials);
+        (void)audit_emit(AUDIT_TYPE_SPEC_DENIED, (int32_t)status, subject,
+                         detail);
+        return status;
+    }
+
+    previous = process->ssbd_policy;
+    process->ssbd_policy = policy;
+    stats_add(&spec_stats.spec_control_sets);
+    (void)audit_emit(AUDIT_TYPE_SPEC_POLICY, 0, subject,
+                     ((uint64_t)previous << 32) | (uint64_t)policy);
+    (void)speculation_apply_process_policy(process);
+    return (long)policy;
 }
 
 void speculation_init(void)
@@ -293,6 +557,13 @@ void speculation_context_switch(const void *old_process,
     if (!spec_initialized) {
         speculation_init();
     }
+    stats_add(&spec_stats.ssbd_policy_switches);
+    /*
+     * SSBD is per logical CPU, so the incoming process's policy must be
+     * programmed on every switch. A NULL next_process is a kernel thread and
+     * receives the kernel-wide default (AUTO).
+     */
+    (void)speculation_apply_process_policy(next_process);
     (void)speculation_fill_rsb(SPEC_RSB_CONTEXT_SWITCH);
     if (next_process == NULL || old_process == next_process) {
         return;
@@ -484,4 +755,17 @@ void speculation_report(void)
             (unsigned long long)spec_stats.buffer_clear_verw,
             (unsigned long long)spec_stats.buffer_clear_skips,
             (unsigned long long)spec_stats.tsx_writes);
+    pr_info("spec: ssbd policy=%s switches=%llu writes=%llu applies=%llu releases=%llu restores=%llu noops=%llu skips=%llu denials=%llu",
+            speculation_policy_name(
+                user_current_process() != NULL
+                    ? user_current_process()->ssbd_policy
+                    : (uint32_t)UAPI_SPEC_SSBD_AUTO),
+            (unsigned long long)spec_stats.ssbd_policy_switches,
+            (unsigned long long)spec_stats.ssbd_policy_writes,
+            (unsigned long long)spec_stats.ssbd_policy_applies,
+            (unsigned long long)spec_stats.ssbd_policy_releases,
+            (unsigned long long)spec_stats.ssbd_policy_restores,
+            (unsigned long long)spec_stats.ssbd_policy_noops,
+            (unsigned long long)spec_stats.ssbd_policy_skips,
+            (unsigned long long)spec_stats.spec_control_denials);
 }

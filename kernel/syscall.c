@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <uapi/spec.h>
 #include <uapi/syscall.h>
 
 #include <kernel/audit.h>
@@ -25,6 +26,7 @@
 #include <kernel/panic.h>
 #include <kernel/percpu.h>
 #include <kernel/sched.h>
+#include <kernel/speculation.h>
 #include <kernel/string.h>
 #include <kernel/syscall.h>
 #include <kernel/trace.h>
@@ -2457,6 +2459,57 @@ static long syscall_audit_stream(uint64_t index, uint64_t address,
     return 1;
 }
 
+static long syscall_spec_info(uint64_t address, uint64_t arg2,
+                              uint64_t arg3, uint64_t arg4,
+                              uint64_t arg5, uint64_t arg6)
+{
+    struct uapi_spec_info info;
+    struct user_process *process = user_current_process();
+
+    (void)arg2;
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.spec_infos++;
+
+    if (address == 0 ||
+        !user_range_valid(address, sizeof(info), true)) {
+        return -UAPI_EFAULT;
+    }
+    if (!speculation_fill_info(
+            &info, process != NULL ? process->ssbd_policy
+                                   : (uint32_t)UAPI_SPEC_SSBD_AUTO)) {
+        return -UAPI_EINVAL;
+    }
+    if (!copy_to_user((void *)(uintptr_t)address, &info, sizeof(info))) {
+        return -UAPI_EFAULT;
+    }
+    return 0;
+}
+
+static long syscall_spec_control(uint64_t policy, uint64_t arg2,
+                                 uint64_t arg3, uint64_t arg4,
+                                 uint64_t arg5, uint64_t arg6)
+{
+    (void)arg2;
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.spec_controls++;
+
+    /*
+     * Validate the full 64-bit argument before narrowing so a value such as
+     * 0x1_0000_0000 cannot alias AUTO.
+     */
+    if (policy > UAPI_SPEC_SSBD_POLICY_MAX) {
+        return -UAPI_EINVAL;
+    }
+    return speculation_process_control(user_current_process(),
+                                       (uint32_t)policy);
+}
+
 static long syscall_lockdown_get(uint64_t arg1, uint64_t arg2,
                                  uint64_t arg3, uint64_t arg4,
                                  uint64_t arg5, uint64_t arg6)
@@ -2570,6 +2623,8 @@ static const struct syscall_entry syscall_table[UAPI_SYSCALL_MAX + 1u] = {
     [UAPI_SYS_LOCKDOWN_SET] = {"lockdown_set", syscall_lockdown_set},
     [UAPI_SYS_AUDIT_SYNC] = {"audit_sync", syscall_audit_sync},
     [UAPI_SYS_AUDIT_STREAM] = {"audit_stream", syscall_audit_stream},
+    [UAPI_SYS_SPEC_INFO] = {"spec_info", syscall_spec_info},
+    [UAPI_SYS_SPEC_CONTROL] = {"spec_control", syscall_spec_control},
 };
 
 static syscall_handler_t syscall_handler(uint64_t number)

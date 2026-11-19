@@ -1,0 +1,232 @@
+M42 speculation status and control ABI manifest
+================================================
+
+Frozen builds
+-------------
+Self-test: m42-dev (2026-11-19T09:32:48Z), SELFTEST=1
+Release:   m42-dev (2026-11-19T09:33:13Z), SELFTEST=0
+
+Both build directories contain kernel.elf, kernel.iso, all seven signed module
+ELFs, their retained module objects, and initramfs.cpio from the same link. The
+release tree also contains kernel-tpm-require.iso. The ISO embeds a kernel.elf
+whose SHA-256 equals the tree ELF for both ISOs:
+
+  de393df09eabf4c644ada84f009a63e3d40d33499c2b19908540ec3abe9c40ea
+  8ee2929d730e2b40be7cf6a7bfc7db8e4c3887bb069f487c715204bb02aafa3b
+
+The extracted-ELF check used:
+
+  xorriso -osirrox on -indev <iso> -extract /boot/kernel.elf <out>
+
+Self-test artifacts
+-------------------
+build/m42-final-selftest/kernel.elf
+  17,517,432 bytes
+  de393df09eabf4c644ada84f009a63e3d40d33499c2b19908540ec3abe9c40ea
+build/m42-final-selftest/kernel.iso
+  22,501,376 bytes
+  6d50152acb9444cf311b9602aea86d3f1a393a0f07a28100f429b90b6438dc0a
+build/m42-final-selftest/initramfs.cpio
+  159,744 bytes
+  32216dad556820227b48b28ad2f675e38394baebb51c06d036c2c7ef48877cc8
+build/m42-final-selftest/user/specprobe.elf
+  92,992 bytes
+  a3ecc5a3c768d2dc84644653e10cf4dbd061a06cd5d93aadc0bee14f19b250dd
+
+The initramfs contains the same 11 entries as M41, including the updated
+`bin/specprobe`; M42 adds no file. The probe ELF remains a statically linked
+non-PIE `ET_EXEC` at entry 0x400000 and keeps its eight page-aligned unmasked
+gadget copies and the new mode-5 path.
+
+Release artifacts
+-----------------
+build/m42-final-release/kernel.elf
+  14,721,288 bytes
+  8ee2929d730e2b40be7cf6a7bfc7db8e4c3887bb069f487c715204bb02aafa3b
+build/m42-final-release/kernel.iso
+  19,705,856 bytes
+  5de5615904f7cfdd8344711c1b1930dd1a7eb740531b49d9fe1e10a756650e9e
+build/m42-final-release/initramfs.cpio
+  159,744 bytes
+  157cd5b83444b2ee77564eb60088e0e43d0f061682b8f956287e71df9f43383c
+build/m42-final-release/user/specprobe.elf
+  92,992 bytes
+  a3ecc5a3c768d2dc84644653e10cf4dbd061a06cd5d93aadc0bee14f19b250dd
+
+The release initramfs also contains `/bin/specprobe`; the release image still
+does not start the probe.
+
+ABI transition
+--------------
+M42 raises `UAPI_SYSCALL_MAX` from 71 to 73:
+
+  UAPI_SYS_SPEC_INFO    = 72
+  UAPI_SYS_SPEC_CONTROL = 73
+  UAPI_SYSCALL_M42_MAX  = UAPI_SYSCALL_MAX (73)
+
+`UAPI_SYSCALL_M24_MAX` through `UAPI_SYSCALL_M41_MAX` remain pinned to
+`UAPI_SYSCALL_M22_MAX` (71). Every retained test that used to compare the live
+maximum against the frozen prefix now compares the historical bound against
+71 and the live bound against `UAPI_SYSCALL_M42_MAX`. `VFS_MAX_MOUNTS` stays
+32u, `limine.conf` keeps `cmdline: m4`, 16 module paths, `kaslr: yes`, and
+`measured_boot: yes`, and M42 adds no Limine module.
+
+The 192-byte `struct uapi_spec_info` is fixed and versioned. `spec_control`
+stores only the calling process's SSBD policy: AUTO and ON are available to any
+process; OFF requires uid 0 and is denied under `LOCKDOWN_CONFIDENTIALITY`.
+The denial is audited and leaves the stored policy unchanged. Fork inherits the
+policy, teardown resets it to AUTO, and the scheduler applies the incoming
+policy before its IBPB decision and restores the kernel default when switching
+away. Audit types 46/47 record policy changes and denials.
+
+Evidence log hashes
+-------------------
+88c51f9a063bd5f690e0eb0f824af2b0e2fb439739358370e7b23546703d49a1  m42-bios-tcg.log
+bf96109b85d1e09836097262b064eec9f18a1635e115e62986b7fc78f9753050  m42-uefi-tcg.log
+af496fac96b8f57addbdf313f9f193de31f7b82de8398d3252124dd0db1523e1  m42-bios-kvm.log
+934bbcbdf03f461b8b3c0af6bd60bae7ff69c09e31f5a6e02ba49c9a37b4508b  m42-uefi-kvm.log
+5c935341cca709de169b299e44a7da3c988fc3c6c47a684e707853c00ecc7e80  m42-bios-tcg-skylake.log
+053ef3c1649bf65dae9ce2a18871c863fac31c5cb5c17fa9a7df9ff4dfeafb26  m42-uefi-tcg-skylake.log
+420992640c182bbe6d10363f45bf3664a1423d73cc619218d647d9e509662316  m42-tpm-tcg.log
+ea06594fe9be9862db196e3cee2d7028fb1f1a038d32f31b7c5b30a501ce62c8  m42-tpm-kvm.log
+7b869cfe9a41f77749efdacb1beda49354f59deba01d3fca3ac5d6a99fa09038  m42-tpm-require.log
+a7d979720917ecaa39d51af5384645f4c336716e0448bb78fda2a079f1241f0f  m42-release-tcg.log
+d250b44b9062bbd4e1b0138e719990a9ba1abc813b9ac7a5672bf1bc0020e59d  m42-release-kvm.log
+5106183d29b561af1dbfa66e959750838069c63df0d5aa9ac57c1c8de7638da9  m42-instrumentation-audit.txt
+7debd567e8603f70d58877ed839035bdad76fc34eb1aeb952d808d0aa5eda9ea  m42-environment.txt
+
+Self-test result
+----------------
+All eight self-test boots (six positive cells plus both TPM cells) report
+`[TEST] summary: 328 passed, 0 failed` and `[TEST] exit: PASS`. Each log
+contains 329 `[TEST] ... PASS` lines (328 tests plus the exit line), seven
+`[INFO] m42:` markers, and no FAIL. The five new M42 tests are `spec.info`,
+`spec.control`, `spec.switch`, `spec.report`, and `syscall.m42_table`,
+bringing the suite from 323 to 328.
+
+Test coverage
+-------------
+- `spec.info` validates the 192-byte struct size, magic, version, live ABI
+  maximum 73, policy field, feature/vulnerability/control mapping against
+  `speculation_get_info()`, RSB/BHI/v2 state, raw capability/MSR fields, and
+  the configured CPU count. It rejects a NULL kernel-side snapshot with
+  `UAPI_EFAULT`, then runs the mode-5 `/bin/specprobe` from the initramfs and
+  validates its fixed record, PID, 10 counted checks, and result fields. The
+  probe's ring-3 calls must not fault.
+- `spec.control` covers root ON, the live-lockdown OFF success/denial branch,
+  non-root OFF denial, invalid policy rejection, the pure
+  `speculation_control_check()` matrix across uid/policy/lockdown, the stored
+  policy after every outcome, audit types 46/47, and exact set/denial counters.
+- `spec.switch` uses synthetic processes and reads `IA32_SPEC_CTRL` back. On a
+  CPU that enumerates SSBD and reports an SSB vulnerability it checks the ON
+  transition (a no-op when the current default is already on), an OFF
+  release, an AUTO restore, and the kernel-default restore when leaving the
+  process, with exact switch/write counters. Otherwise it checks the skipped
+  path and exact skip count. It also pins the policy names.
+- `spec.report` calls the report twice, requires no audit records and no
+  counter changes, requires the info snapshot to clamp an invalid wide policy
+  to AUTO, and prints the `spec: ssbd` state.
+- `syscall.m42_table` pins calls 72/73, the 73-call table, names
+  `spec_info`/`spec_control`, validity for every number 1..73, historical
+  M24/M40/M41 bounds at 71, `UAPI_SYSCALL_M42_MAX == UAPI_SYSCALL_MAX`, and
+  the factory `spec_infos`/`spec_controls` counters. It also checks bad
+  pointers, invalid policies, and a non-root OFF denial without a live process.
+
+Per-cell evidence markers
+-------------------------
+| Log | Firmware | Accel | CPU model | Features | Vuln | Controls | SSBD switch | Tests |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `m42-bios-tcg.log` | BIOS | TCG | `max` (AMD family) | 0x200 | 0xd | 0x280 | 4 skips | 328/328 |
+| `m42-uefi-tcg.log` | UEFI64 | TCG | `max` (AMD family) | 0x200 | 0xd | 0x280 | 4 skips | 328/328 |
+| `m42-bios-kvm.log` | BIOS | KVM | host i5-7200U | 0x23f | 0x1d | 0x2ef | 2 writes, 0 applies, 1 release, 1 restore, 2 no-ops | 328/328 |
+| `m42-uefi-kvm.log` | UEFI64 | KVM | host i5-7200U | 0x23f | 0x1d | 0x2ef | 2 writes, 0 applies, 1 release, 1 restore, 2 no-ops | 328/328 |
+| `m42-bios-tcg-skylake.log` | BIOS | TCG | `Skylake-Client` | 0x200 | 0x1d | 0x280 | 4 skips | 328/328 |
+| `m42-uefi-tcg-skylake.log` | UEFI64 | TCG | `Skylake-Client` | 0x200 | 0x1d | 0x280 | 4 skips | 328/328 |
+| `m42-tpm-tcg.log` | UEFI64 | TCG | `max` + swtpm | 0x200 | 0xd | 0x280 | 4 skips | 328/328 |
+| `m42-tpm-kvm.log` | UEFI64 | KVM | host + swtpm | 0x23f | 0x1d | 0x2ef | 2 writes | 328/328 |
+
+The six positive cells are BIOS/TCG, UEFI/TCG, BIOS/KVM, UEFI/KVM,
+BIOS/TCG-Skylake, and UEFI/TCG-Skylake. The TPM cells are the two UEFI cells
+with swtpm attached; both report TPM state ready with 4 PCR reads, 8 extends,
+89 replayed event-log records, and matching PCR 8/9/10.
+
+Recorded probe markers:
+
+```text
+BIOS/TCG:
+  info      version=1 size=192 abi=73 features=0x200 vuln=0xd controls=0x280 ring3=5 checks=10
+  control   uid0=set/off uid1000=off-denied lockdown=denied invalid=denied sets=8 denials=6 policy=auto
+  switch    ssbd=no default=off skips=4
+  report    audit=1905 ssbd=no policy=auto cpus=4 counters=stable
+  table     count=73 abi=73 frozen=71 names=spec_info,spec_control
+
+UEFI/TCG:
+  info      version=1 size=192 abi=73 features=0x200 vuln=0xd controls=0x280 ring3=5 checks=10
+  switch    ssbd=no default=off skips=4
+
+BIOS/KVM:
+  info      version=1 size=192 abi=73 features=0x23f vuln=0x1d controls=0x2ef ring3=5 checks=10
+  switch    ssbd=yes applied=0 released=1 restored=1 noops=2 skips=0 writes=2
+  report    audit=1905 ssbd=yes policy=auto cpus=4 counters=stable
+
+BIOS/TCG-Skylake:
+  info      version=1 size=192 abi=73 features=0x200 vuln=0x1d controls=0x280 ring3=5 checks=10
+  switch    ssbd=no default=off skips=4
+```
+
+The mode-5 probe reports `status=0 checks=10 verdict=4 reason=0` in every
+self-test cell. The root OFF request is denied by the live M21 confidentiality
+lockdown, so the record sets `UAPI_SPECPROBE_SPEC_FLAG_OFF_DENIED` and retains
+the ON policy. The kernel test requires that flag to match the live lockdown
+level rather than assuming a particular boot policy.
+
+TPM and fail-closed cells
+-------------------------
+Both TPM cells report:
+
+  [INFO] tpm: state=ready policy=auto acpi=1 crb=1 started=1 selftest=1
+         pcr_reads=4 extends=8 event_log=23975 records=89 replay=ok
+         pcr8=1 pcr9=1 measurements=8 modules=5 pcr10=ok errors=0 denials=0
+
+`m42-tpm-require.log` is the generated `cmdline: m4 tpm=require` ISO booted
+without swtpm. The harness accepts only QEMU exit 35 and requires:
+
+  [ERROR] tpm: denied policy=require state=unsupported acpi=0 crb=0 started=0
+  *** KERNEL PANIC ***
+  detail: tpm: require policy but no usable TPM 2.0 CRB was found
+
+The log contains no `[TEST] tpm.` test and no `[TEST] exit: PASS`.
+
+Release idle
+------------
+`m42-release-tcg.log` and `m42-release-kvm.log` are `SELFTEST=0` boots that
+reach the M42 banner and idle until the expected timeout 124. The banner
+includes `speculation status/control ABI 73 with per-process SSBD policy and
+scheduler apply/restore active`. The release logs contain the `spec: ssbd`
+report line, 2,510 instrumentation functions, and no test-run markers.
+
+Host instrumentation audit
+--------------------------
+`m42-instrumentation-audit.txt` records the two `check-instrumentation.py`
+runs against the frozen trees:
+
+Self-test: 137 objects plus 7 module objects, 2871 functions, 2871 ENDBR64,
+2857 stack-canary prologues, 14 canary exceptions, 0 ENDBR exceptions.
+Release: 92 objects plus 7 module objects, 2193 functions, 2193 ENDBR64,
+2180 stack-canary prologues, 13 canary exceptions, and the expected unused
+`m30_rotation_roundtrip` warning.
+
+The self-test count grows by 24 over M41 and the release count by 10, so the
+new M42 C sources are covered by the same ENDBR/canary gate.
+
+Limitations
+-----------
+M42 is a status and control ABI, not an attack-resistance proof. `spec_info`
+reports conservative kernel state; it is not a hardware attestation or a
+microcode-verification result. `spec_control` cannot disable mitigations for
+another process, and OFF is root-only, denied under confidentiality lockdown,
+and limited to the architectural SSBD bit on CPUs that enumerate it. TCG cells
+record skips because they do not model SSBD; the KVM cells confirm the MSR
+path but do not measure an attack. The evidence does not include microcode
+loading or blob verification, a successful live `BHI_DIS_S` write, hardware
+CET execution, an SMT-topology sweep, or a performance-budget result.

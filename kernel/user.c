@@ -203,6 +203,7 @@ static void user_process_release_namespaces(struct user_process *process)
     process->pid_map_count = 0;
     process->uid = 0;
     process->gid = 0;
+    process->ssbd_policy = UAPI_SPEC_SSBD_AUTO;
 }
 
 static struct user_process *user_process_alloc(void)
@@ -899,6 +900,7 @@ long user_fork_current(struct syscall_frame *frame)
     child->parent_pid = parent->pid;
     child->uid = parent->uid;
     child->gid = parent->gid;
+    child->ssbd_policy = parent->ssbd_policy;
     child->nsproxy = nsproxy_clone(parent->nsproxy, parent->pending_pid_ns);
     if (child->nsproxy == NULL) {
         user_process_free(child);

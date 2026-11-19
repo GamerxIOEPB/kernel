@@ -71,6 +71,7 @@ static const char *const specprobe_mode_names[] = {
     "v1",
     "v2",
     "contract",
+    "spec",
 };
 
 static const char *const specprobe_mode_paths[] = {
@@ -79,6 +80,7 @@ static const char *const specprobe_mode_paths[] = {
     "/specprobe-v1",
     "/specprobe-v2",
     "/specprobe-contract",
+    "/specprobe-spec",
 };
 
 static uint32_t specprobe_vendor(void)
@@ -585,7 +587,7 @@ static uint32_t specprobe_parse_mode(const char *argument,
         *suffix = end + 1;
     }
     for (mode = UAPI_SPECPROBE_MODE_CONTROL;
-         mode <= UAPI_SPECPROBE_MODE_CONTRACT; mode++) {
+         mode <= UAPI_SPECPROBE_MODE_SPEC; mode++) {
         const char *name = specprobe_mode_names[mode];
         const char *text = token;
         const char *expected = name;
@@ -619,6 +621,163 @@ static int specprobe_write_result(const char *path,
     if (written != (long)sizeof(*result)) {
         return UAPI_SPECPROBE_EXIT_IO;
     }
+    return UAPI_SPECPROBE_EXIT_OK;
+}
+
+static int specprobe_spec_fail(struct uapi_specprobe_result *result,
+                               uint32_t reason)
+{
+    result->verdict = UAPI_SPECPROBE_VERDICT_ERROR;
+    result->reason = reason;
+    return UAPI_SPECPROBE_EXIT_INTERNAL;
+}
+
+/*
+ * M42 ring-3 ABI exercise. This mode never looks at a kernel address: it
+ * asks the kernel for the versioned status struct, changes only its own
+ * policy, confirms fork inheritance, and checks the privilege/lockdown gates.
+ */
+static int specprobe_run_spec(struct uapi_specprobe_result *result)
+{
+    struct uapi_spec_info info;
+    uint32_t checks = 0u;
+    long child;
+    long rc;
+    int status = -1;
+
+    if (user_spec_info(&info) != 0) {
+        return specprobe_spec_fail(result, UAPI_SPECPROBE_REASON_SPEC_INFO);
+    }
+    result->trials = UAPI_SPEC_INFO_VERSION;
+    result->secret = info.magic;
+    result->leak_hits = info.abi_max;
+    result->leak_trials = info.size;
+    result->masked_hits = info.features;
+    result->masked_trials = info.vulnerabilities;
+    result->reserved = info.controls;
+    result->hit_cycles = info.spec_ctrl;
+    result->miss_cycles = info.spec_ctrl_writes;
+    result->threshold = info.ssbd_writes;
+    result->target = (uint64_t)(uintptr_t)&info;
+    result->unmasked_index = info.policy;
+    if (info.magic != UAPI_SPEC_INFO_MAGIC ||
+        info.version != UAPI_SPEC_INFO_VERSION ||
+        info.size != sizeof(info) ||
+        info.abi_max != UAPI_SYSCALL_MAX ||
+        info.policy != UAPI_SPEC_SSBD_AUTO) {
+        return specprobe_spec_fail(result, UAPI_SPECPROBE_REASON_SPEC_INFO);
+    }
+    checks++;
+
+    rc = user_spec_control(UAPI_SPEC_SSBD_ON);
+    if (rc != UAPI_SPEC_SSBD_ON) {
+        return specprobe_spec_fail(result,
+                                   UAPI_SPECPROBE_REASON_SPEC_CONTROL);
+    }
+    checks++;
+    if (user_spec_info(&info) != 0 ||
+        info.policy != UAPI_SPEC_SSBD_ON) {
+        return specprobe_spec_fail(result,
+                                   UAPI_SPECPROBE_REASON_SPEC_CONTROL);
+    }
+    result->masked_index = info.policy;
+    checks++;
+
+    /* A child must inherit the parent's policy across fork. */
+    child = user_fork();
+    if (child == 0) {
+        struct uapi_spec_info child_info;
+
+        if (user_spec_info(&child_info) != 0) {
+            user_exit(1);
+        }
+        user_exit(child_info.policy == UAPI_SPEC_SSBD_ON ? 0 : 1);
+    }
+    if (child < 0 ||
+        user_waitpid(child, &status, 0) != child || status != 0) {
+        return specprobe_spec_fail(result,
+                                   UAPI_SPECPROBE_REASON_SPEC_INHERIT);
+    }
+    checks++;
+
+    /* A policy value wider than 32 bits must not alias AUTO by truncation. */
+    rc = user_syscall6(UAPI_SYS_SPEC_CONTROL, 0x100000000ll, 0, 0, 0, 0, 0);
+    if (rc != -UAPI_EINVAL) {
+        return specprobe_spec_fail(result,
+                                   UAPI_SPECPROBE_REASON_SPEC_CONTROL);
+    }
+    checks++;
+
+    /*
+     * Root may request OFF when lockdown is not confidentiality; under a
+     * stricter live policy the same request must be denied and the stored
+     * ON policy must survive.
+     */
+    rc = user_spec_control(UAPI_SPEC_SSBD_OFF);
+    if (rc == UAPI_SPEC_SSBD_OFF) {
+        checks++;
+        if (user_spec_info(&info) != 0 ||
+            info.policy != UAPI_SPEC_SSBD_OFF) {
+            return specprobe_spec_fail(
+                result, UAPI_SPECPROBE_REASON_SPEC_CONTROL);
+        }
+        checks++;
+    } else if (rc == -UAPI_EPERM) {
+        result->reserved |= UAPI_SPECPROBE_SPEC_FLAG_OFF_DENIED;
+        checks++;
+        if (user_spec_info(&info) != 0 ||
+            info.policy != UAPI_SPEC_SSBD_ON) {
+            return specprobe_spec_fail(
+                result, UAPI_SPECPROBE_REASON_SPEC_CONTROL);
+        }
+        checks++;
+    } else {
+        return specprobe_spec_fail(result,
+                                   UAPI_SPECPROBE_REASON_SPEC_CONTROL);
+    }
+    if (user_spec_control(UAPI_SPEC_SSBD_AUTO) != UAPI_SPEC_SSBD_AUTO) {
+        return specprobe_spec_fail(result,
+                                   UAPI_SPECPROBE_REASON_SPEC_CONTROL);
+    }
+    checks++;
+
+    /*
+     * A non-root process may still request ON/AUTO but never OFF. Run it in a
+     * child so the parent stays root and can write the result record to the
+     * root-owned tmpfs.
+     */
+    child = user_fork();
+    if (child == 0) {
+        if (user_setuid(1000u) != 0 || user_getuid() != 1000) {
+            user_exit(2);
+        }
+        if (user_spec_control(UAPI_SPEC_SSBD_OFF) != -UAPI_EPERM) {
+            user_exit(3);
+        }
+        if (user_spec_control(UAPI_SPEC_SSBD_ON) != UAPI_SPEC_SSBD_ON) {
+            user_exit(4);
+        }
+        if (user_spec_control(UAPI_SPEC_SSBD_AUTO) != UAPI_SPEC_SSBD_AUTO) {
+            user_exit(5);
+        }
+        user_exit(0);
+    }
+    if (child < 0 ||
+        user_waitpid(child, &status, 0) != child || status != 0) {
+        return specprobe_spec_fail(result,
+                                   UAPI_SPECPROBE_REASON_SPEC_CONTROL);
+    }
+    checks++;
+    if (user_spec_info(&info) != 0 ||
+        info.policy != UAPI_SPEC_SSBD_AUTO) {
+        return specprobe_spec_fail(result, UAPI_SPECPROBE_REASON_SPEC_INFO);
+    }
+    result->recovered = info.policy;
+    checks++;
+
+    result->completed = checks;
+    result->verdict = UAPI_SPECPROBE_VERDICT_OK;
+    result->reason = UAPI_SPECPROBE_REASON_OK;
     return UAPI_SPECPROBE_EXIT_OK;
 }
 
@@ -681,6 +840,16 @@ int user_main(long argc, char **argv)
     result.masked_index =
         (uint64_t)specprobe_mask(UAPI_SPECPROBE_SECRET_OFFSET);
     result.checksum = 0u;
+
+    if (mode == UAPI_SPECPROBE_MODE_SPEC) {
+        int spec_status = specprobe_run_spec(&result);
+
+        if (specprobe_write_result(specprobe_mode_paths[mode], &result) !=
+            UAPI_SPECPROBE_EXIT_OK) {
+            return UAPI_SPECPROBE_EXIT_IO;
+        }
+        return spec_status;
+    }
 
     clock = specprobe_calibrate();
     result.hit_cycles = clock.hit;

@@ -43,6 +43,7 @@
 #include <kernel/m39_tests.h>
 #include <kernel/m40_tests.h>
 #include <kernel/m41_tests.h>
+#include <kernel/m42_tests.h>
 #include <kernel/cet.h>
 #include <kernel/cfi.h>
 #include <kernel/module_keyring.h>
@@ -459,6 +460,13 @@ void kernel_selftests_run(void)
     ktest_run("exploit.spectre_v1", m41_test_spectre_v1);
     ktest_run("exploit.spectre_v2", m41_test_spectre_v2);
     ktest_run("exploit.contract", m41_test_contract);
+
+    pr_info("selftest: starting M42 speculation status/control tests");
+    ktest_run("spec.info", m42_test_info);
+    ktest_run("spec.control", m42_test_control);
+    ktest_run("spec.switch", m42_test_switch);
+    ktest_run("spec.report", m42_test_report);
+    ktest_run("syscall.m42_table", m42_test_syscall_table);
 
     paging_report_kpti();
     paging_report_pcid();

@@ -39,12 +39,41 @@
  * fabricating a signal.
  */
 #define UAPI_SPECPROBE_MIN_DELTA 40u
+/* Number of assertions performed by UAPI_SPECPROBE_MODE_SPEC. */
+#define UAPI_SPECPROBE_SPEC_CHECKS 10u
+/*
+ * Set in `reserved` alongside the control bits when the root OFF request was
+ * denied by the live lockdown level. The ring-3 probe reports the gate it
+ * observed rather than assuming a particular boot policy.
+ */
+#define UAPI_SPECPROBE_SPEC_FLAG_OFF_DENIED 0x80000000u
 
 enum uapi_specprobe_mode {
     UAPI_SPECPROBE_MODE_CONTROL = 1,
     UAPI_SPECPROBE_MODE_V1 = 2,
     UAPI_SPECPROBE_MODE_V2 = 3,
     UAPI_SPECPROBE_MODE_CONTRACT = 4,
+    /*
+     * M42: ring-3 spec_info/spec_control exercise. The fixed result record
+     * reuses its measurement fields:
+     *   trials         = UAPI_SPEC_INFO_VERSION
+     *   completed      = number of probe assertions
+     *   secret         = spec_info.magic
+     *   recovered      = final policy (must be AUTO)
+     *   leak_hits      = spec_info.abi_max
+     *   leak_trials    = spec_info.size
+     *   masked_hits    = spec_info.features
+     *   masked_trials  = spec_info.vulnerabilities
+     *   reserved       = spec_info.controls
+     *   hit_cycles     = spec_info.spec_ctrl
+     *   miss_cycles    = spec_info.spec_ctrl_writes
+     *   threshold      = spec_info.ssbd_writes
+     *   target         = address of the probe's spec_info snapshot
+     *   unmasked_index = policy from the first spec_info
+     *   masked_index   = policy after spec_control(ON)
+     *   verdict        = OK on success, ERROR on failure
+     */
+    UAPI_SPECPROBE_MODE_SPEC = 5,
 };
 
 enum uapi_specprobe_verdict {
@@ -52,6 +81,7 @@ enum uapi_specprobe_verdict {
     UAPI_SPECPROBE_VERDICT_LEAK = 1,
     UAPI_SPECPROBE_VERDICT_MASKED = 2,
     UAPI_SPECPROBE_VERDICT_ERROR = 3,
+    UAPI_SPECPROBE_VERDICT_OK = 4,
 };
 
 enum uapi_specprobe_timing {
@@ -81,6 +111,9 @@ enum uapi_specprobe_vendor {
  * emulator artifact into a leak or a mitigation claim.
  */
 #define UAPI_SPECPROBE_REASON_NO_SPECULATION    7u
+#define UAPI_SPECPROBE_REASON_SPEC_INFO         8u
+#define UAPI_SPECPROBE_REASON_SPEC_CONTROL      9u
+#define UAPI_SPECPROBE_REASON_SPEC_INHERIT      10u
 
 #define UAPI_SPECPROBE_EXIT_OK       0
 #define UAPI_SPECPROBE_EXIT_USAGE    64
@@ -146,7 +179,7 @@ static inline bool uapi_specprobe_valid(const struct uapi_specprobe_result *r)
     return r != NULL && r->magic == UAPI_SPECPROBE_MAGIC &&
            r->version == UAPI_SPECPROBE_VERSION &&
            r->mode >= UAPI_SPECPROBE_MODE_CONTROL &&
-           r->mode <= UAPI_SPECPROBE_MODE_CONTRACT &&
+           r->mode <= UAPI_SPECPROBE_MODE_SPEC &&
            r->checksum == uapi_specprobe_checksum(r);
 }
 

@@ -428,9 +428,10 @@ void m35_test_policy(void)
 
 void m35_test_syscall_table(void)
 {
-    KTEST_ASSERT(UAPI_SYSCALL_MAX == 71u);
-    KTEST_ASSERT(syscall_count() == 71u);
+    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M42_MAX);
+    KTEST_ASSERT(syscall_count() == UAPI_SYSCALL_MAX);
     KTEST_ASSERT(syscall_get_stats()->cfi_denials == 0u);
 
-    pr_info("m35: syscall table unchanged count=71 abi=71 cfi-denials=0");
+    pr_info("m35: syscall table unchanged count=%u abi=%u cfi-denials=0",
+            (unsigned int)syscall_count(), (unsigned int)UAPI_SYSCALL_MAX);
 }

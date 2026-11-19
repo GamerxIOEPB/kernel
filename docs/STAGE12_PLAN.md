@@ -1,12 +1,14 @@
 # Stage 12 Plan — Security Verification (M39–M42)
 
-Stage 12 is **IN PROGRESS**. M39–M41 are implemented and recorded; M42 remains.
-M38 closed Stage 11 at commit `9eedf8b` with 309 passing self-tests, a 71-call
-syscall ABI, 16 Limine modules, and frozen `m38-*` evidence. M39 brings the
-suite to 314 tests with frozen `m39-*` evidence, M40 brings it to 319 tests with
-frozen `m40-*` evidence, and M41 brings it to 323 tests with frozen `m41-*`
-evidence. All three keep the ABI at 71 calls and the module count at 16; M41
-adds only the initramfs-only `/bin/specprobe`.
+Stage 12 is **COMPLETE** for the recorded scope. M39–M42 are implemented and
+recorded. M38 closed Stage 11 at commit `9eedf8b` with 309 passing self-tests,
+a 71-call syscall ABI, 16 Limine modules, and frozen `m38-*` evidence. M39
+brings the suite to 314 tests with frozen `m39-*` evidence, M40 brings it to
+319 tests with frozen `m40-*` evidence, M41 brings it to 323 tests with frozen
+`m41-*` evidence, and M42 brings it to 328 tests with frozen `m42-*` evidence
+and the final ABI at 73 calls. M39–M41 keep the ABI at 71; M42 is the only
+Stage 12 ABI change. M41 adds only the initramfs-only `/bin/specprobe`, and M42
+extends that probe with mode 5 without adding a Limine module.
 
 Stage 12 targets the security-verification items that Stage 11 deferred:
 microcode revision validation, RSB filling and BHI policy, reproducible
@@ -21,7 +23,7 @@ evidence, and every probe must state what it does **not** prove.
 | M39 | **COMPLETE** | Microcode and vulnerability discovery | Per-CPU revision/signature read, model-specific minimum table, `microcode=off\|warn\|require` fail-closed policy, audit and report tests 310–314 |
 | M40 | **COMPLETE** | RSB filling and BHI policy | RSB fill sequence on context switch, user exit, and VM entry; `ARCH_CAP_BHI_NO` decode; `BHI_DIS_S` set/readback where supported; fallback accounting; tests 315–319 |
 | M41 | **COMPLETE** | Exploit-regression probes | Userspace Spectre v1/v2 probes with positive controls, masked-lookup model tests, bounded userspace targets, and an explicit TCG `no-speculation` contract; tests 320–323 |
-| M42 | PLANNED | Speculation status and control ABI | Explicit ABI 71→73, read-only `spec_info`, privileged per-process `spec_control` for SSBD, scheduler integration, final matrix and docs; tests 324–328 |
+| M42 | **COMPLETE** | Speculation status and control ABI | Explicit ABI 71→73, read-only `spec_info`, privileged per-process `spec_control` for SSBD, scheduler integration, final matrix and docs; tests 324–328 |
 
 Stage 12 ends at 328 in-kernel tests: the retained 309 plus 19 new tests. Each
 milestone is committed separately after its tests, evidence, and docs pass.
@@ -35,7 +37,7 @@ milestone is committed separately after its tests, evidence, and docs pass.
   milestone allowed to change it, to 72 `spec_info` and 73 `spec_control`, with
   new `UAPI_SYSCALL_M42_MAX` bounds. All frozen `M5`–`M38` prefix tests remain
   unchanged.
-- M0–M39 evidence and every `m32-final-*` artifact are preserved byte-for-byte.
+- M0–M41 evidence and every `m32-final-*` artifact are preserved byte-for-byte.
   New evidence uses `m39-*` through `m42-*` prefixes and fresh build
   directories.
 - No `make clean`. Generated keys stay under the ignored `build/` tree and are
@@ -143,7 +145,7 @@ milestone is committed separately after its tests, evidence, and docs pass.
   regression signal, not proof that the kernel cannot be attacked. The probe
   uses only userspace targets and never scans kernel address space.
 
-## M42 — Speculation status and control ABI (planned)
+## M42 — Speculation status and control ABI (complete)
 
 - Add syscalls 72 and 73 and raise `UAPI_SYSCALL_MAX` to 73:
   - `UAPI_SYS_SPEC_INFO = 72` returns a fixed, versioned struct containing
@@ -209,7 +211,7 @@ milestone is committed separately after its tests, evidence, and docs pass.
 | RSB/BHI | Fill sites and accounting are tested; `BHI_DIS_S` is claimed only after readback; unsupported cells are explicit |
 | Exploit regression | Positive control is demonstrated on at least the KVM measurement cell; probes are bounded and use the documented result contract |
 | Status/control ABI | ABI 73 is tested; `spec_info` matches kernel state; `spec_control` cannot disable mitigations for other processes and is denied under lockdown |
-| Historical compatibility | All 323 retained tests pass unchanged; frozen ABI prefixes and M0–M40 evidence are untouched |
+| Historical compatibility | All 323 retained tests pass with unchanged behavior; frozen ABI prefixes and M0–M41 evidence are untouched |
 | Matrix | 328/328 in all six positive cells, both TPM cells, `tpm=require` denial, and release idle with the M42 banner |
 | Documentation | Status, architecture, testing, evidence README, and this plan record the new scope, hashes, and non-claims |
 
@@ -231,6 +233,11 @@ milestone is committed separately after its tests, evidence, and docs pass.
   tested but no live cell claims either path.
 - No coverage-guided fuzzing or general exploit-regression suite beyond the
   bounded speculation probes. Fuzzing remains a separate stage candidate.
+- No general mitigation switch. `spec_control` changes only the caller's SSBD
+  selection, cannot weaken another process or kernel execution, and its OFF
+  state is root-only and denied under confidentiality lockdown. TCG cells do
+  not model SSBD and record skips; the KVM cells confirm the MSR path without
+  measuring an attack.
 
 ## Hardware contingencies
 
@@ -245,6 +252,9 @@ milestone is committed separately after its tests, evidence, and docs pass.
 - If TCG cannot produce a cache-timing positive control, M41 records
   `inconclusive` there and requires the positive control on KVM. The probe
   contract and the negative kernel-target result are still tested everywhere.
+- QEMU TCG does not model SSBD. M42 records the skip path there and requires
+  the `IA32_SPEC_CTRL` apply/release/restore readback on KVM; no TCG cell
+  claims an SSBD write.
 
 ## Reproduce
 

@@ -112,6 +112,8 @@ struct syscall_stats {
     uint64_t lockdown_gets;
     uint64_t lockdown_sets;
     uint64_t lockdown_denials;
+    uint64_t spec_infos;
+    uint64_t spec_controls;
 };
 
 bool syscall_init(void);

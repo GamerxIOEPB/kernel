@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <uapi/spec.h>
 #include <uapi/syscall.h>
 #include <uapi/trace.h>
 
@@ -449,6 +450,17 @@ static inline long user_capget(uint64_t *caps)
 {
     return user_syscall6(UAPI_SYS_CAPGET, (long)(uintptr_t)caps, 0, 0, 0, 0,
                          0);
+}
+
+static inline long user_spec_info(struct uapi_spec_info *info)
+{
+    return user_syscall6(UAPI_SYS_SPEC_INFO, (long)(uintptr_t)info, 0, 0, 0,
+                         0, 0);
+}
+
+static inline long user_spec_control(uint32_t policy)
+{
+    return user_syscall6(UAPI_SYS_SPEC_CONTROL, (long)policy, 0, 0, 0, 0, 0);
 }
 
 __attribute__((noreturn)) static inline void user_exit(int status)
