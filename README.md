@@ -1,7 +1,7 @@
-# x86-64 Kernel — Stage 12 (M40)
+# x86-64 Kernel — Stage 12 (M41)
 
 A freestanding monolithic x86-64 kernel built from scratch. The current
-milestone, **M40**, boots through Limine 12.10.0 under BIOS and UEFI64, owns its
+milestone, **M41**, boots through Limine 12.10.0 under BIOS and UEFI64, owns its
 physical frame allocator, per-process 4-level page tables, heap, and slab
 caches, enforces W^X/NX policy and guard pages, discovers ACPI tables, brings up
 the local APIC, one I/O APIC, and the HPET, dispatches external IRQ vectors, and
@@ -170,11 +170,15 @@ microcode revision discovery, a model-specific minimum table, and an
 `off`/`warn`/`require` boot policy that fails closed on an unknown, unreadable,
 or below-floor revision. M40 adds bounded return-stack-buffer filling on
 context switch, ring-3 exit, and VM entry plus a conservative BHI policy that
-only claims `BHI_DIS_S` where the CPU enumerates it and readback succeeds. It
-runs 319 in-kernel self-tests and drives both a serial console and a
-framebuffer console.
+only claims `BHI_DIS_S` where the CPU enumerates it and readback succeeds. M41
+adds a reproducible userspace Spectre-v1/v2 exploit-regression harness,
+packaged as the initramfs-only `/bin/specprobe`, with a positive control, an
+unmasked and branchless masked v1 model, a best-effort v2 BTB probe, a bounded
+contract, a packed checksummed result record, and an explicit TCG
+`no-speculation` verdict. It runs 323 in-kernel self-tests and drives both a
+serial console and a framebuffer console.
 
-**Status:** M0 through M40 are delivered and tested under BIOS/UEFI64 with QEMU
+**Status:** M0 through M41 are delivered and tested under BIOS/UEFI64 with QEMU
 TCG and KVM, using four emulated CPUs. Stages 1–11 are complete; Stage 12 is in
 progress. Stages 1–8 are complete. Stage 6
 delivers PCI, the driver core, MSI/MSI-X, DMA, virtio, display, bridge-aware
@@ -223,18 +227,25 @@ records per-CPU agreement, and enforces `microcode=off|warn|require`; it does
 not load microcode or prove that a revision fixes a vulnerability. M40 fills
 the RSB on context switch, ring-3 exit, and VM entry, and gates `BHI_DIS_S` on
 the enumerated Intel control with a readback check; unsupported hosts are
-reported honestly, not claimed as mitigated. See
+reported honestly, not claimed as mitigated. M41 adds an initramfs-only
+`/bin/specprobe` and a kernel harness that validates its packed result record.
+The control proves the timing harness works; KVM v1 leaks 256/256 unmasked and
+0/256 masked; v2 is best-effort; TCG reports `no-speculation` because it has no
+speculation model. The probe uses only its own userspace addresses and never
+scans kernel memory. See
 [`KERNEL_STATUS.md`](KERNEL_STATUS.md)
 for the living status, limitations, roadmap, and evidence.
 
 The userland is genuinely separate: `user/` has its own Makefile and links
-thirteen freestanding programs, `init.elf`, `m6test.elf`, `m7test.elf`,
+fourteen freestanding programs, `init.elf`, `m6test.elf`, `m7test.elf`,
 `m11test.elf`, `m13test.elf`, `m14test.elf`, `m15test.elf`, `m16test.elf`,
-`m17test.elf`, `m20test.elf`, `m29test.elf`, `m30test.elf`, and
-`m38test.elf`, plus the `initramfs.cpio` archive. The five M12 test modules are separate ET_REL objects
+`m17test.elf`, `m20test.elf`, `m29test.elf`, `m30test.elf`, `m38test.elf`,
+and `specprobe.elf`, plus the `initramfs.cpio` archive. The five M12 test
+modules are separate ET_REL objects
 built from `modules/`. The kernel consumes all sixteen as Limine modules;
-`m29test.elf`, `m30test.elf`, and `m38test.elf` are packed into the initramfs
-as `/bin/m29test`, `/bin/m30test`, and `/bin/m38test`, the key-2-signed
+`m29test.elf`, `m30test.elf`, `m38test.elf`, and `specprobe.elf` are packed
+into the initramfs as `/bin/m29test`, `/bin/m30test`, `/bin/m38test`, and
+`/bin/specprobe`; the probe is not a Limine module, the key-2-signed
 `m31sample.elf` fixture is packed as `/bin/m31module`, the leaf-signed
 `m36sample.elf` fixture is `/bin/m36module`, and no
 user object, archive byte, user symbol, module object, or module symbol is
@@ -271,15 +282,19 @@ workloads,
 and
 the M19 patch targets exist only in self-test builds. M39 and M40 add no
 Limine module, user program, initramfs file, or runtime workload; their ten
-tests are kernel-only. The M12 mutation tests
+tests are kernel-only. M41 adds no Limine module and no syscall, but adds the
+initramfs-only `specprobe.elf` as `/bin/specprobe` and runs it from the kernel
+harness; the probe is not part of the Limine module set or the kernel C-function
+audit. The M12 mutation tests
 use the selftest-only unchecked loader entry because they deliberately rewrite
 module metadata; the M24 module canary uses that same self-test-only path
 because the M31 suite ends with every key revoked, the M25 enforcement test and
 the M26 module-arena test use signature-enforcing entries, and normal boot
 loading still enforces lockdown and signatures. The shared interfaces are the
 deliberately
-small, non-Linux ABI in `uapi/syscall.h`, the tracing ABI in `uapi/trace.h`, and
-the module ABI in `uapi/kmod.h`.
+small, non-Linux ABI in `uapi/syscall.h`, the tracing ABI in `uapi/trace.h`,
+the module ABI in `uapi/kmod.h`, and the probe record ABI in
+`uapi/specprobe.h`.
 
 ## Quick start
 
@@ -400,7 +415,7 @@ release path prefers `vda` and falls back to `ata1` only when virtio-blk is
 absent. The virtio-blk image is reused across release boots, which is what
 makes the persistence check observable.
 
-## What M40 actually does
+## What M41 actually does
 
 - Retains the M0–M38 boot snapshot, physical frame allocator, kernel-owned
   4-level page tables, W^X/NX image policy, guard pages, 8 MiB heap, slab
@@ -413,7 +428,9 @@ makes the persistence check observable.
   Intel VT-x/EPT hypervisor, live patching/audit/lockdown, persistent audit,
   TLS stack canaries, mandatory module signatures, the module-signing
   keyring, speculative-execution mitigations, M39 microcode revision
-  discovery and boot policy, and M40 RSB filling and BHI policy.
+  discovery and boot policy, M40 RSB filling and BHI policy, and the M41
+  userspace Spectre-v1/v2 exploit-regression harness with its positive
+  control, masked model, bounded contract, and TCG `no-speculation` gate.
 - Implements a VFS object model with static pools of 256 inodes, 512 dentries,
   64 open files, 8 superblocks, and 32 mounts under one IRQ-safe spinlock.
   Paths are absolute, shorter than 256 bytes, and resolved through `.`, `..`,
@@ -503,7 +520,7 @@ makes the persistence check observable.
   `socket`, `bind`, `connect`, `listen`, `accept`, `sendto`, `recvfrom`, `send`,
   and `recv`, then exits 0. The kernel test asserts the process status and the
   socket/send/receive statistics.
-- Runs 319 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/
+- Runs 323 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/
   virtio/display tests, 6 M9 bridge/resource/INTx/IRQ-stress/DMA-stress tests,
   8 M10 DMAR/DMA/fault/interrupt-remapping/hotplug/AER tests, 14 M11
   packet-buffer/checksum/stack/loopback/IPv6/fuzz/DHCP/routing/live/DNS/
@@ -536,8 +553,9 @@ makes the persistence check observable.
   7 M37 leaf-canary/coverage-growth/key-subsystem/recursion/per-CPU/module/
   ABI tests, 7 M38 map-isolation/transition/retpoline/mask/dispatch/
   privileged-probe/cache-timing tests, 5 M39
-  discovery/policy/minimum/report/ABI tests, and 5 M40
-  RSB-shape/RSB-accounting/BHI-decode/BHI-control/ABI tests.
+  discovery/policy/minimum/report/ABI tests, 5 M40
+  RSB-shape/RSB-accounting/BHI-decode/BHI-control/ABI tests, and 4 M41
+  harness/spectre-v1/spectre-v2/contract tests.
   Pass writes `0x10` to QEMU port `0x501` (exit 33); failure or panic writes
   `0x11` (exit 35).
 - M8 adds a 64-device static PCI registry scanned through ACPI MCFG ECAM with
@@ -1319,6 +1337,20 @@ makes the persistence check observable.
   the complete control-gating matrix and state names, and pin the unchanged
   71-call ABI. M40 does not prove that a transient-execution attack is
   blocked, and no live cell can exercise a successful `BHI_DIS_S` write.
+- M41 adds `uapi/specprobe.h`, `user/specprobe.c`, `kernel/tests/m41_tests.c`,
+  and `include/kernel/m41_tests.h`. `/bin/specprobe` runs from the initramfs
+  with its mode in `argv[0]`: `control` proves the Flush+Reload harness can
+  see a known cached userspace line, `v1` compares an unmasked conditional
+  gadget with a branchless `cmova` masked model, `v2` is a best-effort BTB
+  probe, and `contract` pins the bounded trial and error contract. The probe
+  writes a packed 128-byte record with magic `0x53455031`, version 1, and an
+  FNV-1a checksum at offset 120; the kernel validates the record, the PID, the
+  userspace target bound, and the trial count. Four tests cover the harness,
+  v1, v2, and contract/ABI behavior. On KVM v1 leaks 256/256 unmasked and
+  0/256 masked; v2 records `inconclusive/no-signal`; QEMU TCG has no
+  speculation model and v1/v2 must report `inconclusive/no-speculation`
+  instead of a fabricated result. M41 does not scan kernel memory, does not
+  receive a kernel address or secret, and does not prove attack resistance.
 - Binds PCI class `0x03` to the Limine framebuffer through a display driver
   that records the physical address, geometry, pitch, and bits per pixel; the
   M1 framebuffer console remains the output path.
@@ -1337,8 +1369,10 @@ makes the persistence check observable.
   live patching with zero sites, enable
   interrupts, launch the separate init module, wait for status 0, sync the
   audit ring to `/mnt/audit.log`, print
-  `M40 boot complete; KASLR-relocated PIE kernel active; microcode revision
-  policy validated; RSB filling and BHI policy active; measured boot with
+  `M41 boot complete; KASLR-relocated PIE kernel active; microcode revision
+  policy validated; RSB filling and BHI policy active; user-space Spectre-v1/v2
+  exploit-regression probes with positive controls and explicit TCG
+  no-speculation reporting active; measured boot with
   TPM 2.0 CRB PCR read/extend and Limine TCG2 event-log replay active; UEFI
   Secure Boot detection and fail-closed require policy active; typed
   forward-edge CFI active for syscall, module, and live-patch indirect
@@ -1370,12 +1404,13 @@ makes the persistence check observable.
   and the seven M18, nine M19, five M20, four M21, four M22, two M23, five
   M24, five M25, six M26, six M27, six M28, nine M29, five M30, six M31, six
   M32, five M33, six M34, seven M35, six M36, seven M37, seven M38, five M39,
-  and five M40 tests are
+  five M40, and four M41 tests are
   kernel-only
   (except for the reused M20 ring-3 workload, the M29/M30 `/bin` ring-3
-  workloads, and the M38 `/bin/m38test` probe; M32 reuses `/bin/m30test`).
+  workloads, the M38 `/bin/m38test` probe, and the M41 `/bin/specprobe`
+  harness workloads; M32 reuses `/bin/m30test`).
 
-## What M40 does not do
+## What M41 does not do
 
 Key management is rooted in the committed test anchors, not a hardware root of
 trust. Per-build leaf, short-window, and grandchild private keys exist only
@@ -1624,7 +1659,7 @@ listed in [`KERNEL_STATUS.md`](KERNEL_STATUS.md) and
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 Stage 11 is complete for the recorded scope with M38; Stage 12 is in progress
-with M40. Live patching supports four sites, a five-byte NOP-sled
+with M41. Live patching supports four sites, a five-byte NOP-sled
 entry only, and a `rel32` replacement; there is no patch module, general
 instruction relocation, per-task/thread consistency protocol, `stop_machine`
 semantics, unwinder/ORC metadata update, patch dependency/versioning, or
@@ -1687,7 +1722,7 @@ execution, coverage of every indirect branch,
 per-thread userland canaries or a user TLS ABI, stack-clash protection,
 remote attestation or TPM sealing, production Secure Boot key management or
 firmware update, a hardware key root, revocation distribution,
-a reproducible exploit-regression suite or attack-resistance proof, a live
+an attack-resistance proof, a live
 enhanced-IBRS/no-RSBA RSB-skip path, a successful live `BHI_DIS_S` write or
 readback, microcode loading, AMD-specific alternatives, SMT topology
 validation, per-thread STIBP, heterogeneous per-CPU detection, speculation
@@ -1699,7 +1734,15 @@ recorded floors; it does not prove that any revision fixes a specific issue,
 and an at-floor result is not an attack-resistance claim. M40 verifies the RSB
 sequence shape and accounting and reports BHI policy honestly on each host; it
 does not measure predictor state or prove that Spectre-BHB or RSB-overflow is
-blocked. M38
+blocked. M41 provides a reproducible userspace regression harness, not an
+attack or mitigation proof: the control proves only that the timing harness can
+see a known cached line on that cell; the KVM v1 leak proves that this gadget
+and training pattern produce an observable side effect, not that kernel data is
+reachable; a masked zero does not prove that no other Spectre-v1 shape exists;
+and the best-effort v2 `no-signal` result is not a mitigation claim. TCG has no
+speculation model, so its v1/v2 cells are contract tests. The probe never
+scans kernel address space, never receives a kernel address or secret, and does
+not test kernel usercopy/swapgs barriers. M38
 does not run a Spectre, Meltdown, MDS, TAA, or L1TF exploit. The
 cache-timing test is calibration only: TCG reports indistinguishable medians
 and KVM distinguishable medians, but neither demonstrates a usable
@@ -2090,7 +2133,7 @@ M5 72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13.
 ## Documentation
 
 - [`KERNEL_STATUS.md`](KERNEL_STATUS.md) — implemented / partial / planned
-  status, M40 and retained M39–M1 gates, M0–M40 test matrix, Stage 1–12
+  status, M41 and retained M40–M1 gates, M0–M41 test matrix, Stage 1–12
   roadmap, and evidence rules.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — boot flow, linker layout,
   boot snapshot, PMM, per-process page tables, VMAs, page cache, COW, reclaim,
@@ -2168,11 +2211,13 @@ M5 72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13.
 
 ```text
 include/                  freestanding C headers and kernel interfaces
-uapi/                     shared syscall, tracing, and loadable-module ABIs
+uapi/                     shared syscall, tracing, loadable-module, and
+                          speculation-probe ABIs
 user/                     separate freestanding userland: entry, start, init,
                           m6test, m7test, m11test, m13test, m14test, m15test,
-                          m16test, m17test, m20test, m29test, m30test, userlib,
-                          initramfs staging, linker script, and its own Makefile
+                          m16test, m17test, m20test, m29test, m30test, m38test,
+                          specprobe, userlib, initramfs staging, linker script,
+                          and its own Makefile
 modules/                  five separate ET_REL Limine test modules, the
                           key-2-signed M31 initramfs fixture, and shared headers
 kernel/arch/x86_64/       entry, serial, CPUID/MSR/CET, GDT/TSS, IDT/stubs,
@@ -2199,7 +2244,7 @@ kernel/drivers/           framebuffer console, ATA PIO disk, virtio PCI transpor
                           virtio-blk, virtio-net, virtio-input, and e1000
 kernel/debug/             logging, console lock, panic, symbols, unwinder
 kernel/lib/               string/memory and formatter
-kernel/tests/             in-kernel test framework, M0–M40 tests
+kernel/tests/             in-kernel test framework, M0–M41 tests
 kernel/boot.c             Limine requests, boot snapshot, MP snapshot, report
 kernel/acpi.c             RSDP/RSDT/XSDT/FADT/MADT/HPET/DMAR discovery
 kernel/acpi_pci.c         root _PRT/PRTA parsing and GSI-link resolution

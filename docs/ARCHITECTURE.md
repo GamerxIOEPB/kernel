@@ -1,4 +1,4 @@
-# Architecture — Stage 12, M40
+# Architecture — Stage 12, M41
 
 ## Scope
 
@@ -916,7 +916,52 @@ with `skips=0`; BHI is `not-affected` on the AMD-family TCG model and
 successful `BHI_DIS_S` write or the enhanced-IBRS/no-RSBA skip path. M40 is
 structural and accounting evidence, not an attack-resistance proof.
 
-M19–M40 close Stage 11 and begin Stage 12 for the recorded scope; they do not
+M41 adds a userspace exploit-regression harness. `user/specprobe.c` is built
+as an ordinary freestanding ring-3 `ET_EXEC` and packed into the initramfs as
+`/bin/specprobe` only. The kernel invokes it with the mode in `argv[0]`:
+`specprobe:control`, `specprobe:v1`, `specprobe:v2`, and
+`specprobe:contract[:<requested-trials>]`. Invalid modes exit 64 and write no
+record. Contract trials clamp to 1..4096. The probe owns its secret, a
+one-page victim window, and a 1 MiB 256-line side-channel array; it never
+receives or scans a kernel address.
+
+The probe writes the packed 128-byte `struct uapi_specprobe_result` from
+`uapi/specprobe.h`: magic `0x53455031`, version 1, mode, PID, requested and
+completed trials, timing source, vendor, secret/recovered byte, leak and
+masked hit/trial counts, verdict, reason, calibration, userspace target and
+size, model indices, and an FNV-1a checksum at offset 120. The kernel harness
+loads `/bin/specprobe` through the VFS, starts it, waits with a bounded
+timeout, reads the fixed file, rejects short or trailing data, validates the
+record, and requires the PID to match the process it started.
+
+Control mode flushes a known side-channel line, touches it architecturally,
+and times a direct cached read; it proves only that the timing harness can
+see a known line on that cell. v1 trains a conditional-bounds gadget with 128
+randomized in-bounds calls, flushes a volatile bounds-size word, paves the
+secret line, and requests an out-of-bounds index. The unmasked model can fill
+the secret line; the branchless `cmova` masked model indexes 0. The conditional
+gadget is examined at eight page-aligned copies because the misprediction is
+address-dependent on the recording microarchitecture. v2 trains an indirect
+call through a volatile function pointer and switches to a safe target to look
+for a BTB signal; it is best-effort, and KVM records `inconclusive/no-signal`
+when no signal is seen. Contract mode runs the bounded architectural
+positive-control loop.
+
+QEMU TCG has a timing split but no speculation model, so v1 and v2 return
+`verdict=inconclusive`, `reason=no-speculation` (`7u`), zero completed trials,
+and zero hit counts. The kernel requires that exact shape instead of treating
+an emulator artifact as a leak or a mitigation. Control and contract still
+exercise the timing harness.
+
+Four tests (320–323) validate the harness/control record, the v1 model or the
+exact TCG no-speculation record, the best-effort v2 record with ring-3-exit
+and RSB accounting, and the contract/ABI behavior. On KVM, v1 leaks 256/256
+unmasked and 0/256 masked; v2 records `inconclusive/no-signal`. The probe is
+not a proof that kernel data is reachable, that no other Spectre-v1 shape
+exists, or that v2 is mitigated. It uses only userspace addresses and does not
+test kernel usercopy/swapgs barriers.
+
+M19–M41 close Stage 11 and begin Stage 12 for the recorded scope; they do not
 claim the following. Hardware-verified CET execution is absent on the
 recording host.
 Speculation coverage beyond retpoline, the enumerated MSR policy, RSB filling,
@@ -988,9 +1033,11 @@ M28 PCID scope, the M29 CET scope, the M30 rotation scope, the M31
 key-lifecycle scope, the M32 retpoline/MSR speculation scope, the M33 CFI
 scope, the M34 Secure Boot scope, the M35 measured-boot scope, the M36
 certificate/key-store scope, the M37 instrumentation scope, the M38
-side-channel regression scope, the M39 microcode revision-policy scope, and
-the M40 RSB/BHI scope, not a claim that the full attack surface is
-covered, and there is no reproducible exploit-regression suite.
+side-channel regression scope, the M39 microcode revision-policy scope, the
+M40 RSB/BHI scope, and the M41 userspace probe scope, not a claim that the
+full attack surface is covered. M41 adds a reproducible userspace
+exploit-regression harness, but a negative or inconclusive probe is not proof
+that no attack exists.
 
 M15 still **does not** implement a general-purpose tracing framework. Rings are
 fixed 64-record per-CPU arrays; sequence numbers are global but a snapshot is
@@ -1115,10 +1162,12 @@ measurement, microcode loading, AMD-specific alternatives, per-thread STIBP,
 heterogeneous per-CPU speculation detection, remote attestation or TPM
 sealing, a hardware key root or revocation distribution, time-based or
 configurable rotation, per-thread userland canaries, compressed/remote audit
-sinks, patch modules, an attack-resistance proof, and an exploit-regression
-suite remain outside the recorded scope. M38 provides the consolidated
-side-channel regression suite, and M40 adds RSB filling and a gated BHI
-policy, so Stage 11 is **COMPLETE** for that scope.
+sinks, patch modules, an attack-resistance proof, a general
+exploit-regression suite beyond the bounded M41 probes, and kernel-target
+scanning remain outside the recorded scope. M38 provides the consolidated
+side-channel regression suite, M40 adds RSB filling and a gated BHI policy,
+and M41 adds the userspace Spectre-v1/v2 probe harness, so Stage 11 is
+**COMPLETE** for its recorded scope and Stage 12 is in progress.
 The kernel and system are still not general-purpose or Linux-compatible.
 
 ## Boot path
@@ -1139,7 +1188,7 @@ BIOS or UEFI firmware
                           +-- entry.asm: cli, cld, lea rsp, [rel kernel_stack_top]
                           +-- kmain:
                                 serial_init
-                                print the M40 build banner, instrumentation/measured-boot/Secure Boot/CFI/KPTI/PCID/CET/keyring/speculation/microcode lines, M38 side-channel, M39 microcode, and M40 RSB/BHI markers, rotation report, and runtime base
+                                print the M41 build banner, instrumentation/measured-boot/Secure Boot/CFI/KPTI/PCID/CET/keyring/speculation/microcode lines, M38 side-channel, M39 microcode, M40 RSB/BHI, and M41 probe markers, rotation report, and runtime base
                                 validate Limine base revision 6
                                 boot_snapshot (copy and detach Limine data, including the TCG2 event log)
                                 symbols_init (generated .ksymtab)
@@ -2987,9 +3036,10 @@ secure/measured boot, persistent module keys or
 certificate chains, KASLR entropy or physical/userland
 randomization, microcode loading,
 AMD-specific alternatives, per-thread STIBP, heterogeneous per-CPU
-speculation detection, an attack-resistance proof, or an
-exploit-regression suite. RSB filling and BHI policy arrive in M40.
-Hardware-verified CET execution is also absent on the recording host.
+speculation detection, or an attack-resistance proof. RSB filling and BHI
+policy arrive in M40, and M41 adds the bounded userspace Spectre-v1/v2
+regression harness. Hardware-verified CET execution is also absent on the
+recording host.
 
 ## Subsystems
 
@@ -3616,8 +3666,8 @@ canary-overflow checks), `m29test.c` (the M29 CET/shadow-stack workload), and
 `m30test.c` (the M30 syscall and IRQ rotation workloads),
 `include/userlib.h` (inline syscall wrappers), `user.lds`, and its own
 `Makefile`. The twelve programs link at `0x400000` with their own `_start`. The
-kernel and userland share `uapi/syscall.h` and `uapi/trace.h`; the kernel and
-modules share only `uapi/kmod.h`.
+kernel and userland share `uapi/syscall.h`, `uapi/trace.h`, and
+`uapi/specprobe.h`; the kernel and modules share only `uapi/kmod.h`.
 
 The top-level build produces `build/<kind>/user/init.elf`,
 `build/<kind>/user/m6test.elf`, `build/<kind>/user/m7test.elf`,
@@ -3794,8 +3844,10 @@ cannot mistake the CPU for a nested exception.
 `user_process_wait()` spins with interrupts enabled until the thread is
 finished and the process completed, with a TSC deadline. The release path
 waits up to 30 seconds and panics unless init exits with status 0, prints
-`M40 boot complete; KASLR-relocated PIE kernel active; microcode revision
-policy validated; RSB filling and BHI policy active; measured boot with TPM
+`M41 boot complete; KASLR-relocated PIE kernel active; microcode revision
+policy validated; RSB filling and BHI policy active; user-space Spectre-v1/v2
+exploit-regression probes with positive controls and explicit TCG
+no-speculation reporting active; measured boot with TPM
 2.0 CRB PCR read/extend and Limine TCG2 event-log replay active; UEFI Secure
 Boot detection and fail-closed require policy active; typed forward-edge CFI
 active; kernel page-table
@@ -4054,7 +4106,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/lib/string.c` | Freestanding memory/string routines |
 | `kernel/lib/printf.c` | Formatter |
 | `kernel/tests/ktest.c` | Test registration, reporting, exit |
-| `kernel/tests/selftests.c` | M0–M40 test order and panic injection hook |
+| `kernel/tests/selftests.c` | M0–M41 test order and panic injection hook |
 | `kernel/tests/m0_tests.c` | Thirteen M0 boot/library tests |
 | `kernel/tests/m1_tests.c` | Fifteen M1 CPU/exception/diagnostic tests |
 | `kernel/tests/m2_tests.c` | Nineteen PMM/paging/heap/slab tests |
@@ -4096,6 +4148,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/tests/m38_tests.c` | Seven map-isolation, transition, retpoline, exhaustive nospec-mask, dispatch/export, privileged-read probe, and cache-timing calibration tests plus the M38 markers |
 | `kernel/tests/m39_tests.c` | Five microcode discovery, policy-parsing, model-floor/override, read-only-report, and ABI tests plus the M39 markers |
 | `kernel/tests/m40_tests.c` | Five RSB-shape, RSB-accounting, BHI-decode, BHI-control, and ABI tests plus the M40 markers |
+| `kernel/tests/m41_tests.c` | Four probe-harness, Spectre-v1, Spectre-v2, and contract/ABI tests plus the M41 markers; loads, waits for, and validates `/bin/specprobe` |
 | `kernel/microcode.c` | Intel IA32_BIOS_SIGN_ID discovery, vendor/CPU gating, family/model/stepping floor table, `off`/`warn`/`require` policy, per-CPU observation/agreement, self-test revision override, audit, and report |
 | `include/kernel/microcode.h` | Microcode policy/status/info API, MSR 0x8b, table evaluation, and the self-test revision hook |
 | `kernel/speculation.c` | CPUID/IA32_ARCH_CAPABILITIES detection, conservative vulnerability policy, per-CPU IA32_SPEC_CTRL/IA32_TSX_CTRL programming, IBPB, VERW exit hooks, L1TF VM-entry flush, RSB fill/accounting, BHI decode/control, counters, and report |
@@ -4109,7 +4162,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/container.c` | Container pool, namespace composition, private tmpfs root, rootfs seeding, accounting, capabilities, seccomp |
 | `kernel/net/` | Packet buffers, checksums, Ethernet/ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, sockets, DHCP, DNS, and the device/route core |
 | `kernel/drivers/e1000.c` | Polled Intel 82540EM e1000 network driver |
-| `kernel/main.c` | Boot orchestration, first-statement stack-guard initialization and later BSP rebind, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, virtualization initialization, audit/lockdown/live-patch initialization, boot lockdown application, microcode initialization/policy/verification/report, persistent audit sync/rotation/streaming, loadable-module and keyring initialization, speculation initialization and reporting, CET user-shadow-stack enablement, rotation report, instrumentation initialization, and M39/M40 ordering |
+| `kernel/main.c` | Boot orchestration, first-statement stack-guard initialization and later BSP rebind, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, virtualization initialization, audit/lockdown/live-patch initialization, boot lockdown application, microcode initialization/policy/verification/report, persistent audit sync/rotation/streaming, loadable-module and keyring initialization, speculation initialization and reporting, CET user-shadow-stack enablement, rotation report, instrumentation initialization, and M39/M40/M41 ordering |
 | `kernel/linker.lds` | Base-0 PIE layout, page-aligned `.entry.text`, `PT_DYNAMIC`, `.dynamic` before `.data`, `.got` inputs in `.data`, `__ksymtab` and fixed-size `.kfncov` reservations |
 | `tools/gen-symbols.py` | Two-pass link-time runtime symbol table generator |
 | `tools/gen-functions.py` | Sorted `.kfncov` function-address table generator for the second link |
@@ -4127,10 +4180,11 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `tools/check-kaslr.py` | Static ET_DYN/PT_DYNAMIC/RELATIVE/DF_1_PIE gate |
 | `tools/check-kaslr-logs.py` | Multi-log distinct-base and plus-or-minus module-arena gate |
 | `tools/m11-peer.py` | Host TCP/UDP echo and DNS peer for the M11 live tests |
-| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M40 module paths, KASLR ELF/log gates, instrumentation/coverage markers, KPTI entry/transition, PCID, CET, rotation, keyring/certificate/store, speculation, M38 side-channel/nospec/probe/timing markers, M39 microcode markers and require/require-ok/denial gates, M40 RSB/BHI markers, `QEMU_CPU` override, VMX capability checks, audit/lockdown/livepatch/TLS-canary/signature release markers, persistent-audit, rotation/streaming, canary, module-canary, boot-lockdown, key-lifecycle, key-store, speculation-policy, and unsigned/tampered signature gates, input/hotplug/AER monitor injection, result-marker validation |
+| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M41 module paths, KASLR ELF/log gates, instrumentation/coverage markers, KPTI entry/transition, PCID, CET, rotation, keyring/certificate/store, speculation, M38 side-channel/nospec/probe/timing markers, M39 microcode markers and require/require-ok/denial gates, M40 RSB/BHI markers, M41 probe markers, `QEMU_CPU` override, VMX capability checks, audit/lockdown/livepatch/TLS-canary/signature release markers, persistent-audit, rotation/streaming, canary, module-canary, boot-lockdown, key-lifecycle, key-store, speculation-policy, and unsigned/tampered signature gates, input/hotplug/AER monitor injection, result-marker validation |
 | `include/` | Kernel headers and freestanding C headers |
 | `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland |
 | `uapi/trace.h` | Shared tracing record/category/statistics/control ABI |
+| `uapi/specprobe.h` | Shared M41 probe mode/verdict/reason/result-record ABI; no syscall |
 | `uapi/kmod.h` | Shared loadable-module ABI and metadata |
 | `modules/` | Five separate ET_REL modules, the key-2-signed M31 initramfs fixture, the leaf-signed M36 initramfs fixture, plus shared metadata/API headers |
 | `user/Makefile` | Separate freestanding userland build |
@@ -4149,13 +4203,14 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `user/m29test.c` | Ring-3 CET/shadow-stack workload: canary-protected recursion, fork and data-marker checks, return-mismatch fallback probe, and the `int $21` software vector-21 exit branch; packed as initramfs `/bin/m29test` |
 | `user/m30test.c` | Ring-3 rotation workload: eight fixed `getpid` calls for exact syscall-boundary accounting, and an argv[0]-selected IRQ-spin mode that crosses the user boundary without syscalls; packed as initramfs `/bin/m30test` |
 | `user/m38test.c` | Ring-3 privileged-read probe: reads `0xffffffff80000000`, which must terminate with vector 14 and status 142; packed as initramfs `/bin/m38test` |
+| `user/specprobe.c` | Ring-3 Spectre-v1/v2 and contract probe with a userspace-only secret/victim/side-channel window, packed 128-byte result record, and TCG no-speculation gate; packed as initramfs `/bin/specprobe` |
 | `user/initramfs/` | Staged `/etc/motd`, `/bin/hello`, and `/mnt` |
 | `user/include/userlib.h` | Inline user-side syscall wrappers |
 | `user/user.lds` | User image at `0x400000` with RX/RW segments and the fixed read-only canary page at `0x600000` |
 | `third_party/limine/limine.h` | Pinned 0BSD Limine protocol header |
 | `third_party/fonts/font8x8_basic.h` | Pinned public-domain 8×8 font |
 
-## Ownership boundary after M40
+## Ownership boundary after M41
 
 The kernel owns:
 
@@ -4183,7 +4238,10 @@ The kernel owns:
 - the speculation feature/capability snapshot, the derived vulnerability and
   control policy, each CPU's applied `IA32_SPEC_CTRL`/`IA32_TSX_CTRL` state,
   the buffer-clear and VM-entry flush decisions, the retpoline thunk text, and
-  the IBPB/VERW/flush/control counters;
+  the IBPB/VERW/flush/control counters; the M41 probe result-record validation,
+  PID-freshness rule, and bounded userspace-target policy, while the probe's
+  secret, victim window, and side-channel array remain in the process's own
+  userspace address space;
 - the VMX capability snapshot, the VMXON frame and CR4.VMXE state, each run's
   16-entry frame tracker with its VMCS/EPT/guest frames, the VMX exit
   statistics, and the CR0/CR4 restoration rules, including leaving VMX enabled
@@ -4205,7 +4263,8 @@ The kernel owns:
   `/boot/initramfs.cpio`, `/boot/m11test.elf`, `/boot/m13test.elf`,
   `/boot/m14test.elf`, `/boot/m15test.elf`, `/boot/m16test.elf`,
   `/boot/m17test.elf`, `/boot/m20test.elf`, `/boot/initramfs.cpio` with
-  `/bin/m29test`, `/bin/m30test`, the key-2-signed `/bin/m31module`, and the
+  `/bin/m29test`, `/bin/m30test`, `/bin/m38test`, `/bin/specprobe`, the
+  key-2-signed `/bin/m31module`, and the
   leaf-signed `/bin/m36module`, and the five
   `/boot/m12*.elf` module images;
 - the loadable-module region at its boot-time plus-or-minus 512 MiB anchor,
@@ -4288,7 +4347,7 @@ e1000 test uses GSI 21. `exec`, signals, multi-threaded processes, SMP
 user execution, ACPI PCI hotplug, dynamic resource rebalancing, per-bridge
 `_PRT`, GSI sharing, interrupt affinity, streaming DMA/scatter-gather,
 bind mounts, overlays, `pivot_root`, and complete container isolation are later
-work. The M19–M40 security controls are likewise scoped: hardware-verified
+work. The M19–M41 security controls are likewise scoped: hardware-verified
 CET execution on this host, CFI beyond ENDBR, targeted remote PCID shootdowns,
 per-process kernel-half randomization,
 per-thread userland canaries or a
@@ -4307,8 +4366,9 @@ integrity chaining or signatures, secure deletion, partial-rotation repair,
 syscall-wide auditing, wider seccomp masks,
 patch modules,
 per-task live-patch consistency, `stop_machine` semantics, unwinder metadata
-updates, automatic rollback on a later fault, and an exploit-regression suite
-are not implemented. The VFS, tmpfs,
+updates, automatic rollback on a later fault, and a general exploit-regression
+suite beyond the bounded M41 userspace probes are not implemented. The VFS,
+tmpfs,
 initramfs, block layer, KFS, PCI core, bridge/resource allocator, ACPI `_PRT`
 router, PCIe hotplug/AER path, VT-d tables, driver core, virtio/display
 drivers, namespace registry, IPC queue table, module region, export table,
@@ -4346,9 +4406,11 @@ certificate-chain verification, validity windows, and a persistent key store,
 M37 adds exhaustive function-entry instrumentation with a host audit gate,
 M38 adds the consolidated side-channel regression suite, M39 begins Stage 12
 with Intel microcode revision discovery, a recorded model-floor table, and the
-`off`/`warn`/`require` fail-closed policy, and M40 adds bounded RSB filling
-and a conservative BHI policy; Stage 11 is **COMPLETE** for the recorded scope
-and Stage 12 is in progress.
+`off`/`warn`/`require` fail-closed policy, M40 adds bounded RSB filling and a
+conservative BHI policy, and M41 adds the initramfs-only userspace
+Spectre-v1/v2 exploit-regression harness with its explicit TCG
+`no-speculation` contract; Stage 11 is **COMPLETE** for its recorded scope and
+Stage 12 is in progress.
 Modules
 execute in ring 0 and
 the guarded fault path is recovery, not isolation.

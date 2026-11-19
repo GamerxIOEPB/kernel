@@ -408,7 +408,7 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M40 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M41 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -800,7 +800,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M40 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M41 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -1196,6 +1196,10 @@ for marker in \
     '^\[INFO\] m40: bhi decode ' \
     '^\[INFO\] m40: bhi controls ' \
     '^\[INFO\] m40: syscall table unchanged ' \
+    '^\[INFO\] m41: harness control ' \
+    '^\[INFO\] m41: spectre v1 ' \
+    '^\[INFO\] m41: spectre v2 ' \
+    '^\[INFO\] m41: contract ' \
     '^\[INFO\] microcode: vendor=' \
     '^\[INFO\] tpm: state=' \
     '^\[INFO\] secureboot: firmware=' \

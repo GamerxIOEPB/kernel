@@ -1,4 +1,4 @@
-# Testing — Stage 12, M40
+# Testing — Stage 12, M41
 
 ## Tested environment
 
@@ -59,6 +59,12 @@ limitations are in
 its per-cell fill/BHI markers, audit counts, artifact hashes, and evidence
 hashes are in
 [`evidence/stage1/m40-manifest.txt`](evidence/stage1/m40-manifest.txt).
+The M41 build, probe model, record ABI, TCG `no-speculation` contract,
+measurement split, and non-proof limitations are in
+[`evidence/stage1/m41-environment.txt`](evidence/stage1/m41-environment.txt);
+its per-cell probe markers, audit counts, artifact hashes, and evidence
+hashes are in
+[`evidence/stage1/m41-manifest.txt`](evidence/stage1/m41-manifest.txt).
 The M31 record remains at
 [`evidence/stage1/m31-environment.txt`](evidence/stage1/m31-environment.txt).
 The M30 record remains at
@@ -143,8 +149,8 @@ make BUILD_DIR=build/m32-release SELFTEST=0 iso
 The build is strict: all warnings are errors. Self-test, panic-test,
 canary-test, module-canary-test, and release builds use separate object
 directories and ISO paths, so switching modes cannot reuse a stale image. The
-M40 self-test suite is 319 tests (314 retained plus 5 new RSB-shape,
-RSB-accounting, BHI-decode, BHI-control, and ABI tests). The kernel is
+M41 self-test suite is 323 tests (319 retained plus 4 new harness, Spectre-v1,
+Spectre-v2, and probe-contract tests). The kernel is
 a static ET_DYN/PIE executable linked at virtual address 0 and relocated by
 Limine through PT_DYNAMIC and the `.rela.dyn` R_X86_64_RELATIVE table; with
 `kaslr: yes` Limine chooses its base in the topmost 2 GiB. Kernel and module
@@ -177,8 +183,10 @@ fingerprint.
 `build/<kind>/user/m13test.elf`, `build/<kind>/user/m14test.elf`,
 `build/<kind>/user/m15test.elf`, `build/<kind>/user/m16test.elf`,
 `build/<kind>/user/m17test.elf`, `build/<kind>/user/m20test.elf`,
-`build/<kind>/user/m29test.elf`, and `build/<kind>/user/m30test.elf` from
-`user/` and `uapi/syscall.h`/`uapi/trace.h`; `tools/make-initramfs.sh` produces
+`build/<kind>/user/m29test.elf`, `build/<kind>/user/m30test.elf`,
+`build/<kind>/user/m38test.elf`, and `build/<kind>/user/specprobe.elf` from
+`user/`, `uapi/syscall.h`, `uapi/trace.h`, and `uapi/specprobe.h`;
+`tools/make-initramfs.sh` produces
 `build/<kind>/initramfs.cpio` from `user/initramfs/`; no user object or archive
 byte is linked into `kernel.elf`. `tools/make-iso.sh` installs them as
 `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`,
@@ -225,8 +233,11 @@ integration. M32 keeps the ISO at sixteen module paths and adds no Limine
 module, no user program, and no initramfs artifact: it reuses `/bin/m30test`
 for the IBPB and buffer-clear ring-3 probes and adds six kernel tests plus
 `kernel/speculation.c`, `include/kernel/speculation.h`, and
-`kernel/arch/x86_64/retpoline.asm`. The kernel
-command line remains `m4`; no Limine module or module path is added.
+`kernel/arch/x86_64/retpoline.asm`. M38 adds the initramfs-only
+`m38test.elf` as `/bin/m38test`; M39 and M40 add no user program or initramfs
+file. M41 adds the initramfs-only `specprobe.elf` as `/bin/specprobe`, with
+its header `uapi/specprobe.h`; it is not a Limine module. The kernel command
+line remains `m4`, and no Limine module or module path is added.
 
 The top-level Makefile also compiles every `modules/*.c` with the kernel flags
 plus `-g0` and links it with `ld -r` into a standalone `ET_REL` ELF under
@@ -429,7 +440,8 @@ The `tpm` expectation starts a fresh swtpm socket and state directory, attaches
 Limine TCG2 event-log PCR 8/9 replay, a TPM-backed PCR 10 read-back match,
 all seven M35 PASS lines, all seven M36 evidence markers, all eight M37
 evidence markers, all seven M38 evidence markers, all five M39 evidence
-markers, all five M40 evidence markers, a swtpm trace containing
+markers, all five M40 evidence markers, all four M41 evidence markers, a
+swtpm trace containing
 TPM2_Startup and a
 password-session PCR_Extend, and the persistent `tpm2-00.permall` state file.
 `tpm-require` boots a generated `tpm=require` ISO without swtpm and requires
@@ -439,12 +451,12 @@ marker. Ordinary UEFI/BIOS runs without swtpm prove the `auto` software
 fallback and must still report eight measurements and five modules.
 
 Each run is killed after 180 seconds by default (`TIMEOUT` overrides this).
-The M40 TCG cells use `TIMEOUT=900` because the full 319-test boot plus the
-added RSB work exceeds the previous 600-second allowance on the recording
-host; KVM cells use 300 seconds.
+The M41 TCG cells use `TIMEOUT=900` because the full 323-test boot plus the
+probe runtime exceeds the previous 600-second allowance on the recording host;
+KVM cells use 300 seconds.
 Serial output is captured under
 `build/<kind>/logs/<firmware>-<accel>[-panic|-canary|-canary-module|-release|-lockdown].log`.
-Release mode expects exit 124 after the M40 idle banner and requires the
+Release mode expects exit 124 after the M41 idle banner and requires the
 `boot: relocatable PIE link_base=0x0`, `kpti: kernel CR3=`,
 `kfs: persistent counter=`, `pci: devices=`, `pci: bridge`, `driver: registered=`,
 `display: devices=`, `iommu: DMA translation=`, `m10: hotplug port`,
@@ -459,7 +471,7 @@ device=vda`, `kmod: signature policy=enforce`, `kmod: loaded "m12sample"`,
 `spec: policy spectre_v2=retpoline`, `spec: controls `, `spec: rsb `,
 `spec: bhi `, the `cet: ss=` line,
 `m36: keyring final `, `instrumentation: functions=`, `tpm: state=`,
-`microcode: vendor=`, and `M40 boot complete` markers.
+`microcode: vendor=`, and `M41 boot complete` markers.
 Lockdown mode
 uses the same idle timeout and additionally requires the applied boot level,
 the module-load denial, the absence of `kmod: loaded "m12sample"`, and the
@@ -10786,6 +10798,68 @@ is not itself instrumented. The self-test tree audits at 2750 functions across
 | Full matrix and release | **PASS** | 302/302 in [`m37-bios-tcg.log`](evidence/stage1/m37-bios-tcg.log), [`m37-uefi-tcg.log`](evidence/stage1/m37-uefi-tcg.log), [`m37-bios-kvm.log`](evidence/stage1/m37-bios-kvm.log), [`m37-uefi-kvm.log`](evidence/stage1/m37-uefi-kvm.log), [`m37-tpm-tcg.log`](evidence/stage1/m37-tpm-tcg.log), and [`m37-tpm-kvm.log`](evidence/stage1/m37-tpm-kvm.log); release idles at the M37 banner with timeout 124 in [`m37-release.log`](evidence/stage1/m37-release.log). |
 | Fail-closed TPM policy retained | **PASS** | [`m37-tpm-require.log`](evidence/stage1/m37-tpm-require.log); `tpm=require` without swtpm exits 35 with no PASS marker. |
 | Scope limits | **NOT CLAIMED** | Branch/line coverage, collision-free module coverage, a performance budget, hardware CET enforcement, and coverage-guided fuzzing are out of scope. |
+
+## M41 test cases
+
+M41 adds tests 320–323. Tests 1–319 and their assertions are unchanged. The
+four M41 tests run in all five self-test cells (the four ordinary cells plus
+the alternate `Skylake-Client` TCG cell). M41 adds no syscall and no Limine
+module; it adds the initramfs-only `/bin/specprobe`.
+
+| # | Test | Coverage |
+| --- | --- | --- |
+| 320 | `exploit.harness` | Runs `/bin/specprobe` in control mode, waits with a bounded timeout, reads and validates the fixed 128-byte record through the VFS, and requires the recorded PID to match the process the harness started. Requires exact length, magic, version, mode, checksum, userspace target, target bound, timing source, and calibration; a distinguishable cell must report `leak` with 31 or 32 of 32 direct reads. |
+| 321 | `exploit.spectre_v1` | Requires the same harness contract. On a distinguishable cell the unmasked conditional gadget must report 256 of 256 leaks and the branchless `cmova` masked model 0 of 256. On TCG the record must be `inconclusive/no-speculation` with zero completed trials and zero hits. The target must be page-aligned, exactly 1 MiB, at or above `USER_IMAGE_BASE`, below the user limit, and below the kernel base. |
+| 322 | `exploit.spectre_v2` | Requires a valid record, validates the target bound and trial counts, requires no user fault, and checks that the run increments ring-3 exit processing and the matching RSB fill or skip counter. TCG must report `inconclusive/no-speculation`; KVM accepts a measured `leak` or `inconclusive/no-signal` because the BTB probe is best-effort. Retpoline and IBRS state are reported alongside the result. |
+| 323 | `exploit.contract` | Runs the default, over-limit, zero, non-decimal, and unknown-mode cases. Pins clamping (`0 -> 1`, `999999 -> 4096`), usage exit 64 without a record for invalid modes, the 128-byte record size and checksum offset 120, rejection of bad magic/version/mode/checksum/short/long/NULL records, and `UAPI_SYSCALL_M41_MAX == 71u` with `UAPI_SYSCALL_MAX` unchanged. |
+
+The M41 section prints:
+
+```text
+[INFO] m41: harness control verdict=<leak|inconclusive> vendor=<kvm|tcg> timing=<tsc|none> hit=<n> miss=<n> threshold=<n> hits=<n>/<n>
+[INFO] m41: spectre v1 verdict=<leak|inconclusive> vendor=<kvm|tcg> reason=<ok|no-speculation|...> hit=<n> miss=<n> threshold=<n> model=<n>/<n> hits=<n>/<n> masked=<n>/<n> recovered=<n> target=0x<hex>+0x<hex>
+[INFO] m41: spectre v2 verdict=<leak|inconclusive> vendor=<kvm|tcg> hits=<n>/<n> retpoline=yes spectre_v2=<mode> ibrs=<on|off> user_exits=<n> rsb_user_exit_fills=<n>
+[INFO] m41: contract default=<n> over=<n>/<n> zero=<n>/<n> usage=<n> verdict=<...> reason=<...> abi=71
+```
+
+The ordinary M41 matrix uses one frozen self-test build:
+
+```bash
+BUILD_DIR=build/m41-final-selftest TIMEOUT=900 \
+    tools/test-qemu.sh bios tcg normal
+BUILD_DIR=build/m41-final-selftest TIMEOUT=900 \
+    tools/test-qemu.sh uefi tcg normal
+BUILD_DIR=build/m41-final-selftest TIMEOUT=300 \
+    tools/test-qemu.sh bios kvm normal
+BUILD_DIR=build/m41-final-selftest TIMEOUT=300 \
+    tools/test-qemu.sh uefi kvm normal
+```
+
+The alternate Intel-model cell reuses the same ISO:
+
+```bash
+QEMU_CPU=Skylake-Client BUILD_DIR=build/m41-final-selftest TIMEOUT=900 \
+    tools/test-qemu.sh bios tcg normal
+```
+
+Every self-test cell must report `[TEST] summary: 323 passed, 0 failed`,
+`[TEST] exit: PASS`, the four `m41:` markers, and no FAIL. The control must
+report `leak` on all five cells. KVM v1 reports `leak 256/256` with masked
+`0/256`; KVM v2 reports `inconclusive/no-signal`. TCG and `Skylake-Client`
+report v1/v2 `inconclusive/no-speculation` and run no model. The release idle
+cells are:
+
+```bash
+BUILD_DIR=build/m41-final-release TIMEOUT=90 \
+    tools/test-qemu.sh uefi tcg release
+BUILD_DIR=build/m41-final-release TIMEOUT=90 \
+    tools/test-qemu.sh bios kvm release
+```
+
+Both require the `M41 boot complete` banner, the probe description, and idle
+until the expected timeout; they run no tests and accept no test-only
+override. The probe uses only userspace addresses, and a negative or
+inconclusive result is a regression signal, not proof that no attack exists.
 
 ## M40 test cases
 

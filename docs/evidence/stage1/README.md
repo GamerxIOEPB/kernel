@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M40)
+# Stage 1 evidence (M0–M41)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -19,11 +19,11 @@ the `m28-` prefix, M29 files use the `m29-` prefix, M30 files use the
 prefix, M33 files use the `m33-` prefix, M34 files use the `m34-` prefix,
 M35 files use the `m35-` prefix, M36 files use the `m36-` prefix, M37 files
 use the `m37-` prefix, M38 files use the `m38-` prefix, M39 files use the
-`m39-` prefix, and M40 files use the `m40-` prefix. M0–M39 evidence is
-preserved byte-for-byte, including every M0–M39 matrix, panic, canary,
-release, lockdown, signature-gate, Secure Boot, TPM, side-channel, and
-framebuffer artifact; M37–M40 add only new prefixed files and leave every
-`m32-final-*` output intact.
+`m39-` prefix, M40 files use the `m40-` prefix, and M41 files use the `m41-`
+prefix. M0–M40 evidence is preserved byte-for-byte, including every M0–M40
+matrix, panic, canary, release, lockdown, signature-gate, Secure Boot, TPM,
+side-channel, microcode, RSB/BHI, and framebuffer artifact; M37–M41 add only
+new prefixed files and leave every `m32-final-*` output intact.
 
 ## M0 (unchanged)
 
@@ -7655,3 +7655,96 @@ depth, measure predictor state, exercise the live enhanced-IBRS/no-RSBA skip
 path, exercise a successful live `BHI_DIS_S` write/readback, load microcode, or
 prove that a specific transient-execution attack is blocked. Stage 12 is in
 progress with M40.
+
+## M41
+
+The five self-test M41 logs share the frozen build `m41-dev
+(2026-11-18T16:49:12Z)`; the release logs use `m41-dev
+(2026-11-18T16:49:39Z)`. M41 adds no Limine module and no syscall; it adds the
+initramfs-only `/bin/specprobe` and a kernel harness. `m41-environment.txt`
+records the host, toolchain, probe modes and model, the packed 128-byte record,
+the TCG `no-speculation` contract, build/evidence procedures, and non-proof
+disclaimer; `m41-manifest.txt` records the per-cell probe markers, artifact and
+evidence hashes, audit counts, and retained runtime instrumentation.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m41-bios-tcg.log` | BIOS | QEMU TCG | 323 passed, 0 failed; AMD-family `-cpu max`, control `leak`, v1/v2 `no-speculation` | `2286fd47994e016efcc4cfba088ba4e9709793847f62e22d476ebe9e8248930a` |
+| `m41-uefi-tcg.log` | UEFI64 | QEMU TCG | 323 passed, 0 failed; AMD-family `-cpu max`, control `leak`, v1/v2 `no-speculation` | `a69a77e196c6d37b39e6c91c58564034f289ee20ddb76bd6c5cca0d74be40349` |
+| `m41-bios-kvm.log` | BIOS | QEMU KVM | 323 passed, 0 failed; host i5-7200U, control `leak`, v1 `leak 256/256` masked `0/256`, v2 `no-signal` | `b304c92e0c1067d81d797e164133c55a0ae03628c042548d0146a4737d681a43` |
+| `m41-uefi-kvm.log` | UEFI64 | QEMU KVM | 323 passed, 0 failed; host i5-7200U, control `leak`, v1 `leak 256/256` masked `0/256`, v2 `no-signal` | `b2f3c241e94cf27facfb93093cba126df74c86b070cf47ca8e1ba07529c402e8` |
+| `m41-bios-tcg-skylake.log` | BIOS | QEMU TCG | 323 passed, 0 failed; `QEMU_CPU=Skylake-Client`, control `leak`, v1/v2 `no-speculation` | `be74709ba31dce06c375b7fa617d878f7f3ced6092ab8fcedb6faf5591f4584e` |
+| `m41-release-tcg.log` | UEFI64 | QEMU TCG | SELFTEST=0 idle, M41 banner and probe description, expected timeout 124 | `9033f9f9a2dafd3059a0e6656066fa5bab3a1c6f12e927de68c567161aa879d8` |
+| `m41-release-kvm.log` | BIOS | QEMU KVM | SELFTEST=0 idle, M41 banner and probe description, expected timeout 124 | `c6a8269950a4ffd61c4efc2411566d1d4f3c3803ef0fe11c85c6116e6f494ba4` |
+| `m41-instrumentation-audit.txt` | — | — | host audit of both frozen trees | `8e17001d1d5caf56462440fae8d14ffc874fced62bff5685403aaa4819a6a2ba` |
+
+Each self-test log contains 324 test PASS lines (323 tests plus the exit line),
+no FAIL, and `[TEST] exit: PASS`. The four M41 tests are `exploit.harness`,
+`exploit.spectre_v1`, `exploit.spectre_v2`, and `exploit.contract`; the suite
+grows from 319 to 323 tests. Each self-test log contains the four markers:
+
+```text
+[INFO] m41: harness control verdict=<leak|inconclusive> vendor=<kvm|tcg> timing=<tsc|none> hit=<n> miss=<n> threshold=<n> hits=<n>/<n>
+[INFO] m41: spectre v1 verdict=<leak|inconclusive> vendor=<kvm|tcg> reason=<ok|no-speculation|...> hit=<n> miss=<n> threshold=<n> model=<n>/<n> hits=<n>/<n> masked=<n>/<n> recovered=<n> target=0x<hex>+0x<hex>
+[INFO] m41: spectre v2 verdict=<leak|inconclusive> vendor=<kvm|tcg> hits=<n>/<n> retpoline=yes spectre_v2=<mode> ibrs=<on|off> user_exits=<n> rsb_user_exit_fills=<n>
+[INFO] m41: contract default=<n> over=<n>/<n> zero=<n>/<n> usage=<n> verdict=<...> reason=<...> abi=71
+```
+
+The control observes a distinguishable cached line on all five cells. KVM v1
+is deterministic at 256/256 leaks unmasked and 0/256 masked; the recovered
+secret index is address-dependent, which is why the v1 gadget is examined at
+eight page-aligned copies. KVM v2 records `inconclusive/no-signal` and does not
+claim a mitigation. TCG has a timing split but no speculation model, so
+v1/v2 return `inconclusive`, `reason=no-speculation` (`7u`), zero completed
+trials, and zero hits; the kernel requires that exact record. Control and
+contract still exercise the timing harness on TCG.
+
+`exploit.harness` validates the control record, exact length, magic, version,
+mode, checksum, PID freshness, userspace target bound, timing source, and
+calibration. `exploit.spectre_v1` requires the unmasked/masked split on a
+distinguishable cell and the no-speculation record on TCG. `exploit.spectre_v2`
+validates the target, trial counts, no user fault, and matching ring-3-exit/RSB
+accounting. `exploit.contract` pins clamp `0 -> 1` and `999999 -> 4096`, usage
+exit 64 without a record, record size 128, checksum offset 120, all record
+rejection paths, and `UAPI_SYSCALL_M41_MAX == 71u`.
+
+The M37 `coverage.growth` snapshot is taken inside the M37 block, before the
+M38–M41 tests: covered=2428 (BIOS/TCG, UEFI/TCG), 2430 (BIOS/KVM), 2446
+(UEFI/KVM), and 2434 (Skylake TCG). The end-of-suite instrumentation line
+reports 2439, 2439, 2441, 2457, and 2445 respectively. The host audit reports
+2847 self-test functions across 136 objects plus 7 module objects (2847 ENDBR64,
+2833 canaries, 14 documented exceptions) and 2183 release functions across 92
+objects plus 7 module objects (2183 ENDBR64, 2170 canaries, 13 exceptions, one
+expected unused-exception warning).
+
+### M41 artifacts
+
+```text
+build/m41-final-selftest/kernel.elf                17,288,920 bytes
+  119aa42d03153ba04ce3ddfc6f5b381ff678bac21d09cbc6d87a2e5887dd857a
+build/m41-final-selftest/kernel.iso                22,259,712 bytes
+  fe20131d75a28ad51f956b5d2ac936b7c224c5aa9a30a6822771492dfe543caa
+build/m41-final-selftest/initramfs.cpio               145,920 bytes
+  eb4f251ea8ebcc45571a6a39dff589868476747f0a51d4704f699dd4b9905023
+build/m41-final-selftest/user/specprobe.elf            79,168 bytes
+  6ddb12805bf5c2088f3b8a57d8cbcf60a9b166e7a2b0117265927972a0df5008
+build/m41-final-release/kernel.elf                 14,701,600 bytes
+  ab4db55e77f0d82e8d039d49e8dfc000e4906db099a12904f9c2f2a19c9fd353
+build/m41-final-release/kernel.iso                 19,673,088 bytes
+  45a25b713eef6d4fd9991a3f4fb609ae22dd15173ca40ffe50bdd78812410631
+build/m41-final-release/initramfs.cpio                145,920 bytes
+  3190778b5812b666f6ed758b19cd2b292c1d2cb3637344d2011e4f8696351381
+```
+
+The ISO-embedded `/boot/kernel.elf` hashes match the tree ELFs above. The
+initramfs contains 11 entries, including `bin/specprobe`; no other new program
+is added. `/bin/specprobe` is initramfs-only and is not a Limine module.
+
+M41 proves that the probe harness can start, wait for, and validate a bounded
+userspace result record; that the control observes a known cached line; that
+the KVM v1 unmasked model leaks while the branchless masked model does not; and
+that TCG is reported as `no-speculation` rather than a fabricated leak or
+mitigation. It does not prove that kernel data is reachable, that no other
+Spectre-v1 shape exists, that v2 is mitigated, or that the kernel is resistant
+to transient-execution attacks. The probe never scans kernel address space and
+never receives a kernel address or secret. Stage 12 is in progress with M41.

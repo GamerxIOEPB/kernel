@@ -42,6 +42,7 @@
 #include <kernel/m38_tests.h>
 #include <kernel/m39_tests.h>
 #include <kernel/m40_tests.h>
+#include <kernel/m41_tests.h>
 #include <kernel/cet.h>
 #include <kernel/cfi.h>
 #include <kernel/module_keyring.h>
@@ -452,6 +453,12 @@ void kernel_selftests_run(void)
     ktest_run("spec.bhi_decode", m40_test_bhi_decode);
     ktest_run("spec.bhi_controls", m40_test_bhi_controls);
     ktest_run("syscall.m40_table", m40_test_syscall_table);
+
+    pr_info("selftest: starting M41 exploit-regression probes");
+    ktest_run("exploit.harness", m41_test_harness);
+    ktest_run("exploit.spectre_v1", m41_test_spectre_v1);
+    ktest_run("exploit.spectre_v2", m41_test_spectre_v2);
+    ktest_run("exploit.contract", m41_test_contract);
 
     paging_report_kpti();
     paging_report_pcid();

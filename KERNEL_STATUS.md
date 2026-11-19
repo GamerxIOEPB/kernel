@@ -11,10 +11,10 @@
 **Stage 9: COMPLETE (M17) — container lifecycle API, six-namespace composition, a private tmpfs mount root, per-process chroot, container rootfs seeding, a capability bitmap, CPU/memory/I/O/PID limits, and monotonic seccomp-style filtering**
 **Stage 10: COMPLETE (M18) — Intel VT-x/EPT detection and enablement, VMCS lifecycle, a four-level EPT, three 64-bit guest images, VM exits for HLT/EPT violation/VMCALL, guest isolation, and host resource reclamation**
 **Stage 11: COMPLETE (M38) — UEFI Secure Boot discovery and fail-closed policy, TPM 2.0 CRB measured boot with TCG2 event-log replay and software fallback, typed forward-edge control-flow integrity for syscall, module, and live-patch indirect targets, live patching with atomic apply/rollback and safety checks, a 32-record audit ring, a monotonic lockdown policy with a boot-time parameter, persistent audit storage with bounded rotation/retention and streaming retrieval, hardening self-tests, a user-visible audit/lockdown syscall ABI with privileged sync/stream, compiler stack canaries with TLS per-CPU/per-thread guards, per-process userland instrumentation, an exercised module canary, per-transition TLS kernel guard rotation at ring-3 boundaries with thread-lifecycle seed and retirement, mandatory RSA-2048/SHA-256 module-signature verification with unsigned/tampered/malformed denial, an eight-slot module-signing keyring with fingerprint-validated provisioning, atomic rotation, permanent revocation, reuse denial, verification accounting, and key-lifecycle audit records, certificate-chain import rooted at the M25 anchor with fixed 608-byte RSA-2048/SHA-256 certificates, monotonic-boot-time validity windows with terminal expiry, a checksummed KFS key store that preserves revocation/expiry tombstones across save/load, a fail-closed seccomp boundary above syscall 63, kernel-image KASLR through a relocated static ET_DYN/PIE image with a rebased symbol table and a KASLR-aware module arena, kernel page-table isolation with a full kernel root, per-process minimal user roots, and CR3 switches confined to ring-3 entry/return assembly, PCID/INVPCID tagging gated on both features with per-process identifiers, single-context invalidation, and a tested no-PCID fallback, supervisor CET-IBT plus per-process user CET shadow stacks with fork deep-copy, scheduler SSP restore, #CP accounting, and a tested no-CET fallback, and retpoline indirect branches with CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, VERW buffer clearing, and L1D flush before VM entry, exhaustive C-function instrumentation with a generated function-coverage table, per-CPU recursion-safe coverage bitmaps, module text-range coverage registration, and a host audit gate over every kernel and module C object, and a consolidated side-channel regression suite with branchless speculative-index masks at syscall dispatch and module-export lookup, a CPL3 kernel-read denial probe, and cache-timing calibration; the suite is a regression harness, not proof of attack resistance**
-**Stage 12: IN PROGRESS (M40) — Intel microcode revision discovery with a recorded family/model/stepping floor table and fail-closed `microcode=off|warn|require` policy, plus bounded RSB filling on context switch, ring-3 exit, and VM entry with per-reason accounting and conservative `BHI_DIS_S` gating; no microcode loading, blob verification, successful live BHI_DIS_S write, or attack-resistance claim**
-**Next: Stage 12 continues with M41 (exploit-regression probes)**
+**Stage 12: IN PROGRESS (M41) — Intel microcode revision discovery with a recorded family/model/stepping floor table and fail-closed `microcode=off|warn|require` policy, bounded RSB filling on context switch, ring-3 exit, and VM entry with per-reason accounting and conservative `BHI_DIS_S` gating, plus a reproducible userspace Spectre-v1/v2 exploit-regression harness with positive controls, a masked-lookup model, bounded userspace targets, and an explicit TCG `no-speculation` contract; no microcode loading, blob verification, successful live BHI_DIS_S write, or attack-resistance claim**
+**Next: Stage 12 continues with M42 (speculation status and control ABI)**
 
-Last verified: 2026-11-18 (Asia/Kolkata); the M40 evidence builds are stamped
+Last verified: 2026-11-18 (Asia/Kolkata); the M41 evidence builds are stamped
 2026-11-18 in UTC.
 
 This is a living status document. A feature is listed as **complete** only
@@ -251,7 +251,17 @@ all five cells report `rsb policy=fill`, and BHI is honestly `not-affected` on
 the AMD-family TCG model and `unsupported` on KVM and Skylake TCG. The
 enhanced-IBRS/no-RSBA live skip path and a successful `BHI_DIS_S` write are
 not reachable on the recording host or TCG; both gating paths are unit-tested
-but no live cell claims them.
+but no live cell claims them. M41 adds the initramfs-only `/bin/specprobe`
+and a kernel harness that validates a packed 128-byte result record, including
+its magic, version, mode, PID freshness, and FNV-1a checksum. The control mode
+proves the Flush+Reload harness can see a known userspace line. On KVM the
+unmasked Spectre-v1 model leaks 256/256 while the branchless masked model
+leaks 0/256; the best-effort v2 BTB probe reports `inconclusive/no-signal`
+because this host produces no signal. QEMU TCG has a timing split but no
+speculation model, so v1/v2 report `inconclusive/no-speculation` and run no
+model. The probe uses only its own userspace addresses and never receives or
+scans a kernel address. The suite is now 323 tests; M41 adds no syscall and
+keeps the ABI at 71 calls and the Limine module count at 16.
 
 ## Current snapshot
 
@@ -265,9 +275,9 @@ but no live cell claims them.
 | KPTI | `.entry.text` is page-aligned and contains every ISR stub, `isr_common`, `syscall_entry`, `usermode_enter`, and `usermode_resume`; each user root maps that page, the page-aligned IDT, one metadata page per CPU (GDT/TSS/transition fields), the three IST stacks per CPU, and all 32 scheduler stacks as supervisor-only; ordinary kernel text/rodata/data/BSS, heap, and HHDM are absent; ISR entry saves the interrupted CR3 and switches to `kernel_cr3`, return restores it before `iretq`; syscall entry switches to `kernel_cr3` and return restores `user_cr3`; HHDM mappings are non-global so CR3 writes flush them |
 | PCID | Enabled only when both CPUID PCID and INVPCID are present; CR4.PCIDE is set on the BSP and every AP; PCID 0 is reserved for the kernel root and ring 0 never runs under another identifier; each process stores an untagged table root and publishes `user_cr3 = root | pcid`, with identifiers allocated from bitmap entries 1–4095; teardown issues INVPCID type 1 for the context, shoots down peers, and only then clears the bitmap bit; full flushes use INVPCID type 2 (all contexts including globals) when active and the CR4.PGE toggle otherwise; CPUs without both features keep the M27 untagged fallback |
 | Microcode | Intel IA32_BIOS_SIGN_ID (MSR `0x8b`) read after zeroing the MSR and executing `CPUID.1`; bits 63:32 are the revision. Vendor-gated discovery records family/model/stepping and per-CPU revision agreement. Recorded floors cover 0x4E/0x5E, 0x8E, 0x9E, and 0xA6 steppings with conservative fallbacks. `microcode=off|warn|require` defaults to `warn`; `require` panics on an unreadable/unknown signature, a missing or disagreeing AP, or a below-floor revision. Audit types 44/45 record state and denial; the `microcode_test_revision=<hex>` boot token is parsed only by self-test builds. No microcode is loaded or verified |
-| Speculation (M40) | Retpoline indirect branches with CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, VERW buffer clearing, and L1D flush before VM entry; a bounded 32-call `__rsb_fill` sequence on every context switch, ring-3 exit, and VM entry, skipped only under enhanced IBRS without RSBA, with per-reason fill/skip counters; `ARCH_CAP_BHI_NO` and `CPUID.7.2:EDX.BHI_CTRL` decode; `SPEC_CTRL.BHI_DIS_S` attempted only where enumerated, requiring readback and restoring the prior value on failure; unsupported and not-affected hosts are reported honestly and no live cell claims a successful BHI_DIS_S write |
+| Speculation (M41) | Retpoline indirect branches with CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, VERW buffer clearing, and L1D flush before VM entry; a bounded 32-call `__rsb_fill` sequence on every context switch, ring-3 exit, and VM entry, skipped only under enhanced IBRS without RSBA, with per-reason fill/skip counters; `ARCH_CAP_BHI_NO` and `CPUID.7.2:EDX.BHI_CTRL` decode; `SPEC_CTRL.BHI_DIS_S` attempted only where enumerated, requiring readback and restoring the prior value on failure; unsupported and not-affected hosts are reported honestly and no live cell claims a successful BHI_DIS_S write; an initramfs-only `/bin/specprobe` with control, Spectre-v1 masked/unmasked, best-effort v2, and bounded contract modes, a packed 128-byte checksummed record, PID freshness validation, and a TCG `no-speculation` gate |
 | CET | `-fcf-protection=branch` kernel image; supervisor IBT enabled with CR4.CET and `IA32_S_CET = ENDBR_EN` only when CPUID reports CET-IBT, with kernel shadow stacks deliberately disabled; user shadow stacks enabled with `IA32_U_CET = CET_SHSTK_EN` only when CPUID reports CET-SS; every process gets a private 16 KiB region at `0x7000000000`, mapped Write=0/Dirty=1/NX, initial SSP at the top; fork deep-copies pages and resumes at the captured PL3 SSP; scheduler saves/restores per-thread SSP; user #CP exits 149 and is accounted; CPUs without CET keep the unmodified path |
-| Userland | Separate `user/` build producing `init.elf`, `m6test.elf`, `m7test.elf`, `m11test.elf`, `m13test.elf`, `m14test.elf`, `m15test.elf`, `m16test.elf`, `m17test.elf`, `m20test.elf`, `m29test.elf`, `m30test.elf`, and `m38test.elf` plus a reproducible newc `initramfs.cpio`; none is linked into the kernel; installed as `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`, `/boot/m13test.elf`, `/boot/m14test.elf`, `/boot/m15test.elf`, `/boot/m16test.elf`, `/boot/m17test.elf`, `/boot/m20test.elf`, and `/boot/initramfs.cpio`; `m29test.elf`, `m30test.elf`, and `m38test.elf` are packed into the initramfs as `/bin/m29test`, `/bin/m30test`, and `/bin/m38test`; the key-2-signed `m31sample.elf` fixture is `/bin/m31module` and the leaf-signed `m36sample.elf` fixture is `/bin/m36module`; all are snapshotted from the Limine module response |
+| Userland | Separate `user/` build producing `init.elf`, `m6test.elf`, `m7test.elf`, `m11test.elf`, `m13test.elf`, `m14test.elf`, `m15test.elf`, `m16test.elf`, `m17test.elf`, `m20test.elf`, `m29test.elf`, `m30test.elf`, `m38test.elf`, and `specprobe.elf` plus a reproducible newc `initramfs.cpio`; none is linked into the kernel; installed as `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`, `/boot/m13test.elf`, `/boot/m14test.elf`, `/boot/m15test.elf`, `/boot/m16test.elf`, `/boot/m17test.elf`, `/boot/m20test.elf`, and `/boot/initramfs.cpio`; `m29test.elf`, `m30test.elf`, `m38test.elf`, and `specprobe.elf` are packed into the initramfs as `/bin/m29test`, `/bin/m30test`, `/bin/m38test`, and `/bin/specprobe`; the key-2-signed `m31sample.elf` fixture is `/bin/m31module` and the leaf-signed `m36sample.elf` fixture is `/bin/m36module`; all are snapshotted from the Limine module response except the initramfs-only probe |
 | Syscalls | Custom ABI (`rax` number, `rdi/rsi/rdx/r10/r8/r9`, negative `UAPI_E*`); 71 calls: M5 `write`–`gettid`, M6 `mmap`–`close`, M7 `open`–`umount`, M11 `socket`–`recv`, M13 `unshare`–`msgctl`, M14 `schedset`–`schedget`, M15 `tracectl`–`traceread`, M16 `container_create`–`capget`, M17 `chroot`–`container_rootfs`, M20 `audit_info`–`lockdown_set`, M21 `audit_sync`, and M22 `audit_stream` |
 | ELF loader | ELF64 `ET_EXEC`, x86-64, at most 8 PT_LOAD segments, W^X validation; image pages loaded eagerly into anonymous VMAs; 16 KiB demand-paged stack |
 | ACPI | RSDP/RSDT/XSDT/FADT/MADT/HPET validated through the HHDM; tables below 4 GiB |
@@ -331,21 +341,21 @@ but no live cell claims them.
 | Module-canary-test build | `m32-dev`, `2026-11-13T15:45:48Z` |
 | Module-canary-test kernel | `build/m32-final-canary-module/kernel.elf`, 14,686,088 bytes |
 | Module-canary-test ISO | `build/m32-final-canary-module/kernel.iso`, 19,517,440 bytes |
-| Self-test build | `m40-dev`, `2026-11-18T15:18:57Z` |
-| Self-test kernel | `build/m40-final-selftest/kernel.elf`, 17,105,576 bytes |
-| Self-test ISO | `build/m40-final-selftest/kernel.iso`, 21,997,568 bytes |
-| Initramfs | `build/m40-final-selftest/initramfs.cpio`, 66,560 bytes; retains `/bin/m29test`, `/bin/m30test`, `/bin/m31module`, `/bin/m36module`, and the initramfs-only `/bin/m38test`; M40 adds no file |
-| Release build | `m40-dev`, `2026-11-18T15:19:06Z` |
-| Release kernel | `build/m40-final-release/kernel.elf`, 14,701,600 bytes |
-| Release ISO | `build/m40-final-release/kernel.iso`, 19,593,216 bytes |
-| In-kernel tests | 319 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19 + 5 M20 + 4 M21 + 4 M22 + 2 M23 + 5 M24 + 5 M25 + 6 M26 + 6 M27 + 6 M28 + 9 M29 + 5 M30 + 6 M31 + 6 M32 + 5 M33 + 6 M34 + 7 M35 + 6 M36 + 7 M37 + 7 M38 + 5 M39 + 5 M40) |
+| Self-test build | `m41-dev`, `2026-11-18T16:49:12Z` |
+| Self-test kernel | `build/m41-final-selftest/kernel.elf`, 17,288,920 bytes |
+| Self-test ISO | `build/m41-final-selftest/kernel.iso`, 22,259,712 bytes |
+| Initramfs | `build/m41-final-selftest/initramfs.cpio`, 145,920 bytes; retains `/bin/m29test`, `/bin/m30test`, `/bin/m31module`, `/bin/m36module`, and `/bin/m38test`; M41 adds the initramfs-only `/bin/specprobe` |
+| Release build | `m41-dev`, `2026-11-18T16:49:39Z` |
+| Release kernel | `build/m41-final-release/kernel.elf`, 14,701,600 bytes |
+| Release ISO | `build/m41-final-release/kernel.iso`, 19,673,088 bytes |
+| In-kernel tests | 323 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19 + 5 M20 + 4 M21 + 4 M22 + 2 M23 + 5 M24 + 5 M25 + 6 M26 + 6 M27 + 6 M28 + 9 M29 + 5 M30 + 6 M31 + 6 M32 + 5 M33 + 6 M34 + 7 M35 + 6 M36 + 7 M37 + 7 M38 + 5 M39 + 5 M40 + 4 M41) |
 | Runtime symbols | 3,760 in self-test builds; 3,000 in release builds (7,524 and 6,004 total `nm` symbols) |
 
 The self-test ELF and ISO hashes for the recorded matrix are:
 
 ```text
-ELF  cbebb22faa91783816ce5b9696512d24ae67b1c97591d5a41508769c8f7b060f
-ISO  48fe287210efdb78da3f2c99f2e8f3ba9da77bfae37f6217c2a5d03f45f1547f
+ELF  119aa42d03153ba04ce3ddfc6f5b381ff678bac21d09cbc6d87a2e5887dd857a
+ISO  fe20131d75a28ad51f956b5d2ac936b7c224c5aa9a30a6822771492dfe543caa
 ```
 
 The separate userland artifacts are
@@ -387,7 +397,20 @@ deliberate page-fault panic build is
 (ISO). The module canary panic build is
 `dd68109891428fd61398ca9ca37412edb294648155b11af8a16462ea954ae2f4`
 (ELF) and `69d3d3c72824bebec160b0dbe50da24d06e1cceefad3c31247a0182cdafbab41`
-(ISO). The M40 self-test build is
+(ISO). The M41 self-test build is
+`119aa42d03153ba04ce3ddfc6f5b381ff678bac21d09cbc6d87a2e5887dd857a`
+(ELF, 17,288,920 bytes),
+`fe20131d75a28ad51f956b5d2ac936b7c224c5aa9a30a6822771492dfe543caa`
+(ISO, 22,259,712 bytes), and
+`eb4f251ea8ebcc45571a6a39dff589868476747f0a51d4704f699dd4b9905023`
+(`initramfs.cpio`, 145,920 bytes); the M41 release build is
+`ab4db55e77f0d82e8d039d49e8dfc000e4906db099a12904f9c2f2a19c9fd353`
+(ELF, 14,701,600 bytes) and
+`45a25b713eef6d4fd9991a3f4fb609ae22dd15173ca40ffe50bdd78812410631`
+(ISO, 19,673,088 bytes). The initramfs-only probe is
+`6ddb12805bf5c2088f3b8a57d8cbcf60a9b166e7a2b0117265927972a0df5008`
+(`build/m41-final-selftest/user/specprobe.elf`, 79,168 bytes). The M40
+self-test build is
 `cbebb22faa91783816ce5b9696512d24ae67b1c97591d5a41508769c8f7b060f`
 (ELF, 17,105,576 bytes) and
 `48fe287210efdb78da3f2c99f2e8f3ba9da77bfae37f6217c2a5d03f45f1547f`
@@ -462,6 +485,24 @@ was run between those boots and the hash capture.
 The harness trusts only QEMU exit status **and** a kernel log marker. For a
 normal run it requires exit 33 and `[TEST] exit: PASS`; for a panic run it
 requires exit 35 and the structured panic markers.
+
+### M41 matrix
+
+All M41 self-test cells share the frozen
+`m41-dev (2026-11-18T16:49:12Z)` build; the release cells use
+`m41-dev (2026-11-18T16:49:39Z)`. TCG uses `TIMEOUT=900` because the 323-test
+boot plus the probe runtime exceeds the previous allowance on this host; KVM
+uses `TIMEOUT=300` and release idles use 90 seconds.
+
+| Firmware | Acceleration | Result | Evidence |
+| --- | --- | --- | --- |
+| BIOS | QEMU TCG | **PASS**, 323/323, `-cpu max` AMD-family; control `leak`, v1/v2 `no-speculation` | [`m41-bios-tcg.log`](docs/evidence/stage1/m41-bios-tcg.log) |
+| UEFI64 | QEMU TCG | **PASS**, 323/323, `-cpu max` AMD-family; control `leak`, v1/v2 `no-speculation` | [`m41-uefi-tcg.log`](docs/evidence/stage1/m41-uefi-tcg.log) |
+| BIOS | QEMU KVM | **PASS**, 323/323, host i5-7200U; control `leak`, v1 `leak 256/256` with masked `0/256`, v2 `no-signal` | [`m41-bios-kvm.log`](docs/evidence/stage1/m41-bios-kvm.log) |
+| UEFI64 | QEMU KVM | **PASS**, 323/323, host i5-7200U; control `leak`, v1 `leak 256/256` with masked `0/256`, v2 `no-signal` | [`m41-uefi-kvm.log`](docs/evidence/stage1/m41-uefi-kvm.log) |
+| BIOS | QEMU TCG | **PASS**, 323/323, `QEMU_CPU=Skylake-Client`; control `leak`, v1/v2 `no-speculation` | [`m41-bios-tcg-skylake.log`](docs/evidence/stage1/m41-bios-tcg-skylake.log) |
+| UEFI64 | QEMU TCG | **PERSIST**, release SELFTEST=0 idle, 2,500 functions, M41 banner, timeout 124 expected | [`m41-release-tcg.log`](docs/evidence/stage1/m41-release-tcg.log) |
+| BIOS | QEMU KVM | **PERSIST**, release SELFTEST=0 idle, 2,500 functions, M41 banner, timeout 124 expected | [`m41-release-kvm.log`](docs/evidence/stage1/m41-release-kvm.log) |
 
 ### M40 matrix
 
@@ -1019,6 +1060,79 @@ the M16 matrix 180/180 from `m16-dev (2026-11-05T10:09:30Z)`, the M15 matrix
 M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13. None of the historical
 matrices is rewritten by M32; see
 [`docs/evidence/stage1/README.md`](docs/evidence/stage1/README.md).
+
+### M41: exploit-regression probes
+
+M41 adds a reproducible userspace speculation harness. It is a regression and
+measurement tool, not an attack-resistance proof.
+
+- **Probe and packaging:** `user/specprobe.c` is built as an ordinary
+  freestanding ring-3 `ET_EXEC` and packed into the initramfs as
+  `/bin/specprobe` only. It is not a Limine module, adds no syscall, and keeps
+  the ABI at 71 calls and `VFS_MAX_MOUNTS` at 32. The kernel invokes it with
+  the mode in `argv[0]`: `specprobe:control`, `specprobe:v1`,
+  `specprobe:v2`, and `specprobe:contract[:<requested-trials>]`. Invalid
+  modes exit 64 and write no record; contract trials clamp to 1..4096.
+- **Harness and record:** `kernel/tests/m41_tests.c` loads the probe through
+  the VFS, starts it, waits with a bounded timeout, reads the fixed result
+  file, rejects short or trailing data, validates magic/version/mode/checksum,
+  and requires the recorded PID to match the process the harness started. The
+  packed 128-byte `struct uapi_specprobe_result` uses magic `0x53455031`,
+  version 1, an FNV-1a checksum at offset 120, and explicit timing/vendor/
+  verdict/reason fields. The probe's secret, victim window, and 1 MiB
+  side-channel array are all in its own address space.
+- **Control and v1:** the control flushes a known side-channel line, touches it
+  architecturally, and times a direct read; it proves only that the timing
+  harness can see a cached userspace line on that cell. v1 trains a
+  conditional-bounds gadget with 128 randomized in-bounds calls, flushes a
+  volatile bounds word, paves the secret line, and requests an out-of-bounds
+  index. The unmasked and branchless `cmova`-masked models differ, and the v1
+  gadget is examined at eight page-aligned copies because the misprediction is
+  address-dependent on the recording microarchitecture.
+- **v2 and contract:** v2 trains an indirect call through a volatile function
+  pointer, switches to a safe target, and looks for a BTB-driven signal. It is
+  best-effort: KVM records `inconclusive/no-signal` when no signal is seen.
+  Contract mode runs the bounded architectural positive-control loop and
+  pins the default, over-limit, zero, non-decimal, and unknown-mode behavior.
+- **TCG contract:** QEMU TCG has a timing split but no speculation model, so
+  v1 and v2 return `verdict=inconclusive`, `reason=no-speculation` (`7u`),
+  zero completed trials, and zero leak/masked hits. The kernel test requires
+  that exact shape, so an emulator timing artifact cannot pass the exploit
+  gate or be described as a mitigation. Control and contract still exercise
+  the timing harness on TCG.
+- **Four tests (320-323):** `exploit.harness` validates the control record,
+  exact length, checksum, PID, target bounds, and calibration; v1 requires
+  256/256 unmasked leaks and 0/256 masked leaks on a distinguishable cell and
+  the exact `no-speculation` record on TCG; v2 validates the target, trial
+  counts, no fault, and matching ring-3-exit/RSB accounting, accepting
+  `no-signal` on KVM and requiring `no-speculation` on TCG; contract pins the
+  trial clamp, usage exits, 128-byte size, checksum offset 120, all record
+  rejection paths, and `UAPI_SYSCALL_M41_MAX == 71u`.
+- **Matrix and limits:** all five self-test cells pass 323/323. KVM v1 leaks
+  256/256 and masked 0/256; TCG and `Skylake-Client` report
+  `no-speculation`; v2 records no BTB signal on this host. The frozen
+  self-test tree audits 136 C objects plus 7 module objects, 2,847 functions,
+  2,847 ENDBR64 with zero exceptions, 2,833 canaries, and 14 documented
+  exceptions; the release tree audits 92 objects plus 7 module objects, 2,183
+  functions, 2,183 ENDBR64, 2,170 canaries, and 13 exceptions.
+- **Artifacts:** M41 adds `uapi/specprobe.h`, `user/specprobe.c`,
+  `kernel/tests/m41_tests.c`, and `include/kernel/m41_tests.h`. It adds no
+  syscall, no Limine module, and no change to `VFS_MAX_MOUNTS`; the probe is
+  initramfs-only and not part of the kernel C-function audit.
+
+### M41 gate
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Harness contract | **PASS** | `exploit.harness`; bounded load/wait, VFS read, exact 128-byte record, magic/version/mode/checksum, PID freshness, and userspace target bound |
+| Positive control | **PASS** | All five self-test cells report a distinguishable cached line; `exploit.harness` requires leak, timing source, and at least half of the 32 direct reads |
+| Spectre-v1 model | **PASS (KVM)** | KVM cells: unmasked 256/256 leaks, branchless masked 0/256; `exploit.spectre_v1` requires no user fault and the target to be page-aligned, 1 MiB, above `USER_IMAGE_BASE`, and below the user limit and kernel base |
+| TCG no-speculation | **PASS** | TCG and `Skylake-Client`: v1/v2 report `inconclusive/no-speculation`, zero completed trials, zero hits, and no model run; `exploit.spectre_v1`/`exploit.spectre_v2` require that exact record |
+| Spectre-v2 best effort | **PASS (contract)** | KVM records `inconclusive/no-signal`; the test validates the record, trial bounds, no fault, and matching ring-3-exit/RSB counters. No signal is not claimed as mitigation |
+| Contract and ABI | **PASS** | `exploit.contract`; clamp `0 -> 1`, `999999 -> 4096`, usage exit 64 without a record, record size/checksum offset, rejection of bad magic/version/mode/checksum/short/long/NULL, and `UAPI_SYSCALL_M41_MAX == 71u` |
+| Full matrix | **PASS** | 323/323 in all five self-test cells; both release cells idle at the M41 banner with timeout 124, from frozen `m41-final-*` builds |
+| Host audit | **PASS** | [`m41-instrumentation-audit.txt`](docs/evidence/stage1/m41-instrumentation-audit.txt); 2,847/2,847 self-test ENDBR64 with 2,833 canaries and 14 exceptions; 2,183/2,183 release ENDBR64 with 2,170 canaries and 13 exceptions |
+| Attack resistance | **NOT CLAIMED** | The control proves only that the timing harness works on that cell; the KVM leak proves this userspace gadget and training pattern produce a side effect, not that kernel data is reachable; masked zero is not proof that no Spectre-v1 shape exists; v2 `no-signal` is not a mitigation claim |
 
 ### M40: RSB filling and BHI policy
 
