@@ -1,4 +1,4 @@
-# Testing — Stage 12, M42
+# Testing — M42 and Stage 13 Planning
 
 ## Tested environment
 
@@ -10423,7 +10423,7 @@ remains documented in the M1 evidence; it is not a current M2 result.
   sources. The hashes above identify the recorded evidence only.
 - Use one build plus direct `tools/test-qemu.sh` commands when the four normal
   logs must share a build ID.
-- The ISO build uses the host's Limine 12.9.6 assets and host `xorriso`; those
+- The ISO build uses the host's Limine 12.10.0 assets and host `xorriso`; those
   are not vendored. The Limine protocol header and the font are vendored and
   pinned.
 - KVM results depend on the host CPU features and kernel; TCG `-cpu max`
@@ -10571,7 +10571,7 @@ remains documented in the M1 evidence; it is not a current M2 result.
 | Symptom | Check |
 | --- | --- |
 | `make` fails with a warning error | Fix the warning; the build intentionally uses `-Werror` |
-| `Limine does not support the requested base revision` | Use Limine 12.9.6 or newer; verify the ISO contains the current `limine.conf` |
+| `Limine does not support the requested base revision` | Use Limine 12.10.0 or newer; verify the ISO contains the current `limine.conf` |
 | Build fails in `gen-symbols.py` | The generated table exceeded the fixed 256 KiB `.ksymtab` reservation or the first-pass ELF lacks `__kernel_start`/`__ksymtab_start` |
 | `debug.symbols` fails | Verify the two-pass link and that `.ksymtab` was not moved or truncated |
 | `debug.unwind` misses a frame | Check `-fno-optimize-sibling-calls`, the test barriers, and that the stack is the main kernel stack |
@@ -11297,4 +11297,32 @@ The M34 section prints:
 The Secure Boot certificate and private key are generated per build and are
 not committed. Production key management, firmware update, revocation
 databases, TPM-backed measurement, and hardware attestation are not claimed;
-M35 measured boot is the next milestone.
+M35 measured boot and the later M36–M42 controls are recorded in their own
+sections.
+
+## Stage 13 planned test program
+
+Stage 13 is **PLANNED**. None of the tests below exists yet, and no Stage 13
+evidence is recorded. The authoritative milestone scope, gates, and non-claims
+are in [`STAGE13_PLAN.md`](STAGE13_PLAN.md); this section is the test-index
+summary.
+
+| Range | Milestone | Focus |
+| --- | --- | --- |
+| 329–334 | M43 | TPM-sealed key store: round-trip, policy, tamper, PCR mismatch, `require`, ABI |
+| 335–340 | M44 | Remote attestation: quote shape, PCR binding, nonce, log replay, denial, ABI |
+| 341–345 | M45 | Revocation: import, replay, signature, persistence, ABI |
+| 346–350 | M46 | Production Secure Boot: anchor, test rejection, rotation, missing key, ABI |
+| 351–356 | M47 | `exec`: basic, argv/env, close-on-exec, atomic failure, permissions, ABI |
+| 357–363 | M48 | Signals: delivery, mask, default, `kill`, faults, exec reset, ABI |
+| 364–370 | M49 | Threads/SMP: clone, shared VM, futex, exit, multi-CPU run, TLB, ABI |
+| 371–377 | M50 | Mounts: bind dir/file/namespace, overlay read/copy-up/whiteout, ABI |
+| 378–383 | M51 | IRQ: affinity set/delivery, MSI affinity, bridge `_PRT`, fallback, ABI |
+| 384–389 | M52 | Coverage: collect, edge uniqueness, dump, module, normalization, ABI |
+| 390–396 | M53 | Fuzzing: corpus replay, feedback, bounds, parser seeds, timeout, triage, ABI |
+| 397–403 | M54 | Performance/CI: getpid, fork, VFS, futex, report, CI contract, ABI |
+
+The planned Stage 13 suite ends at 403 tests. Each milestone must add its tests
+to the live inventory, run the ordinary BIOS/UEFI × TCG/KVM matrix, and add the
+TPM, Secure Boot, coverage, fuzz, or performance cells named in the plan.
+Historical M0–M42 tests and evidence remain unchanged.

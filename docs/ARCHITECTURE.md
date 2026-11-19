@@ -1,4 +1,4 @@
-# Architecture — Stage 12, M42
+# Architecture — M42 and Stage 13 Planning
 
 ## Scope
 
@@ -4411,7 +4411,10 @@ e1000 test uses GSI 21. `exec`, signals, multi-threaded processes, SMP
 user execution, ACPI PCI hotplug, dynamic resource rebalancing, per-bridge
 `_PRT`, GSI sharing, interrupt affinity, streaming DMA/scatter-gather,
 bind mounts, overlays, `pivot_root`, and complete container isolation are later
-work. The M19–M42 security controls are likewise scoped: hardware-verified
+work. Stage 13 plans to close the execution, mount, and IRQ portions in
+M47–M51, and the key/attestation and assurance portions in M43–M46 and
+M52–M54; none of that work exists yet. The M19–M42 security controls are
+likewise scoped: hardware-verified
 CET execution on this host, CFI beyond ENDBR, targeted remote PCID shootdowns,
 per-process kernel-half randomization,
 per-thread userland canaries or a
@@ -4479,3 +4482,18 @@ its recorded scope and Stage 12 is **COMPLETE** for its recorded scope.
 Modules
 execute in ring 0 and
 the guarded fault path is recovery, not isolation.
+
+## Stage 13 planned ownership
+
+Stage 13 is **PLANNED**; the current ownership boundary above is unchanged
+until each milestone lands. The intended additions are:
+
+| Workstream | Milestones | New state the kernel would own |
+| --- | --- | --- |
+| A — Key management and attestation | M43–M46 | The sealed key-store envelope and AES-GCM data key, TPM PCR policy and unseal state, attestation key/public area and quote serialization, revocation serial/tombstones and offline revocation-key trust anchor, and production Secure Boot anchor/rotation state |
+| B — General-purpose kernel | M47–M51 | Replaceable user images and exec argument stacks, signal dispositions/masks/pending sets and user signal frames, thread-group/per-thread state with futex waiters and multi-CPU user scheduling, bind-mount references and overlay upper/lower/whiteout state, and per-GSI bridge-route/affinity records |
+| C — Assurance and automation | M52–M54 | Coverage instrumentation tables and serialized dumps, fuzz corpus/coverage feedback and watchdog state in FUZZ builds only, and performance-budget records; CI artifacts remain host-side |
+
+The detailed scope, test ranges, gates, evidence, and non-claims are in
+[`STAGE13_PLAN.md`](STAGE13_PLAN.md). A planned row does not change the
+current ownership or isolation claims.

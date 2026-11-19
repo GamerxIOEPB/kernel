@@ -1,7 +1,36 @@
 # Kernel Status
 
-**Stage 1: COMPLETE (M0–M3)**
-**Stage 2: COMPLETE — ACPI, APIC, HPET, IRQ dispatch, LAPIC timer, AP startup, IPIs, SMP synchronization, and a preemptive scheduler**
+## Roadmap
+
+The table is the primary progress view. A stage is complete only when every
+listed milestone has executable tests and linked evidence. Stage 13 is
+planning only; its rows are not implementation claims.
+
+| Stage | Theme | Milestones | Tests at stage end | State |
+| --- | --- | --- | ---: | --- |
+| 1 | Boot, CPU, and memory foundation | M0–M2 | 47 | **COMPLETE** |
+| 2 | SMP, interrupts, and scheduler | M3–M4 | 67 | **COMPLETE** |
+| 3 | Ring 3, syscalls, ELF, and init | M5 | 72 | **COMPLETE** |
+| 4 | VMAs, COW fork, reclaim, and swap | M6 | 82 | **COMPLETE** |
+| 5 | VFS, tmpfs/initramfs, and KFS | M7 | 96 | **COMPLETE** |
+| 6 | PCI, drivers, virtio, IOMMU, and AER | M8–M10 | 122 | **COMPLETE** |
+| 7 | Networking and sockets | M11 | 136 | **COMPLETE** |
+| 8 | Modules, namespaces, EEVDF, and tracing | M12–M15 | 172 | **COMPLETE** |
+| 9 | Containers and filesystem views | M16–M17 | 186 | **COMPLETE** |
+| 10 | Intel VT-x/EPT virtualization | M18 | 193 | **COMPLETE** |
+| 11 | Hardening, CFI, KASLR/KPTI, TPM, and keys | M19–M38 | 309 | **COMPLETE** |
+| 12 | Security verification and speculation ABI | M39–M42 | 328 | **COMPLETE** |
+| 13 | Attestation, general-purpose kernel, and assurance | M43–M54 | 403 (planned) | **PLANNED** |
+
+Stage 13 adds 75 planned tests to the 328 delivered at M42. Its workstream and
+milestone detail is in [Stage 13 plan](#stage-13-plan); historical detail is in
+the milestone sections below, and current limits are in
+[Partial / limited](#partial--limited).
+
+## Status by stage
+
+**Stage 1: COMPLETE (M0–M2)**
+**Stage 2: COMPLETE (M3–M4) — ACPI, APIC, HPET, IRQ dispatch, LAPIC timer, AP startup, IPIs, SMP synchronization, and a preemptive scheduler**
 **Stage 3: COMPLETE (M5) — ring 3, custom syscalls, ELF64 loader, and a separate init process**
 **Stage 4: COMPLETE (M6) — per-process address spaces, VMAs, demand/file-backed paging, COW fork, reclaim, and swap**
 **Stage 5: COMPLETE (M7) — VFS, tmpfs/initramfs, block devices, and persistent KFS with journaling and fsck**
@@ -12,7 +41,8 @@
 **Stage 10: COMPLETE (M18) — Intel VT-x/EPT detection and enablement, VMCS lifecycle, a four-level EPT, three 64-bit guest images, VM exits for HLT/EPT violation/VMCALL, guest isolation, and host resource reclamation**
 **Stage 11: COMPLETE (M38) — UEFI Secure Boot discovery and fail-closed policy, TPM 2.0 CRB measured boot with TCG2 event-log replay and software fallback, typed forward-edge control-flow integrity for syscall, module, and live-patch indirect targets, live patching with atomic apply/rollback and safety checks, a 32-record audit ring, a monotonic lockdown policy with a boot-time parameter, persistent audit storage with bounded rotation/retention and streaming retrieval, hardening self-tests, a user-visible audit/lockdown syscall ABI with privileged sync/stream, compiler stack canaries with TLS per-CPU/per-thread guards, per-process userland instrumentation, an exercised module canary, per-transition TLS kernel guard rotation at ring-3 boundaries with thread-lifecycle seed and retirement, mandatory RSA-2048/SHA-256 module-signature verification with unsigned/tampered/malformed denial, an eight-slot module-signing keyring with fingerprint-validated provisioning, atomic rotation, permanent revocation, reuse denial, verification accounting, and key-lifecycle audit records, certificate-chain import rooted at the M25 anchor with fixed 608-byte RSA-2048/SHA-256 certificates, monotonic-boot-time validity windows with terminal expiry, a checksummed KFS key store that preserves revocation/expiry tombstones across save/load, a fail-closed seccomp boundary above syscall 63, kernel-image KASLR through a relocated static ET_DYN/PIE image with a rebased symbol table and a KASLR-aware module arena, kernel page-table isolation with a full kernel root, per-process minimal user roots, and CR3 switches confined to ring-3 entry/return assembly, PCID/INVPCID tagging gated on both features with per-process identifiers, single-context invalidation, and a tested no-PCID fallback, supervisor CET-IBT plus per-process user CET shadow stacks with fork deep-copy, scheduler SSP restore, #CP accounting, and a tested no-CET fallback, and retpoline indirect branches with CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, VERW buffer clearing, and L1D flush before VM entry, exhaustive C-function instrumentation with a generated function-coverage table, per-CPU recursion-safe coverage bitmaps, module text-range coverage registration, and a host audit gate over every kernel and module C object, and a consolidated side-channel regression suite with branchless speculative-index masks at syscall dispatch and module-export lookup, a CPL3 kernel-read denial probe, and cache-timing calibration; the suite is a regression harness, not proof of attack resistance**
 **Stage 12: COMPLETE (M42) — Intel microcode revision discovery with a recorded family/model/stepping floor table and fail-closed `microcode=off|warn|require` policy, bounded RSB filling on context switch, ring-3 exit, and VM entry with per-reason accounting and conservative `BHI_DIS_S` gating, a reproducible userspace Spectre-v1/v2 exploit-regression harness with positive controls, a masked-lookup model, bounded userspace targets, and an explicit TCG `no-speculation` contract, and the terminal ABI 73 with read-only `spec_info`, privileged per-process `spec_control` for SSBD, scheduler apply/restore, and a ring-3 info/control probe; no microcode loading, blob verification, successful live BHI_DIS_S write, general mitigation switch, or attack-resistance claim**
-**Next: Stage 12 is complete for the recorded scope; no Stage 13 milestone is planned yet**
+**Stage 13: PLANNED (M43–M54) — TPM-sealed key store, remote attestation with nonce-bound quotes, signed revocation distribution, production Secure Boot key handling, exec, signals, multi-threaded processes with SMP user execution, bind mounts and overlays, interrupt affinity with per-bridge `_PRT`, branch/line coverage, coverage-guided fuzzing, performance budgets, and CI automation; planning only, with no code or evidence claimed**
+**Next: Stage 13 is planned across M43–M54; no Stage 13 milestone is implemented yet**
 
 Last verified: 2026-11-19 (Asia/Kolkata); the M42 evidence builds are stamped
 2026-11-19 in UTC.
@@ -284,6 +314,7 @@ not an attack-resistance proof.
 
 | Item | Value |
 | --- | --- |
+| Planned next | Stage 13 (M43–M54) is planned: TPM-sealed key store, remote attestation, revocation distribution, production Secure Boot keys, exec, signals, threads/SMP user execution, bind mounts/overlays, interrupt affinity/per-bridge `_PRT`, coverage/fuzzing/CI; no Stage 13 code or evidence exists yet |
 | Architecture | x86-64, 4-level paging; branchless speculative-index masks for syscall and module-export lookups; static ET_DYN/PIE kernel linked at 0 and relocated by Limine with KASLR; UEFI Secure Boot discovery through Limine's EFI system table with a fail-closed boot policy; Intel microcode revision policy with recorded model floors; typed forward-edge CFI registry for syscall, module, and live-patch indirect targets; one full kernel PML4 plus per-process minimal user PML4s with private upper-level tables; PCID/INVPCID tagging where supported; supervisor CET-IBT and user CET shadow stacks where supported; per-transition TLS canary rotation at ring-3 boundaries; an eight-slot RSA-2048 module-signing keyring with provisioning, rotation, and permanent revocation; retpoline indirect branches with CPUID/MSR-gated speculation controls, RSB filling, and assessed BHI policy; 4 CPUs tested, 8-CPU static limit; xAPIC with one I/O APIC; Intel VMX/EPT with three 64-bit guests under QEMU KVM |
 | Bootloader | Limine 12.10.0, Limine boot protocol base revision 6, Limine MP request with x2APIC disabled, Limine module request in `limine.conf` order: `init.elf`, `m6test.elf`, `m7test.elf`, `initramfs.cpio`, `m11test.elf`, the five M12 module ELFs, `m13test.elf`, `m14test.elf`, `m15test.elf`, `m16test.elf`, `m17test.elf`, and `m20test.elf`; `cmdline: m4`, `kaslr: yes`, sixteen module paths |
 | KASLR | Kernel image is ET_DYN/PIE with `PT_DYNAMIC`, 4,429 self-test or 3,557 release `R_X86_64_RELATIVE` entries, `DF_1_PIE`, and no `PT_INTERP`; Limine chooses a page-aligned base in the topmost 2 GiB and applies the relocations; runtime symbols rebase through `__kernel_start`; the module arena is plus or minus 512 MiB from the image |
@@ -510,7 +541,44 @@ hashes identify the recorded snapshot, not every future build. The four
 positive matrix logs were produced from one frozen self-test build; no `make`
 was run between those boots and the hash capture.
 
+## Stage 13 plan
+
+Stage 13 is **PLANNED** across M43–M54 and has no executable evidence yet.
+[`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md) is the authoritative plan with
+scope, tests, gates, evidence, dependencies, and non-claims.
+
+| Workstream | Milestones | Planned scope | Planned tests |
+| --- | --- | --- | ---: |
+| A — Key management and attestation | M43–M46 | TPM-sealed key store; remote attestation; revocation distribution; production Secure Boot keys | 22 |
+| B — General-purpose kernel | M47–M51 | `exec`; signals; threads and SMP user execution; bind mounts and overlays; interrupt affinity and per-bridge `_PRT` | 33 |
+| C — Assurance and automation | M52–M54 | Branch/line coverage; coverage-guided fuzzing; performance budgets and CI | 20 |
+| **Total** | **M43–M54** | | **75** |
+
+| Milestone | Workstream | Scope | Tests |
+| --- | --- | --- | --- |
+| M43 | A | TPM-sealed key store with PCR policy | 329–334 |
+| M44 | A | Nonce-bound TPM quote and event-log retrieval | 335–340 |
+| M45 | A | Signed revocation bundle, serial, and persistence | 341–345 |
+| M46 | A | Production Secure Boot key hierarchy and rotation | 346–350 |
+| M47 | B | Atomic ELF64 `execve` | 351–356 |
+| M48 | B | Signals, masks, pending sets, and `sigreturn` | 357–363 |
+| M49 | B | Thread groups, futexes, and multi-CPU user execution | 364–370 |
+| M50 | B | Bind mounts and bounded overlays | 371–377 |
+| M51 | B | Interrupt affinity and per-bridge `_PRT` | 378–383 |
+| M52 | C | Symbolized branch/line coverage | 384–389 |
+| M53 | C | Coverage-guided fuzzing and triage | 390–396 |
+| M54 | C | Performance budgets and CI enforcement | 397–403 |
+
+The Stage 13 exit gates are the full 403-test suite across the ordinary matrix
+and the dedicated TPM, Secure Boot, coverage, fuzz, and performance cells named
+in the plan, plus unchanged M0–M42 evidence. Until each milestone lands, its
+status stays **PLANNED**.
+
 ## Verification matrix
+
+Stage 12 matrices and the retained M32 matrix follow. Stage 13 will add
+`m43-*` through `m54-*` matrices as each milestone lands; no Stage 13
+matrix exists yet.
 
 The harness trusts only QEMU exit status **and** a kernel log marker. For a
 normal run it requires exit 33 and `[TEST] exit: PASS`; for a panic run it
@@ -1118,6 +1186,13 @@ the M16 matrix 180/180 from `m16-dev (2026-11-05T10:09:30Z)`, the M15 matrix
 M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13. None of the historical
 matrices is rewritten by M32; see
 [`docs/evidence/stage1/README.md`](docs/evidence/stage1/README.md).
+
+## Milestone gates
+
+Each subsection records the acceptance gate and the frozen evidence for a
+delivered milestone. Stage 13 gates are planned in
+[`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md) and are not listed here until
+their tests and evidence exist.
 
 ### M42: speculation status and control ABI
 
@@ -2298,6 +2373,11 @@ The deliberate fault is a genuine unmapped read at
 real handler run. There is no synthetic panic text standing in for a fault.
 
 ## Implemented and tested
+
+This section preserves the historical implementation and test inventory for
+M0–M32. M33–M42 detail is in the milestone gates above and the M33–M42 test
+sections in [`docs/TESTING.md`](docs/TESTING.md); Stage 13 planning is in
+[`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md).
 
 ### M0: boot foundation
 
@@ -5155,7 +5235,8 @@ keeps the frozen M2 command line `cmdline: m4`.
 ## Partial / limited
 
 These items are real code but are deliberately not claimed as complete
-features:
+features. Stage 13 targets several of these gaps, but a gap remains listed
+here until its milestone is implemented and evidenced.
 
 - **Interrupts:** the LAPIC and one I/O APIC are initialized, and every CPU
   runs a 100 Hz LAPIC timer. MSI/MSI-X messages to the LAPIC use vectors
@@ -5536,7 +5617,7 @@ features:
   statistics; the global monotonic clock is advanced only by the BSP's count.
   The HPET is initialized but not read as a clocksource.
 - **Build portability:** ISO creation depends on host-installed Limine
-  12.9.6 assets, `xorriso`, `nasm`, and OVMF. Only Linux/QEMU has been
+  12.10.0 assets, `xorriso`, `nasm`, and OVMF. Only Linux/QEMU has been
   exercised. Build timestamps make links non-reproducible.
 - **Test automation:** in-kernel tests plus QEMU exit-code/marker checks.
   There are no host-side unit tests, coverage measurements, or CI runners.
@@ -5568,8 +5649,9 @@ The kernel follows that rule in the syscall layer, stack construction, fork,
 and tests. The current user boundary has per-process address spaces, VMAs,
 COW fork, a VFS with 28 syscalls, a separate ring-3 test program, and M27 KPTI,
 but still lacks `exec`, signals, multi-threaded processes, and SMP user
-execution. That scope is stated explicitly rather than presented as general
-process isolation.
+execution. Stage 13 plans to add those in M47–M49; until their tests and
+evidence land, the gap remains a non-claim. That scope is stated explicitly
+rather than presented as general process isolation.
 
 Vendored third-party material is pinned and licensed; see
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The Limine protocol header
@@ -5577,6 +5659,12 @@ is 0BSD, the framebuffer font is public domain, and host-installed Limine
 binaries are build dependencies rather than vendored files.
 
 ## Stage 1–11 roadmap
+
+> Historical record. The current overview is the Roadmap at the top of this
+> document. This section preserves the original Stage 1–11 target and
+> completion text; Stage 12 is recorded in the gates and
+> [`docs/STAGE12_PLAN.md`](docs/STAGE12_PLAN.md), and Stage 13 is planned in
+> [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md).
 
 The roadmap below is the target architecture in stages. Stage 1 M0, M1, M2,
 M3, and M4 are complete; Stage 2 is complete; Stage 3 is complete as of M5;
@@ -6495,13 +6583,10 @@ unusable covert channel from the cache-timing calibration.
    evidence.
 5. A new milestone must update this file, the test inventory, the evidence
    README, and the artifact/environment record in the same change.
-6. M0, M1, and M2 evidence is retained byte-for-byte. M3–M31 evidence use the
-   `m3-`, `m4-`, `m5-`, `m6-`, `m7-`, `m8-`, `m9-`, `m10-`, `m11-`, `m12-`,
-   `m13-`, `m14-`, `m15-`, `m16-`, `m17-`, `m18-`, `m19-`, `m20-`, `m21-`,
-   `m22-`, `m23-`, `m24-`, `m25-`, `m26-`, `m27-`, `m28-`, `m29-`, `m30-`,
-   `m31-`, `m32-`, `m33-`, `m34-`, `m35-`, `m36-`, `m37-`, and `m38-` prefixes,
-   and future milestones must use their own prefix, so historical matrices
-   remain distinguishable. No earlier prefixed file may be overwritten.
+6. M0, M1, and M2 evidence is retained byte-for-byte. M3–M42 evidence uses
+   the `m3-` through `m42-` prefixes, and Stage 13 milestones must use the
+   `m43-` through `m54-` prefixes, so historical matrices remain
+   distinguishable. No earlier prefixed file may be overwritten.
 7. A milestone may complete only part of a stage. M3 completed Stage 2's
    interrupt and timekeeping portion; M4 completed its SMP and scheduler
    portion, so Stage 2 is **COMPLETE**. M5 completes Stage 3, so Stage 3 is
@@ -6533,9 +6618,43 @@ unusable covert channel from the cache-timing calibration.
    Secure Boot portion, M35 the measured-boot portion, M36 the
    certificate/key-store portion, M37 the exhaustive-instrumentation portion,
    and M38 the consolidated side-channel regression portion, so Stage 11 is
-   **COMPLETE** for the recorded scope.
+   **COMPLETE** for the recorded scope. M39–M42 complete Stage 12 for the
+   recorded scope. Stage 13 is **PLANNED** across M43–M54; each row remains
+   **PLANNED** until its tests and evidence land.
+8. Stage 12's terminal ABI is 73. Stage 13 may extend it only as planned: M44
+   to 75, M45 to 76, M47 to 77, M48 to 82, and M49 to 85. M46 keeps the ABI at
+   76; M50–M54 keep it at 85. Every historical bound remains frozen at its
+   recorded value.
+9. A Stage 13 TPM, attestation, revocation, or production-key claim requires a
+   TPM-backed or Secure Boot evidence cell. A software fallback, a unit test
+   alone, or a planned row does not satisfy the gate.
+10. No private key, `efi.img`, `sec-qemu.log`, `vars-sec.fd`, `xorriso.log`,
+    `tools/__pycache__/`, or `tmp/` artifact may be committed. Generated key
+    material stays under the ignored `build/` tree.
 
 ## Reproduce
+
+The frozen Stage 12 evidence is `build/m42-final-selftest` (328/328 in six
+positive cells and both TPM cells) and `build/m42-final-release`. The exact
+commands, expected markers, TPM/Secure Boot setup, and hashes are recorded in
+[`docs/evidence/stage1/m42-environment.txt`](docs/evidence/stage1/m42-environment.txt)
+and [`docs/evidence/stage1/m42-manifest.txt`](docs/evidence/stage1/m42-manifest.txt).
+The ordinary four-cell matrix is:
+
+```bash
+make -j4 BUILD_DIR=build/m42-final-selftest SELFTEST=1 all iso
+BUILD_DIR=build/m42-final-selftest TIMEOUT=300 tools/test-qemu.sh bios tcg
+BUILD_DIR=build/m42-final-selftest TIMEOUT=900 tools/test-qemu.sh uefi tcg
+BUILD_DIR=build/m42-final-selftest TIMEOUT=300 tools/test-qemu.sh bios kvm
+BUILD_DIR=build/m42-final-selftest TIMEOUT=300 tools/test-qemu.sh uefi kvm
+```
+
+TPM cells and the release idle are listed in the M42 environment note. The text
+below is the retained M32 long-form procedure; its `m32-final-*` paths,
+271-test counts, and ABI-71 lines are historical and must not be used for
+Stage 12 or Stage 13 evidence.
+
+### Historical M32 long-form procedure
 
 Build the self-test kernel and ISO once:
 

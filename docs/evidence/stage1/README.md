@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M42)
+# Stage 1 evidence (M0–M42; Stage 13 planned)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -25,6 +25,11 @@ byte-for-byte, including every M0–M41 matrix, panic, canary, release,
 lockdown, signature-gate, Secure Boot, TPM, side-channel, microcode, RSB/BHI,
 exploit-probe, and framebuffer artifact; M37–M42 add only new prefixed files
 and leave every `m32-final-*` output intact.
+
+Stage 13 is **PLANNED** across M43–M54. Its evidence will use the `m43-`
+through `m54-` prefixes; no Stage 13 log, manifest, or artifact exists yet.
+Stage references inside the M39–M42 sections below are as-of that milestone;
+the current stage state is at the top of [`../../../KERNEL_STATUS.md`](../../../KERNEL_STATUS.md).
 
 ## M0 (unchanged)
 
@@ -7552,7 +7557,7 @@ documented families and conservative fallbacks, and that `require` fails closed
 on both an unsupported signature and a below-floor revision. It does not load
 microcode, verify a microcode blob, enumerate every Intel model, or prove that
 any revision fixes a vulnerability. An at-or-above-floor result is a policy
-outcome, not an attack-resistance claim. Stage 12 is in progress with M39.
+outcome, not an attack-resistance claim. Stage 12 continued with M39.
 
 ## M40
 
@@ -7654,8 +7659,8 @@ BHI capability bits are decoded conservatively, and that no host without the
 enumerated control is reported as mitigated. It does not read a hardware RSB
 depth, measure predictor state, exercise the live enhanced-IBRS/no-RSBA skip
 path, exercise a successful live `BHI_DIS_S` write/readback, load microcode, or
-prove that a specific transient-execution attack is blocked. Stage 12 is in
-progress with M40.
+prove that a specific transient-execution attack is blocked. Stage 12
+continued with M40.
 
 ## M41
 
@@ -7748,7 +7753,7 @@ that TCG is reported as `no-speculation` rather than a fabricated leak or
 mitigation. It does not prove that kernel data is reachable, that no other
 Spectre-v1 shape exists, that v2 is mitigated, or that the kernel is resistant
 to transient-execution attacks. The probe never scans kernel address space and
-never receives a kernel address or secret. Stage 12 continues with M42.
+never receives a kernel address or secret. Stage 12 continued with M42.
 
 ## M42
 

@@ -1,7 +1,7 @@
-# x86-64 Kernel — Stage 12 (M42)
+# x86-64 Kernel — M42 Delivered, Stage 13 Planned
 
-A freestanding monolithic x86-64 kernel built from scratch. The current
-milestone, **M42**, boots through Limine 12.10.0 under BIOS and UEFI64, owns its
+A freestanding monolithic x86-64 kernel built from scratch. The latest
+delivered milestone, **M42**, boots through Limine 12.10.0 under BIOS and UEFI64, owns its
 physical frame allocator, per-process 4-level page tables, heap, and slab
 caches, enforces W^X/NX policy and guard pages, discovers ACPI tables, brings up
 the local APIC, one I/O APIC, and the HPET, dispatches external IRQ vectors, and
@@ -15,7 +15,7 @@ initramfs unpacked from a reproducible newc cpio module; a named block-device
 layer over ATA, RAM, and virtio-blk devices; KFS, a persistent filesystem with
 dual superblocks, bitmaps, a checksummed 32-block redo journal, mount-time
 replay, and fsck repair; growable page-cache-backed regular files with shared
-`mmap`; and 71 syscalls. M8 adds PCI enumeration through ACPI MCFG ECAM with
+`mmap`; and 73 syscalls. M8 adds PCI enumeration through ACPI MCFG ECAM with
 legacy CF8/CFC fallback, BAR discovery and mapping, a static driver core with
 bind/unbind, MSI/MSI-X, coherent DMA, legacy and modern virtio PCI transports,
 virtio-blk/net/input drivers, and a framebuffer display driver. M9 adds
@@ -185,7 +185,9 @@ console.
 
 **Status:** M0 through M42 are delivered and tested under BIOS/UEFI64 with QEMU
 TCG and KVM, using four emulated CPUs. Stages 1–12 are complete for the
-recorded scope. Stages 1–8 are complete. Stage 6
+recorded scope. Stage 13 is **PLANNED** across M43–M54; see
+[`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md). No Stage 13 milestone is
+implemented or evidenced yet. For the delivered stages: Stage 6
 delivers PCI, the driver core, MSI/MSI-X, DMA, virtio, display, bridge-aware
 resource assignment, ACPI INTx routing, PCIe native hotplug, VT-d
 DMA/interrupt remapping, and AER recovery; Stage 7 delivers Ethernet,
@@ -309,7 +311,7 @@ the module ABI in `uapi/kmod.h`, and the probe record ABI in
 ## Quick start
 
 Requirements: Linux x86-64, GCC, GNU ld, NASM, GNU make, QEMU, xorriso, Limine
-12.9.6 host tools/assets in `/usr/bin/limine` and `/usr/share/limine`, and OVMF
+12.10.0 host tools/assets in `/usr/bin/limine` and `/usr/share/limine`, and OVMF
 at `/usr/share/edk2/x64/OVMF.4m.fd`.
 
 ```bash
@@ -1699,7 +1701,9 @@ listed in [`KERNEL_STATUS.md`](KERNEL_STATUS.md) and
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 Stage 11 is complete for the recorded scope with M38; Stage 12 is complete for
-the recorded scope with M42. Live patching supports four sites, a five-byte NOP-sled
+the recorded scope with M42. Stage 13 is **PLANNED** across M43–M54 and is not
+implemented or evidenced yet; see [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md).
+Live patching supports four sites, a five-byte NOP-sled
 entry only, and a `rel32` replacement; there is no patch module, general
 instruction relocation, per-task/thread consistency protocol, `stop_machine`
 semantics, unwinder/ORC metadata update, patch dependency/versioning, or
@@ -1836,6 +1840,23 @@ or the Linux syscall interface, and no Linux source is copied. User pointers
 must go through the checked copy helpers with SMAP handling; raw dereferences
 are not acceptable. The current ABI is this kernel's own contract in
 `uapi/syscall.h`.
+
+## Stage 13 plan
+
+Stage 13 is **PLANNED**, not implemented. The authoritative scope, tests,
+gates, evidence, and non-claims are in
+[`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md).
+
+| Workstream | Milestones | Scope |
+| --- | --- | --- |
+| A — Key management and attestation | M43–M46 | TPM-sealed key store, remote attestation, revocation distribution, production Secure Boot keys |
+| B — General-purpose kernel | M47–M51 | `exec`, signals, threads and SMP user execution, bind mounts/overlays, interrupt affinity and per-bridge `_PRT` |
+| C — Assurance and automation | M52–M54 | Branch/line coverage, coverage-guided fuzzing, performance budgets and CI |
+
+The plan extends the ABI from 73 to a planned maximum of 85 across M44, M45,
+M47, M48, and M49, and keeps the historical M24–M42 bounds frozen at 71 and 73.
+Every Stage 13 claim requires named tests and frozen `m43-*` through `m54-*`
+evidence; a planned row is not a capability claim.
 
 ## Verification
 
@@ -2175,9 +2196,12 @@ M5 72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13.
 
 ## Documentation
 
-- [`KERNEL_STATUS.md`](KERNEL_STATUS.md) — implemented / partial / planned
-  status, M42 and retained M41–M1 gates, M0–M42 test matrix, Stage 1–12
-  roadmap, and evidence rules.
+- [`KERNEL_STATUS.md`](KERNEL_STATUS.md) — progress Roadmap, implemented /
+  partial / planned status, M42 and retained M41–M1 gates, M0–M42 test
+  matrix, Stage 13 plan summary, Stage 1–12 history, and evidence rules.
+- [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md) — planned M43–M54
+  attestation, general-purpose kernel, and assurance milestones with tests,
+  gates, evidence, and non-claims.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — boot flow, linker layout,
   boot snapshot, PMM, per-process page tables, VMAs, page cache, COW, reclaim,
   swap, ATA, VFS/tmpfs/initramfs/block/KFS design, PCI bridge/resource/ACPI
