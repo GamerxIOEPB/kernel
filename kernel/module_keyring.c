@@ -1002,17 +1002,201 @@ static void keyring_store_apply_locked(
     }
 }
 
-int module_keyring_store_save(const char *path, const char **error)
+int module_keyring_store_export(uint8_t *buffer, size_t capacity, size_t *size,
+                                const char **error)
 {
     struct module_key_store_header header;
     struct module_key_store_record *records;
-    struct vfs_file *file = NULL;
     struct sha256_context context;
-    uint8_t *file_bytes = NULL;
+    uint64_t flags;
+    size_t records_size;
+    size_t needed;
+    uint32_t count = 0u;
+
+    if (error != NULL) {
+        *error = NULL;
+    }
+    if (size != NULL) {
+        *size = 0u;
+    }
+    if (buffer == NULL || size == NULL) {
+        return keyring_error(error, "key store buffer is invalid",
+                             -UAPI_EINVAL);
+    }
+
+    records = heap_alloc(MODULE_KEYRING_CAPACITY * sizeof(*records));
+    if (records == NULL) {
+        return keyring_error(error, "key store allocation failed",
+                             -UAPI_ENOMEM);
+    }
+
+    flags = spinlock_lock_irqsave(&keyring_lock);
+    for (uint32_t i = 0; i < MODULE_KEYRING_CAPACITY; i++) {
+        if (keys[i].state == MODULE_KEY_STATE_EMPTY) {
+            continue;
+        }
+        records[count].id = keys[i].id;
+        records[count].state = keys[i].state;
+        records[count].depth = keys[i].depth;
+        records[count].reserved = 0u;
+        records[count].not_before = keys[i].not_before;
+        records[count].not_after = keys[i].not_after;
+        memcpy(records[count].issuer_fingerprint,
+               keys[i].issuer_fingerprint, MODULE_KEY_FINGERPRINT_BYTES);
+        memcpy(records[count].modulus, keys[i].modulus,
+               MODULE_KEY_MODULUS_BYTES);
+        memcpy(records[count].fingerprint, keys[i].fingerprint,
+               MODULE_KEY_FINGERPRINT_BYTES);
+        count++;
+    }
+    spinlock_unlock_irqrestore(&keyring_lock, flags);
+
+    memset(&header, 0, sizeof(header));
+    header.magic = MODULE_KEY_STORE_MAGIC;
+    header.version = MODULE_KEY_STORE_VERSION;
+    header.record_size = sizeof(*records);
+    header.record_count = count;
+    records_size = (size_t)count * sizeof(*records);
+    needed = sizeof(header) + records_size;
+
+    sha256_init(&context);
+    sha256_update(&context, &header, sizeof(header));
+    if (records_size != 0u) {
+        sha256_update(&context, records, records_size);
+    }
+    sha256_final(&context, header.checksum);
+
+    if (needed > capacity) {
+        heap_free(records);
+        return keyring_error(error, "key store buffer is too small",
+                             -UAPI_ENOMEM);
+    }
+    memcpy(buffer, &header, sizeof(header));
+    if (records_size != 0u) {
+        memcpy(buffer + sizeof(header), records, records_size);
+    }
+    heap_free(records);
+    *size = needed;
+    return 0;
+}
+
+int module_keyring_store_import(const uint8_t *buffer, size_t size,
+                                const char **error)
+{
+    struct module_key_store_header header;
+    struct module_key_store_header hashed_header;
+    struct module_key_store_record *records = NULL;
+    struct sha256_context context;
+    uint64_t expected_size;
+    uint64_t now;
+    uint64_t flags;
+    uint8_t digest[SHA256_DIGEST_SIZE];
+    size_t records_size;
+    int status = 0;
+
+    if (error != NULL) {
+        *error = NULL;
+    }
+    if (buffer == NULL) {
+        status = keyring_error(error, "key store buffer is invalid",
+                               -UAPI_EINVAL);
+        goto out;
+    }
+    if (size < sizeof(header)) {
+        status = keyring_error(error, "key store header is invalid",
+                               -UAPI_EINVAL);
+        goto out;
+    }
+    memcpy(&header, buffer, sizeof(header));
+    if (header.magic != MODULE_KEY_STORE_MAGIC ||
+        header.version != MODULE_KEY_STORE_VERSION ||
+        header.record_size != sizeof(struct module_key_store_record) ||
+        header.reserved != 0u ||
+        header.record_count > MODULE_KEYRING_CAPACITY) {
+        status = keyring_error(error, "key store header is invalid",
+                               -UAPI_EINVAL);
+        goto out;
+    }
+    records_size = (size_t)header.record_count *
+                   sizeof(struct module_key_store_record);
+    expected_size = sizeof(header) + records_size;
+    if (size != expected_size) {
+        status = keyring_error(
+            error, "key store size does not match its records",
+            -UAPI_EINVAL);
+        goto out;
+    }
+    if (records_size != 0u) {
+        records = heap_alloc(records_size);
+        if (records == NULL) {
+            status = keyring_error(error, "key store allocation failed",
+                                   -UAPI_ENOMEM);
+            goto out;
+        }
+        memcpy(records, buffer + sizeof(header), records_size);
+    }
+
+    memcpy(&hashed_header, &header, sizeof(hashed_header));
+    memset(hashed_header.checksum, 0, sizeof(hashed_header.checksum));
+    sha256_init(&context);
+    sha256_update(&context, &hashed_header, sizeof(hashed_header));
+    if (records_size != 0u) {
+        sha256_update(&context, records, records_size);
+    }
+    sha256_final(&context, digest);
+    if (memcmp(digest, header.checksum, sizeof(digest)) != 0) {
+        status = keyring_error(error, "key store checksum mismatch",
+                               -UAPI_EACCES);
+        goto out;
+    }
+    status = keyring_store_validate_records(records, header.record_count,
+                                            error);
+    if (status != 0) {
+        goto out;
+    }
+
+    now = module_keyring_now_seconds();
+    flags = spinlock_lock_irqsave(&keyring_lock);
+    status = keyring_store_check_capacity_locked(records,
+                                                 header.record_count, error);
+    if (status != 0) {
+        spinlock_unlock_irqrestore(&keyring_lock, flags);
+        goto out;
+    }
+    for (uint32_t i = 0; i < header.record_count; i++) {
+        status = keyring_store_check_conflicts_locked(&records[i], error);
+        if (status != 0) {
+            spinlock_unlock_irqrestore(&keyring_lock, flags);
+            goto out;
+        }
+    }
+    for (uint32_t i = 0; i < header.record_count; i++) {
+        keyring_store_apply_locked(&records[i], now);
+    }
+    stats.store_loads++;
+    spinlock_unlock_irqrestore(&keyring_lock, flags);
+
+    (void)audit_emit(AUDIT_TYPE_MODULE_KEY_STORE, 0, header.record_count, 2);
+
+out:
+    heap_free(records);
+    if (status != 0) {
+        flags = spinlock_lock_irqsave(&keyring_lock);
+        stats.store_errors++;
+        spinlock_unlock_irqrestore(&keyring_lock, flags);
+        (void)audit_emit(AUDIT_TYPE_MODULE_KEY_STORE, status, 0, 2);
+    }
+    return status;
+}
+
+int module_keyring_store_save(const char *path, const char **error)
+{
+    struct vfs_file *file = NULL;
+    uint8_t *image = NULL;
     char temporary[MODULE_KEY_STORE_PATH_MAX];
     size_t path_length;
-    size_t records_size;
-    uint32_t count = 0;
+    size_t image_size = 0u;
+    uint32_t record_count = 0u;
     uint64_t flags;
     int status = 0;
     bool temporary_created = false;
@@ -1032,47 +1216,20 @@ int module_keyring_store_save(const char *path, const char **error)
     memcpy(temporary, path, path_length);
     memcpy(temporary + path_length, ".tmp", 5u);
 
-    records = heap_alloc(MODULE_KEYRING_CAPACITY *
-                         sizeof(struct module_key_store_record));
-    if (records == NULL) {
+    image = heap_alloc(MODULE_KEY_STORE_MAX_BYTES);
+    if (image == NULL) {
         status = keyring_error(error, "key store allocation failed",
                                -UAPI_ENOMEM);
         goto out;
     }
-
-    flags = spinlock_lock_irqsave(&keyring_lock);
-    for (uint32_t i = 0; i < MODULE_KEYRING_CAPACITY; i++) {
-        if (keys[i].state == MODULE_KEY_STATE_EMPTY) {
-            continue;
-        }
-        records[count].id = keys[i].id;
-        records[count].state = keys[i].state;
-        records[count].depth = keys[i].depth;
-        records[count].reserved = 0u;
-        records[count].not_before = keys[i].not_before;
-        records[count].not_after = keys[i].not_after;
-        memcpy(records[count].issuer_fingerprint,
-               keys[i].issuer_fingerprint,
-               MODULE_KEY_FINGERPRINT_BYTES);
-        memcpy(records[count].modulus, keys[i].modulus,
-               MODULE_KEY_MODULUS_BYTES);
-        memcpy(records[count].fingerprint, keys[i].fingerprint,
-               MODULE_KEY_FINGERPRINT_BYTES);
-        count++;
+    status = module_keyring_store_export(image, MODULE_KEY_STORE_MAX_BYTES,
+                                         &image_size, error);
+    if (status != 0) {
+        goto out;
     }
-    spinlock_unlock_irqrestore(&keyring_lock, flags);
-
-    memset(&header, 0, sizeof(header));
-    header.magic = MODULE_KEY_STORE_MAGIC;
-    header.version = MODULE_KEY_STORE_VERSION;
-    header.record_size = sizeof(struct module_key_store_record);
-    header.record_count = count;
-    records_size = (size_t)count * sizeof(struct module_key_store_record);
-
-    sha256_init(&context);
-    sha256_update(&context, &header, sizeof(header));
-    sha256_update(&context, records, records_size);
-    sha256_final(&context, header.checksum);
+    memcpy(&record_count, image + offsetof(struct module_key_store_header,
+                                           record_count),
+           sizeof(record_count));
 
     status = vfs_open(temporary,
                       UAPI_O_CREAT | UAPI_O_TRUNC | UAPI_O_WRONLY,
@@ -1081,19 +1238,7 @@ int module_keyring_store_save(const char *path, const char **error)
         goto out;
     }
     temporary_created = true;
-    file_bytes = heap_alloc(sizeof(header) + records_size);
-    if (file_bytes == NULL) {
-        status = keyring_error(error, "key store allocation failed",
-                               -UAPI_ENOMEM);
-        goto out;
-    }
-    memcpy(file_bytes, &header, sizeof(header));
-    if (records_size != 0u) {
-        memcpy(file_bytes + sizeof(header), records, records_size);
-    }
-    if (vfs_write(file, 0, file_bytes,
-                  sizeof(header) + records_size) !=
-        (long)(sizeof(header) + records_size)) {
+    if (vfs_write(file, 0, image, image_size) != (long)image_size) {
         status = keyring_error(error, "key store write failed", -UAPI_EIO);
         goto out;
     }
@@ -1125,7 +1270,7 @@ int module_keyring_store_save(const char *path, const char **error)
     flags = spinlock_lock_irqsave(&keyring_lock);
     stats.store_saves++;
     spinlock_unlock_irqrestore(&keyring_lock, flags);
-    (void)audit_emit(AUDIT_TYPE_MODULE_KEY_STORE, 0, count, 1);
+    (void)audit_emit(AUDIT_TYPE_MODULE_KEY_STORE, 0, record_count, 1);
 
 out:
     if (file != NULL) {
@@ -1134,8 +1279,7 @@ out:
     if (temporary_created) {
         (void)vfs_unlink(temporary, keyring_root_cred);
     }
-    heap_free(file_bytes);
-    heap_free(records);
+    heap_free(image);
     if (status != 0) {
         flags = spinlock_lock_irqsave(&keyring_lock);
         stats.store_errors++;
@@ -1147,16 +1291,10 @@ out:
 
 int module_keyring_store_load(const char *path, const char **error)
 {
-    struct module_key_store_header header;
-    struct module_key_store_header hashed_header;
-    struct module_key_store_record *records = NULL;
     struct vfs_file *file = NULL;
-    struct sha256_context context;
-    uint64_t expected_size;
-    uint64_t now = module_keyring_now_seconds();
+    uint8_t *image = NULL;
+    uint64_t file_size;
     uint64_t flags;
-    uint8_t digest[SHA256_DIGEST_SIZE];
-    size_t records_size;
     int status = 0;
 
     if (error != NULL) {
@@ -1169,99 +1307,41 @@ int module_keyring_store_load(const char *path, const char **error)
     status = vfs_open(path, UAPI_O_RDONLY, 0u, keyring_root_cred, &file);
     if (status != 0) {
         keyring_error(error, "key store open failed", status);
-        goto out;
+        goto file_error;
     }
-    if (vfs_read(file, 0, &header, sizeof(header)) !=
-        (long)sizeof(header)) {
-        status = keyring_error(error, "key store header is invalid",
-                               -UAPI_EINVAL);
-        goto out;
-    }
-    if (header.magic != MODULE_KEY_STORE_MAGIC ||
-        header.version != MODULE_KEY_STORE_VERSION ||
-        header.record_size != sizeof(struct module_key_store_record) ||
-        header.reserved != 0u ||
-        header.record_count > MODULE_KEYRING_CAPACITY) {
-        status = keyring_error(error, "key store header is invalid",
-                               -UAPI_EINVAL);
-        goto out;
-    }
-    records_size = (size_t)header.record_count *
-                   sizeof(struct module_key_store_record);
-    expected_size = sizeof(header) + records_size;
-    if (vfs_file_size(file) != expected_size) {
+    file_size = vfs_file_size(file);
+    if (file_size < sizeof(struct module_key_store_header) ||
+        file_size > MODULE_KEY_STORE_MAX_BYTES) {
         status = keyring_error(
             error, "key store size does not match its records",
             -UAPI_EINVAL);
-        goto out;
+        goto file_error;
     }
-    if (records_size != 0u) {
-        records = heap_alloc(records_size);
-        if (records == NULL) {
-            status = keyring_error(error, "key store allocation failed",
-                                   -UAPI_ENOMEM);
-            goto out;
-        }
-        if (vfs_read(file, (uint64_t)sizeof(header), records,
-                     records_size) != (long)records_size) {
-            status = keyring_error(error, "key store records are invalid",
-                                   -UAPI_EINVAL);
-            goto out;
-        }
+    image = heap_alloc((size_t)file_size);
+    if (image == NULL) {
+        status = keyring_error(error, "key store allocation failed",
+                               -UAPI_ENOMEM);
+        goto file_error;
     }
+    if (vfs_read(file, 0, image, (size_t)file_size) != (long)file_size) {
+        status = keyring_error(error, "key store records are invalid",
+                               -UAPI_EINVAL);
+        goto file_error;
+    }
+    status = module_keyring_store_import(image, (size_t)file_size, error);
+    goto out;
 
-    memcpy(&hashed_header, &header, sizeof(hashed_header));
-    memset(hashed_header.checksum, 0, sizeof(hashed_header.checksum));
-    sha256_init(&context);
-    sha256_update(&context, &hashed_header, sizeof(hashed_header));
-    if (records_size != 0u) {
-        sha256_update(&context, records, records_size);
-    }
-    sha256_final(&context, digest);
-    if (memcmp(digest, header.checksum, sizeof(digest)) != 0) {
-        status = keyring_error(error, "key store checksum mismatch",
-                               -UAPI_EACCES);
-        goto out;
-    }
-    status = keyring_store_validate_records(records, header.record_count,
-                                            error);
-    if (status != 0) {
-        goto out;
-    }
-
+file_error:
     flags = spinlock_lock_irqsave(&keyring_lock);
-    status = keyring_store_check_capacity_locked(records,
-                                                 header.record_count, error);
-    if (status != 0) {
-        spinlock_unlock_irqrestore(&keyring_lock, flags);
-        goto out;
-    }
-    for (uint32_t i = 0; i < header.record_count; i++) {
-        status = keyring_store_check_conflicts_locked(&records[i], error);
-        if (status != 0) {
-            spinlock_unlock_irqrestore(&keyring_lock, flags);
-            goto out;
-        }
-    }
-    for (uint32_t i = 0; i < header.record_count; i++) {
-        keyring_store_apply_locked(&records[i], now);
-    }
-    stats.store_loads++;
+    stats.store_errors++;
     spinlock_unlock_irqrestore(&keyring_lock, flags);
-
-    (void)audit_emit(AUDIT_TYPE_MODULE_KEY_STORE, 0, header.record_count, 2);
+    (void)audit_emit(AUDIT_TYPE_MODULE_KEY_STORE, status, 0, 2);
 
 out:
     if (file != NULL) {
         vfs_file_put(file);
     }
-    heap_free(records);
-    if (status != 0) {
-        flags = spinlock_lock_irqsave(&keyring_lock);
-        stats.store_errors++;
-        spinlock_unlock_irqrestore(&keyring_lock, flags);
-        (void)audit_emit(AUDIT_TYPE_MODULE_KEY_STORE, status, 0, 2);
-    }
+    heap_free(image);
     return status;
 }
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Boot the hybrid ISO in QEMU and validate the kernel self-test result.
 #
-# Usage: test-qemu.sh <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|tpm|tpm-require|microcode-require|microcode-require-ok]
+# Usage: test-qemu.sh <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|tpm|tpm-require|keyseal-seal|keyseal-unseal|keyseal-fallback|keyseal-require|keyseal-tamper|keyseal-pcr|keyseal-pcr-require|microcode-require|microcode-require-ok]
 # Environment:
 #   BUILD_DIR   build kind directory (default: build/selftest)
 #   ISO         ISO path (default: $BUILD_DIR/kernel.iso)
@@ -30,7 +30,7 @@
 set -euo pipefail
 
 if [[ $# -lt 2 || $# -gt 3 ]]; then
-    echo "usage: $0 <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|tpm|tpm-require|microcode-require|microcode-require-ok]" >&2
+    echo "usage: $0 <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|tpm|tpm-require|keyseal-seal|keyseal-unseal|keyseal-fallback|keyseal-require|keyseal-tamper|keyseal-pcr|keyseal-pcr-require|microcode-require|microcode-require-ok]" >&2
     exit 2
 fi
 
@@ -42,6 +42,9 @@ case "${3:-normal}" in
     secureboot) iso=${ISO:-$build_dir/kernel-secureboot.iso} ;;
     secureboot-require) iso=${ISO:-$build_dir/kernel-require.iso} ;;
     tpm-require) iso=${ISO:-$build_dir/kernel-tpm-require.iso} ;;
+    keyseal-require) iso=${ISO:-$build_dir/kernel-keyseal-require.iso} ;;
+    keyseal-pcr) iso=${ISO:-$build_dir/kernel-keyseal-pcr.iso} ;;
+    keyseal-pcr-require) iso=${ISO:-$build_dir/kernel-keyseal-pcr-require.iso} ;;
     microcode-require|microcode-require-ok)
         iso=${ISO:-$build_dir/kernel-microcode-require.iso} ;;
     *) iso=${ISO:-$build_dir/kernel.iso} ;;
@@ -115,15 +118,40 @@ case "$expect" in
     secureboot-require) log_suffix="-secureboot-require" ;;
     tpm) log_suffix="-tpm" ;;
     tpm-require) log_suffix="-tpm-require" ;;
+    keyseal-seal) log_suffix="-keyseal-seal" ;;
+    keyseal-unseal) log_suffix="-keyseal-unseal" ;;
+    keyseal-fallback) log_suffix="-keyseal-fallback" ;;
+    keyseal-require) log_suffix="-keyseal-require" ;;
+    keyseal-tamper) log_suffix="-keyseal-tamper" ;;
+    keyseal-pcr) log_suffix="-keyseal-pcr" ;;
+    keyseal-pcr-require) log_suffix="-keyseal-pcr-require" ;;
     microcode-require) log_suffix="-microcode-require" ;;
     microcode-require-ok) log_suffix="-microcode-require-ok" ;;
-    *) echo "error: expectation must be normal, panic, canary, canary-module, release, lockdown, sig-unsigned, sig-tampered, secureboot, secureboot-require, tpm, tpm-require, microcode-require, or microcode-require-ok" >&2
+    *) echo "error: expectation must be normal, panic, canary, canary-module, release, lockdown, sig-unsigned, sig-tampered, secureboot, secureboot-require, tpm, tpm-require, keyseal-seal, keyseal-unseal, keyseal-fallback, keyseal-require, keyseal-tamper, keyseal-pcr, keyseal-pcr-require, microcode-require, or microcode-require-ok" >&2
        exit 2 ;;
 esac
 monitor_socket=$build_dir/logs/monitor-${mode}-${accel}${log_suffix}.sock
 
+# The keyseal seal/unseal pair shares one persistent disk set and one swtpm
+# state directory. The fallback and require-denial cells get fresh media and
+# never share the sealed-store state.
+keyseal_media=${KEYSEAL_MEDIA:-$build_dir/keyseal-${mode}-${accel}}
+case "$expect" in
+    keyseal-seal|keyseal-unseal|keyseal-tamper|keyseal-pcr|keyseal-pcr-require)
+        kfs_image=${KFS_IMAGE:-$keyseal_media-ata1.img}
+        virtio_blk_image=${VIRTIO_BLK_IMAGE:-$keyseal_media-vda.img}
+        tpm_dir=${KEYSEAL_TPM_DIR:-$build_dir/keyseal-tpm-${mode}-${accel}}
+        ;;
+esac
+
 if [[ "$expect" == "secureboot" || "$expect" == "secureboot-require" ||
-      "$expect" == "tpm" || "$expect" == "tpm-require" ]] &&
+      "$expect" == "tpm" || "$expect" == "tpm-require" ||
+      "$expect" == "keyseal-seal" || "$expect" == "keyseal-unseal" ||
+      "$expect" == "keyseal-fallback" ||
+      "$expect" == "keyseal-require" ||
+      "$expect" == "keyseal-tamper" ||
+      "$expect" == "keyseal-pcr" ||
+      "$expect" == "keyseal-pcr-require" ]] &&
    [[ "$mode" != "uefi" ]]; then
     echo "error: $expect requires uefi mode" >&2
     exit 2
@@ -162,23 +190,72 @@ truncate -s "$swap_size" "$swap_image"
 # image twice and expects the on-disk counter to advance. The boot-lockdown
 # gate starts from a blank image so its audit log is deterministic.
 mkdir -p "$(dirname "$kfs_image")"
-if [[ "$expect" == "lockdown" ]]; then
-    rm -f "$kfs_image"
-fi
+case "$expect" in
+    lockdown|keyseal-seal|keyseal-fallback|keyseal-require)
+        rm -f "$kfs_image" ;;
+    keyseal-unseal|keyseal-tamper|keyseal-pcr|keyseal-pcr-require)
+        if [[ ! -f "$kfs_image" ]]; then
+            echo "error: $expect requires the sealed ATA image from keyseal-seal: $kfs_image" >&2
+            exit 1
+        fi
+        ;;
+esac
 if [[ ! -f "$kfs_image" ]]; then
     truncate -s "$kfs_size" "$kfs_image"
 fi
 
 # The virtio-blk image is fresh for self-test runs so the block tests always
-# start from a known blank device. Release boots keep it persistent.
+# start from a known blank device. Release and keyseal boots keep it
+# persistent; keyseal-seal starts from blank media.
 mkdir -p "$(dirname "$virtio_blk_image")"
-if [[ "$expect" == "release" ]]; then
-    if [[ ! -f "$virtio_blk_image" ]]; then
+case "$expect" in
+    release)
+        if [[ ! -f "$virtio_blk_image" ]]; then
+            truncate -s "$virtio_blk_size" "$virtio_blk_image"
+        fi
+        ;;
+    keyseal-seal|keyseal-fallback|keyseal-require)
+        rm -f "$virtio_blk_image"
         truncate -s "$virtio_blk_size" "$virtio_blk_image"
+        ;;
+    keyseal-unseal|keyseal-tamper|keyseal-pcr|keyseal-pcr-require)
+        if [[ ! -f "$virtio_blk_image" ]]; then
+            echo "error: $expect requires the sealed virtio image from keyseal-seal: $virtio_blk_image" >&2
+            exit 1
+        fi
+        ;;
+    *)
+        rm -f "$virtio_blk_image"
+        truncate -s "$virtio_blk_size" "$virtio_blk_image"
+        ;;
+esac
+
+if [[ "$expect" == "keyseal-tamper" ]]; then
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "error: python3 is required to tamper with the sealed envelope" >&2
+        exit 1
     fi
-else
-    rm -f "$virtio_blk_image"
-    truncate -s "$virtio_blk_size" "$virtio_blk_image"
+    python3 - "$virtio_blk_image" <<'PY'
+import struct
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+image = bytearray(path.read_bytes())
+offset = image.find(b"KSEAL001")
+if offset < 0:
+    raise SystemExit("tamper: sealed envelope magic not found")
+magic, version, flags, generation, policy, sealed, ciphertext = \
+    struct.unpack_from("<QHHIIII", image, offset)
+if magic != 0x3130304C4145534B or version != 1:
+    raise SystemExit("tamper: sealed envelope header is invalid")
+size = 80 + sealed + ciphertext + 16
+if offset + size > len(image):
+    raise SystemExit("tamper: sealed envelope is truncated")
+image[offset + size - 1] ^= 0x01
+path.write_bytes(image)
+print(f"tamper: envelope offset={offset} size={size} tag_flipped=1")
+PY
 fi
 
 rm -f "$monitor_socket" "$log"
@@ -232,13 +309,26 @@ cleanup_tpm() {
 }
 trap cleanup_tpm EXIT
 
-if [[ "$expect" == "tpm" ]]; then
+if [[ "$expect" == "tpm" || "$expect" == "keyseal-seal" ||
+      "$expect" == "keyseal-unseal" ||
+      "$expect" == "keyseal-tamper" ||
+      "$expect" == "keyseal-pcr" ||
+      "$expect" == "keyseal-pcr-require" ]]; then
     if ! command -v swtpm >/dev/null 2>&1; then
-        echo "error: swtpm is required for the tpm expectation" >&2
+        echo "error: swtpm is required for the $expect expectation" >&2
         exit 1
     fi
-    tpm_dir="$build_dir/tpm-${mode}-${accel}"
-    rm -rf "$tpm_dir"
+    if [[ "$expect" == "tpm" ]]; then
+        tpm_dir="$build_dir/tpm-${mode}-${accel}"
+    fi
+    if [[ "$expect" != "tpm" && "$expect" != "keyseal-seal" ]]; then
+        if [[ ! -f "$tpm_dir/state/tpm2-00.permall" ]]; then
+            echo "error: $expect requires swtpm state from keyseal-seal: $tpm_dir/state" >&2
+            exit 1
+        fi
+    else
+        rm -rf "$tpm_dir"
+    fi
     mkdir -p "$tpm_dir/state"
     tpm_socket="$tpm_dir/swtpm.sock"
     swtpm socket --tpm2 \
@@ -311,7 +401,8 @@ monitor_command() {
     done
     return 1
 }
-if [[ "$expect" != "release" ]] && command -v socat >/dev/null 2>&1; then
+if [[ "$expect" != "release" && "$expect" != keyseal-* ]] &&
+   command -v socat >/dev/null 2>&1; then
     (
         input_sent=0
         remove_sent=0
@@ -351,7 +442,7 @@ fi
 
 peer_pid=""
 peer_log="$build_dir/logs/m11-peer-${mode}-${accel}.log"
-if [[ "$expect" != "release" ]]; then
+if [[ "$expect" != "release" && "$expect" != keyseal-* ]]; then
     if ! command -v python3 >/dev/null 2>&1; then
         echo "error: python3 is required for the M11 network peer" >&2
         exit 1
@@ -402,13 +493,16 @@ fi
 rm -f "$monitor_socket"
 
 if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
-      "$expect" == "sig-tampered" || "$expect" == "microcode-require-ok" ]]; then
+      "$expect" == "sig-tampered" || "$expect" == "microcode-require-ok" ||
+      "$expect" == "keyseal-seal" || "$expect" == "keyseal-unseal" ||
+      "$expect" == "keyseal-fallback" || "$expect" == "keyseal-tamper" ||
+      "$expect" == "keyseal-pcr" ]]; then
     if [[ $rc -ne 124 ]]; then
         echo "FAIL: release boot exited $rc instead of idling; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M42 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M43 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -627,13 +721,115 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
         grep -E '^\[(INFO|WARN)\] (kernel|kmod|audit|kfs)' "$log" | tail -n 30 || true
         exit 0
     fi
+    if [[ "$expect" == "keyseal-seal" ]]; then
+        for marker in \
+            '^\[INFO\] keyseal: mode=auto state=sealed policy=pcr7_10 backend=tpm generation=1 ' \
+            '^\[INFO\] keyseal: stats seals=1 unseals=0 seal_failures=0 open_failures=0 envelope_reads=0 envelope_writes=1 fallbacks=0 denials=0'; do
+            if ! grep -q "$marker" "$log"; then
+                echo "FAIL: keyseal seal marker missing: $marker; log: $log" >&2
+                tail -n 100 "$log" >&2 || true
+                exit 1
+            fi
+        done
+        echo "PASS: $mode/$accel keyseal seal"
+        grep -E '^\[INFO\] (keyseal|kfs|kernel):' "$log" | tail -n 20 || true
+        exit 0
+    fi
+    if [[ "$expect" == "keyseal-unseal" ]]; then
+        for marker in \
+            '^\[INFO\] keyseal: mode=auto state=sealed policy=pcr7_10 backend=tpm generation=1 ' \
+            '^\[INFO\] keyseal: stats seals=0 unseals=1 seal_failures=0 open_failures=0 envelope_reads=1 envelope_writes=0 fallbacks=0 denials=0'; do
+            if ! grep -q "$marker" "$log"; then
+                echo "FAIL: keyseal unseal marker missing: $marker; log: $log" >&2
+                tail -n 100 "$log" >&2 || true
+                exit 1
+            fi
+        done
+        if grep -q '^\[WARN\] keyseal: sealed store rejected' "$log"; then
+            echo "FAIL: keyseal unseal rejected the persistent envelope; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+        echo "PASS: $mode/$accel keyseal unseal"
+        grep -E '^\[INFO\] (keyseal|kfs|kernel):' "$log" | tail -n 20 || true
+        exit 0
+    fi
+    if [[ "$expect" == "keyseal-fallback" ]]; then
+        for marker in \
+            '^\[INFO\] keyseal: mode=auto state=unsealed policy=pcr7_10 backend=none generation=0 ' \
+            '^\[INFO\] keyseal: stats seals=0 unseals=0 seal_failures=0 open_failures=0 envelope_reads=0 envelope_writes=0 fallbacks=1 denials=0'; do
+            if ! grep -q "$marker" "$log"; then
+                echo "FAIL: keyseal fallback marker missing: $marker; log: $log" >&2
+                tail -n 100 "$log" >&2 || true
+                exit 1
+            fi
+        done
+        if grep -q '^\[INFO\] keyseal: .*state=sealed' "$log"; then
+            echo "FAIL: no-TPM fallback claimed a sealed state; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+        echo "PASS: $mode/$accel keyseal no-TPM fallback"
+        grep -E '^\[INFO\] (keyseal|kfs|kernel):' "$log" | tail -n 20 || true
+        exit 0
+    fi
+    if [[ "$expect" == "keyseal-tamper" ]]; then
+        if ! grep -q '^\[WARN\] keyseal: sealed store rejected: keyseal: envelope authentication failed' "$log"; then
+            echo "FAIL: tampered envelope was not rejected; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+        for marker in \
+            '^\[INFO\] keyseal: mode=auto state=unsealed policy=pcr7_10 backend=none generation=0 ' \
+            'fallbacks=1 denials=0'; do
+            if ! grep -q "$marker" "$log"; then
+                echo "FAIL: keyseal tamper fallback marker missing: $marker; log: $log" >&2
+                tail -n 100 "$log" >&2 || true
+                exit 1
+            fi
+        done
+        if grep -q '^\[INFO\] keyseal: .*state=sealed' "$log"; then
+            echo "FAIL: tampered envelope still claimed a sealed state; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+        echo "PASS: $mode/$accel keyseal tamper rejection"
+        grep -E '^\[(INFO|WARN)\] (keyseal|kfs|kernel):' "$log" | tail -n 20 || true
+        exit 0
+    fi
+    if [[ "$expect" == "keyseal-pcr" ]]; then
+        if ! grep -q '^\[WARN\] keyseal: sealed store rejected: keyseal: policy digest mismatch' "$log"; then
+            echo "FAIL: PCR policy mismatch was not rejected; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+        for marker in \
+            '^\[INFO\] keyseal: mode=auto state=unsealed policy=pcr7_10 backend=none generation=0 ' \
+            'fallbacks=1 denials=1'; do
+            if ! grep -q "$marker" "$log"; then
+                echo "FAIL: keyseal PCR fallback marker missing: $marker; log: $log" >&2
+                tail -n 100 "$log" >&2 || true
+                exit 1
+            fi
+        done
+        if grep -q '^\[INFO\] keyseal: .*state=sealed' "$log"; then
+            echo "FAIL: PCR mismatch still claimed a sealed state; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+        echo "PASS: $mode/$accel keyseal PCR-policy fallback"
+        grep -E '^\[(INFO|WARN)\] (keyseal|kfs|kernel):' "$log" | tail -n 20 || true
+        exit 0
+    fi
     echo "PASS: $mode/$accel release idle"
     grep -E '^\[INFO\] (kernel|vfs|kfs|user|smp|pci|driver|display|virtio|audit|lockdown|livepatch|vmx)|^init:|^m7test:' "$log" \
         | tail -n 40 || true
     exit 0
 fi
 
-if [[ $rc -eq 124 && "$expect" != "lockdown" ]]; then
+if [[ $rc -eq 124 && "$expect" != "lockdown" &&
+      "$expect" != "keyseal-require" &&
+      "$expect" != "keyseal-pcr-require" ]]; then
     echo "FAIL: QEMU timed out after ${timeout_seconds}s; log: $log" >&2
     tail -n 100 "$log" >&2 || true
     exit 1
@@ -800,7 +996,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M42 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M43 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -973,6 +1169,56 @@ if [[ "$expect" == "tpm-require" ]]; then
     fi
     echo "PASS: $mode/$accel tpm=require fail-closed panic"
     grep -E '^\[INFO\] (kernel|tpm|secureboot|boot)|^\*\*\* KERNEL PANIC|^detail:' "$log" \
+        | tail -n 20 || true
+    exit 0
+fi
+
+if [[ "$expect" == "keyseal-require" ||
+      "$expect" == "keyseal-pcr-require" ]]; then
+    # The release fail-closed path halts on the panic and is stopped by the
+    # harness timeout (124). A panic-test selftest build exits 35 instead.
+    keyseal_tpm_label=unavailable
+    if [[ "$expect" != "keyseal-require" ]]; then
+        keyseal_tpm_label=rejected
+    fi
+    if [[ $rc -ne 124 && $rc -ne 35 ]]; then
+        echo "FAIL: expected QEMU halt or exit 35 for the $expect denial, got $rc; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q "^\[ERROR\] keyseal: denied mode=require policy=pcr7_10 state=denied tpm=$keyseal_tpm_label" "$log"; then
+        echo "FAIL: $expect denial marker missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if [[ "$expect" == "keyseal-pcr-require" ]] &&
+       ! grep -q '^\[WARN\] keyseal: sealed store rejected: keyseal: policy digest mismatch' "$log"; then
+        echo "FAIL: $expect did not report a PCR policy mismatch; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\*\*\* KERNEL PANIC \*\*\*' "$log"; then
+        echo "FAIL: keyseal=require fail-closed panic banner missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^detail: keyseal: require policy but the sealed key store could not be authenticated' "$log"; then
+        echo "FAIL: keyseal=require panic reason missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if grep -q '^\[INFO\] keyseal: .*state=sealed' "$log"; then
+        echo "FAIL: keyseal=require claimed a sealed state without a TPM; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if grep -q '^\[TEST\] exit: PASS' "$log"; then
+        echo "FAIL: keyseal=require boot reached the self-test PASS marker; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    echo "PASS: $mode/$accel $expect fail-closed panic"
+    grep -E '^\[(INFO|ERROR)\] (kernel|keyseal|kfs)|^\*\*\* KERNEL PANIC|^detail:' "$log" \
         | tail -n 20 || true
     exit 0
 fi

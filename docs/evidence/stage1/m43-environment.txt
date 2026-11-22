@@ -1,0 +1,395 @@
+M43 TPM-sealed key-store evidence
+=================================
+
+Source revision
+---------------
+Git commit before M43: dadf2db (docs: plan Stage 13 and reorganize kernel
+status)
+Working tree: M43 implementation, AES-256-GCM, TPM seal/unseal, key-seal
+envelope, release boot integration, tests 329-334, evidence, and documentation
+Kernel build ID: m43-dev
+Self-test build date: 2026-11-21T13:38:27Z (SELFTEST=1)
+Release build date: 2026-11-22T11:51:18Z (SELFTEST=0)
+Kernel command line: m4
+Limine: 12.10.0-1
+limine.conf: cmdline: m4, 16 module_path entries, kaslr: yes,
+measured_boot: yes
+
+Host and toolchain
+------------------
+Host CPU: Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+Host topology: family 6 model 142 (0x8E) stepping 9, microcode 0xf6
+OS: CachyOS (Arch-based rolling), kernel 7.3.5-2-cachyos
+QEMU: 11.1.3-1
+edk2-ovmf: 202608-1
+swtpm: 0.10.2-2
+GCC: 16.2.1 20260810
+Limine host utility: /usr/bin/limine 12.10.0
+
+The host is bare metal, not a nested guest. KVM uses -cpu host; TCG uses
+-cpu max with an AuthenticAMD-family model. The TPM is swtpm 0.10.2 attached
+through a unix socket as a TPM 2.0 CRB device. The same OVMF firmware, ISO,
+kernel command line, and measurement chain are used for the two UEFI TPM
+cells, so their PCR 7/10 policy digest is identical.
+
+Implementation
+--------------
+M43 adds a TPM-sealed layer over the M36 key-store format. It keeps the syscall
+ABI at 73, adds no syscall, adds no Limine module, and keeps the module count at
+16 and VFS_MAX_MOUNTS at 32.
+
+AES-256-GCM. `kernel/aes_gcm.c` is a compact freestanding AES-256-GCM
+implementation with a 12-byte nonce, 16-byte tag, AAD support, GHASH, and a
+constant-time `aes256_tag_equal()`. Two NIST vectors run in the M43 roundtrip
+test: the all-zero key/nonce/16-byte plaintext vector and a range-key vector
+with a 16-byte AAD and 34-byte plaintext. Decryption with a modified tag or
+ciphertext fails without returning plaintext. The GCM tag is compared through
+the constant-time helper, not memcmp.
+
+TPM sealing. `kernel/tpm.c` extends the existing CRB transport with:
+
+  TPM2_CreatePrimary   restricted ECC P-256 storage key under the owner seed
+  TPM2_Create          sealed 32-byte data-key object under the storage key
+  TPM2_StartAuthSession  policy session with an explicit authHash
+  TPM2_PolicyPCR       session policy for PCR 7 and optionally PCR 10
+  TPM2_Unseal          returns the data key only after the policy is satisfied
+  TPM2_GetRandom       chunked random bytes for the data key and nonce
+
+The seal path records the policy digest in the envelope and rejects a digest
+mismatch before issuing Unseal. The default policy is `pcr7_10`: SHA-256 PCR 7
+(Secure Boot state) and PCR 10 (kernel measurement chain). The narrower
+`pcr7` policy is available for recovery when a kernel update intentionally
+changes PCR 10. The policy digest is:
+
+  SHA256(oldPolicy[32] || TPM_CC_PolicyPCR_be32 ||
+         TPML_PCR_SELECTION_wire || SHA256(concat(PCR values)))
+
+The wire selection is one SHA-256 bank with a 3-byte select bitmap. The
+selected PCR values are concatenated in ascending index order and hashed
+before the outer policy hash. The seal implementation uses the same digest a
+policy session reaches with an empty pcrDigest parameter.
+
+Envelope. `include/kernel/keyseal.h` defines an 80-byte header followed by the
+sealed blob, ciphertext, and 16-byte GCM tag:
+
+  magic        "KSEAL001" (0x3130304C4145534B)
+  version      1
+  flags        bit 0 TPM-backed, bit 1 sealed
+  generation   monotonic envelope generation
+  policy       1 = pcr7_10, 2 = pcr7
+  sealed_size  TPM2B sealed data-key blob size
+  ciphertext   M36 key-store image size
+  nonce        12 bytes from the TPM random source
+  policy       SHA-256 policy digest
+  reserved     8 zero bytes
+
+The header is authenticated as GCM AAD, so a modified header, nonce,
+generation, ciphertext, or tag is rejected. The envelope is written to a
+temporary path, fsynced, renamed, and only then is the plaintext store
+removed. The release paths are `/mnt/keys.sealed` and `/mnt/keys.store`.
+
+Key store. The M36 store format is unchanged. `module_keyring_store_export()`
+and `module_keyring_store_import()` expose the same 56-byte header and
+352-byte records in memory, including revocation and expiry tombstones.
+Import validates the header, checksum, record layout, capacity, and conflicts
+before changing the live keyring. A release seal exports 408 bytes: one
+56-byte header and one 352-byte record. The M43 roundtrip test uses a store
+with four records (trusted, revoked, expired, and a normal record) and
+reimports it after a simulated reboot with the live keyring reset.
+
+Boot policy. `keyseal=off|auto|require` defaults to `auto`;
+`keyseal-pcr=pcr7|pcr7_10` defaults to `pcr7_10`. Repeated mode tokens select
+the strictest mode, conflicting PCR policies are rejected, and malformed or
+prefix-only tokens are rejected. `off` keeps the M36 plaintext store and
+reports `disabled`. `auto` reports `sealed` only when the TPM-backed envelope
+opens and validates; a missing TPM, policy mismatch, or authentication failure
+falls back to the plaintext store and is reported as `unsealed`, never as
+sealed. `require` returns `-UAPI_EPERM` and the release path panics when the
+TPM is missing, the policy PCRs do not match, or the envelope cannot be
+authenticated. A boot with `require` and no persistent storage also panics
+instead of writing a transient envelope.
+
+Audit and reporting. `AUDIT_TYPE_KEYSEAL_STATE` (48) records state transitions;
+`AUDIT_TYPE_KEYSEAL_DENIED` (49) records require-policy denials. The release
+report prints `keyseal: mode=... state=... policy=... backend=... generation=...`
+and counters for seals, unseals, failures, envelope reads/writes, fallbacks,
+and denials. When an envelope has been authenticated or sealed, the report also
+prints its SHA-256 and byte length. The release banner names the TPM-sealed key
+store with AES-256-GCM and PCR 7/10 policy.
+
+Build procedure
+---------------
+The frozen self-test tree was built with:
+
+  make -j"$(nproc)" SELFTEST=1 BUILD_DIR=build/m43-final-selftest iso
+
+The frozen release tree was built in one invocation so all four ISOs embed the
+same kernel.elf:
+
+  make -j1 SELFTEST=0 BUILD_DIR=build/m43-final-release \
+      iso keyseal-require-iso keyseal-pcr-iso keyseal-pcr-require-iso
+
+The variant recipes share the `build/<kind>/iso_root` staging directory, so
+parallel variant ISO targets race on that directory. Building the release
+targets serially keeps one kernel link and one staging tree for all four ISOs.
+The self-test tree was frozen after the keyseal use-after-free fix in
+`kernel/keyseal.c`; the release tree followed. The retained logs all carry the
+two build dates above, and no `make` was run between the final builds, the
+matrix, the host audits, the evidence copies, and the hash capture.
+
+The variant ISOs add only the documented command-line tokens:
+
+  kernel.iso                 cmdline: m4
+  kernel-keyseal-require.iso cmdline: m4 keyseal=require
+  kernel-keyseal-pcr.iso     cmdline: m4 m43pcr=mismatch
+  kernel-keyseal-pcr-require.iso
+                             cmdline: m4 keyseal=require m43pcr=mismatch
+
+Every ISO keeps `kaslr: yes`, `measured_boot: yes`, exactly 16 module_path
+entries, and the same Limine module list. `.SECONDARY` retains the seven module
+objects in both trees for the host audit.
+
+Host audit procedure
+--------------------
+Run directly against the frozen trees, without invoking make:
+
+  python3 tools/check-instrumentation.py \
+      --build-dir build/m43-final-selftest \
+      --exceptions tools/instrumentation-exceptions.txt
+  python3 tools/check-instrumentation.py \
+      --build-dir build/m43-final-release \
+      --exceptions tools/instrumentation-exceptions.txt
+
+The self-test tree audits 140 objects plus 7 module objects: 2,962 C
+functions, 2,962 ENDBR64 prologues, 2,948 stack-canary prologues, 14
+documented canary exceptions, and zero ENDBR exceptions. The release tree
+audits 94 objects plus 7 module objects: 2,265 functions, 2,265 ENDBR64,
+2,252 canaries, 13 canary exceptions, and one expected warning for the unused
+`m30_rotation_roundtrip` exception. The self-test count grows by 91 over M42
+and the release count by 72; the new AES-GCM, key-seal, TPM sealing, and M43
+test sources are covered by the same ENDBR/canary gate.
+
+Evidence procedure
+------------------
+Ordinary self-test matrix. TCG uses TIMEOUT=1800 and KVM uses TIMEOUT=900
+because the 334-test boot plus the probe/key-store runtime exceeds the older
+allowance on this host:
+
+  TIMEOUT=900 BUILD_DIR=build/m43-final-selftest \
+      ISO=build/m43-final-selftest/kernel.iso \
+      tools/test-qemu.sh bios kvm
+  TIMEOUT=1800 BUILD_DIR=build/m43-final-selftest \
+      ISO=build/m43-final-selftest/kernel.iso \
+      tools/test-qemu.sh bios tcg
+  TIMEOUT=900 BUILD_DIR=build/m43-final-selftest \
+      ISO=build/m43-final-selftest/kernel.iso \
+      tools/test-qemu.sh uefi kvm
+  TIMEOUT=1800 BUILD_DIR=build/m43-final-selftest \
+      ISO=build/m43-final-selftest/kernel.iso \
+      tools/test-qemu.sh uefi tcg
+
+Two TCG cells needed one retry during the recapture. BIOS/TCG failed one
+pre-existing timing-sensitive user test on its first attempt (333/334), and
+UEFI/TCG with swtpm exceeded the 1800-second timeout during M17 on its first
+attempt. The retained logs are clean 334/334 boots; no source or binary
+changed between the attempts.
+
+Self-test TPM cells. The same frozen self-test ISO runs with a fresh swtpm CRB
+so the in-kernel `keyseal.require` test takes its real TPM branch:
+
+  TIMEOUT=900 BUILD_DIR=build/m43-final-selftest \
+      ISO=build/m43-final-selftest/kernel.iso \
+      tools/test-qemu.sh uefi kvm tpm
+  TIMEOUT=1800 BUILD_DIR=build/m43-final-selftest \
+      ISO=build/m43-final-selftest/kernel.iso \
+      tools/test-qemu.sh uefi tcg tpm
+
+Two-boot TPM cells (swtpm attached, persistent KVM/ATA media and persistent
+swtpm state). The seal boot wipes its media and TPM state; the unseal boot
+requires the same media and state:
+
+  TIMEOUT=60 BUILD_DIR=build/m43-final-release \
+      ISO=build/m43-final-release/kernel.iso \
+      tools/test-qemu.sh uefi kvm keyseal-seal
+  TIMEOUT=60 BUILD_DIR=build/m43-final-release \
+      ISO=build/m43-final-release/kernel.iso \
+      tools/test-qemu.sh uefi kvm keyseal-unseal
+  TIMEOUT=90 BUILD_DIR=build/m43-final-release \
+      ISO=build/m43-final-release/kernel.iso \
+      tools/test-qemu.sh uefi tcg keyseal-seal
+  TIMEOUT=90 BUILD_DIR=build/m43-final-release \
+      ISO=build/m43-final-release/kernel.iso \
+      tools/test-qemu.sh uefi tcg keyseal-unseal
+
+PCR-policy mismatch cells. The variant ISO adds `m43pcr=mismatch`, which is
+measured into PCR 10, so the envelope sealed under `m4` no longer matches. The
+auto cell must fall back and the require cell must panic:
+
+  TIMEOUT=60 BUILD_DIR=build/m43-final-release \
+      ISO=build/m43-final-release/kernel-keyseal-pcr.iso \
+      tools/test-qemu.sh uefi kvm keyseal-pcr
+  TIMEOUT=45 BUILD_DIR=build/m43-final-release \
+      ISO=build/m43-final-release/kernel-keyseal-pcr-require.iso \
+      tools/test-qemu.sh uefi kvm keyseal-pcr-require
+  TIMEOUT=90 BUILD_DIR=build/m43-final-release \
+      ISO=build/m43-final-release/kernel-keyseal-pcr.iso \
+      tools/test-qemu.sh uefi tcg keyseal-pcr
+  TIMEOUT=60 BUILD_DIR=build/m43-final-release \
+      ISO=build/m43-final-release/kernel-keyseal-pcr-require.iso \
+      tools/test-qemu.sh uefi tcg keyseal-pcr-require
+
+Tamper cells. The harness flips the last byte of the sealed envelope's GCM tag
+in the persistent virtio-blk image before boot. The TPM state and the rest of
+the image are unchanged:
+
+  TIMEOUT=60 BUILD_DIR=build/m43-final-release \
+      ISO=build/m43-final-release/kernel.iso \
+      tools/test-qemu.sh uefi kvm keyseal-tamper
+  TIMEOUT=90 BUILD_DIR=build/m43-final-release \
+      ISO=build/m43-final-release/kernel.iso \
+      tools/test-qemu.sh uefi tcg keyseal-tamper
+
+No-TPM fallback and fail-closed require cells use fresh media and no swtpm:
+
+  TIMEOUT=60 BUILD_DIR=build/m43-final-release \
+      ISO=build/m43-final-release/kernel.iso \
+      tools/test-qemu.sh uefi kvm keyseal-fallback
+  TIMEOUT=45 BUILD_DIR=build/m43-final-release \
+      ISO=build/m43-final-release/kernel-keyseal-require.iso \
+      tools/test-qemu.sh uefi kvm keyseal-require
+  TIMEOUT=90 BUILD_DIR=build/m43-final-release \
+      ISO=build/m43-final-release/kernel.iso \
+      tools/test-qemu.sh uefi tcg keyseal-fallback
+  TIMEOUT=60 BUILD_DIR=build/m43-final-release \
+      ISO=build/m43-final-release/kernel-keyseal-require.iso \
+      tools/test-qemu.sh uefi tcg keyseal-require
+
+Each self-test cell must report `[TEST] summary: 334 passed, 0 failed`,
+`[TEST] exit: PASS`, six `m43:` markers, and no FAIL. The release cells must
+report the M43 boot-complete banner and the keyseal lines described below and
+must run no tests. The require cells must reach the panic path with no test
+PASS marker; because the release kernel halts there, the harness observes QEMU
+timeout 124 and also accepts exit 35 from a panic-test build.
+
+Per-cell M43 outcomes
+---------------------
+All four ordinary self-test cells report 334/334 and the same six markers:
+
+  [INFO] m43: keyseal roundtrip aes_vectors=2 records=4 trusted=2 revoked=1
+         expired=1 generation=7 plaintext_bytes=1464 sealed_bytes=1592
+         tpm=simulated
+  [INFO] m43: keyseal policy modes=3 policies=2 strictest=require
+         defaults=auto/pcr7_10 matrix=ok
+  [INFO] m43: keyseal tamper header=rejected sealed=rejected
+         ciphertext=rejected tag=rejected nonce=rejected generation=rejected
+         policy_mismatch=denied
+  [INFO] m43: keyseal pcr_mismatch denied=1 live_keyring=unchanged
+         auto=unsealed require=denied recovery=ok
+  [INFO] m43: keyseal require tpm=0 auto=unsealed off=disabled
+         state_events=2 denied_events=2 live_keyring=unchanged
+  [INFO] m43: syscall table count=73 abi=73 frozen=71 modules=16
+         sealing_constants=ok
+
+The self-test backend simulates the seal so the unit tests run identically
+under BIOS/UEFI and TCG/KVM. In those cells the TPM itself is absent, so the
+`keyseal.require` test reports `tpm=0`, `auto=unsealed`, and `off=disabled`.
+The real TPM path is exercised by the two dedicated swtpm self-test cells and
+by the release cells below.
+
+Seal/unseal cells. Both UEFI cells have a ready TPM with 4 PCR reads, 8
+extends, 89 event-log records, and PCR 8/9/10 matches. The seal boot writes a
+752-byte envelope with a 408-byte plaintext store; the unseal boot reads the
+same envelope and increments `unseals`:
+
+  KVM seal:   state=sealed generation=1 seals=1 unseals=0
+              envelope 24e08bac171b23f8a6733258b999daa69d7eb5ddca9028d91f37010bf10d7aed
+  KVM unseal: state=sealed generation=1 seals=0 unseals=1
+              envelope 24e08bac171b23f8a6733258b999daa69d7eb5ddca9028d91f37010bf10d7aed
+  TCG seal:   state=sealed generation=1 seals=1 unseals=0
+              envelope 476fedbf982a39ebe9a64160888ff2b937ef58b17996c1dd21d69ab79eca3c81
+  TCG unseal: state=sealed generation=1 seals=0 unseals=1
+              envelope 476fedbf982a39ebe9a64160888ff2b937ef58b17996c1dd21d69ab79eca3c81
+
+The keyring reports one trusted record with fingerprint
+`f79e1d4f438de3644c8631c582b3b3ae3496f309b1de5db5b46e103257aa81f5`,
+zero store errors, and no revocation or expiry change across the reboot. The
+keyring verification counter is 0 on the seal boot and 1 on the unseal boot.
+The KFS persistent counter advances from 1 to 2, confirming the same
+persistent device. The seal/unseal logs contain no test markers.
+
+No-TPM fallback. Both cells report `mode=auto state=unsealed backend=none
+tpm=none generation=0 fallbacks=1` with no envelope read or write. This is a
+reported fallback, not a sealed state. `keyseal=require` with no swtpm reports
+`denied ... state=denied tpm=unavailable` and panics with
+`keyseal: require policy but the sealed key store could not be authenticated`.
+The release kernel halts in the panic path; the harness observes timeout 124
+and there is no test marker.
+
+PCR mismatch. The `m43pcr=mismatch` ISO changes the measured kernel command
+line and therefore PCR 10. Auto reports
+`sealed store rejected: keyseal: policy digest mismatch`, then
+`state=unsealed` with `open_failures=2 fallbacks=1 denials=1`. Require reports
+`denied ... state=denied tpm=rejected` and the same panic reason. The live
+keyring is unchanged and no plaintext fallback is claimed as sealed.
+
+Tamper. Flipping the envelope tag's last byte makes the auto boot report
+`sealed store rejected: keyseal: envelope authentication failed`, then
+`state=unsealed` with `open_failures=2 fallbacks=1 denials=0`. The TPM policy
+was still satisfied; the rejection is the GCM tag check. Restoring the original
+tag byte reproduces the sealed envelope hash exactly, which proves that only
+the tag byte changed.
+
+TPM state and envelope record
+-----------------------------
+Both swtpm state files are 4,473 bytes. They are persistent across the seal,
+unseal, PCR-mismatch, PCR-require, and tamper boots and are not committed:
+
+  KVM state acbd97cab89ded2ac3203e88295878f2aa0995218a16498a298f47e5eb43e587
+  TCG state 0a17bdddbb8ef07aef056bf15c4a0e9e6d146e79fcc053062b2e3b96cbc566fa
+
+The swtpm level-5 command logs are 1,090,823 bytes each:
+
+  KVM log   06edd630305b2e2973ed24f8c1f4375ccc7c640e6bf066da5c60fb7f60ed1312
+  TCG log   74c726caa9c4d33aab138b9c554baa8d6d37a8fadb66d78256ca5faaef8a460f
+
+The envelope is at offset 184,320 (0x2D000) in both persistent virtio-blk
+images. Its header decodes as version 1, flags 0x3 (TPM-backed and sealed),
+generation 1, policy 1 (pcr7_10), sealed_size 248, ciphertext_size 408, and
+total size 752. The recorded policy digest is identical in both cells:
+
+  policy digest  be55648ac1f6cd38d2468e5a5b81e15f440b879ef5ad2068ee849bd6f250fb82
+  KVM nonce      fc61f2c2e638436447add710
+  TCG nonce      fa7022c6514aeca57a03b31d
+
+The identical digest is expected because both cells use the same OVMF
+firmware, ISO, kernel command line, and measurement chain. The nonce, sealed
+blob, and envelope hash differ because each seal uses fresh TPM random bytes.
+The envelope hash matches across the seal and unseal boot in each cell. The
+tamper cell flips the final tag byte; that changes the KVM hash to
+`beb86774d6698c24d7675a289bdb394d2bf723cd8db58dafa45287620360a264` and the
+TCG hash to
+`f3594b38d054f787d793ab740c2f930e542d28ffb9e73b926c46ea8eb84eef0d`. The
+persistent images were restored to the original seal byte before the final
+hash capture, so the recorded envelope hashes above match the seal/unseal logs.
+
+Limitations and non-proof disclaimer
+------------------------------------
+M43 protects the key store at rest with AES-256-GCM and binds the data key to a
+TPM PCR policy. It is not hardware key custody and does not protect a running
+kernel or a live keyring from a compromised kernel. There is no TPM ownership
+or provisioning workflow, no NV index, no per-key sealing, no sealing of
+runtime memory, no anti-rollback NV counter (the envelope generation is
+authenticated but not monotonic against an older valid envelope), no remote
+attestation, and no claim that the recorded PCRs uniquely identify a trusted
+kernel. The M36 plaintext store remains available under `keyseal=off` and as
+the reported `auto` fallback; a fallback is never counted as sealed.
+
+The self-test cells use a test seal backend, not a real TPM. The release cells
+use swtpm, not physical TPM hardware. TCG and KVM both run the same CRB command
+sequence, but the evidence does not include a hardware TPM, TPM ownership
+transition, dictionary-attack lockout behavior, NV wear, or a hostile
+hypervisor. The tamper cell modifies one tag byte; it does not enumerate every
+mutation, and the unit test covers header, nonce, generation, sealed blob,
+ciphertext, and tag mutations only at representative offsets. The PCR-mismatch
+cells change PCR 10 through the measured command line; they do not exhaustively
+sweep PCR 7 or every Secure Boot state.

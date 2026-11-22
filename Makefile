@@ -6,6 +6,8 @@
 #   make secureboot-iso  build the M34 Secure Boot test ISO
 #   make require-iso     build a secureboot=require fail-closed test ISO
 #   make tpm-require-iso build a tpm=require fail-closed test ISO
+#   make keyseal-require-iso build a keyseal=require fail-closed test ISO
+#   make keyseal-pcr-iso build a PCR-mismatch keyseal test ISO
 #   make microcode-require-iso build a microcode=require fail-closed test ISO
 #   make test            boot under BIOS and UEFI with QEMU TCG
 #   make test-kvm        boot under BIOS and UEFI with QEMU KVM (if available)
@@ -53,6 +55,9 @@ ISO       := $(BUILD_DIR)/kernel.iso
 SECUREBOOT_ISO := $(BUILD_DIR)/kernel-secureboot.iso
 REQUIRE_ISO := $(BUILD_DIR)/kernel-require.iso
 TPM_REQUIRE_ISO := $(BUILD_DIR)/kernel-tpm-require.iso
+KEYSEAL_REQUIRE_ISO := $(BUILD_DIR)/kernel-keyseal-require.iso
+KEYSEAL_PCR_ISO := $(BUILD_DIR)/kernel-keyseal-pcr.iso
+KEYSEAL_PCR_REQUIRE_ISO := $(BUILD_DIR)/kernel-keyseal-pcr-require.iso
 MICROCODE_REQUIRE_ISO := $(BUILD_DIR)/kernel-microcode-require.iso
 USER_DIR  := user
 USER_BUILD_DIR := $(BUILD_DIR)/user
@@ -295,6 +300,21 @@ require-iso: $(ISO)
 tpm-require-iso: $(ISO)
 	BUILD_DIR=$(BUILD_DIR) ISO_VARIANT=tpm-require tools/make-variant-iso.sh \
 	    $(KERNEL) $(TPM_REQUIRE_ISO) tpm=require
+
+keyseal-require-iso: $(ISO)
+	BUILD_DIR=$(BUILD_DIR) ISO_VARIANT=keyseal-require \
+	    tools/make-variant-iso.sh $(KERNEL) $(KEYSEAL_REQUIRE_ISO) \
+	    keyseal=require
+
+keyseal-pcr-iso: $(ISO)
+	BUILD_DIR=$(BUILD_DIR) ISO_VARIANT=keyseal-pcr \
+	    tools/make-variant-iso.sh $(KERNEL) $(KEYSEAL_PCR_ISO) \
+	    m43pcr=mismatch
+
+keyseal-pcr-require-iso: $(ISO)
+	BUILD_DIR=$(BUILD_DIR) ISO_VARIANT=keyseal-pcr-require \
+	    tools/make-variant-iso.sh $(KERNEL) $(KEYSEAL_PCR_REQUIRE_ISO) \
+	    keyseal=require m43pcr=mismatch
 
 microcode-require-iso: $(ISO)
 	BUILD_DIR=$(BUILD_DIR) ISO_VARIANT=microcode-require \

@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M42; Stage 13 planned)
+# Stage 1 evidence (M0–M43; Stage 13 in progress)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -20,16 +20,19 @@ prefix, M33 files use the `m33-` prefix, M34 files use the `m34-` prefix,
 M35 files use the `m35-` prefix, M36 files use the `m36-` prefix, M37 files
 use the `m37-` prefix, M38 files use the `m38-` prefix, M39 files use the
 `m39-` prefix, M40 files use the `m40-` prefix, M41 files use the `m41-`
-prefix, and M42 files use the `m42-` prefix. M0–M41 evidence is preserved
-byte-for-byte, including every M0–M41 matrix, panic, canary, release,
-lockdown, signature-gate, Secure Boot, TPM, side-channel, microcode, RSB/BHI,
-exploit-probe, and framebuffer artifact; M37–M42 add only new prefixed files
-and leave every `m32-final-*` output intact.
+prefix, M42 files use the `m42-` prefix, and M43 files use the `m43-` prefix.
+M0–M42 evidence is preserved byte-for-byte, including every M0–M42 matrix,
+panic, canary, release, lockdown, signature-gate, Secure Boot, TPM,
+side-channel, microcode, RSB/BHI, exploit-probe, speculation-control, and
+framebuffer artifact; M37–M43 add only new prefixed files and leave every
+`m32-final-*` output intact.
 
-Stage 13 is **PLANNED** across M43–M54. Its evidence will use the `m43-`
-through `m54-` prefixes; no Stage 13 log, manifest, or artifact exists yet.
-Stage references inside the M39–M42 sections below are as-of that milestone;
-the current stage state is at the top of [`../../../KERNEL_STATUS.md`](../../../KERNEL_STATUS.md).
+Stage 13 is **IN PROGRESS** across M43–M54; M43 is complete and later
+milestones remain planned. Stage 13 evidence uses the `m43-` through `m54-`
+prefixes. M43 is evidenced below; no M44+ log, manifest, or artifact exists
+yet. Stage references inside the M39–M43 sections below are as-of that
+milestone; the current stage state is at the top of
+[`../../../KERNEL_STATUS.md`](../../../KERNEL_STATUS.md).
 
 ## M0 (unchanged)
 
@@ -7858,3 +7861,124 @@ not prove attack resistance, microcode loading or blob verification, a
 successful live `BHI_DIS_S` write, or hardware CET execution. `spec_control`
 never disables mitigations for another process or for kernel execution. Stage
 12 is complete with M42 for the recorded scope.
+
+## M43
+
+The six self-test M43 logs share the frozen build `m43-dev
+(2026-11-21T13:38:27Z)`; the release logs use `m43-dev
+(2026-11-22T11:51:18Z)`. M43 adds an AES-256-GCM TPM-sealed layer over the M36
+key-store format, a `keyseal=off|auto|require` boot policy, a `pcr7_10` default
+PCR policy with a narrower `pcr7` recovery option, audit types 48/49, and six
+tests (329–334). It keeps the syscall ABI at 73, adds no syscall and no Limine
+module, and keeps `VFS_MAX_MOUNTS` at 32. `m43-environment.txt` records the
+host, toolchain, TPM protocol, envelope and policy format, build/evidence
+procedures, and non-proof disclaimer; `m43-manifest.txt` records the per-cell
+markers, artifacts, envelope and TPM state, keyring counters, audit counts, and
+evidence hashes.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m43-bios-kvm.log` | BIOS | QEMU KVM | 334 passed, 0 failed; six M43 markers, `tpm=0` require | `e1e7c984fbe99f7c0007b2d0b55ae313fc9a10bcbf24ffe73197fec6073166f1` |
+| `m43-bios-tcg.log` | BIOS | QEMU TCG | 334 passed, 0 failed; six M43 markers, `tpm=0` require | `fbd5a8c8b0e45e0dba14f845f403697d8787d5c30200c7dbcb56c91acae36b16` |
+| `m43-uefi-kvm.log` | UEFI64 | QEMU KVM | 334 passed, 0 failed; six M43 markers, `tpm=0` require | `8e66e7b2536d1c903716ed2e3d263bebfe587ebebf8c73d49c861175a604c192` |
+| `m43-uefi-tcg.log` | UEFI64 | QEMU TCG | 334 passed, 0 failed; six M43 markers, `tpm=0` require | `ea9f8e42c04c9b85fc7f1c146bce565c3d53cfbfda7e483e52d5292bb84e82bc` |
+| `m43-tpm-selftest-kvm.log` | UEFI64 | QEMU KVM + swtpm | 334 passed, 0 failed; real TPM require branch, `tpm=1 auto=sealed` | `5ca5a18bbec72bacfccda88732e5719f8ae1aa630ab52bd7ad9c426375d16f09` |
+| `m43-tpm-selftest-tcg.log` | UEFI64 | QEMU TCG + swtpm | 334 passed, 0 failed; real TPM require branch, `tpm=1 auto=sealed` | `a42b589e4917f89121755b86b1c16d2a634f7804f36de1663e68ad76b3e4f8bb` |
+| `m43-tpm-seal-kvm.log` | UEFI64 | QEMU KVM + swtpm | first boot seals 752-byte envelope, 408-byte store | `e8eb2f87147ded025acc88ce82da1d3336c45ebdf15756fbff0d720f8825ba53` |
+| `m43-tpm-seal-tcg.log` | UEFI64 | QEMU TCG + swtpm | first boot seals 752-byte envelope, 408-byte store | `171cb564b41e60523d57d5baab0f5c4b7d6ad4b8c3b4574ab9a5dc00340ad823` |
+| `m43-tpm-unseal-kvm.log` | UEFI64 | QEMU KVM + swtpm | second boot unseals the same envelope, counter 2 | `d431373bf519cb6739199c60558f6fd3c9404385e8f67f5cc23ab3bee1f8e6ad` |
+| `m43-tpm-unseal-tcg.log` | UEFI64 | QEMU TCG + swtpm | second boot unseals the same envelope, counter 2 | `31b4c057174418e7c5176665d803e05224b4684daa732b8d50d753124c9157a0` |
+| `m43-keyseal-fallback-kvm.log` | UEFI64 | QEMU KVM | no TPM, `auto` reports `unsealed`, `fallbacks=1` | `84f5f7f25c80bde35e3f563c5095d268d24aba0a1f322d36e25a027f9d974f43` |
+| `m43-keyseal-fallback-tcg.log` | UEFI64 | QEMU TCG | no TPM, `auto` reports `unsealed`, `fallbacks=1` | `95a84e6dd7c417cf567bd760b53736777aeb7ee785be70af5c0054ff263704bb` |
+| `m43-keyseal-require-kvm.log` | UEFI64 | QEMU KVM | `keyseal=require` fail-closed panic, no tests | `b315f4bc68423ff1277594b51fb5d7116eda38ca484829e9447cd29ca032c9a7` |
+| `m43-keyseal-require-tcg.log` | UEFI64 | QEMU TCG | `keyseal=require` fail-closed panic, no tests | `7564b0cfc58f37fa6d370d599e76a3c7bb82477daf143f162ffdf0b2dbaa7c9e` |
+| `m43-keyseal-pcr-mismatch-kvm.log` | UEFI64 | QEMU KVM + swtpm | PCR 10 mismatch, `auto` falls back, `denials=1` | `6322ff4a86fd7e7bcc2d6a1cff6b618288680867ec749a49a5caa2ab3d3132bc` |
+| `m43-keyseal-pcr-mismatch-tcg.log` | UEFI64 | QEMU TCG + swtpm | PCR 10 mismatch, `auto` falls back, `denials=1` | `3de7ac76687eeadd4dc3eb5adbc2ac9c2326141136b6b4c62176f409001657d7` |
+| `m43-keyseal-pcr-require-kvm.log` | UEFI64 | QEMU KVM + swtpm | PCR 10 mismatch, `require` denies, no tests | `2931a206f7c47788045a633004336761b2f3d1f1abfa02561afa3b5a0e50a6dc` |
+| `m43-keyseal-pcr-require-tcg.log` | UEFI64 | QEMU TCG + swtpm | PCR 10 mismatch, `require` denies, no tests | `faca4c7bca2ca0028accc8d7a8b9f5543d413da0ee930713cd9b3a57243b0d66` |
+| `m43-keyseal-tamper-kvm.log` | UEFI64 | QEMU KVM + swtpm | tag byte flipped, GCM rejects, `auto` falls back | `6d726e6c6fa6f2268bcc126cfd6a7971804099ab0b9677a9fbd7db9445cafbb1` |
+| `m43-keyseal-tamper-tcg.log` | UEFI64 | QEMU TCG + swtpm | tag byte flipped, GCM rejects, `auto` falls back | `d2e7628ce684388115786553c5ff0a8c6b8a2ab224276db18aded84aa98bd8ec` |
+| `m43-instrumentation-audit.txt` | — | — | host audit of both frozen trees | `0b19005d2487fd70f6576f1f707bd34d19f4a53c8988d1eee9bb98c81dd38f99` |
+| `m43-environment.txt` | — | — | environment, protocol, build, and non-proof notes | `0f9ba7de826017e96b5a4b143670c2bdc5ecd11325b314a49899efdbdde9b1bb` |
+
+Each self-test log contains 335 test PASS lines (334 tests plus the exit line),
+no FAIL, and `[TEST] exit: PASS`. The six M43 tests are
+`keyseal.roundtrip`, `keyseal.policy`, `keyseal.tamper`,
+`keyseal.pcr_mismatch`, `keyseal.require`, and `syscall.m43_table`; the suite
+grows from 328 to 334. All four ordinary cells report the same six markers:
+
+```text
+[INFO] m43: keyseal roundtrip aes_vectors=2 records=4 trusted=2 revoked=1 expired=1 generation=7 plaintext_bytes=1464 sealed_bytes=1592 tpm=simulated
+[INFO] m43: keyseal policy modes=3 policies=2 strictest=require defaults=auto/pcr7_10 matrix=ok
+[INFO] m43: keyseal tamper header=rejected sealed=rejected ciphertext=rejected tag=rejected nonce=rejected generation=rejected policy_mismatch=denied
+[INFO] m43: keyseal pcr_mismatch denied=1 live_keyring=unchanged auto=unsealed require=denied recovery=ok
+[INFO] m43: keyseal require tpm=0 auto=unsealed off=disabled state_events=2 denied_events=2 live_keyring=unchanged
+[INFO] m43: syscall table count=73 abi=73 frozen=71 modules=16 sealing_constants=ok
+```
+
+The two dedicated swtpm cells take the real TPM branch and report
+`tpm: state=ready` with 4 PCR reads, 8 extends, 89 replayed event-log records,
+and matching PCR 8/9/10. Their require marker is `tpm=1 auto=sealed
+off=disabled state_events=3 denied_events=1`, and both remain 334/334.
+
+The release seal/unseal cells use persistent virtio-blk images and persistent
+swtpm state. The seal boot writes a 752-byte envelope (408-byte store,
+generation 1, policy `pcr7_10`, sealed blob 248 bytes) and the second boot
+reads the same envelope; the KFS counter advances from 1 to 2 and the keyring
+verification counter from 0 to 1. The envelope hash is identical across each
+pair of boots. The policy digest is identical across KVM and TCG
+(`be55648ac1f6cd38d2468e5a5b81e15f440b879ef5ad2068ee849bd6f250fb82`), while
+the nonce, sealed blob, and envelope hash differ because each seal uses fresh
+TPM random bytes. The no-TPM cells report `auto state=unsealed backend=none
+tpm=none fallbacks=1` and never claim a sealed state. The `require` cells deny
+with `tpm=unavailable` and panic with the exact reason `keyseal: require policy
+but the sealed key store could not be authenticated`; the PCR-mismatch cells
+deny with `tpm=rejected` after `keyseal: policy digest mismatch`; the tamper
+cells reject with `keyseal: envelope authentication failed`. None of the
+release logs contains a test marker.
+
+### M43 artifacts
+
+```text
+build/m43-final-selftest/kernel.elf                17,748,480 bytes
+  d93ba6b88d23afff43306d6d1e86a0e65b3a06200035d389a78be03a6132eab3
+build/m43-final-selftest/kernel.iso                22,732,800 bytes
+  4ed5cf72449d171a9c39e66644ccab3d0194b5d189fd983d9c5659586ece9751
+build/m43-final-selftest/initramfs.cpio               159,744 bytes
+  53978edc5fe1406f3e0fef6ad6894ef681856ead6b5c5a56a42816775bde3861
+build/m43-final-release/kernel.elf                 14,860,112 bytes
+  2707a0a1516ad72e4e059af9479c8e1b86405528823c9ea8f4cdfb9501ea668a
+build/m43-final-release/kernel.iso                 19,843,072 bytes
+  b15320bfa57e04136f7dd521830782029d11ad7554d2cdcf51f4e54db267d62e
+build/m43-final-release/kernel-keyseal-require.iso 19,843,072 bytes
+  ffff6f43dd9fe7c19c91d2da706da431a150413ddd59795056cfa36c46bd59e1
+build/m43-final-release/kernel-keyseal-pcr.iso     19,843,072 bytes
+  40711148e15c49a6b65fd7eef3549849e47e7cf2b0558515ea7da73bae96d722
+build/m43-final-release/kernel-keyseal-pcr-require.iso 19,843,072 bytes
+  33937107cae37ec9a0179a26943a5084c6861c843302d0e41b4b86798a31f176
+build/m43-final-release/initramfs.cpio                159,744 bytes
+  4caad5dd1b8050221a7f86ce20631c58c89f5c7be1b1b1ec40ac754b68c42ad4
+```
+
+Every release ISO embeds the same `kernel.elf`
+(`2707a0a1516ad72e4e059af9479c8e1b86405528823c9ea8f4cdfb9501ea668a`). The
+initramfs keeps the same 11 entries as M42; M43 adds no file. The variants add
+only `keyseal=require` and/or `m43pcr=mismatch` to `cmdline`; all keep `kaslr:
+yes`, `measured_boot: yes`, and exactly 16 `module_path` entries. M43 adds no
+Limine module.
+
+The host audit reports 2,962 self-test functions across 140 objects plus 7
+module objects (2,962 ENDBR64, 2,948 canaries, 14 documented exceptions) and
+2,265 release functions across 94 objects plus 7 module objects (2,265
+ENDBR64, 2,252 canaries, 13 exceptions, one expected unused-exception warning).
+
+M43 proves that the M36 key store can be exported, encrypted with AES-256-GCM,
+sealed to a TPM PCR policy, persisted, and reopened across a reboot; that an
+authenticated policy mismatch or tampered header/nonce/generation/blob/
+ciphertext/tag is rejected without changing the live keyring; and that
+`keyseal=require` fails closed when the TPM, policy, or persistent storage is
+unavailable. It does not prove hardware key custody, TPM ownership or NV
+provisioning, per-key sealing, sealing of runtime memory, anti-rollback against
+an older valid envelope, remote attestation, or resistance to a compromised
+kernel. The release cells use swtpm, not physical TPM hardware. Stage 13
+continues with M44.

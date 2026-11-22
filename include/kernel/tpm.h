@@ -21,6 +21,17 @@
 #define TPM_MEASUREMENT_DATA_MAX 128u
 #define TPM_MEASUREMENT_LABEL_MAX 48u
 #define TPM_PCR_DIGEST_SIZE 32u
+#define TPM_SEALED_BLOB_MAX 768u
+
+/*
+ * M43 sealing policies. The default binds both the Secure Boot state (PCR 7)
+ * and the kernel measurement chain (PCR 10). The narrower PCR 7 policy exists
+ * for recovery when a kernel update intentionally changes PCR 10.
+ */
+enum tpm_seal_policy {
+    TPM_SEAL_POLICY_PCR7_10 = 1u,
+    TPM_SEAL_POLICY_PCR7 = 2u,
+};
 
 enum tpm_policy {
     TPM_POLICY_OFF = 0,
@@ -94,6 +105,11 @@ struct tpm_stats {
     uint64_t replay_events;
     uint64_t replay_matches;
     uint64_t replay_failures;
+    uint64_t seals;
+    uint64_t unseals;
+    uint64_t seal_failures;
+    uint64_t unseal_failures;
+    uint64_t random_bytes;
     uint32_t state;
     uint32_t policy;
     bool acpi_present;
@@ -150,6 +166,38 @@ const char *tpm_decision_name(enum tpm_decision decision);
 int tpm_pcr_read(uint32_t index, uint8_t digest[TPM_PCR_DIGEST_SIZE]);
 int tpm_pcr_extend(uint32_t index,
                    const uint8_t digest[TPM_PCR_DIGEST_SIZE]);
+
+/*
+ * Compute the TPM policy digest for a sealing policy from the current PCR
+ * values. The digest matches a PolicyPCR authorization session for the same
+ * selection and values, so callers can record it in a sealed envelope and
+ * reject a policy mismatch before issuing an Unseal command.
+ */
+int tpm_pcr_policy_digest(enum tpm_seal_policy policy,
+                          uint8_t digest[TPM_PCR_DIGEST_SIZE]);
+
+/*
+ * Seal a small secret (M43 uses a 32-byte data key) to the policy's PCRs and
+ * return an opaque blob that can be stored across reboots. The TPM owner
+ * hierarchy must be usable; there is no software fallback here.
+ */
+int tpm_seal_data(enum tpm_seal_policy policy, const uint8_t *data,
+                  size_t data_size,
+                  uint8_t policy_digest[TPM_PCR_DIGEST_SIZE],
+                  uint8_t *blob, size_t blob_capacity, size_t *blob_size);
+
+/*
+ * Unseal a blob if the policy digest recorded at seal time still matches the
+ * current PCRs. Returns -UAPI_EACCES for a policy mismatch without issuing an
+ * Unseal command.
+ */
+int tpm_unseal_data(enum tpm_seal_policy policy,
+                    const uint8_t policy_digest[TPM_PCR_DIGEST_SIZE],
+                    const uint8_t *blob, size_t blob_size,
+                    uint8_t *data, size_t data_capacity, size_t *data_size);
+
+/* TPM-backed random bytes. Requests are chunked to the TPM2B_DIGEST limit. */
+int tpm_random_bytes(uint8_t *buffer, size_t size);
 
 /* Pure SHA-256 PCR extension helper, also exercised by the M35 tests. */
 void tpm_sha256_extend(uint8_t pcr[TPM_PCR_DIGEST_SIZE],

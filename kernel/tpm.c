@@ -30,19 +30,46 @@
 #define TPM2_CC_SELFTEST 0x00000143u
 #define TPM2_CC_PCR_READ 0x0000017eu
 #define TPM2_CC_PCR_EXTEND 0x00000182u
+#define TPM2_CC_CREATE_PRIMARY 0x00000131u
+#define TPM2_CC_CREATE 0x00000153u
+#define TPM2_CC_LOAD 0x00000157u
+#define TPM2_CC_UNSEAL 0x0000015eu
+#define TPM2_CC_FLUSH_CONTEXT 0x00000165u
+#define TPM2_CC_START_AUTH_SESSION 0x00000176u
+#define TPM2_CC_POLICY_PCR 0x0000017fu
+#define TPM2_CC_GET_RANDOM 0x0000017bu
 #define TPM2_SU_CLEAR 0x0000u
 #define TPM2_RC_SUCCESS 0u
 #define TPM2_RC_INITIALIZE 0x100u
 #define TPM2_ALG_SHA256 0x000bu
+#define TPM2_ALG_ECC 0x0023u
+#define TPM2_ALG_KEYEDHASH 0x0008u
+#define TPM2_ALG_AES 0x0006u
+#define TPM2_ALG_CFB 0x0043u
+#define TPM2_ALG_NULL 0x0010u
+#define TPM2_ECC_NIST_P256 0x0003u
+#define TPM2_RH_OWNER 0x40000001u
+#define TPM2_RH_NULL 0x40000007u
+#define TPM2_SE_POLICY 0x01u
 #define TPM2_PCR_BOOT_AUTH 8u
 #define TPM2_PCR_LOADED_IMAGES 9u
 #define TPM2_PCR_KERNEL 10u
 #define TPM2_PCR_TEST 16u
+#define TPM2_PCR_SECUREBOOT 7u
 #define TPM2_HEADER_SIZE 10u
-#define TPM2_MAX_COMMAND 80u
-#define TPM2_MAX_RESPONSE 128u
+#define TPM2_MAX_COMMAND 512u
+#define TPM2_MAX_RESPONSE 1024u
 #define TPM2_MAX_COMMAND_BUFFER (1024u * 1024u)
 #define TPM2_MAX_RESPONSE_BUFFER (1024u * 1024u)
+#define TPM2_SEALED_BLOB_MAGIC 0x54534231u /* "TSB1" */
+#define TPM2_SEALED_BLOB_VERSION 1u
+#define TPM2_SEALED_BLOB_HEADER_SIZE 12u
+#define TPM2_POLICY_SELECT_SIZE 3u
+#define TPM2_POLICY_SELECTION_SIZE \
+    (4u + 2u + 1u + TPM2_POLICY_SELECT_SIZE)
+#define TPM2_POLICY_DIGEST_INPUT_SIZE \
+    (TPM_PCR_DIGEST_SIZE + 4u + TPM2_POLICY_SELECTION_SIZE + \
+     TPM_PCR_DIGEST_SIZE)
 
 /* TCG PC Client event-log records. */
 #define TCG_EV_NO_ACTION 0x00000003u
@@ -460,6 +487,116 @@ static int tpm_command_password_session(uint32_t command_code, uint32_t handle,
                       response_size, response_code);
 }
 
+static int tpm_command_handles(uint32_t command_code, uint32_t tag,
+                               const uint32_t *handles, size_t handle_count,
+                               const uint8_t *auth_area, size_t auth_size,
+                               const uint8_t *parameters,
+                               size_t parameter_size, uint8_t *response,
+                               size_t response_capacity, size_t *response_size,
+                               uint32_t *response_code)
+{
+    uint8_t command[TPM2_MAX_COMMAND];
+    size_t position = TPM2_HEADER_SIZE;
+    size_t command_size = TPM2_HEADER_SIZE + handle_count * 4u + parameter_size;
+
+    if (tag == TPM2_ST_SESSIONS) {
+        command_size += 4u + auth_size;
+    }
+    if (command_size > sizeof(command)) {
+        return -UAPI_EIO;
+    }
+    write_be16(command, (uint16_t)tag);
+    write_be32(command + 2, (uint32_t)command_size);
+    write_be32(command + 6, command_code);
+    for (size_t i = 0; i < handle_count; i++) {
+        write_be32(command + position, handles[i]);
+        position += 4u;
+    }
+    if (tag == TPM2_ST_SESSIONS) {
+        write_be32(command + position, (uint32_t)auth_size);
+        position += 4u;
+        if (auth_size != 0u) {
+            memcpy(command + position, auth_area, auth_size);
+            position += auth_size;
+        }
+    }
+    if (parameter_size != 0u) {
+        memcpy(command + position, parameters, parameter_size);
+        position += parameter_size;
+    }
+    if (position != command_size) {
+        return -UAPI_EIO;
+    }
+    return tpm_submit(command, command_size, response, response_capacity,
+                      response_size, response_code);
+}
+
+static size_t tpm_password_auth(uint8_t area[9])
+{
+    write_be32(area, TPM2_RS_PW);
+    write_be16(area + 4, 0u);
+    area[6] = 0u;
+    write_be16(area + 7, 0u);
+    return 9u;
+}
+
+static size_t tpm_policy_auth(uint8_t area[9], uint32_t session)
+{
+    write_be32(area, session);
+    write_be16(area + 4, 0u);
+    /* Keep the policy session alive so the TPM does not flush it early. */
+    area[6] = 0x01u;
+    write_be16(area + 7, 0u);
+    return 9u;
+}
+
+static bool tpm_response_parameters(const uint8_t *response,
+                                    size_t response_size,
+                                    size_t handle_count, bool sessions,
+                                    size_t *parameter_offset,
+                                    size_t *parameter_size)
+{
+    size_t offset = TPM2_HEADER_SIZE + handle_count * 4u;
+
+    if (response_size < offset) {
+        return false;
+    }
+    if (sessions) {
+        if (response_size < offset + 4u) {
+            return false;
+        }
+        *parameter_size = read_be32(response + offset);
+        offset += 4u;
+        if (*parameter_size > response_size - offset) {
+            return false;
+        }
+    } else {
+        *parameter_size = response_size - offset;
+    }
+    *parameter_offset = offset;
+    return true;
+}
+
+static bool tpm_read_tpm2b(const uint8_t *buffer, size_t buffer_size,
+                           size_t *position, const uint8_t **data,
+                           uint16_t *size)
+{
+    uint16_t length;
+
+    if (*position + 2u > buffer_size) {
+        return false;
+    }
+    length = read_be16(buffer + *position);
+    *position += 2u;
+    if (*position + length > buffer_size) {
+        return false;
+    }
+    *data = buffer + *position;
+    *size = length;
+    *position += length;
+    return true;
+}
+
 static int tpm_startup(void)
 {
     uint8_t response[TPM2_MAX_RESPONSE];
@@ -741,6 +878,664 @@ int tpm_pcr_extend(uint32_t index,
         return -UAPI_EIO;
     }
     statistics.pcr_extends++;
+    return 0;
+}
+
+static int tpm_seal_policy_select(enum tpm_seal_policy policy,
+                                  uint8_t select[TPM2_POLICY_SELECT_SIZE])
+{
+    uint8_t one[TPM2_POLICY_SELECT_SIZE];
+
+    memset(select, 0, TPM2_POLICY_SELECT_SIZE);
+    if (!tpm_pcr_select(TPM2_PCR_SECUREBOOT, one)) {
+        return -UAPI_EINVAL;
+    }
+    for (uint32_t i = 0; i < TPM2_POLICY_SELECT_SIZE; i++) {
+        select[i] |= one[i];
+    }
+    if (policy == TPM_SEAL_POLICY_PCR7_10) {
+        if (!tpm_pcr_select(TPM2_PCR_KERNEL, one)) {
+            return -UAPI_EINVAL;
+        }
+        for (uint32_t i = 0; i < TPM2_POLICY_SELECT_SIZE; i++) {
+            select[i] |= one[i];
+        }
+    } else if (policy != TPM_SEAL_POLICY_PCR7) {
+        return -UAPI_EINVAL;
+    }
+    return 0;
+}
+
+static void tpm_policy_selection_bytes(
+    const uint8_t select[TPM2_POLICY_SELECT_SIZE], uint8_t *out)
+{
+    write_be32(out, 1u);
+    write_be16(out + 4, TPM2_ALG_SHA256);
+    out[6] = TPM2_POLICY_SELECT_SIZE;
+    memcpy(out + 7, select, TPM2_POLICY_SELECT_SIZE);
+}
+
+/*
+ * PolicyPCR binds H(oldPolicy || TPM_CC_PolicyPCR || TPML_PCR_SELECTION ||
+ * digest-of-selected-PCR-values). The PCR digest is itself a SHA-256 over the
+ * concatenated PCR values in ascending index order. This is the same digest a
+ * policy session reaches with an empty pcrDigest parameter.
+ */
+static int tpm_policy_values(enum tpm_seal_policy policy,
+                             uint8_t select[TPM2_POLICY_SELECT_SIZE],
+                             uint8_t pcr_digest[TPM_PCR_DIGEST_SIZE],
+                             uint8_t policy_digest[TPM_PCR_DIGEST_SIZE])
+{
+    uint8_t values[TPM_PCR_DIGEST_SIZE * 2u];
+    uint8_t input[TPM2_POLICY_DIGEST_INPUT_SIZE];
+    uint32_t indices[2];
+    uint32_t count;
+    int status;
+
+    status = tpm_seal_policy_select(policy, select);
+    if (status != 0) {
+        return status;
+    }
+    if (policy == TPM_SEAL_POLICY_PCR7_10) {
+        indices[0] = TPM2_PCR_SECUREBOOT;
+        indices[1] = TPM2_PCR_KERNEL;
+        count = 2u;
+    } else {
+        indices[0] = TPM2_PCR_SECUREBOOT;
+        count = 1u;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        status = tpm_pcr_read(indices[i],
+                              values + i * TPM_PCR_DIGEST_SIZE);
+        if (status != 0) {
+            return status;
+        }
+    }
+    sha256_hash(values, count * TPM_PCR_DIGEST_SIZE, pcr_digest);
+
+    memset(input, 0, sizeof(input));
+    write_be32(input + TPM_PCR_DIGEST_SIZE, TPM2_CC_POLICY_PCR);
+    tpm_policy_selection_bytes(select, input + TPM_PCR_DIGEST_SIZE + 4u);
+    memcpy(input + TPM_PCR_DIGEST_SIZE + 4u + TPM2_POLICY_SELECTION_SIZE,
+           pcr_digest, TPM_PCR_DIGEST_SIZE);
+    sha256_hash(input, sizeof(input), policy_digest);
+    return 0;
+}
+
+int tpm_pcr_policy_digest(enum tpm_seal_policy policy,
+                          uint8_t digest[TPM_PCR_DIGEST_SIZE])
+{
+    uint8_t select[TPM2_POLICY_SELECT_SIZE];
+    uint8_t pcr_digest[TPM_PCR_DIGEST_SIZE];
+
+    if (detected_state != TPM_STATE_READY || !statistics.started) {
+        return -UAPI_ENODEV;
+    }
+    if (digest == NULL) {
+        return -UAPI_EINVAL;
+    }
+    return tpm_policy_values(policy, select, pcr_digest, digest);
+}
+
+static int tpm_create_primary(uint32_t *handle)
+{
+    uint8_t parameters[64];
+    uint8_t auth[9];
+    uint8_t response[TPM2_MAX_RESPONSE];
+    uint32_t handles[1] = {TPM2_RH_OWNER};
+    size_t response_size;
+    size_t position = 0;
+    uint32_t rc;
+    int status;
+
+    /* TPM2B_SENSITIVE_CREATE: empty userAuth and empty data. */
+    write_be16(parameters + position, 4u);
+    position += 2u;
+    write_be16(parameters + position, 0u);
+    position += 2u;
+    write_be16(parameters + position, 0u);
+    position += 2u;
+
+    /* TPM2B_PUBLIC: restricted ECC P-256 storage key under the owner seed. */
+    write_be16(parameters + position, 26u);
+    position += 2u;
+    write_be16(parameters + position, TPM2_ALG_ECC);
+    position += 2u;
+    write_be16(parameters + position, TPM2_ALG_SHA256);
+    position += 2u;
+    write_be32(parameters + position, 0x00030072u);
+    position += 4u;
+    write_be16(parameters + position, 0u);
+    position += 2u;
+    write_be16(parameters + position, TPM2_ALG_AES);
+    position += 2u;
+    write_be16(parameters + position, 128u);
+    position += 2u;
+    write_be16(parameters + position, TPM2_ALG_CFB);
+    position += 2u;
+    write_be16(parameters + position, TPM2_ALG_NULL);
+    position += 2u;
+    write_be16(parameters + position, TPM2_ECC_NIST_P256);
+    position += 2u;
+    write_be16(parameters + position, TPM2_ALG_NULL);
+    position += 2u;
+    write_be16(parameters + position, 0u);
+    position += 2u;
+    write_be16(parameters + position, 0u);
+    position += 2u;
+
+    /* outsideInfo and creationPCR are empty. */
+    write_be16(parameters + position, 0u);
+    position += 2u;
+    write_be32(parameters + position, 0u);
+    position += 4u;
+
+    (void)tpm_password_auth(auth);
+    status = tpm_command_handles(TPM2_CC_CREATE_PRIMARY, TPM2_ST_SESSIONS,
+                                 handles, 1u, auth, sizeof(auth), parameters,
+                                 position, response, sizeof(response),
+                                 &response_size, &rc);
+    if (status != 0 || rc != TPM2_RC_SUCCESS || response_size < 14u) {
+        return -UAPI_EIO;
+    }
+    *handle = read_be32(response + TPM2_HEADER_SIZE);
+    if (*handle == 0u) {
+        return -UAPI_EIO;
+    }
+    return 0;
+}
+
+static int tpm_create_sealed(uint32_t parent,
+                             const uint8_t policy_digest[TPM_PCR_DIGEST_SIZE],
+                             const uint8_t *data, size_t data_size,
+                             uint8_t *private_blob, size_t private_capacity,
+                             size_t *private_size, uint8_t *public_blob,
+                             size_t public_capacity, size_t *public_size)
+{
+    uint8_t parameters[192];
+    uint8_t auth[9];
+    uint8_t response[TPM2_MAX_RESPONSE];
+    uint32_t handles[1] = {parent};
+    const uint8_t *field;
+    uint16_t field_size;
+    size_t response_size;
+    size_t parameter_offset;
+    size_t parameter_size;
+    size_t position = 0;
+    size_t offset;
+    uint32_t rc;
+    int status;
+
+    if (data_size == 0u || data_size > 128u) {
+        return -UAPI_EINVAL;
+    }
+
+    /* TPM2B_SENSITIVE_CREATE with the secret as the sensitive data. */
+    write_be16(parameters + position, (uint16_t)(4u + data_size));
+    position += 2u;
+    write_be16(parameters + position, 0u);
+    position += 2u;
+    write_be16(parameters + position, (uint16_t)data_size);
+    position += 2u;
+    memcpy(parameters + position, data, data_size);
+    position += data_size;
+
+    /* TPM2B_PUBLIC: sealed KEYEDHASH object requiring the PCR policy. */
+    write_be16(parameters + position, 46u);
+    position += 2u;
+    write_be16(parameters + position, TPM2_ALG_KEYEDHASH);
+    position += 2u;
+    write_be16(parameters + position, TPM2_ALG_SHA256);
+    position += 2u;
+    write_be32(parameters + position, 0x00000492u);
+    position += 4u;
+    write_be16(parameters + position, TPM_PCR_DIGEST_SIZE);
+    position += 2u;
+    memcpy(parameters + position, policy_digest, TPM_PCR_DIGEST_SIZE);
+    position += TPM_PCR_DIGEST_SIZE;
+    write_be16(parameters + position, TPM2_ALG_NULL);
+    position += 2u;
+    write_be16(parameters + position, 0u);
+    position += 2u;
+
+    write_be16(parameters + position, 0u);
+    position += 2u;
+    write_be32(parameters + position, 0u);
+    position += 4u;
+
+    (void)tpm_password_auth(auth);
+    status = tpm_command_handles(TPM2_CC_CREATE, TPM2_ST_SESSIONS, handles,
+                                 1u, auth, sizeof(auth), parameters, position,
+                                 response, sizeof(response), &response_size,
+                                 &rc);
+    if (status != 0 || rc != TPM2_RC_SUCCESS) {
+        return -UAPI_EIO;
+    }
+    if (!tpm_response_parameters(response, response_size, 0u, true,
+                                 &parameter_offset, &parameter_size)) {
+        return -UAPI_EIO;
+    }
+    offset = parameter_offset;
+    if (!tpm_read_tpm2b(response, parameter_offset + parameter_size, &offset,
+                        &field, &field_size) ||
+        field_size > private_capacity || field_size == 0u) {
+        return -UAPI_EIO;
+    }
+    memcpy(private_blob, field, field_size);
+    *private_size = field_size;
+    if (!tpm_read_tpm2b(response, parameter_offset + parameter_size, &offset,
+                        &field, &field_size) ||
+        field_size > public_capacity || field_size == 0u) {
+        return -UAPI_EIO;
+    }
+    memcpy(public_blob, field, field_size);
+    *public_size = field_size;
+    return 0;
+}
+
+static int tpm_load_sealed(uint32_t parent, const uint8_t *private_blob,
+                           size_t private_size, const uint8_t *public_blob,
+                           size_t public_size, uint32_t *object)
+{
+    uint8_t parameters[TPM_SEALED_BLOB_MAX];
+    uint8_t auth[9];
+    uint8_t response[TPM2_MAX_RESPONSE];
+    uint32_t handles[1] = {parent};
+    size_t response_size;
+    size_t position = 0;
+    uint32_t rc;
+    int status;
+
+    if (private_size > 0xffffu || public_size > 0xffffu ||
+        4u + private_size + public_size > sizeof(parameters)) {
+        return -UAPI_EINVAL;
+    }
+    write_be16(parameters + position, (uint16_t)private_size);
+    position += 2u;
+    memcpy(parameters + position, private_blob, private_size);
+    position += private_size;
+    write_be16(parameters + position, (uint16_t)public_size);
+    position += 2u;
+    memcpy(parameters + position, public_blob, public_size);
+    position += public_size;
+
+    (void)tpm_password_auth(auth);
+    status = tpm_command_handles(TPM2_CC_LOAD, TPM2_ST_SESSIONS, handles, 1u,
+                                 auth, sizeof(auth), parameters, position,
+                                 response, sizeof(response), &response_size,
+                                 &rc);
+    if (status != 0 || rc != TPM2_RC_SUCCESS || response_size < 14u) {
+        return -UAPI_EIO;
+    }
+    *object = read_be32(response + TPM2_HEADER_SIZE);
+    if (*object == 0u) {
+        return -UAPI_EIO;
+    }
+    return 0;
+}
+
+static int tpm_start_policy_session(uint32_t *session)
+{
+    uint8_t parameters[64];
+    uint8_t response[TPM2_MAX_RESPONSE];
+    size_t response_size;
+    size_t position = 0;
+    uint32_t rc;
+    int status;
+
+    write_be32(parameters + position, TPM2_RH_NULL);
+    position += 4u;
+    write_be32(parameters + position, TPM2_RH_NULL);
+    position += 4u;
+    write_be16(parameters + position, 32u);
+    position += 2u;
+    memset(parameters + position, 0, 32u);
+    position += 32u;
+    write_be16(parameters + position, 0u);
+    position += 2u;
+    parameters[position++] = TPM2_SE_POLICY;
+    write_be16(parameters + position, TPM2_ALG_NULL);
+    position += 2u;
+    write_be16(parameters + position, TPM2_ALG_SHA256);
+    position += 2u;
+
+    status = tpm_command_handles(TPM2_CC_START_AUTH_SESSION,
+                                 TPM2_ST_NO_SESSIONS, NULL, 0u, NULL, 0u,
+                                 parameters, position, response,
+                                 sizeof(response), &response_size, &rc);
+    if (status != 0 || rc != TPM2_RC_SUCCESS || response_size < 14u) {
+        return -UAPI_EIO;
+    }
+    *session = read_be32(response + TPM2_HEADER_SIZE);
+    if (*session == 0u) {
+        return -UAPI_EIO;
+    }
+    return 0;
+}
+
+static int tpm_policy_session_pcr(uint32_t session,
+                                  const uint8_t select[TPM2_POLICY_SELECT_SIZE],
+                                  const uint8_t pcr_digest[TPM_PCR_DIGEST_SIZE])
+{
+    uint8_t parameters[TPM_PCR_DIGEST_SIZE + 2u +
+                       TPM2_POLICY_SELECTION_SIZE];
+    uint8_t response[64];
+    uint32_t handles[1] = {session};
+    size_t response_size;
+    size_t position = 0;
+    uint32_t rc;
+    int status;
+
+    write_be16(parameters + position, TPM_PCR_DIGEST_SIZE);
+    position += 2u;
+    memcpy(parameters + position, pcr_digest, TPM_PCR_DIGEST_SIZE);
+    position += TPM_PCR_DIGEST_SIZE;
+    tpm_policy_selection_bytes(select, parameters + position);
+    position += TPM2_POLICY_SELECTION_SIZE;
+
+    status = tpm_command_handles(TPM2_CC_POLICY_PCR, TPM2_ST_NO_SESSIONS,
+                                 handles, 1u, NULL, 0u, parameters, position,
+                                 response, sizeof(response), &response_size,
+                                 &rc);
+    if (status != 0 || rc != TPM2_RC_SUCCESS) {
+        return -UAPI_EIO;
+    }
+    return 0;
+}
+
+static int tpm_unseal_object(uint32_t object, uint32_t session,
+                             uint8_t *data, size_t data_capacity,
+                             size_t *data_size)
+{
+    uint8_t auth[9];
+    uint8_t response[TPM2_MAX_RESPONSE];
+    uint32_t handles[1] = {object};
+    const uint8_t *field;
+    uint16_t field_size;
+    size_t response_size;
+    size_t parameter_offset;
+    size_t parameter_size;
+    size_t offset;
+    uint32_t rc;
+    int status;
+
+    (void)tpm_policy_auth(auth, session);
+    status = tpm_command_handles(TPM2_CC_UNSEAL, TPM2_ST_SESSIONS, handles, 1u,
+                                 auth, sizeof(auth), NULL, 0u, response,
+                                 sizeof(response), &response_size, &rc);
+    if (status != 0 || rc != TPM2_RC_SUCCESS) {
+        return -UAPI_EIO;
+    }
+    if (!tpm_response_parameters(response, response_size, 0u, true,
+                                 &parameter_offset, &parameter_size)) {
+        return -UAPI_EIO;
+    }
+    offset = parameter_offset;
+    if (!tpm_read_tpm2b(response, parameter_offset + parameter_size, &offset,
+                        &field, &field_size) ||
+        field_size > data_capacity) {
+        return -UAPI_EIO;
+    }
+    memcpy(data, field, field_size);
+    *data_size = field_size;
+    return 0;
+}
+
+static void tpm_flush_context(uint32_t handle)
+{
+    uint8_t parameters[4];
+    uint8_t response[32];
+    size_t response_size;
+    uint32_t rc;
+
+    write_be32(parameters, handle);
+    (void)tpm_command(TPM2_CC_FLUSH_CONTEXT, parameters, sizeof(parameters),
+                      response, sizeof(response), &response_size, &rc);
+}
+
+static size_t tpm_sealed_blob_write(uint8_t *blob, size_t capacity,
+                                    const uint8_t *private_blob,
+                                    size_t private_size,
+                                    const uint8_t *public_blob,
+                                    size_t public_size)
+{
+    uint32_t magic = TPM2_SEALED_BLOB_MAGIC;
+    uint16_t version = TPM2_SEALED_BLOB_VERSION;
+    uint16_t zero = 0u;
+    uint16_t private_field = (uint16_t)private_size;
+    uint16_t public_field = (uint16_t)public_size;
+    size_t total = TPM2_SEALED_BLOB_HEADER_SIZE + private_size + public_size;
+
+    if (total > capacity || private_size > 0xffffu ||
+        public_size > 0xffffu) {
+        return 0u;
+    }
+    memcpy(blob, &magic, sizeof(magic));
+    memcpy(blob + 4, &version, sizeof(version));
+    memcpy(blob + 6, &zero, sizeof(zero));
+    memcpy(blob + 8, &private_field, sizeof(private_field));
+    memcpy(blob + 10, &public_field, sizeof(public_field));
+    memcpy(blob + TPM2_SEALED_BLOB_HEADER_SIZE, private_blob, private_size);
+    memcpy(blob + TPM2_SEALED_BLOB_HEADER_SIZE + private_size, public_blob,
+           public_size);
+    return total;
+}
+
+static bool tpm_sealed_blob_read(const uint8_t *blob, size_t blob_size,
+                                 const uint8_t **private_blob,
+                                 uint16_t *private_size,
+                                 const uint8_t **public_blob,
+                                 uint16_t *public_size)
+{
+    uint32_t magic;
+    uint16_t version;
+    uint16_t zero;
+
+    if (blob_size < TPM2_SEALED_BLOB_HEADER_SIZE) {
+        return false;
+    }
+    memcpy(&magic, blob, sizeof(magic));
+    memcpy(&version, blob + 4, sizeof(version));
+    memcpy(&zero, blob + 6, sizeof(zero));
+    memcpy(private_size, blob + 8, sizeof(*private_size));
+    memcpy(public_size, blob + 10, sizeof(*public_size));
+    if (magic != TPM2_SEALED_BLOB_MAGIC ||
+        version != TPM2_SEALED_BLOB_VERSION || zero != 0u ||
+        *private_size == 0u || *public_size == 0u ||
+        TPM2_SEALED_BLOB_HEADER_SIZE + (size_t)*private_size +
+                (size_t)*public_size !=
+            blob_size) {
+        return false;
+    }
+    *private_blob = blob + TPM2_SEALED_BLOB_HEADER_SIZE;
+    *public_blob = *private_blob + *private_size;
+    return true;
+}
+
+int tpm_seal_data(enum tpm_seal_policy policy, const uint8_t *data,
+                  size_t data_size,
+                  uint8_t policy_digest[TPM_PCR_DIGEST_SIZE],
+                  uint8_t *blob, size_t blob_capacity, size_t *blob_size)
+{
+    uint8_t select[TPM2_POLICY_SELECT_SIZE];
+    uint8_t pcr_digest[TPM_PCR_DIGEST_SIZE];
+    uint8_t private_blob[256];
+    uint8_t public_blob[128];
+    size_t private_size = 0u;
+    size_t public_size = 0u;
+    uint32_t primary = 0u;
+    int status;
+
+    if (blob_size != NULL) {
+        *blob_size = 0u;
+    }
+    if (detected_state != TPM_STATE_READY || !statistics.started) {
+        return -UAPI_ENODEV;
+    }
+    if (data == NULL || data_size == 0u || policy_digest == NULL ||
+        blob == NULL || blob_size == NULL) {
+        return -UAPI_EINVAL;
+    }
+
+    status = tpm_policy_values(policy, select, pcr_digest, policy_digest);
+    if (status != 0) {
+        statistics.seal_failures++;
+        return status;
+    }
+    status = tpm_create_primary(&primary);
+    if (status == 0) {
+        status = tpm_create_sealed(primary, policy_digest, data, data_size,
+                                   private_blob, sizeof(private_blob),
+                                   &private_size, public_blob,
+                                   sizeof(public_blob), &public_size);
+    }
+    if (primary != 0u) {
+        tpm_flush_context(primary);
+    }
+    if (status != 0) {
+        statistics.seal_failures++;
+        return status;
+    }
+    *blob_size = tpm_sealed_blob_write(blob, blob_capacity, private_blob,
+                                       private_size, public_blob, public_size);
+    if (*blob_size == 0u) {
+        statistics.seal_failures++;
+        return -UAPI_ENOMEM;
+    }
+    statistics.seals++;
+    return 0;
+}
+
+int tpm_unseal_data(enum tpm_seal_policy policy,
+                    const uint8_t policy_digest[TPM_PCR_DIGEST_SIZE],
+                    const uint8_t *blob, size_t blob_size, uint8_t *data,
+                    size_t data_capacity, size_t *data_size)
+{
+    uint8_t select[TPM2_POLICY_SELECT_SIZE];
+    uint8_t pcr_digest[TPM_PCR_DIGEST_SIZE];
+    uint8_t current[TPM_PCR_DIGEST_SIZE];
+    uint8_t secret[128];
+    const uint8_t *private_blob;
+    const uint8_t *public_blob;
+    uint16_t private_size;
+    uint16_t public_size;
+    size_t recovered_size = 0u;
+    uint32_t primary = 0u;
+    uint32_t object = 0u;
+    uint32_t session = 0u;
+    int status;
+
+    if (data_size != NULL) {
+        *data_size = 0u;
+    }
+    if (detected_state != TPM_STATE_READY || !statistics.started) {
+        return -UAPI_ENODEV;
+    }
+    if (policy_digest == NULL || blob == NULL || data == NULL ||
+        data_size == NULL) {
+        return -UAPI_EINVAL;
+    }
+    if (!tpm_sealed_blob_read(blob, blob_size, &private_blob, &private_size,
+                              &public_blob, &public_size)) {
+        statistics.unseal_failures++;
+        return -UAPI_EINVAL;
+    }
+    status = tpm_policy_values(policy, select, pcr_digest, current);
+    if (status != 0) {
+        statistics.unseal_failures++;
+        return status;
+    }
+    if (memcmp(current, policy_digest, TPM_PCR_DIGEST_SIZE) != 0) {
+        statistics.unseal_failures++;
+        return -UAPI_EACCES;
+    }
+
+    status = tpm_create_primary(&primary);
+    if (status == 0) {
+        status = tpm_load_sealed(primary, private_blob, private_size,
+                                 public_blob, public_size, &object);
+    }
+    if (status == 0) {
+        status = tpm_start_policy_session(&session);
+    }
+    if (status == 0) {
+        status = tpm_policy_session_pcr(session, select, pcr_digest);
+    }
+    if (status == 0) {
+        status = tpm_unseal_object(object, session, secret, sizeof(secret),
+                                   &recovered_size);
+    }
+    if (session != 0u) {
+        tpm_flush_context(session);
+    }
+    if (object != 0u) {
+        tpm_flush_context(object);
+    }
+    if (primary != 0u) {
+        tpm_flush_context(primary);
+    }
+    if (status != 0) {
+        statistics.unseal_failures++;
+        return status;
+    }
+    if (recovered_size > data_capacity) {
+        statistics.unseal_failures++;
+        return -UAPI_ENOMEM;
+    }
+    memcpy(data, secret, recovered_size);
+    *data_size = recovered_size;
+    statistics.unseals++;
+    return 0;
+}
+
+int tpm_random_bytes(uint8_t *buffer, size_t size)
+{
+    uint8_t parameters[2];
+    uint8_t response[128];
+    size_t offset = 0u;
+    int status;
+
+    if (detected_state != TPM_STATE_READY || !statistics.started) {
+        return -UAPI_ENODEV;
+    }
+    if (buffer == NULL || size == 0u) {
+        return -UAPI_EINVAL;
+    }
+    while (offset < size) {
+        size_t chunk = size - offset;
+        size_t response_size;
+        size_t parameter_offset;
+        size_t parameter_size;
+        size_t position;
+        const uint8_t *field;
+        uint16_t field_size;
+        uint32_t rc;
+
+        if (chunk > 64u) {
+            chunk = 64u;
+        }
+        write_be16(parameters, (uint16_t)chunk);
+        status = tpm_command(TPM2_CC_GET_RANDOM, parameters,
+                             sizeof(parameters), response, sizeof(response),
+                             &response_size, &rc);
+        if (status != 0 || rc != TPM2_RC_SUCCESS ||
+            !tpm_response_parameters(response, response_size, 0u, false,
+                                     &parameter_offset, &parameter_size)) {
+            return -UAPI_EIO;
+        }
+        position = parameter_offset;
+        if (!tpm_read_tpm2b(response, parameter_offset + parameter_size,
+                            &position, &field, &field_size) ||
+            field_size > chunk) {
+            return -UAPI_EIO;
+        }
+        if (field_size == 0u) {
+            return -UAPI_EIO;
+        }
+        memcpy(buffer + offset, field, field_size);
+        offset += field_size;
+    }
+    statistics.random_bytes += size;
     return 0;
 }
 

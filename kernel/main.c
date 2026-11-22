@@ -23,6 +23,7 @@
 #include <kernel/iommu.h>
 #include <kernel/instrumentation.h>
 #include <kernel/ipc.h>
+#include <kernel/keyseal.h>
 #include <kernel/livepatch.h>
 #include <kernel/lockdown.h>
 #include <kernel/microcode.h>
@@ -56,6 +57,40 @@
 #include <kernel/vm.h>
 
 #if !CONFIG_SELFTEST
+static void release_keyseal_boot(void)
+{
+    int status = keyseal_apply_boot(boot_cmdline());
+
+    if (status == -UAPI_EPERM) {
+        kpanic("keyseal: require policy but the sealed key store could not be authenticated");
+    }
+    if (status != 0) {
+        kpanic("keyseal: invalid boot policy");
+    }
+    keyseal_report();
+}
+
+/*
+ * /mnt is not backed by persistent storage, so a sealed envelope cannot be
+ * trusted across reboots. Keep the policy fail-closed under require
+ * without writing a transient envelope into the root filesystem.
+ */
+static void release_keyseal_storage_unavailable(void)
+{
+    enum keyseal_mode mode;
+    enum tpm_seal_policy policy;
+    bool present;
+
+    if (keyseal_parse_boot(boot_cmdline(), &mode, &policy, &present) != 0) {
+        kpanic("keyseal: invalid boot policy");
+    }
+    (void)policy;
+    (void)present;
+    if (mode == KEYSEAL_MODE_REQUIRE) {
+        kpanic("keyseal: require policy but persistent storage is unavailable");
+    }
+}
+
 static void release_storage_boot(void)
 {
     static const struct vfs_cred root_cred = {0u, 0u};
@@ -103,6 +138,7 @@ static void release_storage_boot(void)
     }
     if (device == NULL) {
         pr_warn("kfs: no virtio-blk or ATA primary slave; persistent storage unavailable");
+        release_keyseal_storage_unavailable();
         vfs_report();
         return;
     }
@@ -110,6 +146,7 @@ static void release_storage_boot(void)
     if (!kfs_is_formatted(device)) {
         if (!kfs_format(device)) {
             pr_error("kfs: format failed");
+            release_keyseal_storage_unavailable();
             vfs_report();
             return;
         }
@@ -125,9 +162,11 @@ static void release_storage_boot(void)
     }
     if (!vfs_mount_kfs("/mnt", device)) {
         pr_error("kfs: mount failed");
+        release_keyseal_storage_unavailable();
         vfs_report();
         return;
     }
+    release_keyseal_boot();
     if (audit_persist_sync() == 0) {
         audit_persist_report();
     } else {
@@ -475,7 +514,7 @@ KERNEL_NO_STACK_PROTECTOR void kmain(void)
     cet_report();
     trace_report();
     stack_protector_rotation_report();
-    pr_info("kernel: M42 boot complete; KASLR-relocated PIE kernel active; measured boot with TPM 2.0 CRB PCR read/extend and Limine TCG2 event-log replay active; UEFI Secure Boot detection and fail-closed require policy active; typed forward-edge CFI active for syscall, module, and live-patch indirect targets; kernel page-table isolation active; microcode revision policy validated; RSB filling and BHI policy active; user-space Spectre-v1/v2 exploit-regression probes with positive controls and explicit TCG no-speculation reporting active; speculation status/control ABI 73 with per-process SSBD policy and scheduler apply/restore active; PCID/INVPCID tagging active where supported; supervisor CET-IBT and user CET shadow stacks active where supported; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on %u CPUs; container core ready; per-process chroot and container rootfs seeding active; VMX/EPT virtualization initialized; audit/lockdown policy active; user-visible audit/lockdown ABI active; boot lockdown parameters and persistent audit log active; log rotation and streaming active; TLS stack canaries with per-CPU/per-thread guards, per-transition rotation, and userland instrumentation active; exhaustive -fstack-protector-all/-finstrument-functions function-entry coverage active; speculative-index masking and the side-channel regression suite active; RSA-2048/SHA-256 module signatures, certificate-chain verification, key validity windows, persistent key-store tombstones, and key provisioning/rotation/revocation enforced; speculative-execution mitigations active (IBRS/IBPB/STIBP/SSBD where enumerated, retpoline indirect branches, MDS/TAA/L1TF policy); live patching ready; tracing ready, idling",
+    pr_info("kernel: M43 boot complete; KASLR-relocated PIE kernel active; TPM-sealed key store with AES-256-GCM and PCR 7/10 policy active; measured boot with TPM 2.0 CRB PCR read/extend and Limine TCG2 event-log replay active; UEFI Secure Boot detection and fail-closed require policy active; typed forward-edge CFI active for syscall, module, and live-patch indirect targets; kernel page-table isolation active; microcode revision policy validated; RSB filling and BHI policy active; user-space Spectre-v1/v2 exploit-regression probes with positive controls and explicit TCG no-speculation reporting active; speculation status/control ABI 73 with per-process SSBD policy and scheduler apply/restore active; PCID/INVPCID tagging active where supported; supervisor CET-IBT and user CET shadow stacks active where supported; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on %u CPUs; container core ready; per-process chroot and container rootfs seeding active; VMX/EPT virtualization initialized; audit/lockdown policy active; user-visible audit/lockdown ABI active; boot lockdown parameters and persistent audit log active; log rotation and streaming active; TLS stack canaries with per-CPU/per-thread guards, per-transition rotation, and userland instrumentation active; exhaustive -fstack-protector-all/-finstrument-functions function-entry coverage active; speculative-index masking and the side-channel regression suite active; RSA-2048/SHA-256 module signatures, certificate-chain verification, key validity windows, persistent key-store tombstones, and key provisioning/rotation/revocation enforced; speculative-execution mitigations active (IBRS/IBPB/STIBP/SSBD where enumerated, retpoline indirect branches, MDS/TAA/L1TF policy); live patching ready; tracing ready, idling",
             (unsigned int)percpu_online_count());
     sched_enter_idle();
 #endif

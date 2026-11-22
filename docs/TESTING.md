@@ -1,4 +1,4 @@
-# Testing — M42 and Stage 13 Planning
+# Testing — M43 and Stage 13
 
 ## Tested environment
 
@@ -71,6 +71,12 @@ probe mode 5, build/evidence procedures, and non-proof limitations are in
 its per-cell matrix markers, audit counts, artifact hashes, and evidence
 hashes are in
 [`evidence/stage1/m42-manifest.txt`](evidence/stage1/m42-manifest.txt).
+The M43 build, AES-256-GCM and TPM seal/unseal protocol, envelope and boot
+policy, two-boot/TPM-state procedure, and non-proof limitations are in
+[`evidence/stage1/m43-environment.txt`](evidence/stage1/m43-environment.txt);
+its per-cell markers, envelope/TPM-state/keyring records, artifact hashes,
+and evidence hashes are in
+[`evidence/stage1/m43-manifest.txt`](evidence/stage1/m43-manifest.txt).
 The M31 record remains at
 [`evidence/stage1/m31-environment.txt`](evidence/stage1/m31-environment.txt).
 The M30 record remains at
@@ -155,8 +161,8 @@ make BUILD_DIR=build/m32-release SELFTEST=0 iso
 The build is strict: all warnings are errors. Self-test, panic-test,
 canary-test, module-canary-test, and release builds use separate object
 directories and ISO paths, so switching modes cannot reuse a stale image. The
-M42 self-test suite is 328 tests (323 retained plus 5 new info, control,
-switch, report, and ABI-transition tests). The kernel is
+M43 self-test suite is 334 tests (328 retained plus 6 new key-seal
+roundtrip, policy, tamper, PCR-mismatch, require, and ABI checks). The kernel is
 a static ET_DYN/PIE executable linked at virtual address 0 and relocated by
 Limine through PT_DYNAMIC and the `.rela.dyn` R_X86_64_RELATIVE table; with
 `kaslr: yes` Limine chooses its base in the topmost 2 GiB. Kernel and module
@@ -244,8 +250,12 @@ for the IBPB and buffer-clear ring-3 probes and adds six kernel tests plus
 file. M41 adds the initramfs-only `specprobe.elf` as `/bin/specprobe`, with
 its header `uapi/specprobe.h`; it is not a Limine module. M42 keeps that
 initramfs file, extends the probe with mode 5, and raises the syscall table to
-73 calls; it adds no Limine module, module path, or initramfs file. The kernel
-command line remains `m4`.
+73 calls; it adds no Limine module, module path, or initramfs file. M43 adds
+no Limine module, no user program, and no initramfs file; it keeps the ABI at
+73 and the plain `m4` kernel command line for the primary ISO. The
+`keyseal-require-iso`, `keyseal-pcr-iso`, and `keyseal-pcr-require-iso`
+targets generate three variant ISOs whose only difference is the measured
+`keyseal=require` and/or `m43pcr=mismatch` command line.
 
 The top-level Makefile also compiles every `modules/*.c` with the kernel flags
 plus `-g0` and links it with `ld -r` into a standalone `ET_REL` ELF under
@@ -317,7 +327,21 @@ tools/test-qemu.sh bios tcg panic
 tools/test-qemu.sh bios tcg canary
 tools/test-qemu.sh bios tcg canary-module
 tools/test-qemu.sh bios tcg release
+tools/test-qemu.sh uefi kvm keyseal-seal
+tools/test-qemu.sh uefi kvm keyseal-unseal
+tools/test-qemu.sh uefi kvm keyseal-fallback
+tools/test-qemu.sh uefi kvm keyseal-require
+tools/test-qemu.sh uefi kvm keyseal-tamper
+tools/test-qemu.sh uefi kvm keyseal-pcr
+tools/test-qemu.sh uefi kvm keyseal-pcr-require
 ```
+
+The `keyseal-seal` mode wipes its persistent media and swtpm state; the
+`keyseal-unseal`, `keyseal-tamper`, and `keyseal-pcr` modes require that state
+to exist. `keyseal-fallback` and `keyseal-require` use fresh independent media
+and no swtpm. The `keyseal-pcr` and `keyseal-pcr-require` modes require the
+variant ISOs built by the corresponding Makefile targets. Each accelerator
+uses its own persistent images and swtpm state directory.
 
 The harness boots with:
 
@@ -449,9 +473,12 @@ Limine TCG2 event-log PCR 8/9 replay, a TPM-backed PCR 10 read-back match,
 all seven M35 PASS lines, all seven M36 evidence markers, all eight M37
 evidence markers, all seven M38 evidence markers, all five M39 evidence
 markers, all five M40 evidence markers, all four M41 evidence markers, all
-seven M42 evidence markers, a swtpm trace containing
-TPM2_Startup and a
-password-session PCR_Extend, and the persistent `tpm2-00.permall` state file.
+seven M42 evidence markers, all six M43 evidence markers, a swtpm trace
+containing TPM2_Startup and a password-session PCR_Extend, and the persistent
+`tpm2-00.permall` state file. The M43 TPM run also requires the real-TPM
+`m43: keyseal require tpm=1 auto=sealed` marker; the ordinary cells require
+`tpm=0`, and the release keyseal cells require the documented `keyseal:`
+state, envelope hash, and counter lines instead of test markers.
 `tpm-require` boots a generated `tpm=require` ISO without swtpm and requires
 QEMU exit 35, `[ERROR] tpm: denied policy=require state=unsupported acpi=0
 crb=0 started=0`, the panic banner, the exact reason, and no self-test PASS
@@ -459,12 +486,13 @@ marker. Ordinary UEFI/BIOS runs without swtpm prove the `auto` software
 fallback and must still report eight measurements and five modules.
 
 Each run is killed after 180 seconds by default (`TIMEOUT` overrides this).
-The M42 TCG cells use `TIMEOUT=900` because the full 328-test boot plus the
-probe runtime exceeds the previous allowance on the recording host; KVM cells
-use 400 seconds and release idles use 90 seconds.
+The M43 TCG cells use `TIMEOUT=1800` because the full 334-test boot plus the
+probe and key-store runtime exceeds the previous allowance on the recording
+host; KVM cells use 900 seconds, release idles use 90 seconds, and the short
+keyseal denial cells use 45–90 seconds.
 Serial output is captured under
 `build/<kind>/logs/<firmware>-<accel>[-panic|-canary|-canary-module|-release|-lockdown].log`.
-Release mode expects exit 124 after the M42 idle banner and requires the
+Release mode expects exit 124 after the M43 idle banner and requires the
 `boot: relocatable PIE link_base=0x0`, `kpti: kernel CR3=`,
 `kfs: persistent counter=`, `pci: devices=`, `pci: bridge`, `driver: registered=`,
 `display: devices=`, `iommu: DMA translation=`, `m10: hotplug port`,
@@ -478,8 +506,9 @@ device=vda`, `kmod: signature policy=enforce`, `kmod: loaded "m12sample"`,
 `syscall: ABI=1..73 count=73`, `spec: features `,
 `spec: policy spectre_v2=retpoline`, `spec: controls `, `spec: rsb `,
 `spec: bhi `, `spec: ssbd `, the `cet: ss=` line,
-`m36: keyring final `, `instrumentation: functions=`, `tpm: state=`,
-`microcode: vendor=`, and `M42 boot complete` markers.
+`m36: keyring final `, `keyseal: mode=`, `keyseal: stats `,
+`instrumentation: functions=`, `tpm: state=`, `microcode: vendor=`, and
+`M43 boot complete` markers.
 Lockdown mode
 uses the same idle timeout and additionally requires the applied boot level,
 the module-load denial, the absence of `kmod: loaded "m12sample"`, and the
@@ -518,7 +547,7 @@ The kernel writes to QEMU's `isa-debug-exit` port:
 | `ktest_summary_and_exit`, no failures | `0x10` | 33 | candidate PASS |
 | `ktest_summary_and_exit`, failures | `0x11` | 35 | FAIL |
 | `kpanic` in a self-test or panic-test build | `0x11` | 35 | FAIL in normal mode; expected in panic mode |
-| Timeout | — | 124 | FAIL, except release mode where it is expected after the idle banner |
+| Timeout | — | 124 | FAIL, except release mode where it is expected after the idle banner or a fail-closed panic |
 
 Exit 33 alone is not trusted. Normal mode also requires the literal line
 `[TEST] exit: PASS`. Panic mode is a separate expectation selected with the
@@ -10807,6 +10836,92 @@ is not itself instrumented. The self-test tree audits at 2750 functions across
 | Fail-closed TPM policy retained | **PASS** | [`m37-tpm-require.log`](evidence/stage1/m37-tpm-require.log); `tpm=require` without swtpm exits 35 with no PASS marker. |
 | Scope limits | **NOT CLAIMED** | Branch/line coverage, collision-free module coverage, a performance budget, hardware CET enforcement, and coverage-guided fuzzing are out of scope. |
 
+## M43 test cases
+
+M43 adds tests 329–334. Tests 1–328 and their assertions are unchanged. The
+six M43 tests run in all six self-test boots (four ordinary cells plus two
+swtpm cells). M43 keeps the ABI at 73, adds no syscall and no Limine module,
+keeps the module count at 16 and `VFS_MAX_MOUNTS` at 32, and adds no
+initramfs file.
+
+| # | Test | Coverage |
+| --- | --- | --- |
+| 329 | `keyseal.roundtrip` | Runs two NIST AES-256-GCM vectors (all-zero key/nonce/plaintext and a range-key vector with 16-byte AAD), checks exact ciphertext/tag, round-trips both, rejects modified tag/ciphertext without plaintext, and checks `aes256_tag_equal()`. Exports a four-record M36 store (trusted, revoked, expired, normal), seals it with the test backend at generation 7, validates the 80-byte header, opens and compares the recovered store, reimports after a keyring reset, and checks trusted/revoked/expired counts and `store_loads`. Pins backend, header, output-size, plaintext-size, and NULL-buffer errors. |
+| 330 | `keyseal.policy` | Checks empty/absent parsing, `auto`/`pcr7_10` defaults, all three modes, strictest-wins for repeated mode tokens, rejection of conflicting PCR policies and malformed/prefix-only tokens, and the off/auto/require apply matrix against the live keyring. |
+| 331 | `keyseal.tamper` | Modifies the header, sealed blob, ciphertext, tag, nonce, and generation at representative offsets, requires each rejection with the exact error, checks truncation, and verifies the live keyring is unchanged. |
+| 332 | `keyseal.pcr_mismatch` | Seals under one policy, injects a mismatched PCR digest, and checks that `auto` reports `unsealed` with the plaintext fallback and that `require` returns `-UAPI_EPERM`, emits the denial event, and leaves the live keyring unchanged. Matching-digest recovery succeeds. |
+| 333 | `keyseal.require` | Runs the off/auto/require path with and without a ready TPM. Without a TPM it checks `auto=unsealed`, `off=disabled`, fallback accounting, two denial events, and an unchanged keyring; with a TPM it checks `auto=sealed`, a successful require unseal, and denial after a policy change without resealing. |
+| 334 | `syscall.m43_table` | Pins ABI 73, the 73-call table, names for every number 1..73, historical M24/M40/M41 bounds at 71, 16 modules, audit types 48/49, the keyseal header/nonce/data-key/envelope constants, and both TPM policy values. |
+
+The M43 section prints six markers:
+
+```text
+[INFO] m43: keyseal roundtrip aes_vectors=2 records=4 trusted=2 revoked=1 expired=1 generation=7 plaintext_bytes=1464 sealed_bytes=1592 tpm=simulated
+[INFO] m43: keyseal policy modes=3 policies=2 strictest=require defaults=auto/pcr7_10 matrix=ok
+[INFO] m43: keyseal tamper header=rejected sealed=rejected ciphertext=rejected tag=rejected nonce=rejected generation=rejected policy_mismatch=denied
+[INFO] m43: keyseal pcr_mismatch denied=1 live_keyring=unchanged auto=unsealed require=denied recovery=ok
+[INFO] m43: keyseal require tpm=<0|1> auto=<unsealed|sealed> off=disabled state_events=<n> denied_events=<n> live_keyring=unchanged
+[INFO] m43: syscall table count=73 abi=73 frozen=71 modules=16 sealing_constants=ok
+```
+
+The ordinary M43 matrix uses one frozen self-test build:
+
+```bash
+BUILD_DIR=build/m43-final-selftest TIMEOUT=900 \
+    tools/test-qemu.sh bios kvm normal
+BUILD_DIR=build/m43-final-selftest TIMEOUT=1800 \
+    tools/test-qemu.sh bios tcg normal
+BUILD_DIR=build/m43-final-selftest TIMEOUT=900 \
+    tools/test-qemu.sh uefi kvm normal
+BUILD_DIR=build/m43-final-selftest TIMEOUT=1800 \
+    tools/test-qemu.sh uefi tcg normal
+```
+
+The two TPM self-test cells attach a fresh swtpm CRB:
+
+```bash
+BUILD_DIR=build/m43-final-selftest TIMEOUT=900 \
+    tools/test-qemu.sh uefi kvm tpm
+BUILD_DIR=build/m43-final-selftest TIMEOUT=1800 \
+    tools/test-qemu.sh uefi tcg tpm
+```
+
+Every self-test cell must report `[TEST] summary: 334 passed, 0 failed`,
+`[TEST] exit: PASS`, the six `m43:` markers, and no FAIL. The ordinary cells
+have no TPM and therefore report `tpm=0 auto=unsealed`; the swtpm cells report
+`tpm=1 auto=sealed` with 4 PCR reads, 8 extends, 89 replayed records, and
+matching PCR 8/9/10. The two-boot release cells use the release ISO and
+persistent media/state:
+
+```bash
+BUILD_DIR=build/m43-final-release TIMEOUT=60 \
+    tools/test-qemu.sh uefi kvm keyseal-seal
+BUILD_DIR=build/m43-final-release TIMEOUT=60 \
+    tools/test-qemu.sh uefi kvm keyseal-unseal
+BUILD_DIR=build/m43-final-release TIMEOUT=90 \
+    tools/test-qemu.sh uefi tcg keyseal-seal
+BUILD_DIR=build/m43-final-release TIMEOUT=90 \
+    tools/test-qemu.sh uefi tcg keyseal-unseal
+```
+
+The seal boot writes a 752-byte envelope and reports `state=sealed
+generation=1 seals=1`; the unseal boot reads the same envelope and reports
+`unseals=1`. The KFS counter advances from 1 to 2, and the keyring
+verification counter from 0 to 1. The no-TPM fallback, require, PCR-mismatch,
+PCR-require, and tamper cells are listed in
+[`evidence/stage1/m43-environment.txt`](evidence/stage1/m43-environment.txt).
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| AES-256-GCM and roundtrip | **PASS** | `keyseal.roundtrip`; two NIST vectors, exact tags, tamper rejection, constant-time compare, four-record seal/open/reimport, and header/error checks. |
+| Policy and tamper | **PASS** | `keyseal.policy` and `keyseal.tamper`; defaults, strictness, conflict rejection, applied matrix, six mutation classes denied, live keyring unchanged. |
+| PCR mismatch and require | **PASS** | `keyseal.pcr_mismatch` and `keyseal.require`; auto fallback, require denial/audit, unchanged keyring, recovery, and both no-TPM/ready-TPM branches. |
+| ABI and modules | **PASS** | `syscall.m43_table`; ABI 73, 73-call table, names 1..73, frozen bounds at 71, 16 modules, audit types 48/49, and keyseal/TPM constants. |
+| Two-boot TPM persistence | **PASS** | KVM/TCG seal and unseal logs; matching envelope hash per accelerator, identical policy digest across accelerators, counter 1→2, verification 0→1. |
+| Fail-closed and fallback | **PASS** | No-TPM `auto` reports `unsealed` with `fallbacks=1`; no-TPM and PCR-mismatch `require` cells halt in the panic path with no test marker, which the release harness observes as timeout 124 (it also accepts exit 35 from a panic-test build). |
+| Full matrix | **PASS** | 334/334 in four ordinary cells and two swtpm cells; release behavior cells and the host audit are linked from [`evidence/stage1/m43-manifest.txt`](evidence/stage1/m43-manifest.txt). |
+| Hardware custody | **NOT CLAIMED** | swtpm only; no ownership/provisioning, NV counter, anti-rollback, runtime-memory sealing, remote attestation, or physical-TPM evidence. |
+
 ## M42 test cases
 
 M42 adds tests 324–328. Tests 1–323 and their assertions are unchanged at the
@@ -11300,16 +11415,16 @@ databases, TPM-backed measurement, and hardware attestation are not claimed;
 M35 measured boot and the later M36–M42 controls are recorded in their own
 sections.
 
-## Stage 13 planned test program
+## Stage 13 test program
 
-Stage 13 is **PLANNED**. None of the tests below exists yet, and no Stage 13
-evidence is recorded. The authoritative milestone scope, gates, and non-claims
-are in [`STAGE13_PLAN.md`](STAGE13_PLAN.md); this section is the test-index
-summary.
+Stage 13 is **IN PROGRESS**. M43 (tests 329–334) is delivered and evidenced;
+M44–M54 remain planned. The authoritative milestone scope, gates, and
+non-claims are in [`STAGE13_PLAN.md`](STAGE13_PLAN.md); this section is the
+test-index summary.
 
 | Range | Milestone | Focus |
 | --- | --- | --- |
-| 329–334 | M43 | TPM-sealed key store: round-trip, policy, tamper, PCR mismatch, `require`, ABI |
+| 329–334 | M43 | TPM-sealed key store: round-trip, policy, tamper, PCR mismatch, `require`, ABI — **COMPLETE** |
 | 335–340 | M44 | Remote attestation: quote shape, PCR binding, nonce, log replay, denial, ABI |
 | 341–345 | M45 | Revocation: import, replay, signature, persistence, ABI |
 | 346–350 | M46 | Production Secure Boot: anchor, test rejection, rotation, missing key, ABI |
@@ -11325,4 +11440,5 @@ summary.
 The planned Stage 13 suite ends at 403 tests. Each milestone must add its tests
 to the live inventory, run the ordinary BIOS/UEFI × TCG/KVM matrix, and add the
 TPM, Secure Boot, coverage, fuzz, or performance cells named in the plan.
-Historical M0–M42 tests and evidence remain unchanged.
+Historical M0–M42 tests and evidence remain unchanged, and the delivered M43
+tests and `m43-*` evidence are frozen at 334/334.

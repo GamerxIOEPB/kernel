@@ -3,8 +3,9 @@
 ## Roadmap
 
 The table is the primary progress view. A stage is complete only when every
-listed milestone has executable tests and linked evidence. Stage 13 is
-planning only; its rows are not implementation claims.
+listed milestone has executable tests and linked evidence. Stage 13 is in
+progress: M43 is delivered and M44–M54 remain planning rows, not
+implementation claims.
 
 | Stage | Theme | Milestones | Tests at stage end | State |
 | --- | --- | --- | ---: | --- |
@@ -20,11 +21,12 @@ planning only; its rows are not implementation claims.
 | 10 | Intel VT-x/EPT virtualization | M18 | 193 | **COMPLETE** |
 | 11 | Hardening, CFI, KASLR/KPTI, TPM, and keys | M19–M38 | 309 | **COMPLETE** |
 | 12 | Security verification and speculation ABI | M39–M42 | 328 | **COMPLETE** |
-| 13 | Attestation, general-purpose kernel, and assurance | M43–M54 | 403 (planned) | **PLANNED** |
+| 13 | Attestation, general-purpose kernel, and assurance | M43–M54 | 334 delivered / 403 planned | **IN PROGRESS** |
 
-Stage 13 adds 75 planned tests to the 328 delivered at M42. Its workstream and
-milestone detail is in [Stage 13 plan](#stage-13-plan); historical detail is in
-the milestone sections below, and current limits are in
+Stage 13 plans 75 tests; M43 delivers the first six, so the suite stands at
+334 and the stage target remains 403. Its workstream and milestone detail is
+in [Stage 13 plan](#stage-13-plan); historical detail is in the milestone
+sections below, and current limits are in
 [Partial / limited](#partial--limited).
 
 ## Status by stage
@@ -41,11 +43,11 @@ the milestone sections below, and current limits are in
 **Stage 10: COMPLETE (M18) — Intel VT-x/EPT detection and enablement, VMCS lifecycle, a four-level EPT, three 64-bit guest images, VM exits for HLT/EPT violation/VMCALL, guest isolation, and host resource reclamation**
 **Stage 11: COMPLETE (M38) — UEFI Secure Boot discovery and fail-closed policy, TPM 2.0 CRB measured boot with TCG2 event-log replay and software fallback, typed forward-edge control-flow integrity for syscall, module, and live-patch indirect targets, live patching with atomic apply/rollback and safety checks, a 32-record audit ring, a monotonic lockdown policy with a boot-time parameter, persistent audit storage with bounded rotation/retention and streaming retrieval, hardening self-tests, a user-visible audit/lockdown syscall ABI with privileged sync/stream, compiler stack canaries with TLS per-CPU/per-thread guards, per-process userland instrumentation, an exercised module canary, per-transition TLS kernel guard rotation at ring-3 boundaries with thread-lifecycle seed and retirement, mandatory RSA-2048/SHA-256 module-signature verification with unsigned/tampered/malformed denial, an eight-slot module-signing keyring with fingerprint-validated provisioning, atomic rotation, permanent revocation, reuse denial, verification accounting, and key-lifecycle audit records, certificate-chain import rooted at the M25 anchor with fixed 608-byte RSA-2048/SHA-256 certificates, monotonic-boot-time validity windows with terminal expiry, a checksummed KFS key store that preserves revocation/expiry tombstones across save/load, a fail-closed seccomp boundary above syscall 63, kernel-image KASLR through a relocated static ET_DYN/PIE image with a rebased symbol table and a KASLR-aware module arena, kernel page-table isolation with a full kernel root, per-process minimal user roots, and CR3 switches confined to ring-3 entry/return assembly, PCID/INVPCID tagging gated on both features with per-process identifiers, single-context invalidation, and a tested no-PCID fallback, supervisor CET-IBT plus per-process user CET shadow stacks with fork deep-copy, scheduler SSP restore, #CP accounting, and a tested no-CET fallback, and retpoline indirect branches with CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, VERW buffer clearing, and L1D flush before VM entry, exhaustive C-function instrumentation with a generated function-coverage table, per-CPU recursion-safe coverage bitmaps, module text-range coverage registration, and a host audit gate over every kernel and module C object, and a consolidated side-channel regression suite with branchless speculative-index masks at syscall dispatch and module-export lookup, a CPL3 kernel-read denial probe, and cache-timing calibration; the suite is a regression harness, not proof of attack resistance**
 **Stage 12: COMPLETE (M42) — Intel microcode revision discovery with a recorded family/model/stepping floor table and fail-closed `microcode=off|warn|require` policy, bounded RSB filling on context switch, ring-3 exit, and VM entry with per-reason accounting and conservative `BHI_DIS_S` gating, a reproducible userspace Spectre-v1/v2 exploit-regression harness with positive controls, a masked-lookup model, bounded userspace targets, and an explicit TCG `no-speculation` contract, and the terminal ABI 73 with read-only `spec_info`, privileged per-process `spec_control` for SSBD, scheduler apply/restore, and a ring-3 info/control probe; no microcode loading, blob verification, successful live BHI_DIS_S write, general mitigation switch, or attack-resistance claim**
-**Stage 13: PLANNED (M43–M54) — TPM-sealed key store, remote attestation with nonce-bound quotes, signed revocation distribution, production Secure Boot key handling, exec, signals, multi-threaded processes with SMP user execution, bind mounts and overlays, interrupt affinity with per-bridge `_PRT`, branch/line coverage, coverage-guided fuzzing, performance budgets, and CI automation; planning only, with no code or evidence claimed**
-**Next: Stage 13 is planned across M43–M54; no Stage 13 milestone is implemented yet**
+**Stage 13: IN PROGRESS (M43–M54) — M43 delivers a TPM-sealed key store with AES-256-GCM, a `keyseal=off|auto|require` boot policy, and a PCR 7/10 default policy over the M36 key-store format, with swtpm seal/unseal, no-TPM fallback, require denial, PCR-mismatch, and tamper evidence; remote attestation with nonce-bound quotes, signed revocation distribution, production Secure Boot key handling, exec, signals, multi-threaded processes with SMP user execution, bind mounts and overlays, interrupt affinity with per-bridge `_PRT`, branch/line coverage, coverage-guided fuzzing, performance budgets, and CI automation remain planned**
+**Next: M44 remote attestation with a nonce-bound TPM quote and event-log retrieval; M45–M54 remain planned**
 
-Last verified: 2026-11-19 (Asia/Kolkata); the M42 evidence builds are stamped
-2026-11-19 in UTC.
+Last verified: 2026-11-21 (Asia/Kolkata); the M43 evidence builds are stamped
+2026-11-20 in UTC.
 
 This is a living status document. A feature is listed as **complete** only
 when it is implemented in this tree and has executable evidence. A successful
@@ -310,11 +312,26 @@ M42 adds two syscalls, no Limine module, and keeps the module count at 16 and
 `VFS_MAX_MOUNTS` at 32. Stage 12 is **COMPLETE** for the recorded scope; this is
 not an attack-resistance proof.
 
+M43 opens Stage 13 with a TPM 2.0 sealing layer over the M36 key-store format.
+A random 256-bit data key encrypts the store with AES-256-GCM, the data key is
+sealed to a PCR policy, and the 80-byte envelope header is authenticated as
+GCM AAD. The default policy is PCR 7 and PCR 10 (`pcr7_10`); `pcr7` is a
+documented narrower recovery policy. `keyseal=off|auto|require` defaults to
+`auto`, while `require` fails closed on a missing TPM, a policy mismatch, an
+authentication failure, or unavailable persistent storage. `auto` may fall
+back to the M36 plaintext store, but reports `unsealed` and never counts a
+fallback as sealed. Audit types 48/49 record state changes and denials. M43
+keeps the ABI at 73, adds no syscall and no Limine module, and keeps the module
+count at 16 and `VFS_MAX_MOUNTS` at 32. The suite is now 334 tests. The
+recorded evidence includes four ordinary self-test cells, two swtpm self-test
+cells, KVM/TCG two-boot seal/unseal cells, no-TPM fallback, `require` denial,
+PCR-mismatch, and tag-tamper cells. Stage 13 is **IN PROGRESS**; M44 is next.
+
 ## Current snapshot
 
 | Item | Value |
 | --- | --- |
-| Planned next | Stage 13 (M43–M54) is planned: TPM-sealed key store, remote attestation, revocation distribution, production Secure Boot keys, exec, signals, threads/SMP user execution, bind mounts/overlays, interrupt affinity/per-bridge `_PRT`, coverage/fuzzing/CI; no Stage 13 code or evidence exists yet |
+| Planned next | M44 remote attestation with a nonce-bound TPM quote and event-log retrieval; M45–M54 remain planned: revocation distribution, production Secure Boot keys, exec, signals, threads/SMP user execution, bind mounts/overlays, interrupt affinity/per-bridge `_PRT`, coverage/fuzzing/CI |
 | Architecture | x86-64, 4-level paging; branchless speculative-index masks for syscall and module-export lookups; static ET_DYN/PIE kernel linked at 0 and relocated by Limine with KASLR; UEFI Secure Boot discovery through Limine's EFI system table with a fail-closed boot policy; Intel microcode revision policy with recorded model floors; typed forward-edge CFI registry for syscall, module, and live-patch indirect targets; one full kernel PML4 plus per-process minimal user PML4s with private upper-level tables; PCID/INVPCID tagging where supported; supervisor CET-IBT and user CET shadow stacks where supported; per-transition TLS canary rotation at ring-3 boundaries; an eight-slot RSA-2048 module-signing keyring with provisioning, rotation, and permanent revocation; retpoline indirect branches with CPUID/MSR-gated speculation controls, RSB filling, and assessed BHI policy; 4 CPUs tested, 8-CPU static limit; xAPIC with one I/O APIC; Intel VMX/EPT with three 64-bit guests under QEMU KVM |
 | Bootloader | Limine 12.10.0, Limine boot protocol base revision 6, Limine MP request with x2APIC disabled, Limine module request in `limine.conf` order: `init.elf`, `m6test.elf`, `m7test.elf`, `initramfs.cpio`, `m11test.elf`, the five M12 module ELFs, `m13test.elf`, `m14test.elf`, `m15test.elf`, `m16test.elf`, `m17test.elf`, and `m20test.elf`; `cmdline: m4`, `kaslr: yes`, sixteen module paths |
 | KASLR | Kernel image is ET_DYN/PIE with `PT_DYNAMIC`, 4,429 self-test or 3,557 release `R_X86_64_RELATIVE` entries, `DF_1_PIE`, and no `PT_INTERP`; Limine chooses a page-aligned base in the topmost 2 GiB and applies the relocations; runtime symbols rebase through `__kernel_start`; the module arena is plus or minus 512 MiB from the image |
@@ -361,6 +378,7 @@ not an attack-resistance proof.
 | Heap and slab | 8 MiB first-fit heap at `0xffffc00000000000`; page-backed slab caches |
 | Module storage | Static 2 MiB kernel arena, up to 16 modules; sixteen modules copied before bootloader reclamation (the copied-module arena holds 488,768 of 2,097,152 bytes); not heap-backed |
 | Loadable modules | ET_REL loader with x86-64 relocations, `.kmod_info` metadata, seven versioned kernel exports, load/unload/refcount lifecycle, eight 4 MiB slots anchored plus or minus 512 MiB from the randomized kernel image, per-section W^X, slot guard pages, ring-0 fault recovery during guarded module calls, mandatory RSA-2048 PKCS#1 v1.5 + SHA-256 verification of a 320-byte trailer before parsing, mapping, relocation, or execution, and an eight-slot RSA-2048 keyring with certificate-chain import, half-open validity windows, terminal expiry, a checksummed persistent store with tombstones, fingerprint-validated provisioning, atomic rotation, permanent revocation, and denial of unknown, revoked, expired, duplicate, or reused key material |
+| Key store (M43) | TPM 2.0 CRB sealing of the M36 key-store image with a random 256-bit data key, AES-256-GCM ciphertext/tag, a 12-byte TPM nonce, and an 80-byte authenticated envelope header; default PCR 7/10 policy with a narrower PCR 7 recovery policy; `keyseal=off\|auto\|require` defaults to `auto`, `require` fails closed on a missing TPM, policy mismatch, authentication failure, or missing persistent storage, and `auto` reports a plaintext fallback as `unsealed`; audit types 48/49; KFS paths `/mnt/keys.sealed` and `/mnt/keys.store` |
 | M34 Secure Boot build | `m34-dev`, `2026-11-15T13:04:45Z` |
 | M34 self-test kernel | `build/m34-final-selftest/kernel.elf`, 14,867,592 bytes |
 | M34 self-test ISO | `build/m34-final-selftest/kernel.iso`, 19,699,712 bytes |
@@ -389,15 +407,16 @@ not an attack-resistance proof.
 | Module-canary-test build | `m32-dev`, `2026-11-13T15:45:48Z` |
 | Module-canary-test kernel | `build/m32-final-canary-module/kernel.elf`, 14,686,088 bytes |
 | Module-canary-test ISO | `build/m32-final-canary-module/kernel.iso`, 19,517,440 bytes |
-| Self-test build | `m42-dev`, `2026-11-19T09:32:48Z` |
-| Self-test kernel | `build/m42-final-selftest/kernel.elf`, 17,517,432 bytes |
-| Self-test ISO | `build/m42-final-selftest/kernel.iso`, 22,501,376 bytes |
-| Initramfs | `build/m42-final-selftest/initramfs.cpio`, 159,744 bytes; retains `/bin/m29test`, `/bin/m30test`, `/bin/m31module`, `/bin/m36module`, `/bin/m38test`, and the initramfs-only `/bin/specprobe`; M42 updates the probe and adds no file |
-| Release build | `m42-dev`, `2026-11-19T09:33:13Z` |
-| Release kernel | `build/m42-final-release/kernel.elf`, 14,721,288 bytes |
-| Release ISO | `build/m42-final-release/kernel.iso`, 19,705,856 bytes |
-| In-kernel tests | 328 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19 + 5 M20 + 4 M21 + 4 M22 + 2 M23 + 5 M24 + 5 M25 + 6 M26 + 6 M27 + 6 M28 + 9 M29 + 5 M30 + 6 M31 + 6 M32 + 5 M33 + 6 M34 + 7 M35 + 6 M36 + 7 M37 + 7 M38 + 5 M39 + 5 M40 + 4 M41 + 5 M42) |
-| Runtime symbols | 3,809 in self-test builds; 3,010 in release builds (7,622 and 6,024 total `nm` symbols) |
+| Self-test build | `m43-dev`, `2026-11-21T13:38:27Z` |
+| Self-test kernel | `build/m43-final-selftest/kernel.elf`, 17,748,480 bytes |
+| Self-test ISO | `build/m43-final-selftest/kernel.iso`, 22,732,800 bytes |
+| Initramfs | `build/m43-final-selftest/initramfs.cpio`, 159,744 bytes; retains `/bin/m29test`, `/bin/m30test`, `/bin/m31module`, `/bin/m36module`, `/bin/m38test`, and the initramfs-only `/bin/specprobe`; M43 adds no file |
+| Release build | `m43-dev`, `2026-11-22T11:51:18Z` |
+| Release kernel | `build/m43-final-release/kernel.elf`, 14,860,112 bytes |
+| Release ISO | `build/m43-final-release/kernel.iso`, 19,843,072 bytes |
+| Keyseal variant ISOs | `kernel-keyseal-require.iso`, `kernel-keyseal-pcr.iso`, and `kernel-keyseal-pcr-require.iso`, 19,843,072 bytes each, all embedding the same release ELF |
+| In-kernel tests | 334 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19 + 5 M20 + 4 M21 + 4 M22 + 2 M23 + 5 M24 + 5 M25 + 6 M26 + 6 M27 + 6 M28 + 9 M29 + 5 M30 + 6 M31 + 6 M32 + 5 M33 + 6 M34 + 7 M35 + 6 M36 + 7 M37 + 7 M38 + 5 M39 + 5 M40 + 4 M41 + 5 M42 + 6 M43) |
+| Runtime symbols | 3,926 in self-test builds; 3,087 in release builds (7,856 and 6,178 total `nm` symbols) |
 
 The self-test ELF and ISO hashes for the recorded matrix are:
 
@@ -445,7 +464,27 @@ deliberate page-fault panic build is
 (ISO). The module canary panic build is
 `dd68109891428fd61398ca9ca37412edb294648155b11af8a16462ea954ae2f4`
 (ELF) and `69d3d3c72824bebec160b0dbe50da24d06e1cceefad3c31247a0182cdafbab41`
-(ISO). The M42 self-test build is
+(ISO). The M43 self-test build is
+`d93ba6b88d23afff43306d6d1e86a0e65b3a06200035d389a78be03a6132eab3`
+(ELF, 17,748,480 bytes),
+`4ed5cf72449d171a9c39e66644ccab3d0194b5d189fd983d9c5659586ece9751`
+(ISO, 22,732,800 bytes), and
+`53978edc5fe1406f3e0fef6ad6894ef681856ead6b5c5a56a42816775bde3861`
+(`initramfs.cpio`, 159,744 bytes); the M43 release build is
+`2707a0a1516ad72e4e059af9479c8e1b86405528823c9ea8f4cdfb9501ea668a`
+(ELF, 14,860,112 bytes),
+`b15320bfa57e04136f7dd521830782029d11ad7554d2cdcf51f4e54db267d62e`
+(ISO, 19,843,072 bytes),
+`ffff6f43dd9fe7c19c91d2da706da431a150413ddd59795056cfa36c46bd59e1`
+(`kernel-keyseal-require.iso`),
+`40711148e15c49a6b65fd7eef3549849e47e7cf2b0558515ea7da73bae96d722`
+(`kernel-keyseal-pcr.iso`),
+`33937107cae37ec9a0179a26943a5084c6861c843302d0e41b4b86798a31f176`
+(`kernel-keyseal-pcr-require.iso`), and
+`4caad5dd1b8050221a7f86ce20631c58c89f5c7be1b1b1ec40ac754b68c42ad4`
+(`initramfs.cpio`, 159,744 bytes). The M43 key-store fingerprint is
+`f79e1d4f438de3644c8631c582b3b3ae3496f309b1de5db5b46e103257aa81f5`.
+The M42 self-test build is
 `de393df09eabf4c644ada84f009a63e3d40d33499c2b19908540ec3abe9c40ea`
 (ELF, 17,517,432 bytes),
 `6d50152acb9444cf311b9602aea86d3f1a393a0f07a28100f429b90b6438dc0a`
@@ -543,7 +582,8 @@ was run between those boots and the hash capture.
 
 ## Stage 13 plan
 
-Stage 13 is **PLANNED** across M43–M54 and has no executable evidence yet.
+Stage 13 is **IN PROGRESS** across M43–M54. M43 is complete with executable
+evidence; M44–M54 remain planned.
 [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md) is the authoritative plan with
 scope, tests, gates, evidence, dependencies, and non-claims.
 
@@ -556,7 +596,7 @@ scope, tests, gates, evidence, dependencies, and non-claims.
 
 | Milestone | Workstream | Scope | Tests |
 | --- | --- | --- | --- |
-| M43 | A | TPM-sealed key store with PCR policy | 329–334 |
+| M43 | A | TPM-sealed key store with PCR policy — **COMPLETE** | 329–334 |
 | M44 | A | Nonce-bound TPM quote and event-log retrieval | 335–340 |
 | M45 | A | Signed revocation bundle, serial, and persistence | 341–345 |
 | M46 | A | Production Secure Boot key hierarchy and rotation | 346–350 |
@@ -571,18 +611,61 @@ scope, tests, gates, evidence, dependencies, and non-claims.
 
 The Stage 13 exit gates are the full 403-test suite across the ordinary matrix
 and the dedicated TPM, Secure Boot, coverage, fuzz, and performance cells named
-in the plan, plus unchanged M0–M42 evidence. Until each milestone lands, its
-status stays **PLANNED**.
+in the plan, plus unchanged M0–M42 evidence and, from now on, unchanged M43
+evidence. M43 is complete; M44–M54 stay **PLANNED** until their tests and
+evidence land.
 
 ## Verification matrix
 
-Stage 12 matrices and the retained M32 matrix follow. Stage 13 will add
-`m43-*` through `m54-*` matrices as each milestone lands; no Stage 13
-matrix exists yet.
+The M43 matrix, the Stage 12 matrices, and the retained M32 matrix follow.
+Later Stage 13 milestones will add `m44-*` through `m54-*` matrices as they
+land.
 
 The harness trusts only QEMU exit status **and** a kernel log marker. For a
 normal run it requires exit 33 and `[TEST] exit: PASS`; for a panic run it
 requires exit 35 and the structured panic markers.
+
+### M43 matrix
+
+All M43 self-test cells share the frozen
+`m43-dev (2026-11-21T13:38:27Z)` build; the release cells use
+`m43-dev (2026-11-22T11:51:18Z)`. TCG uses `TIMEOUT=1800` for the full
+334-test boot; KVM uses `TIMEOUT=900`. The two TPM self-test cells attach a
+fresh swtpm CRB. The two-boot release cells reuse persistent `vda`/`ata1`
+images and persistent swtpm state between the seal and unseal boots.
+
+| Firmware | Acceleration | Result | Evidence |
+| --- | --- | --- | --- |
+| BIOS | QEMU KVM | **PASS**, 334/334, six M43 markers, `tpm=0` require | [`m43-bios-kvm.log`](docs/evidence/stage1/m43-bios-kvm.log) |
+| BIOS | QEMU TCG | **PASS**, 334/334, six M43 markers, `tpm=0` require | [`m43-bios-tcg.log`](docs/evidence/stage1/m43-bios-tcg.log) |
+| UEFI64 | QEMU KVM | **PASS**, 334/334, six M43 markers, `tpm=0` require | [`m43-uefi-kvm.log`](docs/evidence/stage1/m43-uefi-kvm.log) |
+| UEFI64 | QEMU TCG | **PASS**, 334/334, six M43 markers, `tpm=0` require | [`m43-uefi-tcg.log`](docs/evidence/stage1/m43-uefi-tcg.log) |
+| UEFI64 | QEMU KVM + swtpm | **PASS**, 334/334, real TPM branch, `tpm=1 auto=sealed` | [`m43-tpm-selftest-kvm.log`](docs/evidence/stage1/m43-tpm-selftest-kvm.log) |
+| UEFI64 | QEMU TCG + swtpm | **PASS**, 334/334, real TPM branch, `tpm=1 auto=sealed` | [`m43-tpm-selftest-tcg.log`](docs/evidence/stage1/m43-tpm-selftest-tcg.log) |
+| UEFI64 | QEMU KVM + swtpm | **PASS**, first boot seals 752-byte envelope, `seals=1` | [`m43-tpm-seal-kvm.log`](docs/evidence/stage1/m43-tpm-seal-kvm.log) |
+| UEFI64 | QEMU TCG + swtpm | **PASS**, first boot seals 752-byte envelope, `seals=1` | [`m43-tpm-seal-tcg.log`](docs/evidence/stage1/m43-tpm-seal-tcg.log) |
+| UEFI64 | QEMU KVM + swtpm | **PASS**, second boot unseals same envelope, `unseals=1` | [`m43-tpm-unseal-kvm.log`](docs/evidence/stage1/m43-tpm-unseal-kvm.log) |
+| UEFI64 | QEMU TCG + swtpm | **PASS**, second boot unseals same envelope, `unseals=1` | [`m43-tpm-unseal-tcg.log`](docs/evidence/stage1/m43-tpm-unseal-tcg.log) |
+| UEFI64 | QEMU KVM | **PASS**, no TPM, `auto` reports `unsealed`, `fallbacks=1` | [`m43-keyseal-fallback-kvm.log`](docs/evidence/stage1/m43-keyseal-fallback-kvm.log) |
+| UEFI64 | QEMU TCG | **PASS**, no TPM, `auto` reports `unsealed`, `fallbacks=1` | [`m43-keyseal-fallback-tcg.log`](docs/evidence/stage1/m43-keyseal-fallback-tcg.log) |
+| UEFI64 | QEMU KVM | **PASS**, `keyseal=require` fail-closed panic halt, harness timeout 124, no tests | [`m43-keyseal-require-kvm.log`](docs/evidence/stage1/m43-keyseal-require-kvm.log) |
+| UEFI64 | QEMU TCG | **PASS**, `keyseal=require` fail-closed panic halt, harness timeout 124, no tests | [`m43-keyseal-require-tcg.log`](docs/evidence/stage1/m43-keyseal-require-tcg.log) |
+| UEFI64 | QEMU KVM + swtpm | **PASS**, PCR 10 mismatch, `auto` falls back, `denials=1` | [`m43-keyseal-pcr-mismatch-kvm.log`](docs/evidence/stage1/m43-keyseal-pcr-mismatch-kvm.log) |
+| UEFI64 | QEMU TCG + swtpm | **PASS**, PCR 10 mismatch, `auto` falls back, `denials=1` | [`m43-keyseal-pcr-mismatch-tcg.log`](docs/evidence/stage1/m43-keyseal-pcr-mismatch-tcg.log) |
+| UEFI64 | QEMU KVM + swtpm | **PASS**, PCR 10 mismatch, `require` denies, panic halt, harness timeout 124, no tests | [`m43-keyseal-pcr-require-kvm.log`](docs/evidence/stage1/m43-keyseal-pcr-require-kvm.log) |
+| UEFI64 | QEMU TCG + swtpm | **PASS**, PCR 10 mismatch, `require` denies, panic halt, harness timeout 124, no tests | [`m43-keyseal-pcr-require-tcg.log`](docs/evidence/stage1/m43-keyseal-pcr-require-tcg.log) |
+| UEFI64 | QEMU KVM + swtpm | **PASS**, tag byte flipped, GCM rejects, `auto` falls back | [`m43-keyseal-tamper-kvm.log`](docs/evidence/stage1/m43-keyseal-tamper-kvm.log) |
+| UEFI64 | QEMU TCG + swtpm | **PASS**, tag byte flipped, GCM rejects, `auto` falls back | [`m43-keyseal-tamper-tcg.log`](docs/evidence/stage1/m43-keyseal-tamper-tcg.log) |
+| — | — | **PASS**, host audit of both frozen trees | [`m43-instrumentation-audit.txt`](docs/evidence/stage1/m43-instrumentation-audit.txt) |
+| — | — | environment, protocol, build, and non-proof notes | [`m43-environment.txt`](docs/evidence/stage1/m43-environment.txt) |
+
+Every self-test cell reports `[TEST] summary: 334 passed, 0 failed` and
+`[TEST] exit: PASS`, with six M43 markers and no FAIL. The seal and unseal
+envelope hashes match within each accelerator pair; the policy digest is
+identical across KVM and TCG; the KFS counter advances from 1 to 2 and the
+keyring verification counter from 0 to 1. The no-TPM and require cells contain
+no test marker. The full per-cell record is in
+[`m43-manifest.txt`](docs/evidence/stage1/m43-manifest.txt).
 
 ### M42 matrix
 
@@ -1190,9 +1273,98 @@ matrices is rewritten by M32; see
 ## Milestone gates
 
 Each subsection records the acceptance gate and the frozen evidence for a
-delivered milestone. Stage 13 gates are planned in
-[`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md) and are not listed here until
-their tests and evidence exist.
+delivered milestone. The M43 gate is listed below; the remaining Stage 13
+gates are planned in [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md) and are
+not listed until their tests and evidence exist.
+
+### M43: TPM-sealed key store
+
+M43 opens Stage 13 with an at-rest protection layer over the M36 key-store
+format. It is not hardware key custody, runtime memory sealing, or an
+anti-rollback mechanism.
+
+- **AES-256-GCM:** `kernel/aes_gcm.c` is a freestanding implementation with a
+  12-byte nonce, 16-byte tag, AAD, GHASH, and constant-time
+  `aes256_tag_equal()`. Two NIST vectors run in `keyseal.roundtrip`; modified
+  ciphertext or tag fails without returning plaintext.
+- **TPM sealing:** `kernel/tpm.c` drives TPM2_CreatePrimary for a restricted
+  ECC P-256 storage key, TPM2_Create for a sealed 32-byte data-key object,
+  TPM2_StartAuthSession with an explicit authHash, TPM2_PolicyPCR,
+  TPM2_Unseal, and chunked TPM2_GetRandom. The policy digest is
+  `SHA256(oldPolicy[32] || TPM_CC_PolicyPCR_be32 ||
+  TPML_PCR_SELECTION_wire || SHA256(concat(selected PCR values)))`. The default
+  policy is PCR 7 and PCR 10; `pcr7` is the narrower recovery policy. A policy
+  digest mismatch is rejected before Unseal.
+- **Envelope:** the 80-byte header carries `KSEAL001`, version 1, flags (TPM
+  and sealed), generation, policy, sealed-blob size, ciphertext size, a
+  12-byte TPM nonce, the SHA-256 policy digest, and reserved bytes. The header
+  is GCM AAD. The write path is temp-file, fsync, rename, then removal of the
+  plaintext store; the M36 header/record validation still runs after
+  decryption.
+- **Key-store API:** `module_keyring_store_export()` and
+  `module_keyring_store_import()` expose the same 56-byte header, 352-byte
+  records, and tombstones in memory. `store_save`/`store_load` are refactored
+  over them while preserving the M36 error strings. Import validates the
+  header, checksum, record layout, capacity, and conflicts before changing the
+  live keyring.
+- **Boot policy:** `keyseal=off|auto|require` defaults to `auto`;
+  `keyseal-pcr=pcr7|pcr7_10` defaults to `pcr7_10`. Repeated mode tokens pick
+  the strictest mode; conflicting PCR policies and malformed or prefix-only
+  tokens are rejected. `off` reports `disabled`; `auto` reports `sealed` only
+  after an authenticated unseal and otherwise `unsealed`; `require` returns
+  `-UAPI_EPERM` and panics on a missing TPM, policy mismatch, authentication
+  failure, or unavailable persistent storage. Audit types 48/49 record state
+  and denial events, and the report adds the envelope SHA-256 and counters.
+- **Six tests (329–334):** `keyseal.roundtrip` checks two NIST AES-GCM vectors,
+  constant-time tag equality, a four-record store seal/open/reimport across a
+  simulated reboot, header fields, and error paths; `keyseal.policy` checks
+  defaults, all modes, strictest-wins, conflict/malformed rejection, and the
+  applied state; `keyseal.tamper` mutates header, sealed blob, ciphertext, tag,
+  nonce, and generation and requires rejection without touching the live
+  keyring; `keyseal.pcr_mismatch` checks the auto fallback, require denial,
+  audit event, unchanged keyring, and recovery; `keyseal.require` runs the
+  no-TPM and ready-TPM branches and checks the exact state, counters, and
+  denial events; `syscall.m43_table` pins ABI 73, every name 1..73, the frozen
+  historical bounds at 71, 16 modules, audit types 48/49, the envelope
+  constants, and the two policy values.
+- **Matrix and limits:** six self-test cells pass 334/334 (four ordinary plus
+  two swtpm). Two-boot KVM/TCG seal/unseal cells use persistent media and
+  swtpm state: the 752-byte envelope is written once, read on the second boot,
+  and the keyring and KFS counters advance. The policy digest is identical
+  across accelerators; the nonce and envelope hash differ. No-TPM `auto`
+  reports `unsealed`; no-TPM `require` panics with `tpm=unavailable`;
+  PCR-mismatch `require` panics with `tpm=rejected`; a flipped tag byte is
+  rejected as an authentication failure. The self-test tree audits 140
+  objects plus 7 module objects, 2,962 functions, 2,962 ENDBR64, 2,948
+  canaries, and 14 documented exceptions; the release tree audits 94 objects
+  plus 7 module objects, 2,265 functions, 2,265 ENDBR64, 2,252 canaries, 13
+  exceptions, and one expected unused-exception warning.
+- **Artifacts:** M43 adds `include/kernel/aes_gcm.h`,
+  `include/kernel/keyseal.h`, `include/kernel/m43_tests.h`,
+  `kernel/aes_gcm.c`, `kernel/keyseal.c`, and `kernel/tests/m43_tests.c`; it
+  extends `kernel/tpm.c`, `include/kernel/tpm.h`,
+  `include/kernel/module_keyring.h`, `kernel/module_keyring.c`,
+  `include/kernel/audit.h`, `include/kernel/config.h`, `kernel/main.c`,
+  `kernel/tests/selftests.c`, `tools/test-qemu.sh`, and `Makefile`. It adds no
+  syscall, no Limine module, and no initramfs file.
+
+### M43 gate
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| AES-256-GCM | **PASS** | `keyseal.roundtrip`; two NIST vectors, exact ciphertext/tag, AAD vector, modified tag/ciphertext rejection, and constant-time tag equality |
+| Sealed roundtrip | **PASS** | `keyseal.roundtrip`; four-record store sealed at generation 7, header fields, open, byte-for-byte recovery, reimport after keyring reset, trusted/revoked/expired counts, and `store_loads` |
+| Boot policy | **PASS** | `keyseal.policy`; `off`/`auto`/`require`, `pcr7`/`pcr7_10` defaults, strictest-wins, conflict and malformed rejection, and the applied state |
+| Tamper rejection | **PASS** | `keyseal.tamper`; header, sealed blob, ciphertext, tag, nonce, and generation mutations denied with the live keyring unchanged; all four self-test cells report the marker |
+| PCR mismatch | **PASS** | `keyseal.pcr_mismatch`; auto reports `unsealed`, require returns `-UAPI_EPERM` with a denial event, keyring unchanged, recovery succeeds; KVM/TCG release cells show `policy digest mismatch` and `auto` fallback, and the require variants panic with `tpm=rejected` |
+| Require fail-closed | **PASS** | `keyseal.require`; no-TPM `auto=unsealed`, `off=disabled`, two denial events; ready-TPM `auto=sealed` and denial after a policy change. Release no-TPM KVM/TCG cells panic with `tpm=unavailable` and the exact reason |
+| Two-boot TPM persistence | **PASS** | KVM/TCG seal and unseal cells: 752-byte envelope, 408-byte store, same envelope hash across boots, KFS counter 1→2, keyring verification 0→1, policy digest identical across accelerators |
+| No-TPM fallback | **PASS** | `m43-keyseal-fallback-{kvm,tcg}.log`; `mode=auto state=unsealed backend=none tpm=none`, no envelope read/write, `fallbacks=1`, no sealed claim |
+| Tag tamper release cell | **PASS** | `m43-keyseal-tamper-{kvm,tcg}.log`; `envelope authentication failed`, `auto` falls back, `denials=0`; restoring the byte reproduces the sealed hash |
+| ABI and modules | **PASS** | `syscall.m43_table`; ABI 73, 73-entry table, names 1..73, historical M24/M40/M41 bounds at 71, 16 modules, audit types 48/49, constants; ABI unchanged from M42 |
+| Full matrix | **PASS** | 334/334 in four ordinary self-test cells and two swtpm self-test cells; 10 release behavior cells plus the 4-boot seal/unseal pairs; frozen `build/m43-final-{selftest,release}` trees |
+| Host audit | **PASS** | [`m43-instrumentation-audit.txt`](docs/evidence/stage1/m43-instrumentation-audit.txt); 2,962/2,962 self-test ENDBR64 with 2,948 canaries and 14 exceptions; 2,265/2,265 release ENDBR64 with 2,252 canaries and 13 exceptions |
+| Hardware custody / anti-rollback | **NOT CLAIMED** | swtpm only, no ownership/provisioning/NV counter; the generation is authenticated but not monotonic against an older valid envelope; no runtime-memory sealing or remote attestation |
 
 ### M42: speculation status and control ABI
 
@@ -5421,6 +5593,17 @@ here until its milestone is implemented and evidenced.
   userland canary rotation, per-thread userland canaries or a user TLS ABI, or
   a full exploit-regression suite. None of those deferred items is claimed
   complete.
+- **Key store:** M43 seals the M36 key-store image at rest with AES-256-GCM
+  and a TPM PCR 7/10 policy, but it is not hardware key custody and does not
+  protect a running kernel or live keyring from a compromised kernel. There is
+  no TPM ownership or provisioning workflow, no NV index, no per-key sealing,
+  no sealing of runtime memory, no anti-rollback NV counter (the envelope
+  generation is authenticated but not monotonic against an older valid
+  envelope), no remote attestation, and no claim that the recorded PCRs
+  uniquely identify a trusted kernel. The M36 plaintext store remains
+  available under `keyseal=off` and as the reported `auto` fallback; a
+  fallback is never counted as sealed. The release evidence uses swtpm, not
+  physical TPM hardware, and the tamper cell mutates only one tag byte.
 - **Speculation:** retpoline is unconditional, but the architectural MSR
   controls are only exercised where CPUID and IA32_ARCH_CAPABILITIES
   enumerate them. On this host QEMU TCG exposes none of the optional
@@ -6583,9 +6766,9 @@ unusable covert channel from the cache-timing calibration.
    evidence.
 5. A new milestone must update this file, the test inventory, the evidence
    README, and the artifact/environment record in the same change.
-6. M0, M1, and M2 evidence is retained byte-for-byte. M3–M42 evidence uses
-   the `m3-` through `m42-` prefixes, and Stage 13 milestones must use the
-   `m43-` through `m54-` prefixes, so historical matrices remain
+6. M0, M1, and M2 evidence is retained byte-for-byte. M3–M43 evidence uses
+   the `m3-` through `m43-` prefixes, and the remaining Stage 13 milestones
+   must use the `m44-` through `m54-` prefixes, so historical matrices remain
    distinguishable. No earlier prefixed file may be overwritten.
 7. A milestone may complete only part of a stage. M3 completed Stage 2's
    interrupt and timekeeping portion; M4 completed its SMP and scheduler
@@ -6619,12 +6802,12 @@ unusable covert channel from the cache-timing calibration.
    certificate/key-store portion, M37 the exhaustive-instrumentation portion,
    and M38 the consolidated side-channel regression portion, so Stage 11 is
    **COMPLETE** for the recorded scope. M39–M42 complete Stage 12 for the
-   recorded scope. Stage 13 is **PLANNED** across M43–M54; each row remains
-   **PLANNED** until its tests and evidence land.
-8. Stage 12's terminal ABI is 73. Stage 13 may extend it only as planned: M44
-   to 75, M45 to 76, M47 to 77, M48 to 82, and M49 to 85. M46 keeps the ABI at
-   76; M50–M54 keep it at 85. Every historical bound remains frozen at its
-   recorded value.
+   recorded scope. M43 opens Stage 13 and is **COMPLETE**; M44–M54 remain
+   **PLANNED** until their tests and evidence land.
+8. Stage 12's terminal ABI is 73, and M43 keeps it at 73. Stage 13 may extend
+   it only as planned: M44 to 75, M45 to 76, M47 to 77, M48 to 82, and M49 to
+   85. M46 keeps the ABI at 76; M50–M54 keep it at 85. Every historical bound
+   remains frozen at its recorded value.
 9. A Stage 13 TPM, attestation, revocation, or production-key claim requires a
    TPM-backed or Secure Boot evidence cell. A software fallback, a unit test
    alone, or a planned row does not satisfy the gate.
@@ -6634,25 +6817,27 @@ unusable covert channel from the cache-timing calibration.
 
 ## Reproduce
 
-The frozen Stage 12 evidence is `build/m42-final-selftest` (328/328 in six
-positive cells and both TPM cells) and `build/m42-final-release`. The exact
-commands, expected markers, TPM/Secure Boot setup, and hashes are recorded in
-[`docs/evidence/stage1/m42-environment.txt`](docs/evidence/stage1/m42-environment.txt)
-and [`docs/evidence/stage1/m42-manifest.txt`](docs/evidence/stage1/m42-manifest.txt).
+The frozen M43 evidence is `build/m43-final-selftest` (334/334 in four ordinary
+cells and two swtpm cells) and `build/m43-final-release` (four release ISOs and
+the two-boot seal/unseal, fallback, require, PCR-mismatch, and tamper cells).
+The exact commands, expected markers, TPM setup, artifact/envelope/state
+hashes, and non-proof notes are recorded in
+[`docs/evidence/stage1/m43-environment.txt`](docs/evidence/stage1/m43-environment.txt)
+and [`docs/evidence/stage1/m43-manifest.txt`](docs/evidence/stage1/m43-manifest.txt).
 The ordinary four-cell matrix is:
 
 ```bash
-make -j4 BUILD_DIR=build/m42-final-selftest SELFTEST=1 all iso
-BUILD_DIR=build/m42-final-selftest TIMEOUT=300 tools/test-qemu.sh bios tcg
-BUILD_DIR=build/m42-final-selftest TIMEOUT=900 tools/test-qemu.sh uefi tcg
-BUILD_DIR=build/m42-final-selftest TIMEOUT=300 tools/test-qemu.sh bios kvm
-BUILD_DIR=build/m42-final-selftest TIMEOUT=300 tools/test-qemu.sh uefi kvm
+make -j4 BUILD_DIR=build/m43-final-selftest SELFTEST=1 all iso
+BUILD_DIR=build/m43-final-selftest TIMEOUT=900 tools/test-qemu.sh bios kvm
+BUILD_DIR=build/m43-final-selftest TIMEOUT=1800 tools/test-qemu.sh bios tcg
+BUILD_DIR=build/m43-final-selftest TIMEOUT=900 tools/test-qemu.sh uefi kvm
+BUILD_DIR=build/m43-final-selftest TIMEOUT=1800 tools/test-qemu.sh uefi tcg
 ```
 
-TPM cells and the release idle are listed in the M42 environment note. The text
-below is the retained M32 long-form procedure; its `m32-final-*` paths,
-271-test counts, and ABI-71 lines are historical and must not be used for
-Stage 12 or Stage 13 evidence.
+TPM self-test, two-boot, fallback, require, PCR-mismatch, and tamper cells are
+listed in the M43 environment note. The text below is the retained M32
+long-form procedure; its `m32-final-*` paths, 271-test counts, and ABI-71
+lines are historical and must not be used for Stage 13 evidence.
 
 ### Historical M32 long-form procedure
 

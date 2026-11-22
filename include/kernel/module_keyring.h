@@ -32,6 +32,11 @@
 #define MODULE_KEY_STORE_MAGIC 0x4D4B53544F524531ull /* "MKSTORE1" */
 #define MODULE_KEY_STORE_VERSION 1u
 #define MODULE_KEY_STORE_PATH_MAX 128u
+#define MODULE_KEY_STORE_HEADER_SIZE 56u
+#define MODULE_KEY_STORE_RECORD_SIZE 352u
+#define MODULE_KEY_STORE_MAX_BYTES \
+    (MODULE_KEY_STORE_HEADER_SIZE + \
+     MODULE_KEYRING_CAPACITY * MODULE_KEY_STORE_RECORD_SIZE)
 
 enum module_key_state {
     MODULE_KEY_STATE_EMPTY = 0u,
@@ -153,6 +158,18 @@ void module_keyring_report(void);
  */
 int module_keyring_store_save(const char *path, const char **error);
 int module_keyring_store_load(const char *path, const char **error);
+
+/*
+ * Buffer form of the M36 key-store format. Export serializes the live keyring
+ * (including tombstones) with the same header/checksum used on disk. Import
+ * performs the full header, checksum, record, capacity, and conflict
+ * validation before it changes the live keyring, so a failed import is
+ * atomic from the caller's perspective.
+ */
+int module_keyring_store_export(uint8_t *buffer, size_t capacity, size_t *size,
+                                const char **error);
+int module_keyring_store_import(const uint8_t *buffer, size_t size,
+                                const char **error);
 
 /* Monotonic seconds used for validity checks. */
 uint64_t module_keyring_now_seconds(void);

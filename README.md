@@ -1,7 +1,7 @@
-# x86-64 Kernel — M42 Delivered, Stage 13 Planned
+# x86-64 Kernel — M43 Delivered, Stage 13 In Progress
 
 A freestanding monolithic x86-64 kernel built from scratch. The latest
-delivered milestone, **M42**, boots through Limine 12.10.0 under BIOS and UEFI64, owns its
+delivered milestone, **M43**, boots through Limine 12.10.0 under BIOS and UEFI64, owns its
 physical frame allocator, per-process 4-level page tables, heap, and slab
 caches, enforces W^X/NX policy and guard pages, discovers ACPI tables, brings up
 the local APIC, one I/O APIC, and the HPET, dispatches external IRQ vectors, and
@@ -179,15 +179,18 @@ contract, a packed checksummed result record, and an explicit TCG
 at 73: `spec_info` returns a fixed 192-byte speculation snapshot to any
 process, `spec_control` sets the caller's SSBD policy with AUTO/ON available to
 all and OFF restricted to root and denied under confidentiality lockdown, and
-the scheduler applies and restores the per-process SSBD bit. It runs 328
-in-kernel self-tests and drives both a serial console and a framebuffer
-console.
+the scheduler applies and restores the per-process SSBD bit. M43 opens Stage
+13 with a TPM 2.0 sealed key store: AES-256-GCM over the M36 key-store image,
+a TPM-sealed data key bound to PCR 7/10, a `keyseal=off|auto|require` boot
+policy, and fail-closed `require` behavior. It runs 334 in-kernel self-tests
+and drives both a serial console and a framebuffer console.
 
-**Status:** M0 through M42 are delivered and tested under BIOS/UEFI64 with QEMU
-TCG and KVM, using four emulated CPUs. Stages 1–12 are complete for the
-recorded scope. Stage 13 is **PLANNED** across M43–M54; see
-[`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md). No Stage 13 milestone is
-implemented or evidenced yet. For the delivered stages: Stage 6
+**Status:** M0 through M43 are delivered and tested under BIOS/UEFI64 with QEMU
+TCG and KVM, using four emulated CPUs; M43 also has swtpm release cells.
+Stages 1–12 are complete for the recorded scope, and Stage 13 is **IN
+PROGRESS** with M43 complete; see
+[`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md). M44–M54 remain planned. For
+the delivered stages: Stage 6
 delivers PCI, the driver core, MSI/MSI-X, DMA, virtio, display, bridge-aware
 resource assignment, ACPI INTx routing, PCIe native hotplug, VT-d
 DMA/interrupt remapping, and AER recovery; Stage 7 delivers Ethernet,
@@ -243,7 +246,15 @@ scans kernel memory. M42 completes Stage 12 by raising the ABI to 73 with
 `spec_info` and `spec_control`, adding per-process SSBD policy with scheduler
 apply/restore, and extending the probe with a ring-3 info/control mode. OFF is
 root-only and denied under confidentiality lockdown; the frozen historical ABI
-prefixes remain at 71. See
+prefixes remain at 71. M43 opens Stage 13 with an AES-256-GCM and TPM 2.0
+sealed key store over the M36 format. A random 256-bit data key is sealed to
+PCR 7 and PCR 10 by default, the envelope header is authenticated as GCM AAD,
+and `keyseal=off|auto|require` defaults to `auto`. `require` fails closed when
+the TPM, policy, authentication, or persistent storage is unavailable; `auto`
+may fall back to the plaintext store but reports `unsealed` and never counts a
+fallback as sealed. The recorded evidence includes KVM/TCG two-boot seal and
+unseal cells, no-TPM fallback, require denial, PCR-mismatch, and tag-tamper
+cells. The ABI stays at 73 and M43 adds no syscall or Limine module. See
 [`KERNEL_STATUS.md`](KERNEL_STATUS.md)
 for the living status, limitations, roadmap, and evidence.
 
@@ -297,7 +308,9 @@ tests are kernel-only. M41 adds no Limine module and no syscall, but adds the
 initramfs-only `specprobe.elf` as `/bin/specprobe` and runs it from the kernel
 harness; the probe is not part of the Limine module set or the kernel C-function
 audit. M42 adds syscalls 72/73 and extends that probe with mode 5 for ring-3
-info/control, but still adds no Limine module or initramfs file. The M12 mutation tests
+info/control, but still adds no Limine module or initramfs file. M43 adds no
+Limine module, no user program, and no initramfs file; it keeps the ABI at 73
+and adds six kernel-only tests plus the keyseal variant ISOs. The M12 mutation tests
 use the selftest-only unchecked loader entry because they deliberately rewrite
 module metadata; the M24 module canary uses that same self-test-only path
 because the M31 suite ends with every key revoked, the M25 enforcement test and
@@ -427,7 +440,7 @@ release path prefers `vda` and falls back to `ata1` only when virtio-blk is
 absent. The virtio-blk image is reused across release boots, which is what
 makes the persistence check observable.
 
-## What M42 actually does
+## What M43 actually does
 
 - Retains the M0–M38 boot snapshot, physical frame allocator, kernel-owned
   4-level page tables, W^X/NX image policy, guard pages, 8 MiB heap, slab
@@ -442,9 +455,10 @@ makes the persistence check observable.
   keyring, speculative-execution mitigations, M39 microcode revision
   discovery and boot policy, M40 RSB filling and BHI policy, the M41
   userspace Spectre-v1/v2 exploit-regression harness with its positive
-  control, masked model, bounded contract, and TCG `no-speculation` gate, and
-  the M42 status/control ABI with per-process SSBD policy and scheduler
-  apply/restore.
+  control, masked model, bounded contract, and TCG `no-speculation` gate, the
+  M42 status/control ABI with per-process SSBD policy and scheduler
+  apply/restore, and the M43 TPM-sealed key store with AES-256-GCM, a PCR 7/10
+  default policy, and fail-closed `keyseal=require` behavior.
 - Implements a VFS object model with static pools of 256 inodes, 512 dentries,
   64 open files, 8 superblocks, and 32 mounts under one IRQ-safe spinlock.
   Paths are absolute, shorter than 256 bytes, and resolved through `.`, `..`,
@@ -534,7 +548,7 @@ makes the persistence check observable.
   `socket`, `bind`, `connect`, `listen`, `accept`, `sendto`, `recvfrom`, `send`,
   and `recv`, then exits 0. The kernel test asserts the process status and the
   socket/send/receive statistics.
-- Runs 328 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/
+- Runs 334 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/
   virtio/display tests, 6 M9 bridge/resource/INTx/IRQ-stress/DMA-stress tests,
   8 M10 DMAR/DMA/fault/interrupt-remapping/hotplug/AER tests, 14 M11
   packet-buffer/checksum/stack/loopback/IPv6/fuzz/DHCP/routing/live/DNS/
@@ -569,8 +583,9 @@ makes the persistence check observable.
   privileged-probe/cache-timing tests, 5 M39
   discovery/policy/minimum/report/ABI tests, 5 M40
   RSB-shape/RSB-accounting/BHI-decode/BHI-control/ABI tests, 4 M41
-  harness/spectre-v1/spectre-v2/contract tests, and 5 M42
-  info/control/switch/report/ABI tests.
+  harness/spectre-v1/spectre-v2/contract tests, 5 M42
+  info/control/switch/report/ABI tests, and 6 M43
+  keyseal-roundtrip/policy/tamper/PCR-mismatch/require/ABI tests.
   Pass writes `0x10` to QEMU port `0x501` (exit 33); failure or panic writes
   `0x11` (exit 35).
 - M8 adds a 64-device static PCI registry scanned through ACPI MCFG ECAM with
@@ -1380,6 +1395,19 @@ makes the persistence check observable.
   leave-process transitions; TCG records skips because it does not model
   SSBD. M42 does not add a general
   mitigation switch and does not prove attack resistance.
+- M43 adds `include/kernel/aes_gcm.h`, `include/kernel/keyseal.h`,
+  `include/kernel/m43_tests.h`, `kernel/aes_gcm.c`, `kernel/keyseal.c`, and
+  `kernel/tests/m43_tests.c`, and extends the TPM CRB path, key-store
+  export/import, audit types, release boot, harness, and Makefile. AES-256-GCM
+  encrypts the M36 store with a random data key; the data key is sealed to
+  PCR 7/10 by default and the 80-byte envelope header is GCM AAD.
+  `keyseal=off|auto|require` defaults to `auto`; `require` fails closed on a
+  missing TPM, policy mismatch, authentication failure, or unavailable
+  persistent storage, while `auto` reports a plaintext fallback as `unsealed`.
+  The tests cover NIST vectors, the four-record seal/open/reimport cycle, all
+  mutation classes, policy parsing, PCR mismatch, and both require branches.
+  M43 keeps the ABI at 73, adds no syscall and no Limine module, and does not
+  claim hardware key custody, runtime-memory sealing, or anti-rollback.
 - Binds PCI class `0x03` to the Limine framebuffer through a display driver
   that records the physical address, geometry, pitch, and bits per pixel; the
   M1 framebuffer console remains the output path.
@@ -1398,7 +1426,8 @@ makes the persistence check observable.
   live patching with zero sites, enable
   interrupts, launch the separate init module, wait for status 0, sync the
   audit ring to `/mnt/audit.log`, print
-  `M42 boot complete; KASLR-relocated PIE kernel active; microcode revision
+  `M43 boot complete; KASLR-relocated PIE kernel active; TPM-sealed key store
+  with AES-256-GCM and PCR 7/10 policy active; microcode revision
   policy validated; RSB filling and BHI policy active; user-space Spectre-v1/v2
   exploit-regression probes with positive controls and explicit TCG
   no-speculation reporting active; speculation status/control ABI 73 with
@@ -1434,15 +1463,28 @@ makes the persistence check observable.
   and the seven M18, nine M19, five M20, four M21, four M22, two M23, five
   M24, five M25, six M26, six M27, six M28, nine M29, five M30, six M31, six
   M32, five M33, six M34, seven M35, six M36, seven M37, seven M38, five M39,
-  five M40, four M41, and five M42 tests are
+  five M40, four M41, five M42, and six M43 tests are
   kernel-only
   (except for the reused M20 ring-3 workload, the M29/M30 `/bin` ring-3
   workloads, the M38 `/bin/m38test` probe, and the M41/M42 `/bin/specprobe`
   harness workloads; M32 reuses `/bin/m30test`).
 
-## What M42 does not do
+## What M43 does not do
 
-`spec_info` reports conservative kernel state derived from CPUID, MSRs, and the
+M43 protects the M36 key store at rest with AES-256-GCM and binds the data key
+to a TPM PCR policy. It is not hardware key custody and does not protect a
+running kernel or a live keyring from a compromised kernel. There is no TPM
+ownership or provisioning workflow, no NV index, no per-key sealing, no
+sealing of runtime memory, no anti-rollback NV counter (the envelope generation
+is authenticated but not monotonic against an older valid envelope), no remote
+attestation, and no claim that the recorded PCRs uniquely identify a trusted
+kernel. The M36 plaintext store remains available under `keyseal=off` and as
+the reported `auto` fallback; a fallback is never counted as sealed. The
+release cells use swtpm, not physical TPM hardware, and the tamper cell flips
+one tag byte.
+
+M42's status/control surface remains narrower than a general mitigation
+switch. `spec_info` reports conservative kernel state derived from CPUID, MSRs, and the
 boot policy; it is not a hardware attestation or a microcode-verification
 result. `spec_control` is not a general mitigation switch: it changes only the
 calling process's SSBD selection, cannot weaken another process or kernel
@@ -1701,8 +1743,9 @@ listed in [`KERNEL_STATUS.md`](KERNEL_STATUS.md) and
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 Stage 11 is complete for the recorded scope with M38; Stage 12 is complete for
-the recorded scope with M42. Stage 13 is **PLANNED** across M43–M54 and is not
-implemented or evidenced yet; see [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md).
+the recorded scope with M42. Stage 13 is **IN PROGRESS**: M43 is complete and
+evidenced, and M44–M54 remain planned; see
+[`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md).
 Live patching supports four sites, a five-byte NOP-sled
 entry only, and a `rel32` replacement; there is no patch module, general
 instruction relocation, per-task/thread consistency protocol, `stop_machine`
@@ -1843,20 +1886,20 @@ are not acceptable. The current ABI is this kernel's own contract in
 
 ## Stage 13 plan
 
-Stage 13 is **PLANNED**, not implemented. The authoritative scope, tests,
-gates, evidence, and non-claims are in
+Stage 13 is **IN PROGRESS**. M43 is implemented and evidenced; M44–M54 remain
+planned. The authoritative scope, tests, gates, evidence, and non-claims are in
 [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md).
 
 | Workstream | Milestones | Scope |
 | --- | --- | --- |
-| A — Key management and attestation | M43–M46 | TPM-sealed key store, remote attestation, revocation distribution, production Secure Boot keys |
+| A — Key management and attestation | M43–M46 | TPM-sealed key store (**M43 complete**), remote attestation, revocation distribution, production Secure Boot keys |
 | B — General-purpose kernel | M47–M51 | `exec`, signals, threads and SMP user execution, bind mounts/overlays, interrupt affinity and per-bridge `_PRT` |
 | C — Assurance and automation | M52–M54 | Branch/line coverage, coverage-guided fuzzing, performance budgets and CI |
 
 The plan extends the ABI from 73 to a planned maximum of 85 across M44, M45,
-M47, M48, and M49, and keeps the historical M24–M42 bounds frozen at 71 and 73.
-Every Stage 13 claim requires named tests and frozen `m43-*` through `m54-*`
-evidence; a planned row is not a capability claim.
+M47, M48, and M49, and keeps the historical M24–M42 bounds frozen at 71 and 73;
+M43 keeps the ABI at 73. Every Stage 13 claim requires named tests and frozen
+`m43-*` through `m54-*` evidence; a planned row is not a capability claim.
 
 ## Verification
 
@@ -2197,9 +2240,9 @@ M5 72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13.
 ## Documentation
 
 - [`KERNEL_STATUS.md`](KERNEL_STATUS.md) — progress Roadmap, implemented /
-  partial / planned status, M42 and retained M41–M1 gates, M0–M42 test
+  partial / in-progress status, M43 and retained M42–M1 gates, M0–M43 test
   matrix, Stage 13 plan summary, Stage 1–12 history, and evidence rules.
-- [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md) — planned M43–M54
+- [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md) — in-progress M43–M54
   attestation, general-purpose kernel, and assurance milestones with tests,
   gates, evidence, and non-claims.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — boot flow, linker layout,
@@ -2311,7 +2354,7 @@ kernel/drivers/           framebuffer console, ATA PIO disk, virtio PCI transpor
                           virtio-blk, virtio-net, virtio-input, and e1000
 kernel/debug/             logging, console lock, panic, symbols, unwinder
 kernel/lib/               string/memory and formatter
-kernel/tests/             in-kernel test framework, M0–M42 tests
+kernel/tests/             in-kernel test framework, M0–M43 tests
 kernel/boot.c             Limine requests, boot snapshot, MP snapshot, report
 kernel/acpi.c             RSDP/RSDT/XSDT/FADT/MADT/HPET/DMAR discovery
 kernel/acpi_pci.c         root _PRT/PRTA parsing and GSI-link resolution
@@ -2344,6 +2387,12 @@ kernel/stack_protector.c  TLS guard initialization, per-CPU/BSP/thread FS
 kernel/speculation.c      CPUID/MSR detection, per-CPU controls, IBPB, VERW,
                           L1TF VM-entry flush, RSB fill/accounting, BHI policy
 kernel/arch/x86_64/rsb.asm  bounded 32-entry return-stack-buffer fill
+kernel/aes_gcm.c          AES-256-GCM encryption/decryption, GHASH, and
+                          constant-time tag comparison
+kernel/keyseal.c          TPM-sealed key-store envelope, boot policy,
+                          persistence, audit, and statistics
+kernel/tpm.c              TPM 2.0 CRB transport, PCR/event-log replay, and
+                          PCR-policy sealing/unsealing
 kernel/container.c        container lifecycle, namespaces, limits, caps,
                           seccomp, rootfs seeding
 kernel/syscall.c          syscall table, handlers, MSR setup, statistics
@@ -2369,6 +2418,8 @@ tools/test-qemu.sh        QEMU boot, swap/KFS/virtio-blk disks,
                           canary, module-canary, key-lifecycle, and
                           unsigned/tampered
                           signature gates,
+                          TPM seal/unseal, fallback, require, PCR-mismatch,
+                          and tamper modes,
                           input/hotplug/AER injection, exit-code/marker
                           validation
 ```

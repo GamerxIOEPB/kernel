@@ -44,6 +44,7 @@
 #include <kernel/m40_tests.h>
 #include <kernel/m41_tests.h>
 #include <kernel/m42_tests.h>
+#include <kernel/m43_tests.h>
 #include <kernel/cet.h>
 #include <kernel/cfi.h>
 #include <kernel/module_keyring.h>
@@ -467,6 +468,14 @@ void kernel_selftests_run(void)
     ktest_run("spec.switch", m42_test_switch);
     ktest_run("spec.report", m42_test_report);
     ktest_run("syscall.m42_table", m42_test_syscall_table);
+
+    pr_info("selftest: starting M43 TPM-sealed key-store tests");
+    ktest_run("keyseal.roundtrip", m43_test_roundtrip);
+    ktest_run("keyseal.policy", m43_test_policy);
+    ktest_run("keyseal.tamper", m43_test_tamper);
+    ktest_run("keyseal.pcr_mismatch", m43_test_pcr_mismatch);
+    ktest_run("keyseal.require", m43_test_require);
+    ktest_run("syscall.m43_table", m43_test_syscall_table);
 
     paging_report_kpti();
     paging_report_pcid();
