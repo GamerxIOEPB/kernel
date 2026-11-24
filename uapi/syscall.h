@@ -113,7 +113,11 @@
 #define UAPI_SYS_SPEC_INFO         72u
 #define UAPI_SYS_SPEC_CONTROL      73u
 
-#define UAPI_SYSCALL_MAX UAPI_SYS_SPEC_CONTROL
+/* M44 remote attestation: quote generation and bounded log retrieval. */
+#define UAPI_SYS_ATTEST_QUOTE      74u
+#define UAPI_SYS_ATTEST_LOG        75u
+
+#define UAPI_SYSCALL_MAX UAPI_SYS_ATTEST_LOG
 
 /*
  * M24 userland stack protection. The user image is linked with a global
@@ -169,7 +173,13 @@
 #define UAPI_SYSCALL_M41_MAX UAPI_SYSCALL_M22_MAX
 
 /* M42 is the only Stage 12 ABI extension: 72 spec_info, 73 spec_control. */
-#define UAPI_SYSCALL_M42_MAX UAPI_SYSCALL_MAX
+#define UAPI_SYSCALL_M42_MAX UAPI_SYS_SPEC_CONTROL
+
+/* M43 adds no syscall, so its ceiling remains the M42 bound. */
+#define UAPI_SYSCALL_M43_MAX UAPI_SYS_SPEC_CONTROL
+
+/* M44 adds 74 attest_quote and 75 attest_log. */
+#define UAPI_SYSCALL_M44_MAX UAPI_SYSCALL_MAX
 
 /* M16 container ABI. Zero limits mean unlimited. */
 #define UAPI_CONTAINER_NAME_MAX 32u

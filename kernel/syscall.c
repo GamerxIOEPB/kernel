@@ -2,9 +2,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <uapi/attest.h>
 #include <uapi/spec.h>
 #include <uapi/syscall.h>
 
+#include <kernel/attest.h>
 #include <kernel/audit.h>
 #include <kernel/block.h>
 #include <kernel/boot.h>
@@ -2547,6 +2549,82 @@ static long syscall_lockdown_set(uint64_t level, uint64_t arg2,
     return lockdown_set((enum lockdown_level)level);
 }
 
+static long syscall_attest_quote(uint64_t nonce_address, uint64_t nonce_size,
+                                 uint64_t pcr_mask, uint64_t output_address,
+                                 uint64_t output_size, uint64_t flags)
+{
+    uint8_t nonce[UAPI_ATTEST_NONCE_MAX];
+    uint8_t *buffer;
+    size_t written = 0u;
+    int status;
+
+    if (flags != 0u || nonce_address == 0u || nonce_size == 0u ||
+        nonce_size > UAPI_ATTEST_NONCE_MAX || output_address == 0u) {
+        return -UAPI_EINVAL;
+    }
+    if (!copy_from_user(nonce, (const void *)(uintptr_t)nonce_address,
+                        (size_t)nonce_size)) {
+        return -UAPI_EFAULT;
+    }
+    buffer = heap_alloc(ATTEST_QUOTE_BUFFER_MAX);
+    if (buffer == NULL) {
+        return -UAPI_ENOMEM;
+    }
+    status = attest_quote(ATTEST_BACKEND_TPM, nonce, (size_t)nonce_size,
+                          (uint32_t)pcr_mask, buffer, ATTEST_QUOTE_BUFFER_MAX,
+                          &written);
+    if (status == 0 &&
+        (written > output_size ||
+         !copy_to_user((void *)(uintptr_t)output_address, buffer, written))) {
+        status = -UAPI_EFAULT;
+    }
+    heap_free(buffer);
+    return status != 0 ? status : (long)written;
+}
+
+static long syscall_attest_log(uint64_t kind, uint64_t offset,
+                               uint64_t output_address, uint64_t capacity,
+                               uint64_t flags, uint64_t reserved)
+{
+    uint8_t *buffer;
+    size_t total = 0u;
+    size_t request;
+    size_t written = 0u;
+    int status;
+
+    if (flags != 0u || reserved != 0u || kind > UAPI_ATTEST_LOG_KIND_KERNEL) {
+        return -UAPI_EINVAL;
+    }
+    if (output_address == 0u && capacity == 0u) {
+        status = attest_log_total((enum attest_log_kind)kind, &total);
+        return status != 0 ? status : (long)total;
+    }
+    if (output_address == 0u ||
+        capacity < UAPI_ATTEST_LOG_HEADER_SIZE) {
+        return -UAPI_EINVAL;
+    }
+    request = capacity;
+    if (request > UAPI_ATTEST_LOG_CHUNK_MAX) {
+        request = UAPI_ATTEST_LOG_CHUNK_MAX;
+    }
+    if (!user_range_valid(output_address, request, true)) {
+        return -UAPI_EFAULT;
+    }
+    buffer = heap_alloc(request);
+    if (buffer == NULL) {
+        return -UAPI_ENOMEM;
+    }
+    status = attest_log_read((enum attest_log_kind)kind, (size_t)offset, buffer,
+                             request, &written);
+    if (status == 0 &&
+        (written > capacity ||
+         !copy_to_user((void *)(uintptr_t)output_address, buffer, written))) {
+        status = -UAPI_EFAULT;
+    }
+    heap_free(buffer);
+    return status != 0 ? status : (long)written;
+}
+
 static const struct syscall_entry syscall_table[UAPI_SYSCALL_MAX + 1u] = {
     [UAPI_SYS_WRITE] = {"write", syscall_write},
     [UAPI_SYS_EXIT] = {"exit", syscall_exit},
@@ -2625,6 +2703,8 @@ static const struct syscall_entry syscall_table[UAPI_SYSCALL_MAX + 1u] = {
     [UAPI_SYS_AUDIT_STREAM] = {"audit_stream", syscall_audit_stream},
     [UAPI_SYS_SPEC_INFO] = {"spec_info", syscall_spec_info},
     [UAPI_SYS_SPEC_CONTROL] = {"spec_control", syscall_spec_control},
+    [UAPI_SYS_ATTEST_QUOTE] = {"attest_quote", syscall_attest_quote},
+    [UAPI_SYS_ATTEST_LOG] = {"attest_log", syscall_attest_log},
 };
 
 static syscall_handler_t syscall_handler(uint64_t number)

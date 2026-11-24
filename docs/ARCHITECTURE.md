@@ -1,4 +1,4 @@
-# Architecture — M43 and Stage 13 In Progress
+# Architecture — M44 and Stage 13 In Progress
 
 ## Scope
 
@@ -1045,9 +1045,54 @@ blob/ciphertext/tag mutation, PCR mismatch, both require branches, and the
 unchanged ABI. M43 keeps the ABI at 73, adds no syscall and no Limine module,
 and keeps `VFS_MAX_MOUNTS` at 32.
 
-M19–M43 cover Stage 11, Stage 12, and M43 of Stage 13 for the recorded scope;
-they do not claim the following. Hardware-verified CET execution is absent on
-the recording host.
+M44 adds remote attestation over the same CRB transport. `kernel/tpm.c`
+creates a restricted ECDSA P-256/SHA-256 attestation key under the endorsement
+hierarchy with TPM2_CreatePrimary, caches its public area and handle, and
+issues TPM2_Quote for a caller nonce and PCR selection. `kernel/attest.c`
+assembles a self-describing record: the 176-byte `uapi_attest_quote_header`
+(native little endian, magic `ATTQ`, version 1, TPM/test flags, total size,
+nonce size, PCR count, component sizes, AK fingerprint, 64-byte nonce buffer,
+3-byte PCR selection bitmap, SHA-256 of the quoted PCR values, and reserved
+bytes), followed by the AK public area, the selected PCR values in ascending
+index order, the raw `TPMS_ATTEST`, and the raw `TPMT_SIGNATURE`. The embedded
+TPM structures keep their big-endian wire encoding. Quote generation is
+serialized by a spinlock, and the header plus every component length must
+consume exactly the returned size. The AK is an attestation key only; it is not
+the module-signing key.
+
+`UAPI_SYS_ATTEST_QUOTE` (74) copies a 1–64-byte nonce from user space with the
+checked helpers, selects the TPM backend, allocates a kernel scratch buffer,
+and copies the record out only after capacity validation. The synthetic test
+backend exists only in `CONFIG_SELFTEST` kernels and is never selected by the
+syscall. `UAPI_SYS_ATTEST_LOG` (75) pages the TCG2 firmware log (kind 0) or the
+M35 kernel measurement log (kind 1) in at most 4,096-byte chunks after a
+40-byte `uapi_attest_log_chunk` header; a zero output pointer with zero capacity
+returns the total size. The kernel log is a 96-byte `uapi_attest_meas_header`
+followed by 248-byte entries carrying label, digest, data, and the resulting
+PCR 10 chain value. Unknown kinds, flags, reserved values, zero/oversized
+nonces, zero/oversized masks, capacity below the header, and invalid offsets
+return `-UAPI_EINVAL`; bad user pointers return `-UAPI_EFAULT`. Audit types
+50/51 record quotes and denials.
+
+The ABI rises from 73 to 75: `UAPI_SYSCALL_M44_MAX` equals
+`UAPI_SYSCALL_MAX` (75), while `UAPI_SYSCALL_M42_MAX` and
+`UAPI_SYSCALL_M43_MAX` stay pinned at 73 and the M24–M41 bounds stay at 71.
+M44 adds no Limine module and keeps the module count at 16; the initramfs gains
+`/bin/attestprobe`. That ring-3 probe requests a 32-byte nonce quote over PCR
+8/9/10, pages both logs, validates the headers, and writes
+`/m44/attest.bundle`, `/m44/quote.bin`, and `/m44/attest-report.txt` to a KFS
+image. The bundle is a 112-byte `M44B` header followed by the quote, TCG2 log,
+and kernel measurement log. `tools/verify-quote.py` version 1.0 is a
+dependency-free Python verifier: it parses the bundle, verifies the ECDSA
+P-256/SHA-256 signature over the `TPMS_ATTEST` body using only the returned AK
+public area, checks the nonce and PCR digest, replays the TCG2 SHA-256 events
+into PCR 8/9, and replays the kernel measurement chain into PCR 10. Six tests
+(335–340) cover quote shape, PCR binding, nonce freshness, log replay, denial
+paths, and the ABI table.
+
+M19–M44 cover Stage 11, Stage 12, and M43–M44 of Stage 13 for the recorded
+scope; they do not claim the following. Hardware-verified CET execution is
+absent on the recording host.
 Speculation coverage beyond retpoline, the enumerated MSR policy, RSB filling,
 the gated BHI policy, and the per-process SSBD policy is not claimed: there is
 no live enhanced-IBRS/no-RSBA skip path, no successful live `BHI_DIS_S` write,
@@ -1072,7 +1117,11 @@ revocation distribution service, TPM ownership/provisioning workflow,
 anti-rollback sealed-store counter, user-visible
 provisioning/rotation/revocation ABI, or signed
 kernel/initramfs/userland, and wall-clock freshness across boots is not
-established.
+established. M44 quotes the selected PCRs to a caller nonce with an AK that has
+no vendor certificate chain; there is no attestation service, DAA/ECDAA,
+privacy-preserving quoting, appraisal policy engine, userspace attestation, or
+resistance to a compromised kernel, and the recorded cells use swtpm rather
+than a physical TPM.
 KPTI uses one global kernel root. M28 tags user roots when PCID and INVPCID
 are both present, but there is no targeted remote PCID shootdown, no ASID
 support beyond x86 PCID, no per-process kernel-half randomization or
@@ -1247,7 +1296,8 @@ execution, backward-edge CFI, coverage of every indirect branch, targeted
 remote PCID shootdowns, a live enhanced-IBRS/no-RSBA RSB-skip path, a
 successful live `BHI_DIS_S` write, hardware RSB-depth or predictor
 measurement, microcode loading, AMD-specific alternatives, per-thread STIBP,
-heterogeneous per-CPU speculation detection, remote attestation or TPM
+heterogeneous per-CPU speculation detection, a remote attestation service,
+vendor AK certificate chain, or TPM
 ownership, a hardware key root or revocation distribution, time-based or
 configurable rotation, per-thread userland canaries, compressed/remote audit
 sinks, patch modules, an attack-resistance proof, a general
@@ -1256,10 +1306,11 @@ protected storage, and kernel-target scanning remain outside the recorded
 scope. M37 makes instrumentation exhaustive, M38 provides the consolidated
 side-channel regression suite, M39 adds microcode policy, M40 adds RSB filling
 and a gated BHI policy, M41 adds the userspace Spectre-v1/v2 probe harness,
-M42 adds the status/control ABI with a per-process SSBD policy, and M43 adds
-the TPM-sealed key store, so Stage 11 is **COMPLETE**
+M42 adds the status/control ABI with a per-process SSBD policy, M43 adds
+the TPM-sealed key store, and M44 adds nonce-bound remote attestation, so Stage
+11 is **COMPLETE**
 for its recorded scope and Stage 12 is **COMPLETE** for its recorded scope,
-and Stage 13 is **IN PROGRESS** with M43 complete.
+and Stage 13 is **IN PROGRESS** with M43 and M44 complete.
 The kernel and system are still not general-purpose or Linux-compatible.
 
 ## Boot path
@@ -1280,7 +1331,7 @@ BIOS or UEFI firmware
                           +-- entry.asm: cli, cld, lea rsp, [rel kernel_stack_top]
                           +-- kmain:
                                 serial_init
-                                print the M43 build banner, instrumentation/measured-boot/Secure Boot/CFI/KPTI/PCID/CET/keyring/keyseal/speculation/microcode lines, M38 side-channel, M39 microcode, M40 RSB/BHI, M41 probe, M42 status/control, and M43 keyseal markers, rotation report, and runtime base
+                                print the M44 build banner, instrumentation/measured-boot/Secure Boot/CFI/KPTI/PCID/CET/keyring/keyseal/attestation/speculation/microcode lines, M38 side-channel, M39 microcode, M40 RSB/BHI, M41 probe, M42 status/control, M43 keyseal, and M44 attestation markers, rotation report, and runtime base
                                 validate Limine base revision 6
                                 boot_snapshot (copy and detach Limine data, including the TCG2 event log)
                                 symbols_init (generated .ksymtab)
@@ -2880,8 +2931,16 @@ M42 extends it to 73 entries:
 72 spec_info      73 spec_control
 ```
 
-`syscall_count()` returns `UAPI_SYSCALL_MAX` (73), and
-`UAPI_SYSCALL_M42_MAX` equals it. Every number 1..73 is valid. The M24–M41
+M43 adds no syscall. M44 extends the table to 75 entries:
+
+```text
+74 attest_quote   75 attest_log
+```
+
+`syscall_count()` returns `UAPI_SYSCALL_MAX` (75), and
+`UAPI_SYSCALL_M44_MAX` equals it. `UAPI_SYSCALL_M42_MAX` and
+`UAPI_SYSCALL_M43_MAX` stay pinned at 73. Every number 1..75 is valid. The
+M24–M41
 historical maximums stay pinned to `UAPI_SYSCALL_M22_MAX` (71) so the retained
 prefix tests keep checking the frozen contract, and the M13, M14, M15, M16,
 M17, M20, and M21 maximums remain frozen at `msgctl` (52), `schedget` (54),
@@ -3140,7 +3199,8 @@ policy arrive in M40, M41 adds the bounded userspace Spectre-v1/v2 regression
 harness, and M42 adds the status/control ABI with per-process SSBD policy and
 scheduler apply/restore; M33–M38 add typed CFI, Secure Boot, measured boot,
 certificate chains and the persistent key store, instrumentation coverage, and
-the side-channel suite, and M43 adds the TPM-sealed key store. Hardware-verified
+the side-channel suite, M43 adds the TPM-sealed key store, and M44 adds
+nonce-bound TPM quotes with event-log retrieval. Hardware-verified
 CET execution is also absent on the recording host.
 
 ## Subsystems
@@ -3946,11 +4006,12 @@ cannot mistake the CPU for a nested exception.
 `user_process_wait()` spins with interrupts enabled until the thread is
 finished and the process completed, with a TSC deadline. The release path
 waits up to 30 seconds and panics unless init exits with status 0, prints
-`M43 boot complete; KASLR-relocated PIE kernel active; TPM-sealed key store
-with AES-256-GCM and PCR 7/10 policy active; microcode revision
+`M44 boot complete; KASLR-relocated PIE kernel active; TPM-sealed key store
+with AES-256-GCM and PCR 7/10 policy active; remote attestation with
+nonce-bound TPM 2.0 quotes and event-log retrieval active; microcode revision
 policy validated; RSB filling and BHI policy active; user-space Spectre-v1/v2
 exploit-regression probes with positive controls and explicit TCG
-no-speculation reporting active; speculation status/control ABI 73 with
+no-speculation reporting active; speculation status/control ABI 75 with
 per-process SSBD policy and scheduler apply/restore active; measured boot with TPM
 2.0 CRB PCR read/extend and Limine TCG2 event-log replay active; UEFI Secure
 Boot detection and fail-closed require policy active; typed forward-edge CFI
@@ -4200,7 +4261,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/ipc.c` | Namespace-scoped SysV-style message queues, control commands, stats |
 | `kernel/elf.c` | ELF64 validation and segment description |
 | `kernel/user.c` | Processes, address spaces, ELF loading, fork/waitpid, descriptors, checked copies, shadow-stack lifecycle and SSP capture, and per-process SSBD policy inheritance/teardown |
-| `kernel/syscall.c` | Syscall table (73 calls), handlers including `spec_info`/`spec_control`, speculative-index masks, `nospec_masks` reporting, MSR setup, and statistics |
+| `kernel/syscall.c` | Syscall table (75 calls), handlers including `spec_info`/`spec_control` and `attest_quote`/`attest_log`, speculative-index masks, `nospec_masks` reporting, MSR setup, and statistics |
 | `kernel/debug/console.c` | Serial-first, spinlock-serialized console multiplexer |
 | `kernel/debug/log.c` | Log-level prefixing |
 | `kernel/debug/panic.c` | Panic report and halt/exit |
@@ -4210,7 +4271,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/lib/string.c` | Freestanding memory/string routines |
 | `kernel/lib/printf.c` | Formatter |
 | `kernel/tests/ktest.c` | Test registration, reporting, exit |
-| `kernel/tests/selftests.c` | M0–M43 test order and panic injection hook |
+| `kernel/tests/selftests.c` | M0–M44 test order and panic injection hook |
 | `kernel/tests/m0_tests.c` | Thirteen M0 boot/library tests |
 | `kernel/tests/m1_tests.c` | Fifteen M1 CPU/exception/diagnostic tests |
 | `kernel/tests/m2_tests.c` | Nineteen PMM/paging/heap/slab tests |
@@ -4255,10 +4316,13 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/tests/m41_tests.c` | Four probe-harness, Spectre-v1, Spectre-v2, and contract/ABI tests plus the M41 markers; loads, waits for, and validates `/bin/specprobe` |
 | `kernel/tests/m42_tests.c` | Five info, control, switch, report, and ABI-transition tests plus the M42 markers; runs `/bin/specprobe` mode 5 and validates its record |
 | `kernel/tests/m43_tests.c` | Six AES-GCM/roundtrip, policy, tamper, PCR-mismatch, require, and ABI tests plus the M43 markers |
+| `kernel/tests/m44_tests.c` | Six quote-shape, PCR-binding, nonce, log-replay, denial, and ABI tests plus the M44 markers; runs `/bin/attestprobe` and validates its KFS bundle on a ready TPM |
 | `kernel/aes_gcm.c` | AES-256-GCM key expansion, GHASH, AAD encryption/decryption, and constant-time tag comparison |
 | `kernel/keyseal.c` | Key-store envelope create/open, boot-policy parsing, TPM seal/unseal orchestration, persistence, audit, and statistics |
+| `kernel/attest.c` | Nonce-bound quote-header/payload assembly, PCR selection and digest, TPM/test backend dispatch, serialized generation, log chunking, audit, and statistics |
 | `include/kernel/aes_gcm.h` | AES-256-GCM context, nonce/tag sizes, and encrypt/decrypt API |
 | `include/kernel/keyseal.h` | Envelope layout, policy/state constants, boot application, and report API |
+| `include/kernel/attest.h` | Quote/log limits, backend enum, PCR selection helpers, TPM hook API, test hooks, and report structures |
 | `kernel/microcode.c` | Intel IA32_BIOS_SIGN_ID discovery, vendor/CPU gating, family/model/stepping floor table, `off`/`warn`/`require` policy, per-CPU observation/agreement, self-test revision override, audit, and report |
 | `include/kernel/microcode.h` | Microcode policy/status/info API, MSR 0x8b, table evaluation, and the self-test revision hook |
 | `kernel/speculation.c` | CPUID/IA32_ARCH_CAPABILITIES detection, conservative vulnerability policy, per-CPU IA32_SPEC_CTRL/IA32_TSX_CTRL programming, IBPB, VERW exit hooks, L1TF VM-entry flush, RSB fill/accounting, BHI decode/control, the versioned status snapshot, per-process SSBD control/policy helpers, scheduler apply/restore, counters, and report |
@@ -4272,7 +4336,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/container.c` | Container pool, namespace composition, private tmpfs root, rootfs seeding, accounting, capabilities, seccomp |
 | `kernel/net/` | Packet buffers, checksums, Ethernet/ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, sockets, DHCP, DNS, and the device/route core |
 | `kernel/drivers/e1000.c` | Polled Intel 82540EM e1000 network driver |
-| `kernel/main.c` | Boot orchestration, first-statement stack-guard initialization and later BSP rebind, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, virtualization initialization, audit/lockdown/live-patch initialization, boot lockdown application, microcode initialization/policy/verification/report, persistent audit sync/rotation/streaming, loadable-module and keyring initialization, keyseal policy application and release boot integration, speculation initialization and reporting, CET user-shadow-stack enablement, rotation report, instrumentation initialization, and M39/M40/M41/M42/M43 ordering |
+| `kernel/main.c` | Boot orchestration, first-statement stack-guard initialization and later BSP rebind, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, virtualization initialization, audit/lockdown/live-patch initialization, boot lockdown application, microcode initialization/policy/verification/report, persistent audit sync/rotation/streaming, loadable-module and keyring initialization, keyseal policy application and release boot integration, attestation initialization/reporting, speculation initialization and reporting, CET user-shadow-stack enablement, rotation report, instrumentation initialization, and M39/M40/M41/M42/M43/M44 ordering |
 | `kernel/linker.lds` | Base-0 PIE layout, page-aligned `.entry.text`, `PT_DYNAMIC`, `.dynamic` before `.data`, `.got` inputs in `.data`, `__ksymtab` and fixed-size `.kfncov` reservations |
 | `tools/gen-symbols.py` | Two-pass link-time runtime symbol table generator |
 | `tools/gen-functions.py` | Sorted `.kfncov` function-address table generator for the second link |
@@ -4289,13 +4353,15 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `certs/m31-test-key.json` | Committed test-only RSA key-2 rotation/revocation fixture; not a production trust anchor |
 | `tools/check-kaslr.py` | Static ET_DYN/PT_DYNAMIC/RELATIVE/DF_1_PIE gate |
 | `tools/check-kaslr-logs.py` | Multi-log distinct-base and plus-or-minus module-arena gate |
+| `tools/verify-quote.py` | Dependency-free M44 attestation bundle parser and ECDSA/nonce/PCR/log-replay verifier |
 | `tools/m11-peer.py` | Host TCP/UDP echo and DNS peer for the M11 live tests |
-| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M41 module paths, KASLR ELF/log gates, instrumentation/coverage markers, KPTI entry/transition, PCID, CET, rotation, keyring/certificate/store, speculation, M38 side-channel/nospec/probe/timing markers, M39 microcode markers and require/require-ok/denial gates, M40 RSB/BHI markers, M41 probe markers, M42 status/control markers, M43 keyseal seal/unseal/fallback/require/tamper/PCR markers, `QEMU_CPU` override, VMX capability checks, audit/lockdown/livepatch/TLS-canary/signature release markers, persistent-audit, rotation/streaming, canary, module-canary, boot-lockdown, key-lifecycle, key-store, keyseal, speculation-policy, and unsigned/tampered signature gates, input/hotplug/AER monitor injection, result-marker validation |
+| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M44 module paths, KASLR ELF/log gates, instrumentation/coverage markers, KPTI entry/transition, PCID, CET, rotation, keyring/certificate/store, speculation, M38 side-channel/nospec/probe/timing markers, M39 microcode markers and require/require-ok/denial gates, M40 RSB/BHI markers, M41 probe markers, M42 status/control markers, M43 keyseal seal/unseal/fallback/require/tamper/PCR markers, M44 attestation swtpm/bundle/verifier markers, `QEMU_CPU` override, VMX capability checks, audit/lockdown/livepatch/TLS-canary/signature release markers, persistent-audit, rotation/streaming, canary, module-canary, boot-lockdown, key-lifecycle, key-store, keyseal, attestation, speculation-policy, and unsigned/tampered signature gates, input/hotplug/AER monitor injection, result-marker validation |
 | `include/` | Kernel headers and freestanding C headers |
-| `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland; 73 calls with `spec_info`/`spec_control`, frozen M24–M41 bounds at 71, and an unchanged M43 ABI at 73 |
+| `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland; 75 calls with `spec_info`/`spec_control` and `attest_quote`/`attest_log`, frozen M24–M41 bounds at 71, and pinned M42/M43 bounds at 73 |
 | `uapi/trace.h` | Shared tracing record/category/statistics/control ABI |
 | `uapi/spec.h` | Shared M42 192-byte speculation snapshot, SSBD policy, feature, vulnerability, and control ABI for `spec_info`/`spec_control` |
 | `uapi/specprobe.h` | Shared M41/M42 probe mode/verdict/reason/result-record ABI; no syscall |
+| `uapi/attest.h` | Shared M44 attestation quote header, flag/magic/size limits, log chunk, and kernel-measurement header ABI |
 | `uapi/kmod.h` | Shared loadable-module ABI and metadata |
 | `modules/` | Five separate ET_REL modules, the key-2-signed M31 initramfs fixture, the leaf-signed M36 initramfs fixture, plus shared metadata/API headers |
 | `user/Makefile` | Separate freestanding userland build |
@@ -4315,13 +4381,15 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `user/m30test.c` | Ring-3 rotation workload: eight fixed `getpid` calls for exact syscall-boundary accounting, and an argv[0]-selected IRQ-spin mode that crosses the user boundary without syscalls; packed as initramfs `/bin/m30test` |
 | `user/m38test.c` | Ring-3 privileged-read probe: reads `0xffffffff80000000`, which must terminate with vector 14 and status 142; packed as initramfs `/bin/m38test` |
 | `user/specprobe.c` | Ring-3 Spectre-v1/v2, contract, and M42 status/control probe with a userspace-only secret/victim/side-channel window, packed 128-byte result record, and TCG no-speculation gate; packed as initramfs `/bin/specprobe` |
+| `user/attestprobe.c` | Ring-3 M44 nonce-quote and event-log probe that validates the headers and writes `/m44/attest.bundle`, `/m44/quote.bin`, and `/m44/attest-report.txt`; packed as initramfs `/bin/attestprobe` |
+| `user/include/attest_probe.h` | Shared M44 112-byte `M44B` probe-bundle header and record limits |
 | `user/initramfs/` | Staged `/etc/motd`, `/bin/hello`, and `/mnt` |
 | `user/include/userlib.h` | Inline user-side syscall wrappers |
 | `user/user.lds` | User image at `0x400000` with RX/RW segments and the fixed read-only canary page at `0x600000` |
 | `third_party/limine/limine.h` | Pinned 0BSD Limine protocol header |
 | `third_party/fonts/font8x8_basic.h` | Pinned public-domain 8×8 font |
 
-## Ownership boundary after M43
+## Ownership boundary after M44
 
 The kernel owns:
 
@@ -4362,6 +4430,12 @@ The kernel owns:
   authenticated header, and the seal/open/fallback/denial counters; the
   plaintext M36 store remains available under `off` and as the reported
   `auto` fallback, never as a sealed claim;
+- the M44 attestation-key handle, public area, and fingerprint, the cached
+  PCR-selection and quote scratch state, the quote serialization lock, the TPM
+  and synthetic test quote generators, the log-chunking cursors, the
+  quote/log/denial counters, and the audit records; the AK is not a
+  module-signing key, and the synthetic backend is compiled only into
+  self-test kernels and is not reachable from syscall 74;
 - the VMX capability snapshot, the VMXON frame and CR4.VMXE state, each run's
   16-entry frame tracker with its VMCS/EPT/guest frames, the VMX exit
   statistics, and the CR0/CR4 restoration rules, including leaving VMX enabled
@@ -4383,7 +4457,8 @@ The kernel owns:
   `/boot/initramfs.cpio`, `/boot/m11test.elf`, `/boot/m13test.elf`,
   `/boot/m14test.elf`, `/boot/m15test.elf`, `/boot/m16test.elf`,
   `/boot/m17test.elf`, `/boot/m20test.elf`, `/boot/initramfs.cpio` with
-  `/bin/m29test`, `/bin/m30test`, `/bin/m38test`, `/bin/specprobe`, the
+  `/bin/m29test`, `/bin/m30test`, `/bin/m38test`, `/bin/specprobe`,
+  `/bin/attestprobe`, the
   key-2-signed `/bin/m31module`, and the
   leaf-signed `/bin/m36module`, and the five
   `/boot/m12*.elf` module images;
@@ -4400,7 +4475,7 @@ The kernel owns:
   hierarchies, VMA arrays, descriptor tables, COW/fork state, and
   `waitpid` lifecycle;
 - the ELF loader, eagerly loaded image pages, demand-paged stack, checked
-  user-copy helpers, syscall MSRs, and the 73-call table;
+  user-copy helpers, syscall MSRs, and the 75-call table;
 - the tracing facility: per-CPU 64-record rings, the global sequence counter,
   the trace lock and enable state, category/per-CPU statistics, and the
   tracepoint call sites;
@@ -4468,9 +4543,10 @@ user execution, ACPI PCI hotplug, dynamic resource rebalancing, per-bridge
 `_PRT`, GSI sharing, interrupt affinity, streaming DMA/scatter-gather,
 bind mounts, overlays, `pivot_root`, and complete container isolation are later
 work. Stage 13 plans to close the execution, mount, and IRQ portions in
-M47–M51, the remaining key/attestation portions in M44–M46, and the assurance
-portions in M52–M54; M43 has landed the sealed key store, and the rest of that
-work does not exist yet. The M19–M43 security controls are
+M47–M51, the remaining key/attestation portions in M45–M46, and the assurance
+portions in M52–M54; M43 landed the sealed key store, M44 adds nonce-bound
+remote attestation, and the rest of that
+work does not exist yet. The M19–M44 security controls are
 likewise scoped: hardware-verified
 CET execution on this host, CFI beyond ENDBR, targeted remote PCID shootdowns,
 per-process kernel-half randomization,
@@ -4481,8 +4557,9 @@ measurement, microcode loading or blob verification, an exhaustive Intel model t
 vulnerability-specific patch guarantee, AMD-specific alternatives, per-thread STIBP, heterogeneous per-CPU
 speculation detection, speculation performance measurement, an
 attack-resistance proof, a general mitigation switch, persistent speculation
-policy, a hardware key root, revocation distribution, sealed
-key storage, or a
+policy, a hardware key root, revocation distribution, TPM
+provisioning or anti-rollback sealed storage, a remote attestation service or
+vendor AK chain, or a
 user-visible key-lifecycle ABI, signed
 boot policy, KASLR entropy guarantees, physical/userland/stack randomization,
 time-based or configurable audit rotation, compressed/remote audit sinks,
@@ -4534,11 +4611,12 @@ with Intel microcode revision discovery, a recorded model-floor table, and the
 conservative BHI policy, M41 adds the initramfs-only userspace Spectre-v1/v2
 exploit-regression harness with its explicit TCG `no-speculation` contract,
 M42 adds the ABI 73 status/control surface with per-process SSBD
-policy, scheduler apply/restore, and probe mode 5, and M43 adds the
+policy, scheduler apply/restore, and probe mode 5, M43 adds the
 TPM-sealed key store with AES-256-GCM, PCR 7/10 policy, and fail-closed
-`keyseal=require`; Stage 11 is **COMPLETE** for
+`keyseal=require`, and M44 adds the ABI 75 nonce-bound attestation quote and
+event-log ABI with a host verifier; Stage 11 is **COMPLETE** for
 its recorded scope and Stage 12 is **COMPLETE** for its recorded scope, and
-Stage 13 is **IN PROGRESS** with M43 complete.
+Stage 13 is **IN PROGRESS** with M43 and M44 complete.
 Modules
 execute in ring 0 and
 the guarded fault path is recovery, not isolation.
@@ -4546,12 +4624,13 @@ the guarded fault path is recovery, not isolation.
 ## Stage 13 ownership
 
 Stage 13 is **IN PROGRESS**. M43 adds the sealed key-store envelope and
-AES-GCM data key plus the TPM PCR policy and unseal state; the other additions
+AES-GCM data key plus the TPM PCR policy and unseal state; M44 adds the
+attestation key, quote serialization, and log retrieval. The other additions
 below remain planned until their milestones land:
 
 | Workstream | Milestones | New state the kernel owns or would own |
 | --- | --- | --- |
-| A — Key management and attestation | M43–M46 | **M43 complete:** the sealed key-store envelope and AES-GCM data key, TPM PCR policy and unseal state. Planned: attestation key/public area and quote serialization, revocation serial/tombstones and offline revocation-key trust anchor, and production Secure Boot anchor/rotation state |
+| A — Key management and attestation | M43–M46 | **M43 complete:** the sealed key-store envelope and AES-GCM data key, TPM PCR policy and unseal state. **M44 complete:** the endorsement-hierarchy attestation key and public area, quote serialization/scratch state, and TCG2/kernel log chunk cursors. Planned: revocation serial/tombstones and offline revocation-key trust anchor, and production Secure Boot anchor/rotation state |
 | B — General-purpose kernel | M47–M51 | Replaceable user images and exec argument stacks, signal dispositions/masks/pending sets and user signal frames, thread-group/per-thread state with futex waiters and multi-CPU user scheduling, bind-mount references and overlay upper/lower/whiteout state, and per-GSI bridge-route/affinity records |
 | C — Assurance and automation | M52–M54 | Coverage instrumentation tables and serialized dumps, fuzz corpus/coverage feedback and watchdog state in FUZZ builds only, and performance-budget records; CI artifacts remain host-side |
 

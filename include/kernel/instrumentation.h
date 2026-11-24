@@ -14,7 +14,7 @@
  * C function in the first-pass link, so coverage is tracked by exact function
  * index rather than by a probabilistic hash bucket.
  */
-#define INSTRUMENTATION_MAX_FUNCTIONS 8192u
+#define INSTRUMENTATION_MAX_FUNCTIONS 8448u
 #define INSTRUMENTATION_HASH_CAPACITY 16384u
 #define INSTRUMENTATION_CACHE_SIZE 64u
 #define INSTRUMENTATION_MAX_MODULES 16u

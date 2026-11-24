@@ -1,0 +1,1 @@
+verify-quote 1.0: FAIL: digest: quoted PCR values do not match the PCR digest

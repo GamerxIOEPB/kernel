@@ -1,0 +1,1 @@
+verify-quote 1.0: FAIL: nonce: challenge mismatch (replayed quote rejected)

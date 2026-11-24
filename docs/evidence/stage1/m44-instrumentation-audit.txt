@@ -1,0 +1,47 @@
+M37 instrumentation audit
+objects=142 module-objects=7
+functions=3020
+endbr64=3020 endbr-exceptions=0
+stack-canary=3006 canary-exceptions=14
+exceptions=14
+  canary_cpu_has_rdrand: guard-generation CPUID helper
+  canary_generate: generates the bootstrap guard
+  canary_mix: guard-generation helper before FS is valid
+  canary_read_rdrand: guard-generation RDRAND helper
+  instrumentation_callback_enter: asm ENDBR stub target; runs before bootstrap FS guard
+  instrumentation_callback_exit: asm ENDBR stub target; may run before bootstrap FS guard
+  instrumentation_record_enter: outermost callback body; runs before bootstrap FS guard
+  kmain: runs before the bootstrap FS guard exists
+  m30_rotation_roundtrip: M30 rotation test keeps its old saved canary
+  stack_protector_bind_guard: writes the raw FS base during bootstrap
+  stack_protector_fail: fail-closed panic path after a mismatch
+  stack_protector_init: installs the first %fs:0x28 guard
+  stack_protector_rebind_bsp: rebinds the BSP guard before general use
+  stack_protector_retire_guard: clears a retired guard slot
+callback-calls=1
+  instrumentation_callback_enter -> instrumentation_record_enter
+PASS: 3020 C functions carry ENDBR64 and a stack-canary check
+
+WARN: unused instrumentation exception m30_rotation_roundtrip
+M37 instrumentation audit
+objects=95 module-objects=7
+functions=2290
+endbr64=2290 endbr-exceptions=0
+stack-canary=2277 canary-exceptions=13
+exceptions=13
+  canary_cpu_has_rdrand: guard-generation CPUID helper
+  canary_generate: generates the bootstrap guard
+  canary_mix: guard-generation helper before FS is valid
+  canary_read_rdrand: guard-generation RDRAND helper
+  instrumentation_callback_enter: asm ENDBR stub target; runs before bootstrap FS guard
+  instrumentation_callback_exit: asm ENDBR stub target; may run before bootstrap FS guard
+  instrumentation_record_enter: outermost callback body; runs before bootstrap FS guard
+  kmain: runs before the bootstrap FS guard exists
+  stack_protector_bind_guard: writes the raw FS base during bootstrap
+  stack_protector_fail: fail-closed panic path after a mismatch
+  stack_protector_init: installs the first %fs:0x28 guard
+  stack_protector_rebind_bsp: rebinds the BSP guard before general use
+  stack_protector_retire_guard: clears a retired guard slot
+callback-calls=1
+  instrumentation_callback_enter -> instrumentation_record_enter
+PASS: 2290 C functions carry ENDBR64 and a stack-canary check

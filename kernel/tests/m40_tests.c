@@ -232,7 +232,7 @@ void m40_test_bhi_controls(void)
 
 void m40_test_syscall_table(void)
 {
-    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M42_MAX);
+    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M44_MAX);
     KTEST_ASSERT(UAPI_SYSCALL_M40_MAX == UAPI_SYSCALL_M22_MAX);
     KTEST_ASSERT(syscall_count() == UAPI_SYSCALL_MAX);
     KTEST_ASSERT(syscall_is_valid(UAPI_SYS_AUDIT_STREAM));

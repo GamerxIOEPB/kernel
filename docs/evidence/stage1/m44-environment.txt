@@ -1,0 +1,340 @@
+M44 remote-attestation evidence
+===============================
+
+Source revision
+---------------
+Git commit before M44: 10f8b73 (M43: TPM-sealed key store)
+Working tree: M44 implementation, TPM attestation key and quote path, ring-3
+attestation probe, host verifier, tests 335-340, evidence, and documentation
+Kernel build ID: m44-dev
+Self-test build date: 2026-11-23T16:32:59Z (SELFTEST=1)
+Release build date: 2026-11-23T16:33:04Z (SELFTEST=0)
+Kernel command line: m4
+Limine: 12.11.1-1
+limine.conf: cmdline: m4, 16 module_path entries, kaslr: yes,
+measured_boot: yes
+
+Host and toolchain
+------------------
+Host CPU: Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+Host topology: family 6 model 142 (0x8E) stepping 9, microcode 0xf6
+OS: CachyOS (Arch-based rolling), kernel 7.3.5-2-cachyos
+QEMU: 11.1.3
+edk2-ovmf: 202608-1 (local tool tree)
+swtpm: 0.10.2
+GCC: 16.2.1 20260810
+NASM: 3.02
+xorriso: 1.5.8.pl02
+Limine host utility: /usr/bin/limine 12.11.1
+Python (host verifier): 3.14.10
+
+The host is bare metal, not a nested guest. KVM uses -cpu host; TCG uses
+-cpu max with an AuthenticAMD-family model. The TPM is swtpm 0.10.2 attached
+through a unix socket as a TPM 2.0 CRB device. The OVMF firmware used by every
+UEFI cell is:
+
+  /home/abhinav/.local/m43-tools/usr/share/edk2/x64/OVMF.4m.fd
+  SHA-256 2a489a243844bc210f46c6d2093766830a97763ee1456ef83f8b3ae033f41f4c
+  MD5     a5bbe22b136dc5b188b3157e28c99ab6
+
+The same OVMF firmware, ISO, kernel command line, and Limine measurement chain
+are used for the two UEFI swtpm cells, so their quoted PCR 8/9/10 values are
+identical. Each swtpm cell starts from fresh state, so the endorsement seed and
+the derived attestation key differ between cells; the AK fingerprints and quote
+hashes therefore differ even though the quoted PCRs match.
+
+Implementation
+--------------
+M44 adds remote attestation to the existing TPM 2.0 CRB driver. It raises the
+syscall ABI from 73 to 75 and adds no Limine module. The module count stays 16;
+the initramfs gains one file, `/bin/attestprobe`.
+
+Attestation key. `kernel/tpm.c` creates a restricted ECDSA P-256 signing key
+under the endorsement hierarchy with TPM2_CreatePrimary. The template fixes the
+name algorithm and scheme so the key is recreated deterministically for a given
+TPM seed; the handle and public area are cached for the boot. The key is an
+attestation key only: it is not a module-signing key and cannot verify modules.
+The AK public area is returned in every quote and its SHA-256 is the
+fingerprint. `tpm_get_stats()->ak_creates` counts creation.
+
+Quote. `tpm_attest_quote()` issues TPM2_Quote for the caller's nonce and PCR
+selection, parses the TPMS_ATTEST body and TPMT_SIGNATURE from the response,
+and returns them with the selected PCR values and the AK public area. Quote
+generation is serialized by a spinlock in `kernel/attest.c`. The quote layout
+is:
+
+  uapi_attest_quote_header  176 bytes, native little endian
+  ak_public                 AK public area (88 bytes observed)
+  pcr_values                pcr_count * 32 bytes, ascending PCR index
+  quote                     raw TPMS_ATTEST (129-145 bytes observed)
+  signature                 raw TPMT_SIGNATURE (72 bytes observed)
+
+The header pins magic `ATTQ`, version 1, flags (bit 0 TPM, bit 1 test), total
+size, nonce size, PCR count, quote/signature/AK sizes, AK fingerprint, the
+nonce up to 64 bytes, the 3-byte PCR selection bitmap, and the SHA-256 digest
+of the concatenated quoted PCR values. The payload follows immediately and the
+header size plus every field length must consume exactly the returned size.
+The in-kernel TPM test quote (16-byte nonce, PCR 0/8/10) is 561 bytes; the
+ring-3 probe quote (32-byte nonce, PCR 8/9/10) is 577 bytes.
+
+Syscalls. `attest_quote` (74) copies the nonce from user space, allocates a
+kernel scratch buffer, always selects the TPM backend, and copies the record
+back only after the requested capacity is checked. `attest_log` (75) accepts a
+kind (0 TCG2, 1 kernel), an offset, a user buffer, and a capacity; a zero output
+pointer with zero capacity returns the total size. Reads are capped at 4096
+bytes per call and return a 40-byte `uapi_attest_log_chunk` header followed by
+the requested payload. Unknown kinds, flags, reserved values, zero-length
+nonces, oversized nonces or selections, capacity below the header, and invalid
+offsets are rejected with `-UAPI_EINVAL`; bad user pointers return `-UAPI_EFAULT`.
+The test backend is compiled only into `CONFIG_SELFTEST` kernels and is not
+reachable through the syscall ABI.
+
+Logs. The TCG2 branch pages the firmware's measured event log; the kernel
+branch serializes the M35 kernel measurement log as an
+`uapi_attest_meas_header` (96 bytes) and 248-byte entries containing each
+label, digest, data, and resulting PCR 10 chain value. The verifier replays
+the chain and compares it with the quoted PCR 10. The TCG2 verifier replays
+the SHA-256 events into PCR 8 and 9 and compares them with the quote.
+
+Audit and denial. `AUDIT_TYPE_ATTEST_QUOTE` (50) records successful quotes and
+`AUDIT_TYPE_ATTEST_DENIED` (51) records denials with the errno and a bounded
+detail value. `attest_get_stats()` reports quotes, failures, log reads, log
+failures, denials, backend, AK readiness, and the AK fingerprint. Missing TPM,
+stopped TPM, malformed AK, bad user pointers, malformed kind/flags/offsets, and
+short buffers all fail without exposing TPM internals or private state.
+
+Ring-3 probe. `user/attestprobe.c` is linked as `/bin/attestprobe` and packed
+into the initramfs. It requests a quote for PCR 8/9/10 with a 32-byte nonce,
+pages both logs through the public syscalls, validates the headers, and writes
+`/m44/attest.bundle`, `/m44/quote.bin`, and `/m44/attest-report.txt` into the
+mounted KFS image. The bundle is a 112-byte `M44B` header followed by the quote,
+TCG2 log, and kernel measurement log. The host harness scans the raw KFS image
+for the bundle, so it does not depend on the filesystem layout.
+
+Host verifier. `tools/verify-quote.py` is a dependency-free Python 3 verifier.
+It parses the bundle, validates every length and magic, verifies the ECDSA
+P-256/SHA-256 signature over the TPMS_ATTEST body using only the returned AK
+public area, checks the nonce challenge, checks that the quoted PCR values hash
+to the quoted PCR digest, replays the TCG2 log into PCR 8/9, and replays the
+kernel measurement chain into PCR 10. `--nonce`, `--pcr-override`, and
+`--quiet` support negative tests. The version is `1.0`; the bundle version is
+1 and the quote version is 1.
+
+Build procedure
+---------------
+The frozen self-test tree was built with:
+
+  make -j"$(nproc)" SELFTEST=1 BUILD_DIR=build/m44-final-selftest iso
+
+The frozen release tree was built with:
+
+  make -j"$(nproc)" SELFTEST=0 BUILD_DIR=build/m44-final-release iso
+
+M44 has only one release ISO; the M43 variant ISOs are not rebuilt or carried
+into the M44 tree. Each tree retains the seven signed module ELFs and their
+module objects, the initramfs, and the generated M36 key/cert files. The M36
+key and certificate files were copied byte-for-byte from
+`build/m43-final-selftest` because the host lacks the Python `cryptography`
+module needed to regenerate them; both M44 trees therefore use the same M36
+fixtures and identical signed module hashes.
+
+The selftest tree was frozen at 2026-11-23T16:32:59Z and the release tree at
+2026-11-23T16:33:04Z. No `make` was run after the final builds and before the
+matrix, host audit, evidence copies, and hash capture. The build ID and dates
+are reported by every boot.
+
+The instrumentation capacity was raised from 8,192 to 8,448 functions and the
+linker reservation from 0x12000 to 0x13000 bytes to fit the M44 function
+growth. The source-level ENDBR/canary gate is unchanged.
+
+Host audit procedure
+--------------------
+Run directly against the frozen trees, without invoking make:
+
+  python3 tools/check-instrumentation.py \
+      --build-dir build/m44-final-selftest \
+      --exceptions tools/instrumentation-exceptions.txt
+  python3 tools/check-instrumentation.py \
+      --build-dir build/m44-final-release \
+      --exceptions tools/instrumentation-exceptions.txt
+
+The self-test tree audits 142 objects plus 7 module objects: 3,020 C
+functions, 3,020 ENDBR64 prologues, 3,006 stack-canary prologues, 14
+documented canary exceptions, and zero ENDBR exceptions. The release tree
+audits 95 objects plus 7 module objects: 2,290 functions, 2,290 ENDBR64,
+2,277 canaries, 13 canary exceptions, and one expected warning for the unused
+`m30_rotation_roundtrip` exception. The self-test count grows by 58 over M43
+and the release count by 25; the new attestation, TPM quote, probe, verifier,
+and M44 test sources are covered by the same gate.
+
+Evidence procedure
+------------------
+The matrix used the frozen trees with:
+
+  PATH=/home/abhinav/.local/m44-bin:/home/abhinav/.local/nasm/usr/bin:\
+/home/abhinav/.local/isoburn/usr/bin:$PATH
+  LD_LIBRARY_PATH=/home/abhinav/.local/m43-tools/usr/lib:\
+/home/abhinav/.local/m43-tools/usr/lib/swtpm:/home/abhinav/.local/isoburn/usr/lib
+  OVMF_FD=/home/abhinav/.local/m43-tools/usr/share/edk2/x64/OVMF.4m.fd
+
+Ordinary self-test matrix. TCG uses TIMEOUT=1800 and KVM uses TIMEOUT=900
+because the 340-test boot plus the probe/key-store runtime exceeds the older
+allowance on this host:
+
+  TIMEOUT=900 BUILD_DIR=build/m44-final-selftest \
+      ISO=build/m44-final-selftest/kernel.iso \
+      tools/test-qemu.sh bios kvm
+  TIMEOUT=1800 BUILD_DIR=build/m44-final-selftest \
+      ISO=build/m44-final-selftest/kernel.iso \
+      tools/test-qemu.sh bios tcg
+  TIMEOUT=900 BUILD_DIR=build/m44-final-selftest \
+      ISO=build/m44-final-selftest/kernel.iso \
+      tools/test-qemu.sh uefi kvm
+  TIMEOUT=1800 BUILD_DIR=build/m44-final-selftest \
+      ISO=build/m44-final-selftest/kernel.iso \
+      tools/test-qemu.sh uefi tcg
+
+These four cells have no swtpm. They serve as the unsupported/no-TPM cells:
+the TPM reports `state=unsupported`, the attestation quote marker reports
+`backend=test flags=0x2 tpm=0`, and `attest.denial` reports `no_tpm=1`.
+
+Self-test attestation cells. A fresh swtpm CRB is attached and the probe runs
+inside ring 3. The harness requires the six M44 markers, TPM2_CreatePrimary and
+TPM2_Quote in the swtpm log, the `M44B` bundle in the KFS image, and the
+verifier success plus both negative tests:
+
+  TIMEOUT=900 BUILD_DIR=build/m44-final-selftest \
+      ISO=build/m44-final-selftest/kernel.iso \
+      tools/test-qemu.sh uefi kvm attest
+  TIMEOUT=1800 BUILD_DIR=build/m44-final-selftest \
+      ISO=build/m44-final-selftest/kernel.iso \
+      tools/test-qemu.sh uefi tcg attest
+
+Release cells. Both boot the frozen release ISO and must print the M44 banner
+and ABI 75; they run no in-kernel tests:
+
+  TIMEOUT=120 BUILD_DIR=build/m44-final-release \
+      ISO=build/m44-final-release/kernel.iso \
+      tools/test-qemu.sh uefi kvm release
+  TIMEOUT=240 BUILD_DIR=build/m44-final-release \
+      ISO=build/m44-final-release/kernel.iso \
+      tools/test-qemu.sh uefi tcg release
+
+One TCG attestation boot was retried after the pre-existing timing-sensitive
+`fb.console` test failed; the retained log is a clean 340/340 boot and no
+source or binary changed. The ordinary UEFI KVM cell recreated its KFS, swap,
+and virtio-blk images after an interrupted pre-banner run left stale media; the
+retained log is also a clean 340/340 boot.
+
+Per-cell M44 outcomes
+---------------------
+All six self-test cells report `[TEST] summary: 340 passed, 0 failed` and
+`[TEST] exit: PASS`, with 341 test PASS lines (340 tests plus the exit line),
+six `m44:` markers, and no FAIL. The six tests are `attest.quote_shape`,
+`attest.pcr_binding`, `attest.nonce`, `attest.log_replay`, `attest.denial`,
+and `syscall.m44_table`.
+
+The four ordinary cells report:
+
+  [INFO] m44: quote backend=test flags=0x2 bytes=527 pcr_count=3 ak=88
+         quote=95 sig=72
+  [INFO] m44: pcr binding changed=1 replay_stable=1 tpm=0
+  [INFO] m44: nonce sizes=1..64 replay_rejected=1 truncation_rejected=1
+  [INFO] m44: log entries=8 modules=5 kernel_bytes=2080 tcg2_bytes=0
+         replay=ok
+  [INFO] m44: denial no_tpm=1 injected=2 syscall=6 audited=8
+  [INFO] m44: syscall table count=75 abi=75 frozen=71 attest=74/75
+         audit=50/51
+
+The two swtpm cells report the real TPM branch:
+
+  [INFO] m44: attestprobe status=0
+  [INFO] m44: quote backend=tpm flags=0x1 bytes=561 pcr_count=3 ak=88
+         quote=145 sig=72
+  [INFO] m44: pcr binding changed=1 replay_stable=1 tpm=1
+  [INFO] m44: nonce sizes=1..64 replay_rejected=1 truncation_rejected=1
+  [INFO] m44: log entries=8 modules=5 kernel_bytes=2080 tcg2_bytes=23975
+         replay=ok
+  [INFO] m44: denial no_tpm=0 injected=2 syscall=6 audited=7
+  [INFO] m44: syscall table count=75 abi=75 frozen=71 attest=74/75
+         audit=50/51
+
+The `bytes=561` marker is the in-kernel test quote (16-byte nonce, PCR
+0/8/10; raw TPMS_ATTEST 129 bytes). The marker's `quote=` field is read after
+the test parses the probe header, so it reports the probe quote length (145);
+`bytes=` is the in-kernel record size. The ring-3 probe quote (32-byte nonce,
+PCR 8/9/10) is 577 bytes and is the record the host verifier checks.
+
+Verifier results
+----------------
+Both swtpm cells produce `verify-quote 1.0: PASS` for the fresh quote and
+explicit rejection for the negative tests:
+
+  replayed nonce:
+    verify-quote 1.0: FAIL: nonce: challenge mismatch (replayed quote
+    rejected)
+  altered PCR:
+    verify-quote 1.0: FAIL: digest: quoted PCR values do not match the PCR
+    digest
+
+The successful KVM record:
+
+  quote: flags=0x1 bytes=577 nonce=3b88afd6...f321 pcr_count=3
+  quote_sha256=3899913c15e3e33c815bb0e5dc8b5adaac8c1b369d20dd5069e40c8393055f5d
+  ak_fingerprint=98541f40568c114cc165858f9eaee2866e762378d900d32416785dba1abf3b2f
+  ak_public_sha256=98541f40568c114cc165858f9eaee2866e762378d900d32416785dba1abf3b2f
+  signature=ecdsa-p256-sha256-ok
+  pcr_indices=8,9,10
+  pcr[8]=7629995c65609a7776bf8945040e786fb923ccf00b2fbf3ef982c8d2f7ce6f60
+  pcr[9]=b34533f0a1e4b1f986288944d70d1bd1ea1af1e0adfd569a5d4d2bf2d6211016
+  pcr[10]=8317ad74bbe1832132e9daf195a490434b0542091d2194799c06e83c67b8e23b
+  measurement: entries=8 modules=5 final=8317ad74...b8e23b
+  tcg2: bytes=23975 records=89
+  tcg2_sha256=83de5a023ed02fc47f552a46547994cb6e2cbd709f2e159e12b39afd6715a4f5
+  measure_sha256=877e7336fd7af7cface04d04a7450ff0ee87ec01fff52f843ce8a26c4e1c1be0
+
+The successful TCG record has the same PCR values and measurement hash, a
+different AK and quote because swtpm state is fresh, and the same TCG2 log
+length with a different hash:
+
+  quote_sha256=3dfffb068c00dac05af25da49e9995b08c32a36160ada5e5a2629d9494677f9b
+  ak_fingerprint=d3d63889840190c92b49239d8217438f8cae91e40ab160dc5772f4d38a442f9a
+  tcg2_sha256=773afb4220461723c47d5045f974de5f9eb2505bc966253f4cd5402c30c523ae
+  measure_sha256=877e7336fd7af7cface04d04a7450ff0ee87ec01fff52f843ce8a26c4e1c1be0
+
+The verifier output also records `tcg2_pcr8` and `tcg2_pcr9`; both match the
+quoted PCR values. The verifier is pure Python and does not use the TPM, the
+kernel, a certificate chain, or any private key.
+
+swtpm command evidence
+----------------------
+The two swtpm level-5 logs contain three TPM2_CreatePrimary commands (0x131)
+and three TPM2_Quote commands (0x158) per boot. The extracted command bytes
+are in `m44-swtpm-commands-kvm.txt` and `m44-swtpm-commands-tcg.txt`. The probe
+quote command carries the `M44`-prefixed nonce and a PCR 8/9/10 mask; the
+in-kernel test quotes carry a short nonce and the PCR 0/8/10 mask. The full
+swtpm log hashes are:
+
+  KVM 4ec6cb51d6db4f33ef14f87c66311892e9549f9277dc988fbf39abc5998b3a7c
+  TCG 7465eb10f0dfe2c0bc95fb8760cac9615bf1d979e4241ce6b4d4c3e53b175cc3
+
+No-TPM and denial behavior
+---------------------------
+Without a TPM the ordinary cells report `tpm: state=unsupported acpi=0 crb=0
+started=0`, `quote backend=test flags=0x2`, `pcr binding ... tpm=0`, and
+`denial no_tpm=1`. The syscall path still selects the TPM backend, so a ring-3
+quote returns `-UAPI_ENODEV`; the test backend exists only for the in-kernel
+self-tests and is not exposed through syscall 74. The denial test also injects
+a stopped TPM (`-UAPI_ENODEV`) and an AK failure (`-UAPI_EIO`), checks bad user
+pointers and malformed arguments, and verifies at least six audit records of
+type 51 with `-UAPI_EACCES`.
+
+Non-claims
+----------
+The quote proves what the TPM signed for the selected PCRs and the caller's
+nonce. It is not proof that the running kernel is free of compromise. M44 adds
+no remote attestation service, AK certificate chain to a vendor, TPM
+provisioning or NV storage, DAA/ECDAA, privacy-preserving quoting, freshness
+beyond the caller nonce, attestation of userspace, or resistance to a
+compromised kernel. The swtpm cells are software TPMs, not physical TPM
+hardware. The M44 code does not use the AK for module signatures.

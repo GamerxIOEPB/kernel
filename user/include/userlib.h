@@ -161,6 +161,24 @@ static inline long user_close(int fd)
     return user_syscall6(UAPI_SYS_CLOSE, fd, 0, 0, 0, 0, 0);
 }
 
+static inline long user_attest_quote(const void *nonce, size_t nonce_size,
+                                     uint32_t pcr_mask, void *output,
+                                     size_t capacity, uint32_t flags)
+{
+    return user_syscall6(UAPI_SYS_ATTEST_QUOTE, (long)(uintptr_t)nonce,
+                         (long)nonce_size, (long)pcr_mask,
+                         (long)(uintptr_t)output, (long)capacity, (long)flags);
+}
+
+static inline long user_attest_log(uint32_t kind, uint64_t offset,
+                                   void *output, size_t capacity,
+                                   uint32_t flags)
+{
+    return user_syscall6(UAPI_SYS_ATTEST_LOG, (long)kind, (long)offset,
+                         (long)(uintptr_t)output, (long)capacity, (long)flags,
+                         0);
+}
+
 static inline long user_open(const char *path, int flags, int mode)
 {
     return user_syscall6(UAPI_SYS_OPEN, (long)(uintptr_t)path, flags, mode, 0,

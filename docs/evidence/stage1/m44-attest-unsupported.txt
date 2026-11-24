@@ -1,0 +1,24 @@
+M44 unsupported/no-TPM attestation cell
+========================================
+
+Source: m44-uefi-kvm.log (UEFI64, QEMU KVM, no swtpm attached)
+The ordinary UEFI KVM self-test boot exercises the full attestation test
+set without a TPM. The syscall path stays on ATTEST_BACKEND_TPM, so the
+no-TPM denial is observed while the test-only backend serves the six
+in-kernel tests. These are the exact lines from that log:
+
+[INFO] tpm: state=unsupported policy=auto acpi=0 crb=0 started=0 selftest=0 pcr_reads=0 extends=0 event_log=0 records=0 replay=absent pcr8=0 pcr9=0 measurements=8 modules=5 pcr10=software errors=0 denials=0
+[INFO] m44: quote backend=test flags=0x2 bytes=527 pcr_count=3 ak=88 quote=95 sig=72
+[TEST] attest.quote_shape ... PASS
+[INFO] m44: pcr binding changed=1 replay_stable=1 tpm=0
+[TEST] attest.pcr_binding ... PASS
+[INFO] m44: nonce sizes=1..64 replay_rejected=1 truncation_rejected=1
+[TEST] attest.nonce ... PASS
+[INFO] m44: log entries=8 modules=5 kernel_bytes=2080 tcg2_bytes=0 replay=ok
+[TEST] attest.log_replay ... PASS
+[INFO] m44: denial no_tpm=1 injected=2 syscall=6 audited=8
+[TEST] attest.denial ... PASS
+[INFO] m44: syscall table count=75 abi=75 frozen=71 attest=74/75 audit=50/51
+[TEST] syscall.m44_table ... PASS
+[TEST] summary: 340 passed, 0 failed
+[TEST] exit: PASS

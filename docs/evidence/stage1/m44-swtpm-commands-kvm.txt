@@ -1,0 +1,59 @@
+M44 swtpm TPM 2.0 command evidence (kvm)
+===========================================
+
+Source: build/m44-final-selftest/tpm-attest-uefi-kvm/swtpm.log
+SHA-256: 4ec6cb51d6db4f33ef14f87c66311892e9549f9277dc988fbf39abc5998b3a7c
+
+The swtpm level-5 trace contains the TPM2_CreatePrimary and TPM2_Quote
+commands issued by the kernel AK and quote paths. Counts in this log:
+
+  TPM2_CreatePrimary (0x131): 3
+  TPM2_Quote        (0x158): 3
+
+Command excerpts (received command bytes, then the swtpm decode line):
+
+ SWTPM_IO_Read: length 67
+ 80 02 00 00 00 43 00 00 01 31 40 00 00 01 00 00 
+ 00 09 40 00 00 09 00 00 00 00 00 00 04 00 00 00 
+ 00 00 1A 00 23 00 0B 00 03 00 72 00 00 00 06 00 
+ 80 00 43 00 10 00 03 00 10 00 00 00 00 00 00 00 
+ 00 00 00 
+    IsEnEnabled(0x131 = 'CreatePrimary'): 1
+
+ SWTPM_IO_Read: length 67
+ 80 02 00 00 00 43 00 00 01 31 40 00 00 01 00 00 
+ 00 09 40 00 00 09 00 00 00 00 00 00 04 00 00 00 
+ 00 00 1A 00 23 00 0B 00 03 00 72 00 00 00 06 00 
+ 80 00 43 00 10 00 03 00 10 00 00 00 00 00 00 00 
+ 00 00 00 
+    IsEnEnabled(0x131 = 'CreatePrimary'): 1
+
+ SWTPM_IO_Read: length 65
+ 80 02 00 00 00 41 00 00 01 31 40 00 00 0B 00 00 
+ 00 09 40 00 00 09 00 00 00 00 00 00 04 00 00 00 
+ 00 00 18 00 23 00 0B 00 05 00 72 00 00 00 10 00 
+ 18 00 0B 00 03 00 10 00 00 00 00 00 00 00 00 00 
+ 00 
+    IsEnEnabled(0x131 = 'CreatePrimary'): 1
+
+ SWTPM_IO_Read: length 57
+ 80 02 00 00 00 39 00 00 01 58 80 00 00 00 00 00 
+ 00 09 40 00 00 09 00 00 00 00 00 00 10 4D 34 34 
+ 00 11 22 33 44 55 66 77 88 99 AA BB CC 00 10 00 
+ 00 00 01 00 0B 03 01 05 00 
+    IsEnEnabled(0x158 = 'Quote'): 1
+
+ SWTPM_IO_Read: length 73
+ 80 02 00 00 00 49 00 00 01 58 80 00 00 00 00 00 
+ 00 09 40 00 00 09 00 00 00 00 00 00 20 3B 88 AF 
+ D6 FD 24 4B 72 99 C0 E7 0E 35 5C 83 AA D1 F8 1F 
+ 46 6D 94 BB E2 09 30 57 7E A5 CC F3 21 00 10 00 
+ 00 00 01 00 0B 03 00 07 00 
+    IsEnEnabled(0x158 = 'Quote'): 1
+
+ SWTPM_IO_Read: length 49
+ 80 02 00 00 00 31 00 00 01 58 80 00 00 00 00 00 
+ 00 09 40 00 00 09 00 00 00 00 00 00 08 01 02 03 
+ 04 05 06 07 08 00 10 00 00 00 01 00 0B 03 80 00 
+ 00 
+    IsEnEnabled(0x158 = 'Quote'): 1

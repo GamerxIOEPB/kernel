@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M43; Stage 13 in progress)
+# Stage 1 evidence (M0–M44; Stage 13 in progress)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -20,17 +20,18 @@ prefix, M33 files use the `m33-` prefix, M34 files use the `m34-` prefix,
 M35 files use the `m35-` prefix, M36 files use the `m36-` prefix, M37 files
 use the `m37-` prefix, M38 files use the `m38-` prefix, M39 files use the
 `m39-` prefix, M40 files use the `m40-` prefix, M41 files use the `m41-`
-prefix, M42 files use the `m42-` prefix, and M43 files use the `m43-` prefix.
-M0–M42 evidence is preserved byte-for-byte, including every M0–M42 matrix,
+prefix, M42 files use the `m42-` prefix, M43 files use the `m43-` prefix, and
+M44 files use the `m44-` prefix.
+M0–M43 evidence is preserved byte-for-byte, including every M0–M43 matrix,
 panic, canary, release, lockdown, signature-gate, Secure Boot, TPM,
-side-channel, microcode, RSB/BHI, exploit-probe, speculation-control, and
-framebuffer artifact; M37–M43 add only new prefixed files and leave every
-`m32-final-*` output intact.
+side-channel, microcode, RSB/BHI, exploit-probe, speculation-control,
+keyseal, and framebuffer artifact; M37–M44 add only new prefixed files and
+leave every `m32-final-*` output intact.
 
-Stage 13 is **IN PROGRESS** across M43–M54; M43 is complete and later
+Stage 13 is **IN PROGRESS** across M43–M54; M43 and M44 are complete and later
 milestones remain planned. Stage 13 evidence uses the `m43-` through `m54-`
-prefixes. M43 is evidenced below; no M44+ log, manifest, or artifact exists
-yet. Stage references inside the M39–M43 sections below are as-of that
+prefixes. M44 is evidenced below; no M45+ log, manifest, or artifact exists
+yet. Stage references inside the M39–M44 sections below are as-of that
 milestone; the current stage state is at the top of
 [`../../../KERNEL_STATUS.md`](../../../KERNEL_STATUS.md).
 
@@ -7981,4 +7982,144 @@ unavailable. It does not prove hardware key custody, TPM ownership or NV
 provisioning, per-key sealing, sealing of runtime memory, anti-rollback against
 an older valid envelope, remote attestation, or resistance to a compromised
 kernel. The release cells use swtpm, not physical TPM hardware. Stage 13
-continues with M44.
+continued with M44.
+
+## M44
+
+The six self-test M44 logs share the frozen build `m44-dev
+(2026-11-23T16:32:59Z)`; the two release logs use `m44-dev
+(2026-11-23T16:33:04Z)`. M44 adds nonce-bound TPM 2.0 remote attestation: an
+endorsement-hierarchy ECDSA P-256 restricted-signing AK, a versioned quote
+record carrying the AK public area, selected PCR values, raw `TPMS_ATTEST`,
+and a raw `TPMT_SIGNATURE`; a paged TCG2/kernel measurement-log ABI; audit
+types 50/51; syscalls 74/75; and six tests (335–340). It raises the ABI from
+73 to 75, adds the initramfs-only `/bin/attestprobe` and the dependency-free
+host verifier `tools/verify-quote.py`, keeps 16 Limine modules, raises the
+internal `KFS_MAX_MOUNTS` from 2 to 4, and raises the instrumentation capacity
+from 8,192 to 8,448 functions. `m44-environment.txt` records the host,
+toolchain, AK/quote/log formats, KFS bundle, verifier and evidence procedures,
+and non-proof disclaimer; `m44-manifest.txt` records the per-cell markers,
+artifacts, verifier hashes, swtpm command counts, audit counts, and evidence
+hashes.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m44-bios-kvm.log` | BIOS | QEMU KVM | 340 passed, 0 failed; six M44 markers, test backend, `tpm=0` | `9d502661a76c826848cf07abf6fd4543e408fd7fd5da82e0254140b8166cbc92` |
+| `m44-bios-tcg.log` | BIOS | QEMU TCG | 340 passed, 0 failed; six M44 markers, test backend, `tpm=0` | `9ddda8b1e5bcd631b494c63c449820a4fda5463294ed57cb98912ad0355c8c2a` |
+| `m44-uefi-kvm.log` | UEFI64 | QEMU KVM | 340 passed, 0 failed; unsupported/no-TPM cell, test backend | `2ad616f1351de17bca7351ccfca9550b07cdd25c4783299488a0f9636528a2ea` |
+| `m44-uefi-tcg.log` | UEFI64 | QEMU TCG | 340 passed, 0 failed; six M44 markers, test backend, `tpm=0` | `64b50afc78cebee615f81e0ba8b7dd4b8343faedf0152d29c63a62aff746e5ca` |
+| `m44-uefi-kvm-attest.log` | UEFI64 | QEMU KVM + swtpm | 340 passed, 0 failed; real TPM quote, probe status 0 | `9b32e56b8d576d7f74b90397ef40b400444456aba7bca7e4a7eeaa64f00f5d2f` |
+| `m44-uefi-tcg-attest.log` | UEFI64 | QEMU TCG + swtpm | 340 passed, 0 failed; real TPM quote, probe status 0 | `fa6ea71910734d511bbb55960dd1e4b9806d4f17b6402e4867286ea36140f3d3` |
+| `m44-release-kvm.log` | UEFI64 | QEMU KVM | idle at the M44 banner, ABI 75, timeout 120 s | `b6f4a5757f8287fe492485bd0b9f5b188e360122015e906ccd55f746c8714d54` |
+| `m44-release-tcg.log` | UEFI64 | QEMU TCG | idle at the M44 banner, ABI 75, timeout 240 s | `1c2741949763aa3e93369f4092b7e1050058c5443a6958bb21deb739c759ba10` |
+| `m44-uefi-kvm-verify-success.txt` | — | host verifier | fresh KVM quote verifies | `3d65d3c396fa80bea27b1d0eae88df94c19c9f0f41cba7fc8d704070b624c867` |
+| `m44-uefi-tcg-verify-success.txt` | — | host verifier | fresh TCG quote verifies | `5bb3dfa39fd574945e39de80261c9539cc8ca79db9df8d336522a16975ff133a` |
+| `m44-uefi-kvm-verify-nonce.txt` | — | host verifier | replayed nonce rejected | `86e554f889762535ec280de31f0139dcbe4dcea921313150a9617392d5c0d08a` |
+| `m44-uefi-tcg-verify-nonce.txt` | — | host verifier | replayed nonce rejected | `86e554f889762535ec280de31f0139dcbe4dcea921313150a9617392d5c0d08a` |
+| `m44-uefi-kvm-verify-pcr.txt` | — | host verifier | altered PCR rejected | `d04b3504ae443ae7d21d63e2f5228388f81b23748503cd29ff13972924dfd9a5` |
+| `m44-uefi-tcg-verify-pcr.txt` | — | host verifier | altered PCR rejected | `d04b3504ae443ae7d21d63e2f5228388f81b23748503cd29ff13972924dfd9a5` |
+| `m44-attest-unsupported.txt` | — | — | extracted unsupported/no-TPM lines | `f76cf5e3e031f84b6a959c68676bcc5efd1ce3c39c082e352e2da6e784740f1b` |
+| `m44-swtpm-commands-kvm.txt` | — | — | KVM CreatePrimary/Quote command extract | `e6d9f9cd42ab4ba095fdd7c33bbcf8b5f35443172746c64b9c40d26c00f31b99` |
+| `m44-swtpm-commands-tcg.txt` | — | — | TCG CreatePrimary/Quote command extract | `9a6535b234dc302b99eead94ca0e38bef8c424f57baf16047b5ee7a0b7eb12cd` |
+| `m44-instrumentation-audit.txt` | — | — | host audit of both frozen trees | `40b889fd5f9d907d525c42a281d3a4125e12a136d13ec5b239b8adc0074e280b` |
+| `m44-environment.txt` | — | — | environment, protocol, build, and non-proof notes | `87e0bbd3babc51e384f820e5c537d6ed6387337372b05b97142736ce05223406` |
+| `m44-manifest.txt` | — | — | per-cell markers, artifacts, verifier and evidence hashes | `76537fb5bb78734331a13ab98cf67b4fb1751e76bcc8db9c2b4fa96844da22ff` |
+
+Each self-test log contains 341 test PASS lines (340 tests plus the exit line),
+no FAIL, and `[TEST] exit: PASS`. The six M44 tests are `attest.quote_shape`,
+`attest.pcr_binding`, `attest.nonce`, `attest.log_replay`, `attest.denial`, and
+`syscall.m44_table`; the suite grows from 334 to 340. The four ordinary cells
+report the same six markers:
+
+```text
+[INFO] m44: quote backend=test flags=0x2 bytes=527 pcr_count=3 ak=88 quote=95 sig=72
+[INFO] m44: pcr binding changed=1 replay_stable=1 tpm=0
+[INFO] m44: nonce sizes=1..64 replay_rejected=1 truncation_rejected=1
+[INFO] m44: log entries=8 modules=5 kernel_bytes=2080 tcg2_bytes=0 replay=ok
+[INFO] m44: denial no_tpm=1 injected=2 syscall=6 audited=8
+[INFO] m44: syscall table count=75 abi=75 frozen=71 attest=74/75 audit=50/51
+```
+
+The two dedicated swtpm cells take the real TPM branch and report
+`tpm: state=ready` with 4 PCR reads, 8 extends, 23,975 TCG2 bytes, 89 replayed
+records, 8 kernel measurements, 5 module measurements, and matching PCR 8/9/10.
+Their probe writes a 577-byte quote (145-byte `TPMS_ATTEST`) and reports
+`attestprobe status=0`; the in-kernel test quote is 561 bytes (129-byte
+`TPMS_ATTEST`). Both remain 340/340 and print the same six markers with
+`backend=tpm flags=0x1`, `tpm=1`, `tcg2_bytes=23975`, and
+`denial no_tpm=0 ... audited=7`.
+
+The `attest` harness mode scans the raw KFS image for the `M44B` bundle,
+requires three `TPM2_CreatePrimary` and three `TPM2_Quote` commands in each
+swtpm trace, and runs the host verifier three ways. The success files report
+`verify-quote 1.0: PASS`, `signature=ecdsa-p256-sha256-ok`, PCR 8/9/10, and the
+AK/quote/replay hashes; the nonce files fail with `nonce: challenge mismatch`;
+the PCR files fail with `quoted PCR values do not match the PCR digest`. KVM
+records quote hash
+`3899913c15e3e33c815bb0e5dc8b5adaac8c1b369d20dd5069e40c8393055f5d` and AK
+fingerprint `98541f40568c114cc165858f9eaee2866e762378d900d32416785dba1abf3b2f`;
+TCG records quote hash
+`3dfffb068c00dac05af25da49e9995b08c32a36160ada5e5a2629d9494677f9b` and AK
+fingerprint `d3d63889840190c92b49239d8217438f8cae91e40ab160dc5772f4d38a442f9a`.
+Both challenges use nonce
+`3b88afd6fd244b7299c0e70e355c83aad1f81f466d94bbe20930577ea5ccf321`; both
+verify identical PCR 8/9/10 values and identical kernel-measurement replay
+hashes, while the AK, signature, quote, and TCG2 hashes differ because each
+swtpm instance starts with fresh state and randomness.
+
+The ordinary UEFI KVM boot is the explicit unsupported/no-TPM cell.
+`m44-attest-unsupported.txt` extracts `state=unsupported`, `backend=test
+flags=0x2`, `tpm=0`, `tcg2_bytes=0`, and `no_tpm=1`. The six M44 tests still
+pass because the test backend serves only in-kernel self-tests; the syscall ABI
+always selects the TPM backend, so a ring-3 quote without a TPM returns
+`-UAPI_ENODEV`, and the synthetic backend is not reachable from ring 3.
+
+### M44 artifacts
+
+```text
+build/m44-final-selftest/kernel.elf                18,443,128 bytes
+  b874b1ce75ecb1cd126437b8d91e0a863cf8d2eba21df492815cc478ebbf9f9c
+build/m44-final-selftest/kernel.iso                23,461,888 bytes
+  96b97dcb1277c853e46be2eeaf6ea5716e8b40c419e7451d833c0c4b7f0799f3
+build/m44-final-selftest/initramfs.cpio               192,512 bytes
+  8b23ee06e32d99992f024e72cda1a1c5bd0113954dd3d36b68a38591e713a1eb
+build/m44-final-release/kernel.elf                 14,983,240 bytes
+  901f4a2f169331a30bfb858e9f613526e8501b6ef5a3ee2636d3f9e0c2d345a1
+build/m44-final-release/kernel.iso                 20,002,816 bytes
+  3be1e5a43a1c77122d6bafcbd0fd6baece72a8f60435ca2d6a1e90794229b9fa
+build/m44-final-release/initramfs.cpio                192,512 bytes
+  8e5065f8b987e7ee43faa4ea7c5669578f47856693bcd8315aa46f8648db8dcb
+```
+
+Every ISO embeds the matching `kernel.elf` exactly. The release tree contains
+one ISO; M44 does not carry the M43 keyseal variant images. Both initramfs
+archives have 12 entries, one more than M43: the existing 11 plus
+`/bin/attestprobe` (32,904 bytes,
+`3bbeba10b3792cc9ec74620ff1fac7cb89336cad9332365f6fdd587c1c5cf501`). The
+seven signed module ELFs are byte-identical to the M43 self-test modules, and
+the ISO keeps exactly 16 `module_path` entries. The two release logs print
+`M44 boot complete`, `remote attestation with nonce-bound TPM 2.0 quotes and
+event-log retrieval active`, `speculation status/control ABI 75`, and
+`syscall: ABI=1..75 count=75`; neither contains a test marker, and both end at
+the harness timeout after the banner.
+
+The host audit reports 3,020 self-test functions across 142 objects plus 7
+module objects (3,020 ENDBR64, 3,006 canaries, 14 documented exceptions, 0
+ENDBR exceptions) and 2,290 release functions across 95 objects plus 7 module
+objects (2,290 ENDBR64, 2,277 canaries, 13 exceptions, one expected unused
+`m30_rotation_roundtrip` warning). The self-test count grows by 58 over M43
+and the release count by 25.
+
+M44 proves that the kernel can create an endorsement-hierarchy AK, obtain a
+TPM-signed nonce-bound quote over selected PCRs, return the quote and both
+event logs through the syscall ABI, and have a dependency-free host verifier
+validate the signature, nonce, PCR digest, TCG2 replay into PCR 8/9, and kernel
+chain replay into PCR 10; that replaying the nonce or altering a quoted PCR is
+rejected; and that the no-TPM path fails closed while the synthetic backend
+stays unavailable to ring 3. It does not prove that the running kernel is free
+of compromise, a remote attestation service, a vendor AK certificate chain, TPM
+ownership/provisioning or NV storage, DAA/ECDAA or privacy-preserving quoting,
+freshness beyond the caller nonce, attestation of userspace, or physical-TPM
+behavior. The swtpm cells use a software TPM, and the TCG2 log is the
+firmware/OVMF log plus Limine/kernel measurements, not a vendor log. Stage 13
+continues with M45.

@@ -45,6 +45,7 @@
 #include <kernel/m41_tests.h>
 #include <kernel/m42_tests.h>
 #include <kernel/m43_tests.h>
+#include <kernel/m44_tests.h>
 #include <kernel/cet.h>
 #include <kernel/cfi.h>
 #include <kernel/module_keyring.h>
@@ -476,6 +477,14 @@ void kernel_selftests_run(void)
     ktest_run("keyseal.pcr_mismatch", m43_test_pcr_mismatch);
     ktest_run("keyseal.require", m43_test_require);
     ktest_run("syscall.m43_table", m43_test_syscall_table);
+
+    pr_info("selftest: starting M44 remote-attestation tests");
+    ktest_run("attest.quote_shape", m44_test_quote_shape);
+    ktest_run("attest.pcr_binding", m44_test_pcr_binding);
+    ktest_run("attest.nonce", m44_test_nonce);
+    ktest_run("attest.log_replay", m44_test_log_replay);
+    ktest_run("attest.denial", m44_test_denial);
+    ktest_run("syscall.m44_table", m44_test_syscall_table);
 
     paging_report_kpti();
     paging_report_pcid();

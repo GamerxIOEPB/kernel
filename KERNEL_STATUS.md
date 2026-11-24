@@ -4,7 +4,7 @@
 
 The table is the primary progress view. A stage is complete only when every
 listed milestone has executable tests and linked evidence. Stage 13 is in
-progress: M43 is delivered and M44–M54 remain planning rows, not
+progress: M43 and M44 are delivered and M45–M54 remain planning rows, not
 implementation claims.
 
 | Stage | Theme | Milestones | Tests at stage end | State |
@@ -21,12 +21,12 @@ implementation claims.
 | 10 | Intel VT-x/EPT virtualization | M18 | 193 | **COMPLETE** |
 | 11 | Hardening, CFI, KASLR/KPTI, TPM, and keys | M19–M38 | 309 | **COMPLETE** |
 | 12 | Security verification and speculation ABI | M39–M42 | 328 | **COMPLETE** |
-| 13 | Attestation, general-purpose kernel, and assurance | M43–M54 | 334 delivered / 403 planned | **IN PROGRESS** |
+| 13 | Attestation, general-purpose kernel, and assurance | M43–M54 | 340 delivered / 403 planned | **IN PROGRESS** |
 
-Stage 13 plans 75 tests; M43 delivers the first six, so the suite stands at
-334 and the stage target remains 403. Its workstream and milestone detail is
-in [Stage 13 plan](#stage-13-plan); historical detail is in the milestone
-sections below, and current limits are in
+Stage 13 plans 75 tests; M43 and M44 deliver the first twelve, so the suite
+stands at 340 and the stage target remains 403. Its workstream and milestone
+detail is in [Stage 13 plan](#stage-13-plan); historical detail is in the
+milestone sections below, and current limits are in
 [Partial / limited](#partial--limited).
 
 ## Status by stage
@@ -43,11 +43,11 @@ sections below, and current limits are in
 **Stage 10: COMPLETE (M18) — Intel VT-x/EPT detection and enablement, VMCS lifecycle, a four-level EPT, three 64-bit guest images, VM exits for HLT/EPT violation/VMCALL, guest isolation, and host resource reclamation**
 **Stage 11: COMPLETE (M38) — UEFI Secure Boot discovery and fail-closed policy, TPM 2.0 CRB measured boot with TCG2 event-log replay and software fallback, typed forward-edge control-flow integrity for syscall, module, and live-patch indirect targets, live patching with atomic apply/rollback and safety checks, a 32-record audit ring, a monotonic lockdown policy with a boot-time parameter, persistent audit storage with bounded rotation/retention and streaming retrieval, hardening self-tests, a user-visible audit/lockdown syscall ABI with privileged sync/stream, compiler stack canaries with TLS per-CPU/per-thread guards, per-process userland instrumentation, an exercised module canary, per-transition TLS kernel guard rotation at ring-3 boundaries with thread-lifecycle seed and retirement, mandatory RSA-2048/SHA-256 module-signature verification with unsigned/tampered/malformed denial, an eight-slot module-signing keyring with fingerprint-validated provisioning, atomic rotation, permanent revocation, reuse denial, verification accounting, and key-lifecycle audit records, certificate-chain import rooted at the M25 anchor with fixed 608-byte RSA-2048/SHA-256 certificates, monotonic-boot-time validity windows with terminal expiry, a checksummed KFS key store that preserves revocation/expiry tombstones across save/load, a fail-closed seccomp boundary above syscall 63, kernel-image KASLR through a relocated static ET_DYN/PIE image with a rebased symbol table and a KASLR-aware module arena, kernel page-table isolation with a full kernel root, per-process minimal user roots, and CR3 switches confined to ring-3 entry/return assembly, PCID/INVPCID tagging gated on both features with per-process identifiers, single-context invalidation, and a tested no-PCID fallback, supervisor CET-IBT plus per-process user CET shadow stacks with fork deep-copy, scheduler SSP restore, #CP accounting, and a tested no-CET fallback, and retpoline indirect branches with CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, VERW buffer clearing, and L1D flush before VM entry, exhaustive C-function instrumentation with a generated function-coverage table, per-CPU recursion-safe coverage bitmaps, module text-range coverage registration, and a host audit gate over every kernel and module C object, and a consolidated side-channel regression suite with branchless speculative-index masks at syscall dispatch and module-export lookup, a CPL3 kernel-read denial probe, and cache-timing calibration; the suite is a regression harness, not proof of attack resistance**
 **Stage 12: COMPLETE (M42) — Intel microcode revision discovery with a recorded family/model/stepping floor table and fail-closed `microcode=off|warn|require` policy, bounded RSB filling on context switch, ring-3 exit, and VM entry with per-reason accounting and conservative `BHI_DIS_S` gating, a reproducible userspace Spectre-v1/v2 exploit-regression harness with positive controls, a masked-lookup model, bounded userspace targets, and an explicit TCG `no-speculation` contract, and the terminal ABI 73 with read-only `spec_info`, privileged per-process `spec_control` for SSBD, scheduler apply/restore, and a ring-3 info/control probe; no microcode loading, blob verification, successful live BHI_DIS_S write, general mitigation switch, or attack-resistance claim**
-**Stage 13: IN PROGRESS (M43–M54) — M43 delivers a TPM-sealed key store with AES-256-GCM, a `keyseal=off|auto|require` boot policy, and a PCR 7/10 default policy over the M36 key-store format, with swtpm seal/unseal, no-TPM fallback, require denial, PCR-mismatch, and tamper evidence; remote attestation with nonce-bound quotes, signed revocation distribution, production Secure Boot key handling, exec, signals, multi-threaded processes with SMP user execution, bind mounts and overlays, interrupt affinity with per-bridge `_PRT`, branch/line coverage, coverage-guided fuzzing, performance budgets, and CI automation remain planned**
-**Next: M44 remote attestation with a nonce-bound TPM quote and event-log retrieval; M45–M54 remain planned**
+**Stage 13: IN PROGRESS (M43–M54) — M43 delivers a TPM-sealed key store with AES-256-GCM, a `keyseal=off|auto|require` boot policy, and a PCR 7/10 default policy over the M36 key-store format, with swtpm seal/unseal, no-TPM fallback, require denial, PCR-mismatch, and tamper evidence; M44 adds a nonce-bound TPM 2.0 remote-attestation ABI (`attest_quote`/`attest_log`), an endorsement-hierarchy ECDSA P-256 attestation key, TCG2 and kernel measurement log retrieval, a host ECDSA/log-replay verifier, and swtpm KVM/TCG quote evidence with replayed-nonce and altered-PCR rejection; signed revocation distribution, production Secure Boot key handling, exec, signals, multi-threaded processes with SMP user execution, bind mounts and overlays, interrupt affinity with per-bridge `_PRT`, branch/line coverage, coverage-guided fuzzing, performance budgets, and CI automation remain planned**
+**Next: M45 signed revocation distribution with a monotonic serial and persistence; M46–M54 remain planned**
 
-Last verified: 2026-11-21 (Asia/Kolkata); the M43 evidence builds are stamped
-2026-11-20 in UTC.
+Last verified: 2026-11-24 (Asia/Kolkata); the M43 evidence builds are stamped
+2026-11-20 and the M44 evidence builds are stamped 2026-11-23 in UTC.
 
 This is a living status document. A feature is listed as **complete** only
 when it is implemented in this tree and has executable evidence. A successful
@@ -325,13 +325,35 @@ keeps the ABI at 73, adds no syscall and no Limine module, and keeps the module
 count at 16 and `VFS_MAX_MOUNTS` at 32. The suite is now 334 tests. The
 recorded evidence includes four ordinary self-test cells, two swtpm self-test
 cells, KVM/TCG two-boot seal/unseal cells, no-TPM fallback, `require` denial,
-PCR-mismatch, and tag-tamper cells. Stage 13 is **IN PROGRESS**; M44 is next.
+PCR-mismatch, and tag-tamper cells. Stage 13 is **IN PROGRESS**.
+
+M44 adds remote attestation to the same TPM 2.0 CRB driver and is the
+Stage 13 milestone that changes the ABI: calls 74 `attest_quote` and 75
+`attest_log` raise the live maximum to 75 while every historical M24–M41 bound
+stays frozen at 71 and the M42/M43 bounds stay pinned at 73. A restricted
+ECDSA P-256 signing key under the endorsement hierarchy, created with
+TPM2_CreatePrimary, signs a caller-nonce quote over a bounded PCR selection.
+`attest_quote` returns a versioned header, the AK public area and fingerprint,
+the selected PCR values, the raw `TPMS_ATTEST`, and the raw `TPMT_SIGNATURE`;
+`attest_log` pages the TCG2 event log and the kernel measurement log in bounded
+chunks, with a zero-pointer zero-capacity query returning the total length.
+Quote generation is serialized and audited as types 50/51. The
+dependency-free Python host verifier checks the ECDSA P-256/SHA-256 signature,
+the nonce, the quoted PCR digest, and replays both logs into the quoted PCRs.
+M44 adds no Limine module and keeps the module count at 16; the initramfs gains
+`/bin/attestprobe`. The suite is now 340 tests. The recorded evidence includes
+four ordinary no-TPM cells, two swtpm self-test cells, host verifier success
+plus replayed-nonce and altered-PCR rejection for both accelerators, AK
+fingerprints, quote hashes, and two release cells at the M44 banner and ABI 75.
+Stage 13 is **IN PROGRESS**; M45 is next. A quote proves what the TPM signed
+for the selected PCRs and nonce; it is not proof that the running kernel is
+free of compromise.
 
 ## Current snapshot
 
 | Item | Value |
 | --- | --- |
-| Planned next | M44 remote attestation with a nonce-bound TPM quote and event-log retrieval; M45–M54 remain planned: revocation distribution, production Secure Boot keys, exec, signals, threads/SMP user execution, bind mounts/overlays, interrupt affinity/per-bridge `_PRT`, coverage/fuzzing/CI |
+| Planned next | M45 signed revocation distribution with a monotonic serial and persistence; M46–M54 remain planned: production Secure Boot keys, exec, signals, threads/SMP user execution, bind mounts/overlays, interrupt affinity/per-bridge `_PRT`, coverage/fuzzing/CI |
 | Architecture | x86-64, 4-level paging; branchless speculative-index masks for syscall and module-export lookups; static ET_DYN/PIE kernel linked at 0 and relocated by Limine with KASLR; UEFI Secure Boot discovery through Limine's EFI system table with a fail-closed boot policy; Intel microcode revision policy with recorded model floors; typed forward-edge CFI registry for syscall, module, and live-patch indirect targets; one full kernel PML4 plus per-process minimal user PML4s with private upper-level tables; PCID/INVPCID tagging where supported; supervisor CET-IBT and user CET shadow stacks where supported; per-transition TLS canary rotation at ring-3 boundaries; an eight-slot RSA-2048 module-signing keyring with provisioning, rotation, and permanent revocation; retpoline indirect branches with CPUID/MSR-gated speculation controls, RSB filling, and assessed BHI policy; 4 CPUs tested, 8-CPU static limit; xAPIC with one I/O APIC; Intel VMX/EPT with three 64-bit guests under QEMU KVM |
 | Bootloader | Limine 12.10.0, Limine boot protocol base revision 6, Limine MP request with x2APIC disabled, Limine module request in `limine.conf` order: `init.elf`, `m6test.elf`, `m7test.elf`, `initramfs.cpio`, `m11test.elf`, the five M12 module ELFs, `m13test.elf`, `m14test.elf`, `m15test.elf`, `m16test.elf`, `m17test.elf`, and `m20test.elf`; `cmdline: m4`, `kaslr: yes`, sixteen module paths |
 | KASLR | Kernel image is ET_DYN/PIE with `PT_DYNAMIC`, 4,429 self-test or 3,557 release `R_X86_64_RELATIVE` entries, `DF_1_PIE`, and no `PT_INTERP`; Limine chooses a page-aligned base in the topmost 2 GiB and applies the relocations; runtime symbols rebase through `__kernel_start`; the module arena is plus or minus 512 MiB from the image |
@@ -342,8 +364,8 @@ PCR-mismatch, and tag-tamper cells. Stage 13 is **IN PROGRESS**; M44 is next.
 | Microcode | Intel IA32_BIOS_SIGN_ID (MSR `0x8b`) read after zeroing the MSR and executing `CPUID.1`; bits 63:32 are the revision. Vendor-gated discovery records family/model/stepping and per-CPU revision agreement. Recorded floors cover 0x4E/0x5E, 0x8E, 0x9E, and 0xA6 steppings with conservative fallbacks. `microcode=off|warn|require` defaults to `warn`; `require` panics on an unreadable/unknown signature, a missing or disagreeing AP, or a below-floor revision. Audit types 44/45 record state and denial; the `microcode_test_revision=<hex>` boot token is parsed only by self-test builds. No microcode is loaded or verified |
 | Speculation (M42) | Retpoline indirect branches with CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, VERW buffer clearing, and L1D flush before VM entry; a bounded 32-call `__rsb_fill` sequence on every context switch, ring-3 exit, and VM entry, skipped only under enhanced IBRS without RSBA, with per-reason fill/skip counters; `ARCH_CAP_BHI_NO` and `CPUID.7.2:EDX.BHI_CTRL` decode; `SPEC_CTRL.BHI_DIS_S` attempted only where enumerated, requiring readback and restoring the prior value on failure; unsupported and not-affected hosts are reported honestly and no live cell claims a successful BHI_DIS_S write; an initramfs-only `/bin/specprobe` with control, Spectre-v1 masked/unmasked, best-effort v2, bounded contract, and ring-3 spec status/control modes, a packed 128-byte checksummed record, PID freshness validation, and a TCG `no-speculation` gate; ABI 73 `spec_info`/`spec_control` with a fixed 192-byte snapshot, per-process SSBD AUTO/ON/OFF policy, root-only and lockdown-gated OFF, fork inheritance, scheduler apply/restore, and policy audit records 46/47 |
 | CET | `-fcf-protection=branch` kernel image; supervisor IBT enabled with CR4.CET and `IA32_S_CET = ENDBR_EN` only when CPUID reports CET-IBT, with kernel shadow stacks deliberately disabled; user shadow stacks enabled with `IA32_U_CET = CET_SHSTK_EN` only when CPUID reports CET-SS; every process gets a private 16 KiB region at `0x7000000000`, mapped Write=0/Dirty=1/NX, initial SSP at the top; fork deep-copies pages and resumes at the captured PL3 SSP; scheduler saves/restores per-thread SSP; user #CP exits 149 and is accounted; CPUs without CET keep the unmodified path |
-| Userland | Separate `user/` build producing `init.elf`, `m6test.elf`, `m7test.elf`, `m11test.elf`, `m13test.elf`, `m14test.elf`, `m15test.elf`, `m16test.elf`, `m17test.elf`, `m20test.elf`, `m29test.elf`, `m30test.elf`, `m38test.elf`, and `specprobe.elf` plus a reproducible newc `initramfs.cpio`; none is linked into the kernel; installed as `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`, `/boot/m13test.elf`, `/boot/m14test.elf`, `/boot/m15test.elf`, `/boot/m16test.elf`, `/boot/m17test.elf`, `/boot/m20test.elf`, and `/boot/initramfs.cpio`; `m29test.elf`, `m30test.elf`, `m38test.elf`, and `specprobe.elf` are packed into the initramfs as `/bin/m29test`, `/bin/m30test`, `/bin/m38test`, and `/bin/specprobe`; the key-2-signed `m31sample.elf` fixture is `/bin/m31module` and the leaf-signed `m36sample.elf` fixture is `/bin/m36module`; all are snapshotted from the Limine module response except the initramfs-only probe |
-| Syscalls | Custom ABI (`rax` number, `rdi/rsi/rdx/r10/r8/r9`, negative `UAPI_E*`); 73 calls: M5 `write`–`gettid`, M6 `mmap`–`close`, M7 `open`–`umount`, M11 `socket`–`recv`, M13 `unshare`–`msgctl`, M14 `schedset`–`schedget`, M15 `tracectl`–`traceread`, M16 `container_create`–`capget`, M17 `chroot`–`container_rootfs`, M20 `audit_info`–`lockdown_set`, M21 `audit_sync`, M22 `audit_stream`, and M42 `spec_info`/`spec_control`; M24–M41 historical bounds stay frozen at 71 |
+| Userland | Separate `user/` build producing `init.elf`, `m6test.elf`, `m7test.elf`, `m11test.elf`, `m13test.elf`, `m14test.elf`, `m15test.elf`, `m16test.elf`, `m17test.elf`, `m20test.elf`, `m29test.elf`, `m30test.elf`, `m38test.elf`, `specprobe.elf`, and `attestprobe.elf` plus a reproducible newc `initramfs.cpio`; none is linked into the kernel; installed as `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`, `/boot/m13test.elf`, `/boot/m14test.elf`, `/boot/m15test.elf`, `/boot/m16test.elf`, `/boot/m17test.elf`, `/boot/m20test.elf`, and `/boot/initramfs.cpio`; `m29test.elf`, `m30test.elf`, `m38test.elf`, `specprobe.elf`, and `attestprobe.elf` are packed into the initramfs as `/bin/m29test`, `/bin/m30test`, `/bin/m38test`, `/bin/specprobe`, and `/bin/attestprobe`; the key-2-signed `m31sample.elf` fixture is `/bin/m31module` and the leaf-signed `m36sample.elf` fixture is `/bin/m36module`; all are snapshotted from the Limine module response except the initramfs-only probes |
+| Syscalls | Custom ABI (`rax` number, `rdi/rsi/rdx/r10/r8/r9`, negative `UAPI_E*`); 75 calls: M5 `write`–`gettid`, M6 `mmap`–`close`, M7 `open`–`umount`, M11 `socket`–`recv`, M13 `unshare`–`msgctl`, M14 `schedset`–`schedget`, M15 `tracectl`–`traceread`, M16 `container_create`–`capget`, M17 `chroot`–`container_rootfs`, M20 `audit_info`–`lockdown_set`, M21 `audit_sync`, M22 `audit_stream`, M42 `spec_info`/`spec_control`, and M44 `attest_quote`/`attest_log`; M24–M41 historical bounds stay frozen at 71 and the M42/M43 bounds stay pinned at 73 |
 | ELF loader | ELF64 `ET_EXEC`, x86-64, at most 8 PT_LOAD segments, W^X validation; image pages loaded eagerly into anonymous VMAs; 16 KiB demand-paged stack |
 | ACPI | RSDP/RSDT/XSDT/FADT/MADT/HPET validated through the HHDM; tables below 4 GiB |
 | MMIO | Fixed three-page window at `0xffffe00000000000` for LAPIC, I/O APIC, and HPET, mapped PCD/PWT/NX/global; 128 MiB PCI BAR window at `0xffffd00000000000`, mapped PCD/PWT/NX/global; 4 KiB VT-d register window at `0xffffc80000000000` |
@@ -379,6 +401,7 @@ PCR-mismatch, and tag-tamper cells. Stage 13 is **IN PROGRESS**; M44 is next.
 | Module storage | Static 2 MiB kernel arena, up to 16 modules; sixteen modules copied before bootloader reclamation (the copied-module arena holds 488,768 of 2,097,152 bytes); not heap-backed |
 | Loadable modules | ET_REL loader with x86-64 relocations, `.kmod_info` metadata, seven versioned kernel exports, load/unload/refcount lifecycle, eight 4 MiB slots anchored plus or minus 512 MiB from the randomized kernel image, per-section W^X, slot guard pages, ring-0 fault recovery during guarded module calls, mandatory RSA-2048 PKCS#1 v1.5 + SHA-256 verification of a 320-byte trailer before parsing, mapping, relocation, or execution, and an eight-slot RSA-2048 keyring with certificate-chain import, half-open validity windows, terminal expiry, a checksummed persistent store with tombstones, fingerprint-validated provisioning, atomic rotation, permanent revocation, and denial of unknown, revoked, expired, duplicate, or reused key material |
 | Key store (M43) | TPM 2.0 CRB sealing of the M36 key-store image with a random 256-bit data key, AES-256-GCM ciphertext/tag, a 12-byte TPM nonce, and an 80-byte authenticated envelope header; default PCR 7/10 policy with a narrower PCR 7 recovery policy; `keyseal=off\|auto\|require` defaults to `auto`, `require` fails closed on a missing TPM, policy mismatch, authentication failure, or missing persistent storage, and `auto` reports a plaintext fallback as `unsealed`; audit types 48/49; KFS paths `/mnt/keys.sealed` and `/mnt/keys.store` |
+| Remote attestation (M44) | Endorsement-hierarchy restricted ECDSA P-256/SHA-256 AK via TPM2_CreatePrimary; `attest_quote` (74) returns a 176-byte versioned header, AK public area and SHA-256 fingerprint, selected PCR values, raw `TPMS_ATTEST`, and raw `TPMT_SIGNATURE`; `attest_log` (75) pages the TCG2 and kernel measurement logs in 4,096-byte chunks with a total-length query; nonce 1–64 bytes, PCR selection 1–8 of 0–23, generation serialized by a spinlock; audit types 50/51; test backend compiled only under `CONFIG_SELFTEST` and unreachable from syscall 74 |
 | M34 Secure Boot build | `m34-dev`, `2026-11-15T13:04:45Z` |
 | M34 self-test kernel | `build/m34-final-selftest/kernel.elf`, 14,867,592 bytes |
 | M34 self-test ISO | `build/m34-final-selftest/kernel.iso`, 19,699,712 bytes |
@@ -407,15 +430,14 @@ PCR-mismatch, and tag-tamper cells. Stage 13 is **IN PROGRESS**; M44 is next.
 | Module-canary-test build | `m32-dev`, `2026-11-13T15:45:48Z` |
 | Module-canary-test kernel | `build/m32-final-canary-module/kernel.elf`, 14,686,088 bytes |
 | Module-canary-test ISO | `build/m32-final-canary-module/kernel.iso`, 19,517,440 bytes |
-| Self-test build | `m43-dev`, `2026-11-21T13:38:27Z` |
-| Self-test kernel | `build/m43-final-selftest/kernel.elf`, 17,748,480 bytes |
-| Self-test ISO | `build/m43-final-selftest/kernel.iso`, 22,732,800 bytes |
-| Initramfs | `build/m43-final-selftest/initramfs.cpio`, 159,744 bytes; retains `/bin/m29test`, `/bin/m30test`, `/bin/m31module`, `/bin/m36module`, `/bin/m38test`, and the initramfs-only `/bin/specprobe`; M43 adds no file |
-| Release build | `m43-dev`, `2026-11-22T11:51:18Z` |
-| Release kernel | `build/m43-final-release/kernel.elf`, 14,860,112 bytes |
-| Release ISO | `build/m43-final-release/kernel.iso`, 19,843,072 bytes |
-| Keyseal variant ISOs | `kernel-keyseal-require.iso`, `kernel-keyseal-pcr.iso`, and `kernel-keyseal-pcr-require.iso`, 19,843,072 bytes each, all embedding the same release ELF |
-| In-kernel tests | 334 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19 + 5 M20 + 4 M21 + 4 M22 + 2 M23 + 5 M24 + 5 M25 + 6 M26 + 6 M27 + 6 M28 + 9 M29 + 5 M30 + 6 M31 + 6 M32 + 5 M33 + 6 M34 + 7 M35 + 6 M36 + 7 M37 + 7 M38 + 5 M39 + 5 M40 + 4 M41 + 5 M42 + 6 M43) |
+| Self-test build | `m44-dev`, `2026-11-23T16:32:59Z` |
+| Self-test kernel | `build/m44-final-selftest/kernel.elf`, 18,443,128 bytes |
+| Self-test ISO | `build/m44-final-selftest/kernel.iso`, 23,461,888 bytes |
+| Initramfs | `build/m44-final-selftest/initramfs.cpio`, 192,512 bytes; retains `/bin/m29test`, `/bin/m30test`, `/bin/m31module`, `/bin/m36module`, `/bin/m38test`, and the initramfs-only `/bin/specprobe`; M44 adds the initramfs-only `/bin/attestprobe` |
+| Release build | `m44-dev`, `2026-11-23T16:33:04Z` |
+| Release kernel | `build/m44-final-release/kernel.elf`, 14,983,240 bytes |
+| Release ISO | `build/m44-final-release/kernel.iso`, 20,002,816 bytes |
+| In-kernel tests | 340 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19 + 5 M20 + 4 M21 + 4 M22 + 2 M23 + 5 M24 + 5 M25 + 6 M26 + 6 M27 + 6 M28 + 9 M29 + 5 M30 + 6 M31 + 6 M32 + 5 M33 + 6 M34 + 7 M35 + 6 M36 + 7 M37 + 7 M38 + 5 M39 + 5 M40 + 4 M41 + 5 M42 + 6 M43 + 6 M44) |
 | Runtime symbols | 3,926 in self-test builds; 3,087 in release builds (7,856 and 6,178 total `nm` symbols) |
 
 The self-test ELF and ISO hashes for the recorded matrix are:
@@ -464,7 +486,20 @@ deliberate page-fault panic build is
 (ISO). The module canary panic build is
 `dd68109891428fd61398ca9ca37412edb294648155b11af8a16462ea954ae2f4`
 (ELF) and `69d3d3c72824bebec160b0dbe50da24d06e1cceefad3c31247a0182cdafbab41`
-(ISO). The M43 self-test build is
+(ISO). The M44 self-test build is
+`b874b1ce75ecb1cd126437b8d91e0a863cf8d2eba21df492815cc478ebbf9f9c`
+(ELF, 18,443,128 bytes),
+`96b97dcb1277c853e46be2eeaf6ea5716e8b40c419e7451d833c0c4b7f0799f3`
+(ISO, 23,461,888 bytes), and
+`8b23ee06e32d99992f024e72cda1a1c5bd0113954dd3d36b68a38591e713a1eb`
+(`initramfs.cpio`, 192,512 bytes); the M44 release build is
+`901f4a2f169331a30bfb858e9f613526e8501b6ef5a3ee2636d3f9e0c2d345a1`
+(ELF, 14,983,240 bytes) and
+`3be1e5a43a1c77122d6bafcbd0fd6baece72a8f60435ca2d6a1e90794229b9fa`
+(ISO, 20,002,816 bytes). The M44 initramfs-only probe is
+`3bbeba10b3792cc9ec74620ff1fac7cb89336cad9332365f6fdd587c1c5cf501`
+(`build/m44-final-selftest/user/attestprobe.elf`, 32,904 bytes). The M43
+self-test build is
 `d93ba6b88d23afff43306d6d1e86a0e65b3a06200035d389a78be03a6132eab3`
 (ELF, 17,748,480 bytes),
 `4ed5cf72449d171a9c39e66644ccab3d0194b5d189fd983d9c5659586ece9751`
@@ -582,8 +617,8 @@ was run between those boots and the hash capture.
 
 ## Stage 13 plan
 
-Stage 13 is **IN PROGRESS** across M43–M54. M43 is complete with executable
-evidence; M44–M54 remain planned.
+Stage 13 is **IN PROGRESS** across M43–M54. M43 and M44 are complete with
+executable evidence; M45–M54 remain planned.
 [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md) is the authoritative plan with
 scope, tests, gates, evidence, dependencies, and non-claims.
 
@@ -597,7 +632,7 @@ scope, tests, gates, evidence, dependencies, and non-claims.
 | Milestone | Workstream | Scope | Tests |
 | --- | --- | --- | --- |
 | M43 | A | TPM-sealed key store with PCR policy — **COMPLETE** | 329–334 |
-| M44 | A | Nonce-bound TPM quote and event-log retrieval | 335–340 |
+| M44 | A | Nonce-bound TPM quote and event-log retrieval — **COMPLETE** | 335–340 |
 | M45 | A | Signed revocation bundle, serial, and persistence | 341–345 |
 | M46 | A | Production Secure Boot key hierarchy and rotation | 346–350 |
 | M47 | B | Atomic ELF64 `execve` | 351–356 |
@@ -611,19 +646,51 @@ scope, tests, gates, evidence, dependencies, and non-claims.
 
 The Stage 13 exit gates are the full 403-test suite across the ordinary matrix
 and the dedicated TPM, Secure Boot, coverage, fuzz, and performance cells named
-in the plan, plus unchanged M0–M42 evidence and, from now on, unchanged M43
-evidence. M43 is complete; M44–M54 stay **PLANNED** until their tests and
-evidence land.
+in the plan, plus unchanged M0–M42 evidence and, from now on, unchanged M43 and
+M44 evidence. M43 and M44 are complete; M45–M54 stay **PLANNED** until their
+tests and evidence land.
 
 ## Verification matrix
 
-The M43 matrix, the Stage 12 matrices, and the retained M32 matrix follow.
-Later Stage 13 milestones will add `m44-*` through `m54-*` matrices as they
-land.
+The M44 matrix, the M43 matrix, the Stage 12 matrices, and the retained M32
+matrix follow. Later Stage 13 milestones will add `m45-*` through `m54-*`
+matrices as they land.
 
 The harness trusts only QEMU exit status **and** a kernel log marker. For a
 normal run it requires exit 33 and `[TEST] exit: PASS`; for a panic run it
 requires exit 35 and the structured panic markers.
+
+### M44 matrix
+
+All M44 self-test cells share the frozen `m44-dev (2026-11-23T16:32:59Z)`
+build; the release cells use `m44-dev (2026-11-23T16:33:04Z)`. TCG uses
+`TIMEOUT=1800` for the full 340-test boot; KVM uses `TIMEOUT=900`, and the
+release idles use 120 seconds (KVM) and 240 seconds (TCG). The two attestation
+cells attach a fresh swtpm CRB, run the ring-3 `/bin/attestprobe`, and run the
+host verifier against the quote bundle in the KFS image.
+
+| Firmware | Acceleration | Result | Evidence |
+| --- | --- | --- | --- |
+| BIOS | QEMU KVM | **PASS**, 340/340, six M44 markers, `backend=test`, `tpm=0`, `no_tpm=1` | [`m44-bios-kvm.log`](docs/evidence/stage1/m44-bios-kvm.log) |
+| BIOS | QEMU TCG | **PASS**, 340/340, six M44 markers, `backend=test`, `tpm=0`, `no_tpm=1` | [`m44-bios-tcg.log`](docs/evidence/stage1/m44-bios-tcg.log) |
+| UEFI64 | QEMU KVM | **PASS**, 340/340, unsupported/no-TPM cell, `backend=test`, `tpm=0`, `no_tpm=1` | [`m44-uefi-kvm.log`](docs/evidence/stage1/m44-uefi-kvm.log) |
+| UEFI64 | QEMU TCG | **PASS**, 340/340, six M44 markers, `backend=test`, `tpm=0`, `no_tpm=1` | [`m44-uefi-tcg.log`](docs/evidence/stage1/m44-uefi-tcg.log) |
+| UEFI64 | QEMU KVM + swtpm | **PASS**, 340/340, real TPM branch, probe status 0, `backend=tpm`, `tpm=1` | [`m44-uefi-kvm-attest.log`](docs/evidence/stage1/m44-uefi-kvm-attest.log) |
+| UEFI64 | QEMU TCG + swtpm | **PASS**, 340/340, real TPM branch, probe status 0, `backend=tpm`, `tpm=1` | [`m44-uefi-tcg-attest.log`](docs/evidence/stage1/m44-uefi-tcg-attest.log) |
+| UEFI64 | QEMU KVM + swtpm | **PASS**, verifier accepts the fresh quote; replayed nonce and altered PCR rejected | [`m44-uefi-kvm-verify-success.txt`](docs/evidence/stage1/m44-uefi-kvm-verify-success.txt), [`-nonce`](docs/evidence/stage1/m44-uefi-kvm-verify-nonce.txt), [`-pcr`](docs/evidence/stage1/m44-uefi-kvm-verify-pcr.txt) |
+| UEFI64 | QEMU TCG + swtpm | **PASS**, verifier accepts the fresh quote; replayed nonce and altered PCR rejected | [`m44-uefi-tcg-verify-success.txt`](docs/evidence/stage1/m44-uefi-tcg-verify-success.txt), [`-nonce`](docs/evidence/stage1/m44-uefi-tcg-verify-nonce.txt), [`-pcr`](docs/evidence/stage1/m44-uefi-tcg-verify-pcr.txt) |
+| UEFI64 | QEMU KVM | **PERSIST**, release SELFTEST=0 idle, M44 banner, ABI 75, timeout 124 expected | [`m44-release-kvm.log`](docs/evidence/stage1/m44-release-kvm.log) |
+| UEFI64 | QEMU TCG | **PERSIST**, release SELFTEST=0 idle, M44 banner, ABI 75, timeout 124 expected | [`m44-release-tcg.log`](docs/evidence/stage1/m44-release-tcg.log) |
+| — | — | **PASS**, host audit of both frozen trees | [`m44-instrumentation-audit.txt`](docs/evidence/stage1/m44-instrumentation-audit.txt) |
+| — | — | environment, quote protocol, verifier, build, and non-proof notes | [`m44-environment.txt`](docs/evidence/stage1/m44-environment.txt) |
+
+Every self-test cell reports `[TEST] summary: 340 passed, 0 failed` and
+`[TEST] exit: PASS`, with six M44 markers and no FAIL. Both swtpm cells report
+the real TPM branch, and both verifier successes report
+`verify-quote 1.0: PASS` with `signature=ecdsa-p256-sha256-ok`. The two negative
+tests report explicit nonce and PCR-digest failures. The full per-cell record,
+AK fingerprints, quote hashes, PCR values, and evidence hashes are in
+[`m44-manifest.txt`](docs/evidence/stage1/m44-manifest.txt).
 
 ### M43 matrix
 
@@ -1273,9 +1340,98 @@ matrices is rewritten by M32; see
 ## Milestone gates
 
 Each subsection records the acceptance gate and the frozen evidence for a
-delivered milestone. The M43 gate is listed below; the remaining Stage 13
-gates are planned in [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md) and are
-not listed until their tests and evidence exist.
+delivered milestone. The M44 and M43 gates are listed below; the remaining
+Stage 13 gates are planned in [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md)
+and are not listed until their tests and evidence exist.
+
+### M44: remote attestation
+
+M44 adds nonce-bound TPM 2.0 quotes and event-log retrieval to the M35 TPM
+driver and the M43 hardening line. It is not a remote attestation service and
+does not prove that the running kernel is free of compromise.
+
+- **Attestation key:** `kernel/tpm.c` creates a restricted ECDSA P-256/SHA-256
+  signing key under the endorsement hierarchy with TPM2_CreatePrimary, using a
+  fixed template so the public area is deterministic for a given TPM seed. The
+  AK public area and fingerprint are cached for the boot and returned in every
+  quote. The AK is not a module-signing key.
+- **Quote:** `kernel/attest.c` serializes quote generation with a spinlock and
+  returns the 176-byte versioned `uapi_attest_quote_header`, the AK public area,
+  the selected PCR values in ascending index order, the raw `TPMS_ATTEST`, and
+  the raw `TPMT_SIGNATURE`. The header pins magic `ATTQ`, version 1, TPM/test
+  flags, total size, nonce size, PCR count, component sizes, the AK
+  fingerprint, the nonce, the 3-byte PCR selection bitmap, the SHA-256 digest
+  of the quoted PCR values, and reserved bytes. Header plus payload must consume
+  exactly the returned size.
+- **Syscalls:** `UAPI_SYS_ATTEST_QUOTE = 74` copies a 1–64-byte nonce from
+  user space, selects the TPM backend, and copies the record out only after
+  capacity validation. `UAPI_SYS_ATTEST_LOG = 75` pages the TCG2 or kernel
+  measurement log in at most 4,096-byte chunks after a 40-byte
+  `uapi_attest_log_chunk` header; a zero output pointer with zero capacity
+  returns the total size. Bad pointers, flags, kinds, offsets, zero/oversized
+  nonces, and oversized PCR masks fail with `-UAPI_E*`. The synthetic test
+  backend is compiled only under `CONFIG_SELFTEST` and is not reachable through
+  syscall 74.
+- **Logs:** the TCG2 branch returns the captured firmware event log and its
+  present/parsed flags; the kernel branch serializes the M35 measurement log as
+  a 96-byte `uapi_attest_meas_header` plus 248-byte entries carrying the label,
+  digest, data, and resulting PCR 10 chain value. Audit types 50/51 record
+  quotes and denials.
+- **Ring-3 probe and verifier:** `/bin/attestprobe` requests a 32-byte nonce
+  quote over PCR 8/9/10, pages both logs, and writes `/m44/attest.bundle`,
+  `/m44/quote.bin`, and `/m44/attest-report.txt` to KFS. `tools/verify-quote.py`
+  version 1.0 is dependency-free Python; it verifies the ECDSA P-256/SHA-256
+  signature against the returned AK public area, the nonce, the PCR digest,
+  the TCG2 replay into PCR 8/9, and the kernel measurement replay into PCR 10.
+- **Six tests (335–340):** `attest.quote_shape` validates the header, sizes,
+  nonce echo, selection bitmap, payload layout, AK/attestation/signature shape,
+  untouched trailing bytes, and the ring-3 probe; `attest.pcr_binding` injects
+  PCR changes and checks the quoted PCR and digest follow, replay stability,
+  and a direct TPM read; `attest.nonce` sweeps 1–64-byte nonces, checks echo and
+  replay rejection, and pins the argument errors; `attest.log_replay` pages
+  both logs, replays PCR 8/9/10, and checks chunk headers and bounds;
+  `attest.denial` covers no-TPM, stopped-TPM, AK-failure, bad-pointer,
+  malformed-argument, and audit paths; `syscall.m44_table` pins ABI 74/75, the
+  75-entry table, names and handlers, the frozen bounds at 71 and 73, audit
+  types 50/51, and the header/log constants.
+- **Matrix and limits:** six self-test cells pass 340/340 (four ordinary plus
+  two swtpm) and two release cells idle at the M44 banner with ABI 75. Both
+  swtpm cells produce a verifier PASS, explicit replayed-nonce and altered-PCR
+  rejection, three TPM2_CreatePrimary and three TPM2_Quote commands, matching
+  quoted PCR 8/9/10 values, and AK/quote hashes recorded in the manifest. The
+  ordinary cells are the explicit unsupported/no-TPM cells: the syscall path
+  returns `-UAPI_ENODEV` while the in-kernel tests use the non-ABI test backend.
+  The self-test tree audits 142 objects plus 7 module objects, 3,020 functions,
+  3,020 ENDBR64, 3,006 canaries, and 14 documented exceptions; the release tree
+  audits 95 objects plus 7 module objects, 2,290 functions, 2,290 ENDBR64,
+  2,277 canaries, 13 exceptions, and one expected unused-exception warning.
+- **Artifacts:** M44 adds `include/kernel/attest.h`,
+  `include/kernel/m44_tests.h`, `kernel/attest.c`, `kernel/tests/m44_tests.c`,
+  `uapi/attest.h`, `user/attestprobe.c`, `user/include/attest_probe.h`, and
+  `tools/verify-quote.py`; it extends `kernel/tpm.c`, `include/kernel/tpm.h`,
+  `include/kernel/audit.h`, `include/kernel/config.h`, `include/kernel/instrumentation.h`,
+  `kernel/syscall.c`, `kernel/main.c`, `kernel/fs/kfs.c`, `kernel/linker.lds`,
+  `user/include/userlib.h`, `user/Makefile`, `uapi/syscall.h`, `Makefile`, and
+  `tools/test-qemu.sh`. It adds no Limine module and raises
+  `KFS_MAX_MOUNTS` from 2 to 4 for the evidence store.
+
+### M44 gate
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Quote shape and signature | **PASS** | `attest.quote_shape`; versioned header, AK/PCR/attestation/signature lengths, ECDSA P-256 shape, nonce echo, selection bitmap, PCR digest, untouched trailing bytes; verifier reports `signature=ecdsa-p256-sha256-ok` |
+| PCR binding | **PASS** | `attest.pcr_binding`; injected PCR changes flow into the quoted value and digest, unchanged input is byte-identical, real TPM PCR 7 matches a direct read |
+| Nonce freshness | **PASS** | `attest.nonce`; 1–64-byte sweep, echo in header and TPMS_ATTEST, distinct quotes for distinct nonces; verifier rejects the replayed nonce for both accelerators |
+| Log replay | **PASS** | `attest.log_replay`; chunk paging and bounds, TCG2 replay into PCR 8/9, kernel `SHA256(chain || digest)` replay into PCR 10, all matching the quote; verifier reports identical PCRs and replay hashes |
+| Denial and audit | **PASS** | `attest.denial`; no-TPM `-UAPI_ENODEV`, injected stopped TPM and AK failure, bad pointers, malformed kinds/flags/offsets, at least six type-51 records; the test backend stays out of the syscall ABI |
+| ABI and modules | **PASS** | `syscall.m44_table`; syscalls 74/75, 75-entry table with non-empty names, `UAPI_SYSCALL_M44_MAX == 75`, M42/M43 bounds at 73, older bounds at 71, audit types 50/51, 16 modules |
+| swtpm TPM command path | **PASS** | `m44-swtpm-commands-{kvm,tcg}.txt`; three TPM2_CreatePrimary and three TPM2_Quote commands per boot, AK public area, probe quote over PCR 8/9/10 |
+| Host verifier | **PASS** | `m44-uefi-{kvm,tcg}-verify-success.txt`; `verify-quote 1.0: PASS`, ECDSA P-256/SHA-256 OK, AK fingerprint/public hash, quote hash, PCR values, TCG2/kernel replay hashes |
+| Negative verification | **PASS** | `m44-uefi-{kvm,tcg}-verify-{nonce,pcr}.txt`; replayed nonce and altered PCR are rejected with explicit nonce and digest errors |
+| Unsupported/no-TPM | **PASS** | `m44-attest-unsupported.txt`; TPM `state=unsupported`, quote `backend=test flags=0x2`, `tpm=0`, `no_tpm=1`; syscall path still selects TPM and returns `-UAPI_ENODEV` |
+| Full matrix | **PASS** | 340/340 in four ordinary self-test cells and two swtpm self-test cells, plus two release cells at the M44 banner and ABI 75; frozen `build/m44-final-{selftest,release}` trees |
+| Host audit | **PASS** | [`m44-instrumentation-audit.txt`](docs/evidence/stage1/m44-instrumentation-audit.txt); 3,020/3,020 self-test ENDBR64 with 3,006 canaries and 14 exceptions; 2,290/2,290 release ENDBR64 with 2,277 canaries and 13 exceptions |
+| Remote service / hardware TPM | **NOT CLAIMED** | swtpm only; no attestation service, AK certificate chain to a vendor, TPM ownership/provisioning, NV storage, DAA/ECDAA, privacy-preserving quoting, freshness beyond the caller nonce, userspace attestation, or resistance to a compromised kernel |
 
 ### M43: TPM-sealed key store
 
@@ -1364,7 +1520,7 @@ anti-rollback mechanism.
 | ABI and modules | **PASS** | `syscall.m43_table`; ABI 73, 73-entry table, names 1..73, historical M24/M40/M41 bounds at 71, 16 modules, audit types 48/49, constants; ABI unchanged from M42 |
 | Full matrix | **PASS** | 334/334 in four ordinary self-test cells and two swtpm self-test cells; 10 release behavior cells plus the 4-boot seal/unseal pairs; frozen `build/m43-final-{selftest,release}` trees |
 | Host audit | **PASS** | [`m43-instrumentation-audit.txt`](docs/evidence/stage1/m43-instrumentation-audit.txt); 2,962/2,962 self-test ENDBR64 with 2,948 canaries and 14 exceptions; 2,265/2,265 release ENDBR64 with 2,252 canaries and 13 exceptions |
-| Hardware custody / anti-rollback | **NOT CLAIMED** | swtpm only, no ownership/provisioning/NV counter; the generation is authenticated but not monotonic against an older valid envelope; no runtime-memory sealing or remote attestation |
+| Hardware custody / anti-rollback | **NOT CLAIMED** | swtpm only, no ownership/provisioning/NV counter; the generation is authenticated but not monotonic against an older valid envelope; no runtime-memory sealing; M43 itself adds no remote attestation |
 
 ### M42: speculation status and control ABI
 
@@ -5599,11 +5755,22 @@ here until its milestone is implemented and evidenced.
   no TPM ownership or provisioning workflow, no NV index, no per-key sealing,
   no sealing of runtime memory, no anti-rollback NV counter (the envelope
   generation is authenticated but not monotonic against an older valid
-  envelope), no remote attestation, and no claim that the recorded PCRs
+  envelope), no remote attestation in M43 itself (M44 adds nonce-bound quotes),
+  and no claim that the recorded PCRs
   uniquely identify a trusted kernel. The M36 plaintext store remains
   available under `keyseal=off` and as the reported `auto` fallback; a
   fallback is never counted as sealed. The release evidence uses swtpm, not
   physical TPM hardware, and the tamper cell mutates only one tag byte.
+- **Remote attestation:** M44 produces a nonce-bound TPM quote over a bounded
+  PCR selection and returns both event logs, but the AK is recreated per boot
+  under the endorsement hierarchy with no vendor certificate chain, so a
+  verifier learns the AK fingerprint from the quote itself. There is no
+  attestation service, TPM ownership or provisioning, NV storage, DAA/ECDAA,
+  privacy-preserving quoting, appraisal policy engine, or freshness beyond the
+  caller nonce. The quote covers the selected PCRs, not userspace or the
+  running configuration as a whole, and a compromised kernel can lie before
+  the TPM is asked to sign. The recorded cells use swtpm; no physical TPM 2.0
+  device was exercised.
 - **Speculation:** retpoline is unconditional, but the architectural MSR
   controls are only exercised where CPUID and IA32_ARCH_CAPABILITIES
   enumerate them. On this host QEMU TCG exposes none of the optional

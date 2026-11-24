@@ -22,6 +22,11 @@
 #define TPM_MEASUREMENT_LABEL_MAX 48u
 #define TPM_PCR_DIGEST_SIZE 32u
 #define TPM_SEALED_BLOB_MAX 768u
+#define TPM_AK_PUBLIC_MAX 128u
+#define TPM_QUOTE_MAX 512u
+#define TPM_SIGNATURE_MAX 128u
+#define TPM_QUOTE_NONCE_MAX 64u
+#define TPM_QUOTE_PCR_MAX 8u
 
 /*
  * M43 sealing policies. The default binds both the Secure Boot state (PCR 7)
@@ -110,6 +115,9 @@ struct tpm_stats {
     uint64_t seal_failures;
     uint64_t unseal_failures;
     uint64_t random_bytes;
+    uint64_t ak_creates;
+    uint64_t quotes;
+    uint64_t quote_failures;
     uint32_t state;
     uint32_t policy;
     bool acpi_present;
@@ -198,6 +206,30 @@ int tpm_unseal_data(enum tpm_seal_policy policy,
 
 /* TPM-backed random bytes. Requests are chunked to the TPM2B_DIGEST limit. */
 int tpm_random_bytes(uint8_t *buffer, size_t size);
+
+/*
+ * M44 remote attestation. Create or reuse an endorsement-hierarchy ECC P-256
+ * attestation key, quote the selected PCRs with a caller nonce, and return the
+ * AK public area, its SHA-256 fingerprint, the TPMS_ATTEST body, and the
+ * TPMT_SIGNATURE body. The nonce is 1..TPM_QUOTE_NONCE_MAX bytes and the PCR
+ * mask must select 1..TPM_QUOTE_PCR_MAX PCRs below index 24.
+ */
+int tpm_attest_quote(const uint8_t *nonce, size_t nonce_size,
+                     uint32_t pcr_mask,
+                     uint8_t pcr_values[][TPM_PCR_DIGEST_SIZE],
+                     size_t *pcr_count, uint8_t *ak_public,
+                     size_t ak_capacity, size_t *ak_size,
+                     uint8_t ak_fingerprint[TPM_PCR_DIGEST_SIZE],
+                     uint8_t *quote, size_t quote_capacity,
+                     size_t *quote_size, uint8_t *signature,
+                     size_t signature_capacity, size_t *signature_size);
+
+/*
+ * Copy bytes from the captured TCG2 event log. `total` is always the captured
+ * size; the function returns 0 after copying min(capacity, total - offset).
+ */
+int tpm_event_log_read(size_t offset, uint8_t *buffer, size_t capacity,
+                       size_t *total);
 
 /* Pure SHA-256 PCR extension helper, also exercised by the M35 tests. */
 void tpm_sha256_extend(uint8_t pcr[TPM_PCR_DIGEST_SIZE],

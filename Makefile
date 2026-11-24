@@ -75,6 +75,7 @@ USER_M29_ELF := $(USER_BUILD_DIR)/m29test.elf
 USER_M30_ELF := $(USER_BUILD_DIR)/m30test.elf
 USER_M38_ELF := $(USER_BUILD_DIR)/m38test.elf
 USER_M41_ELF := $(USER_BUILD_DIR)/specprobe.elf
+USER_M44_ELF := $(USER_BUILD_DIR)/attestprobe.elf
 MODULE_DIR := modules
 MODULE_BUILD_DIR := $(BUILD_DIR)/modules
 MODULE_SOURCES := $(sort $(filter-out $(MODULE_DIR)/m31sample.c $(MODULE_DIR)/m36sample.c,$(wildcard $(MODULE_DIR)/*.c)))
@@ -103,7 +104,7 @@ INITRAMFS := $(BUILD_DIR)/initramfs.cpio
 USER_SOURCES := $(shell find $(USER_DIR) -type f \
     \( -name '*.c' -o -name '*.h' -o -name '*.asm' -o -name '*.lds' \
        -o -name 'Makefile' \) | sort) uapi/syscall.h uapi/trace.h \
-    uapi/specprobe.h
+    uapi/specprobe.h uapi/attest.h
 INITRAMFS_SOURCES := $(shell find $(INITRAMFS_STAGE) -type f | sort) \
     tools/make-initramfs.sh
 
@@ -163,12 +164,13 @@ DEPS          := $(BASE_OBJECTS:.o=.d)
 all: $(KERNEL) $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
      $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
      $(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF) $(USER_M30_ELF) \
-     $(USER_M38_ELF) $(USER_M41_ELF) $(MODULE_ELVES) $(INITRAMFS)
+     $(USER_M38_ELF) $(USER_M41_ELF) $(USER_M44_ELF) $(MODULE_ELVES) \
+     $(INITRAMFS)
 
 user: $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
       $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
       $(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF) $(USER_M30_ELF) \
-      $(USER_M38_ELF) $(USER_M41_ELF)
+      $(USER_M38_ELF) $(USER_M41_ELF) $(USER_M44_ELF)
 
 # The userland is a completely separate build. It shares only the uapi header
 # with the kernel; no user object is ever linked into kernel.elf. A single
@@ -180,7 +182,7 @@ user-build: $(USER_SOURCES)
 $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
 $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
 $(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF) $(USER_M30_ELF) \
-$(USER_M38_ELF) $(USER_M41_ELF): user-build
+$(USER_M38_ELF) $(USER_M41_ELF) $(USER_M44_ELF): user-build
 	@test -f $@
 
 # Modules are separately linked ET_REL objects. They are never linked into
@@ -233,7 +235,8 @@ $(M36_MODULE): $(M36_MODULE_OBJECT) $(MODULE_SIGNER) $(M36_KEY_STAMP)
 $(BUILD_DIR)/kernel/tests/m36_tests.o: $(M36_CERT_HEADER)
 
 $(INITRAMFS): $(INITRAMFS_SOURCES) $(USER_M29_ELF) $(USER_M30_ELF) \
-              $(USER_M38_ELF) $(USER_M41_ELF) $(M31_MODULE) $(M36_MODULE)
+              $(USER_M38_ELF) $(USER_M41_ELF) $(USER_M44_ELF) \
+              $(M31_MODULE) $(M36_MODULE)
 	rm -rf $(INITRAMFS_STAGE_BUILD)
 	cp -a $(INITRAMFS_STAGE) $(INITRAMFS_STAGE_BUILD)
 	mkdir -p $(INITRAMFS_STAGE_BUILD)/bin
@@ -241,6 +244,7 @@ $(INITRAMFS): $(INITRAMFS_SOURCES) $(USER_M29_ELF) $(USER_M30_ELF) \
 	cp $(USER_M30_ELF) $(INITRAMFS_STAGE_BUILD)/bin/m30test
 	cp $(USER_M38_ELF) $(INITRAMFS_STAGE_BUILD)/bin/m38test
 	cp $(USER_M41_ELF) $(INITRAMFS_STAGE_BUILD)/bin/specprobe
+	cp $(USER_M44_ELF) $(INITRAMFS_STAGE_BUILD)/bin/attestprobe
 	cp $(M31_MODULE) $(INITRAMFS_STAGE_BUILD)/bin/m31module
 	cp $(M36_MODULE) $(INITRAMFS_STAGE_BUILD)/bin/m36module
 	tools/make-initramfs.sh $(INITRAMFS_STAGE_BUILD) $@

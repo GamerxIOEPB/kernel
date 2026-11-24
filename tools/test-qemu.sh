@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Boot the hybrid ISO in QEMU and validate the kernel self-test result.
 #
-# Usage: test-qemu.sh <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|tpm|tpm-require|keyseal-seal|keyseal-unseal|keyseal-fallback|keyseal-require|keyseal-tamper|keyseal-pcr|keyseal-pcr-require|microcode-require|microcode-require-ok]
+# Usage: test-qemu.sh <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|tpm|attest|tpm-require|keyseal-seal|keyseal-unseal|keyseal-fallback|keyseal-require|keyseal-tamper|keyseal-pcr|keyseal-pcr-require|microcode-require|microcode-require-ok]
 # Environment:
 #   BUILD_DIR   build kind directory (default: build/selftest)
 #   ISO         ISO path (default: $BUILD_DIR/kernel.iso)
@@ -30,7 +30,7 @@
 set -euo pipefail
 
 if [[ $# -lt 2 || $# -gt 3 ]]; then
-    echo "usage: $0 <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|tpm|tpm-require|keyseal-seal|keyseal-unseal|keyseal-fallback|keyseal-require|keyseal-tamper|keyseal-pcr|keyseal-pcr-require|microcode-require|microcode-require-ok]" >&2
+    echo "usage: $0 <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|tpm|attest|tpm-require|keyseal-seal|keyseal-unseal|keyseal-fallback|keyseal-require|keyseal-tamper|keyseal-pcr|keyseal-pcr-require|microcode-require|microcode-require-ok]" >&2
     exit 2
 fi
 
@@ -117,6 +117,7 @@ case "$expect" in
     secureboot) log_suffix="-secureboot" ;;
     secureboot-require) log_suffix="-secureboot-require" ;;
     tpm) log_suffix="-tpm" ;;
+    attest) log_suffix="-attest" ;;
     tpm-require) log_suffix="-tpm-require" ;;
     keyseal-seal) log_suffix="-keyseal-seal" ;;
     keyseal-unseal) log_suffix="-keyseal-unseal" ;;
@@ -127,7 +128,7 @@ case "$expect" in
     keyseal-pcr-require) log_suffix="-keyseal-pcr-require" ;;
     microcode-require) log_suffix="-microcode-require" ;;
     microcode-require-ok) log_suffix="-microcode-require-ok" ;;
-    *) echo "error: expectation must be normal, panic, canary, canary-module, release, lockdown, sig-unsigned, sig-tampered, secureboot, secureboot-require, tpm, tpm-require, keyseal-seal, keyseal-unseal, keyseal-fallback, keyseal-require, keyseal-tamper, keyseal-pcr, keyseal-pcr-require, microcode-require, or microcode-require-ok" >&2
+    *) echo "error: expectation must be normal, panic, canary, canary-module, release, lockdown, sig-unsigned, sig-tampered, secureboot, secureboot-require, tpm, attest, tpm-require, keyseal-seal, keyseal-unseal, keyseal-fallback, keyseal-require, keyseal-tamper, keyseal-pcr, keyseal-pcr-require, microcode-require, or microcode-require-ok" >&2
        exit 2 ;;
 esac
 monitor_socket=$build_dir/logs/monitor-${mode}-${accel}${log_suffix}.sock
@@ -137,6 +138,10 @@ monitor_socket=$build_dir/logs/monitor-${mode}-${accel}${log_suffix}.sock
 # never share the sealed-store state.
 keyseal_media=${KEYSEAL_MEDIA:-$build_dir/keyseal-${mode}-${accel}}
 case "$expect" in
+    attest)
+        kfs_image=${KFS_IMAGE:-$build_dir/kfs-attest-${mode}-${accel}.img}
+        tpm_dir=${ATTEST_TPM_DIR:-$build_dir/tpm-attest-${mode}-${accel}}
+        ;;
     keyseal-seal|keyseal-unseal|keyseal-tamper|keyseal-pcr|keyseal-pcr-require)
         kfs_image=${KFS_IMAGE:-$keyseal_media-ata1.img}
         virtio_blk_image=${VIRTIO_BLK_IMAGE:-$keyseal_media-vda.img}
@@ -145,7 +150,8 @@ case "$expect" in
 esac
 
 if [[ "$expect" == "secureboot" || "$expect" == "secureboot-require" ||
-      "$expect" == "tpm" || "$expect" == "tpm-require" ||
+      "$expect" == "tpm" || "$expect" == "attest" ||
+      "$expect" == "tpm-require" ||
       "$expect" == "keyseal-seal" || "$expect" == "keyseal-unseal" ||
       "$expect" == "keyseal-fallback" ||
       "$expect" == "keyseal-require" ||
@@ -191,7 +197,7 @@ truncate -s "$swap_size" "$swap_image"
 # gate starts from a blank image so its audit log is deterministic.
 mkdir -p "$(dirname "$kfs_image")"
 case "$expect" in
-    lockdown|keyseal-seal|keyseal-fallback|keyseal-require)
+    lockdown|attest|keyseal-seal|keyseal-fallback|keyseal-require)
         rm -f "$kfs_image" ;;
     keyseal-unseal|keyseal-tamper|keyseal-pcr|keyseal-pcr-require)
         if [[ ! -f "$kfs_image" ]]; then
@@ -309,7 +315,8 @@ cleanup_tpm() {
 }
 trap cleanup_tpm EXIT
 
-if [[ "$expect" == "tpm" || "$expect" == "keyseal-seal" ||
+if [[ "$expect" == "tpm" || "$expect" == "attest" ||
+      "$expect" == "keyseal-seal" ||
       "$expect" == "keyseal-unseal" ||
       "$expect" == "keyseal-tamper" ||
       "$expect" == "keyseal-pcr" ||
@@ -321,7 +328,8 @@ if [[ "$expect" == "tpm" || "$expect" == "keyseal-seal" ||
     if [[ "$expect" == "tpm" ]]; then
         tpm_dir="$build_dir/tpm-${mode}-${accel}"
     fi
-    if [[ "$expect" != "tpm" && "$expect" != "keyseal-seal" ]]; then
+    if [[ "$expect" != "tpm" && "$expect" != "attest" &&
+          "$expect" != "keyseal-seal" ]]; then
         if [[ ! -f "$tpm_dir/state/tpm2-00.permall" ]]; then
             echo "error: $expect requires swtpm state from keyseal-seal: $tpm_dir/state" >&2
             exit 1
@@ -502,7 +510,7 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M43 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M44 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -532,7 +540,7 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] syscall: ABI=1..73 count=73 ' "$log"; then
+    if ! grep -q '^\[INFO\] syscall: ABI=1..75 count=75 ' "$log"; then
         echo "FAIL: release syscall ABI marker missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -996,7 +1004,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M43 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M44 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -1026,7 +1034,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] syscall: ABI=1..73 count=73 ' "$log"; then
+    if ! grep -q '^\[INFO\] syscall: ABI=1..75 count=75 ' "$log"; then
         echo "FAIL: lockdown syscall ABI marker missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -1301,6 +1309,131 @@ if [[ "$expect" == "tpm" ]]; then
     fi
 fi
 
+if [[ "$expect" == "attest" ]]; then
+    for marker in \
+        'attestprobe: bundle written' \
+        '^\[INFO\] m44: attestprobe status=0' \
+        '^\[INFO\] m44: quote backend=tpm ' \
+        '^\[INFO\] m44: pcr binding changed=1 replay_stable=1 tpm=1' \
+        '^\[INFO\] m44: nonce sizes=1..64 replay_rejected=1 ' \
+        '^\[INFO\] m44: log entries=' \
+        '^\[INFO\] m44: denial no_tpm=0 ' \
+        '^\[INFO\] m44: syscall table count=75 abi=75 frozen=71 ' \
+        '^\[TEST\] attest\.quote_shape \.\.\. PASS' \
+        '^\[TEST\] attest\.pcr_binding \.\.\. PASS' \
+        '^\[TEST\] attest\.nonce \.\.\. PASS' \
+        '^\[TEST\] attest\.log_replay \.\.\. PASS' \
+        '^\[TEST\] attest\.denial \.\.\. PASS' \
+        '^\[TEST\] syscall\.m44_table \.\.\. PASS'; do
+        if ! grep -q "$marker" "$log"; then
+            echo "FAIL: attestation evidence marker missing: $marker; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+    done
+    if ! grep -q '^\[INFO\] m44: log entries=.* replay=ok' "$log"; then
+        echo "FAIL: attestation log replay did not reach the quoted PCRs; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    swtpm_log="$tpm_dir/swtpm.log"
+    if [[ ! -f "$swtpm_log" ]]; then
+        echo "FAIL: attestation swtpm command log missing: $swtpm_log" >&2
+        exit 1
+    fi
+    if ! grep -q '00 00 01 31' "$swtpm_log"; then
+        echo "FAIL: swtpm log does not show TPM2_CreatePrimary for the AK; log: $swtpm_log" >&2
+        exit 1
+    fi
+    if ! grep -q '00 00 01 58' "$swtpm_log"; then
+        echo "FAIL: swtpm log does not show TPM2_Quote; log: $swtpm_log" >&2
+        exit 1
+    fi
+    if [[ ! -f "$tpm_dir/state/tpm2-00.permall" ]]; then
+        echo "FAIL: attestation swtpm persistent state was not created" >&2
+        exit 1
+    fi
+
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "error: python3 is required for the attestation verifier" >&2
+        exit 1
+    fi
+    bundle_info=$(python3 - "$kfs_image" <<'PY'
+import struct
+import sys
+from pathlib import Path
+
+data = Path(sys.argv[1]).read_bytes()
+start = 0
+while True:
+    offset = data.find(b"M44B", start)
+    if offset < 0:
+        raise SystemExit("attest: M44B bundle not found in the KFS image")
+    if offset + 112 <= len(data):
+        magic, version, header_size = struct.unpack_from("<IHH", data, offset)
+        total = struct.unpack_from("<I", data, offset + 8)[0]
+        nonce_size = struct.unpack_from("<I", data, offset + 24)[0]
+        mask = struct.unpack_from("<I", data, offset + 28)[0]
+        if (magic == 0x4234344D and version == 1 and header_size == 112 and
+                1 <= nonce_size <= 64 and total <= len(data) - offset and
+                mask != 0):
+            nonce = data[offset + 36:offset + 36 + nonce_size]
+            index = (mask & -mask).bit_length() - 1
+            print(nonce.hex(), index)
+            break
+    start = offset + 1
+PY
+)
+    read -r nonce pcr_index <<<"$bundle_info"
+    if [[ -z "${nonce:-}" || -z "${pcr_index:-}" ]]; then
+        echo "FAIL: attestation bundle header could not be decoded" >&2
+        exit 1
+    fi
+    wrong_nonce=$(python3 - "$nonce" <<'PY'
+import sys
+value = bytes.fromhex(sys.argv[1])
+first = bytes([value[0] ^ 0x01])
+print((first + value[1:]).hex())
+PY
+)
+    zero_pcr=$(printf '00%.0s' $(seq 1 32))
+    verify_prefix="$build_dir/logs/m44-${mode}-${accel}-verify"
+    mkdir -p "$build_dir/logs"
+    if ! python3 tools/verify-quote.py --image "$kfs_image" --nonce "$nonce" \
+            >"$verify_prefix-success.txt" 2>&1; then
+        echo "FAIL: host verifier rejected a fresh quote; log: $verify_prefix-success.txt" >&2
+        cat "$verify_prefix-success.txt" >&2 || true
+        exit 1
+    fi
+    if python3 tools/verify-quote.py --image "$kfs_image" \
+            --nonce "$wrong_nonce" >"$verify_prefix-nonce.txt" 2>&1; then
+        echo "FAIL: host verifier accepted a replayed nonce; log: $verify_prefix-nonce.txt" >&2
+        cat "$verify_prefix-nonce.txt" >&2 || true
+        exit 1
+    fi
+    if ! grep -q 'FAIL: nonce: challenge mismatch' "$verify_prefix-nonce.txt"; then
+        echo "FAIL: replayed-nonce rejection reason missing; log: $verify_prefix-nonce.txt" >&2
+        cat "$verify_prefix-nonce.txt" >&2 || true
+        exit 1
+    fi
+    if python3 tools/verify-quote.py --image "$kfs_image" \
+            --pcr-override "${pcr_index}=${zero_pcr}" \
+            >"$verify_prefix-pcr.txt" 2>&1; then
+        echo "FAIL: host verifier accepted an altered PCR value; log: $verify_prefix-pcr.txt" >&2
+        cat "$verify_prefix-pcr.txt" >&2 || true
+        exit 1
+    fi
+    if ! grep -q 'FAIL: digest: quoted PCR values do not match the PCR digest' \
+            "$verify_prefix-pcr.txt"; then
+        echo "FAIL: altered-PCR rejection reason missing; log: $verify_prefix-pcr.txt" >&2
+        cat "$verify_prefix-pcr.txt" >&2 || true
+        exit 1
+    fi
+    cat "$verify_prefix-success.txt"
+    cat "$verify_prefix-nonce.txt"
+    cat "$verify_prefix-pcr.txt"
+fi
+
 for marker in \
     '^\[INFO\] m10: iommu dmar ' \
     '^\[INFO\] m10: iommu dma ' \
@@ -1394,7 +1527,7 @@ for marker in \
     '^\[INFO\] m32: buffers ' \
     '^\[INFO\] m32: syscall table unchanged ' \
     '^\[INFO\] m33: typed targets ' \
-    '^\[INFO\] m33: syscall targets typed=73 ' \
+    '^\[INFO\] m33: syscall targets typed=75 ' \
     '^\[INFO\] m33: livepatch replacements typed=' \
     '^\[INFO\] m33: module targets typed=' \
     '^\[INFO\] m33: syscall table unchanged ' \
@@ -1402,14 +1535,14 @@ for marker in \
     '^\[INFO\] m34: policy matrix evaluations=15 required-denials=4' \
     '^\[INFO\] m34: firmware=' \
     '^\[INFO\] m34: secureboot state audited; require fail-closed path exercised' \
-    '^\[INFO\] m34: syscall table unchanged count=73 abi=73 cfi-denials=0' \
+    '^\[INFO\] m34: syscall table unchanged count=75 abi=75 cfi-denials=0' \
     '^\[INFO\] m35: acpi=' \
     '^\[INFO\] m35: startup ' \
     '^\[INFO\] m35: pcr events=' \
     '^\[INFO\] m35: measurements=' \
     '^\[INFO\] m35: extend software=' \
     '^\[INFO\] m35: policy parse=' \
-    '^\[INFO\] m35: syscall table unchanged count=73 abi=73 cfi-denials=0' \
+    '^\[INFO\] m35: syscall table unchanged count=75 abi=75 cfi-denials=0' \
     '^\[INFO\] m36: certificate import ' \
     '^\[INFO\] m36: certificate chain ' \
     '^\[INFO\] m36: key expiry ' \
@@ -1451,6 +1584,18 @@ for marker in \
     '^\[INFO\] m42: switch ' \
     '^\[INFO\] m42: report ' \
     '^\[INFO\] m42: syscall table ' \
+    '^\[INFO\] m43: keyseal roundtrip ' \
+    '^\[INFO\] m43: keyseal policy ' \
+    '^\[INFO\] m43: keyseal tamper ' \
+    '^\[INFO\] m43: keyseal pcr_mismatch ' \
+    '^\[INFO\] m43: keyseal require ' \
+    '^\[INFO\] m43: syscall table count=75 abi=75 frozen=71 modules=16 ' \
+    '^\[INFO\] m44: quote backend=' \
+    '^\[INFO\] m44: pcr binding ' \
+    '^\[INFO\] m44: nonce sizes=' \
+    '^\[INFO\] m44: log entries=' \
+    '^\[INFO\] m44: denial ' \
+    '^\[INFO\] m44: syscall table count=75 abi=75 frozen=71 ' \
     '^\[INFO\] spec: ssbd ' \
     '^\[INFO\] microcode: vendor=' \
     '^\[INFO\] tpm: state=' \

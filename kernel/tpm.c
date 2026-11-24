@@ -3,6 +3,7 @@
 #include <stdint.h>
 
 #include <limine.h>
+#include <uapi/attest.h>
 #include <uapi/syscall.h>
 
 #include <kernel/acpi.h>
@@ -38,6 +39,7 @@
 #define TPM2_CC_START_AUTH_SESSION 0x00000176u
 #define TPM2_CC_POLICY_PCR 0x0000017fu
 #define TPM2_CC_GET_RANDOM 0x0000017bu
+#define TPM2_CC_QUOTE 0x00000158u
 #define TPM2_SU_CLEAR 0x0000u
 #define TPM2_RC_SUCCESS 0u
 #define TPM2_RC_INITIALIZE 0x100u
@@ -46,11 +48,19 @@
 #define TPM2_ALG_KEYEDHASH 0x0008u
 #define TPM2_ALG_AES 0x0006u
 #define TPM2_ALG_CFB 0x0043u
+#define TPM2_ALG_ECDSA 0x0018u
 #define TPM2_ALG_NULL 0x0010u
 #define TPM2_ECC_NIST_P256 0x0003u
 #define TPM2_RH_OWNER 0x40000001u
 #define TPM2_RH_NULL 0x40000007u
+#define TPM2_RH_ENDORSEMENT 0x4000000bu
 #define TPM2_SE_POLICY 0x01u
+#define TPM2_ST_ATTEST_QUOTE 0x8018u
+#define TPM_GENERATED_VALUE 0xff544347u
+#define TPM2_AK_ATTRIBUTES 0x00050072u
+#define TPM2_AK_PUBLIC_SIZE 24u
+#define TPM2_QUOTE_SELECTION_SIZE \
+    (4u + 2u + 1u + TPM2_POLICY_SELECT_SIZE)
 #define TPM2_PCR_BOOT_AUTH 8u
 #define TPM2_PCR_LOADED_IMAGES 9u
 #define TPM2_PCR_KERNEL 10u
@@ -1291,6 +1301,342 @@ static void tpm_flush_context(uint32_t handle)
     write_be32(parameters, handle);
     (void)tpm_command(TPM2_CC_FLUSH_CONTEXT, parameters, sizeof(parameters),
                       response, sizeof(response), &response_size, &rc);
+}
+
+/*
+ * M44 attestation key. CreatePrimary under the endorsement hierarchy with a
+ * restricted ECDSA P-256 template is deterministic for a given seed and
+ * template, so the same AK is recreated on each boot without NV storage. The
+ * handle and public area are cached for the life of the boot.
+ */
+static uint32_t attest_ak_handle;
+static uint8_t attest_ak_public[TPM_AK_PUBLIC_MAX];
+static size_t attest_ak_public_size;
+static bool attest_ak_valid;
+
+static int tpm_create_attest_key(void)
+{
+    uint8_t parameters[64];
+    uint8_t auth[9];
+    uint8_t response[TPM2_MAX_RESPONSE];
+    uint32_t handles[1] = {TPM2_RH_ENDORSEMENT};
+    const uint8_t *field;
+    uint16_t field_size;
+    size_t response_size;
+    size_t parameter_offset;
+    size_t parameter_size;
+    size_t position = 0;
+    size_t offset;
+    uint32_t rc;
+    int status;
+
+    if (attest_ak_valid) {
+        return 0;
+    }
+
+    /* TPM2B_SENSITIVE_CREATE: empty userAuth and empty data. */
+    write_be16(parameters + position, 4u);
+    position += 2u;
+    write_be16(parameters + position, 0u);
+    position += 2u;
+    write_be16(parameters + position, 0u);
+    position += 2u;
+
+    /* TPM2B_PUBLIC: restricted ECC P-256 signing key. */
+    write_be16(parameters + position, TPM2_AK_PUBLIC_SIZE);
+    position += 2u;
+    write_be16(parameters + position, TPM2_ALG_ECC);
+    position += 2u;
+    write_be16(parameters + position, TPM2_ALG_SHA256);
+    position += 2u;
+    write_be32(parameters + position, TPM2_AK_ATTRIBUTES);
+    position += 4u;
+    write_be16(parameters + position, 0u);
+    position += 2u;
+    /* symmetric = NULL */
+    write_be16(parameters + position, TPM2_ALG_NULL);
+    position += 2u;
+    /* scheme = ECDSA/SHA-256 */
+    write_be16(parameters + position, TPM2_ALG_ECDSA);
+    position += 2u;
+    write_be16(parameters + position, TPM2_ALG_SHA256);
+    position += 2u;
+    write_be16(parameters + position, TPM2_ECC_NIST_P256);
+    position += 2u;
+    /* kdf = NULL */
+    write_be16(parameters + position, TPM2_ALG_NULL);
+    position += 2u;
+    /* unique = empty point */
+    write_be16(parameters + position, 0u);
+    position += 2u;
+    write_be16(parameters + position, 0u);
+    position += 2u;
+
+    write_be16(parameters + position, 0u);
+    position += 2u;
+    write_be32(parameters + position, 0u);
+    position += 4u;
+
+    (void)tpm_password_auth(auth);
+    status = tpm_command_handles(TPM2_CC_CREATE_PRIMARY, TPM2_ST_SESSIONS,
+                                 handles, 1u, auth, sizeof(auth), parameters,
+                                 position, response, sizeof(response),
+                                 &response_size, &rc);
+    if (status != 0 || rc != TPM2_RC_SUCCESS ||
+        !tpm_response_parameters(response, response_size, 1u, true,
+                                 &parameter_offset, &parameter_size)) {
+        return -UAPI_EIO;
+    }
+    offset = parameter_offset;
+    if (!tpm_read_tpm2b(response, parameter_offset + parameter_size, &offset,
+                        &field, &field_size) ||
+        field_size == 0u || field_size > sizeof(attest_ak_public)) {
+        return -UAPI_EIO;
+    }
+    attest_ak_handle = read_be32(response + TPM2_HEADER_SIZE);
+    if (attest_ak_handle == 0u) {
+        return -UAPI_EIO;
+    }
+    memcpy(attest_ak_public, field, field_size);
+    attest_ak_public_size = field_size;
+    attest_ak_valid = true;
+    statistics.ak_creates++;
+    return 0;
+}
+
+static bool tpm_quote_mask_indices(uint32_t mask, uint32_t indices[TPM_QUOTE_PCR_MAX],
+                                   size_t *count)
+{
+    size_t found = 0u;
+
+    if (mask == 0u || (mask >> UAPI_ATTEST_PCR_MASK_BITS) != 0u) {
+        return false;
+    }
+    for (uint32_t index = 0u; index < UAPI_ATTEST_PCR_MASK_BITS; index++) {
+        if ((mask & (1u << index)) == 0u) {
+            continue;
+        }
+        if (found >= TPM_QUOTE_PCR_MAX) {
+            return false;
+        }
+        indices[found++] = index;
+    }
+    *count = found;
+    return found != 0u;
+}
+
+static int tpm_quote_check_attest(const uint8_t *attest, size_t attest_size,
+                                  const uint8_t *nonce, size_t nonce_size,
+                                  const uint8_t select[TPM2_POLICY_SELECT_SIZE],
+                                  const uint8_t pcr_digest[TPM_PCR_DIGEST_SIZE])
+{
+    const uint8_t *field;
+    uint16_t field_size;
+    size_t position;
+
+    if (attest == NULL || attest_size < 8u ||
+        read_be32(attest) != TPM_GENERATED_VALUE ||
+        read_be16(attest + 4) != TPM2_ST_ATTEST_QUOTE) {
+        return -UAPI_EIO;
+    }
+    position = 6u;
+    /* qualifiedSigner */
+    if (!tpm_read_tpm2b(attest, attest_size, &position, &field, &field_size)) {
+        return -UAPI_EIO;
+    }
+    /* extraData = caller nonce */
+    if (!tpm_read_tpm2b(attest, attest_size, &position, &field, &field_size) ||
+        field_size != nonce_size ||
+        memcmp(field, nonce, nonce_size) != 0) {
+        return -UAPI_EIO;
+    }
+    /* clockInfo (17 bytes) and firmwareVersion (8 bytes). */
+    if (position + 17u + 8u > attest_size) {
+        return -UAPI_EIO;
+    }
+    position += 17u + 8u;
+    /* TPML_PCR_SELECTION: one SHA-256 bank with a three-byte bitmap. */
+    if (position + 4u + 2u + 1u + TPM2_POLICY_SELECT_SIZE > attest_size ||
+        read_be32(attest + position) != 1u) {
+        return -UAPI_EIO;
+    }
+    position += 4u;
+    if (read_be16(attest + position) != TPM2_ALG_SHA256) {
+        return -UAPI_EIO;
+    }
+    position += 2u;
+    if (attest[position] != TPM2_POLICY_SELECT_SIZE) {
+        return -UAPI_EIO;
+    }
+    position += 1u;
+    if (memcmp(attest + position, select, TPM2_POLICY_SELECT_SIZE) != 0) {
+        return -UAPI_EIO;
+    }
+    position += TPM2_POLICY_SELECT_SIZE;
+    /* pcrDigest */
+    if (!tpm_read_tpm2b(attest, attest_size, &position, &field, &field_size) ||
+        field_size != TPM_PCR_DIGEST_SIZE ||
+        memcmp(field, pcr_digest, TPM_PCR_DIGEST_SIZE) != 0) {
+        return -UAPI_EIO;
+    }
+    return 0;
+}
+
+int tpm_attest_quote(const uint8_t *nonce, size_t nonce_size,
+                     uint32_t pcr_mask,
+                     uint8_t pcr_values[][TPM_PCR_DIGEST_SIZE],
+                     size_t *pcr_count, uint8_t *ak_public,
+                     size_t ak_capacity, size_t *ak_size,
+                     uint8_t ak_fingerprint[TPM_PCR_DIGEST_SIZE],
+                     uint8_t *quote, size_t quote_capacity,
+                     size_t *quote_size, uint8_t *signature,
+                     size_t signature_capacity, size_t *signature_size)
+{
+    uint8_t parameters[2u + TPM_QUOTE_NONCE_MAX + 2u +
+                       TPM2_QUOTE_SELECTION_SIZE];
+    uint8_t auth[9];
+    uint8_t response[TPM2_MAX_RESPONSE];
+    uint8_t select[TPM2_POLICY_SELECT_SIZE];
+    uint8_t pcr_digest[TPM_PCR_DIGEST_SIZE];
+    uint32_t indices[TPM_QUOTE_PCR_MAX];
+    uint32_t handles[1];
+    const uint8_t *field;
+    uint16_t field_size;
+    size_t count;
+    size_t response_size;
+    size_t parameter_offset;
+    size_t parameter_size;
+    size_t position;
+    size_t offset;
+    uint32_t rc;
+    int status;
+
+    if (detected_state != TPM_STATE_READY || !statistics.started) {
+        return -UAPI_ENODEV;
+    }
+    if (nonce == NULL || nonce_size == 0u ||
+        nonce_size > TPM_QUOTE_NONCE_MAX || pcr_values == NULL ||
+        pcr_count == NULL || ak_public == NULL || ak_size == NULL ||
+        ak_fingerprint == NULL || quote == NULL || quote_size == NULL ||
+        signature == NULL || signature_size == NULL ||
+        !tpm_quote_mask_indices(pcr_mask, indices, &count)) {
+        return -UAPI_EINVAL;
+    }
+    status = tpm_create_attest_key();
+    if (status != 0) {
+        statistics.quote_failures++;
+        return status;
+    }
+    if (attest_ak_public_size > ak_capacity) {
+        statistics.quote_failures++;
+        return -UAPI_ENOSPC;
+    }
+
+    memset(select, 0, sizeof(select));
+    for (size_t i = 0u; i < count; i++) {
+        select[indices[i] / 8u] |= (uint8_t)(1u << (indices[i] % 8u));
+        status = tpm_pcr_read(indices[i], pcr_values[i]);
+        if (status != 0) {
+            statistics.quote_failures++;
+            return status;
+        }
+    }
+    sha256_hash(pcr_values, count * TPM_PCR_DIGEST_SIZE, pcr_digest);
+
+    position = 0u;
+    write_be16(parameters + position, (uint16_t)nonce_size);
+    position += 2u;
+    memcpy(parameters + position, nonce, nonce_size);
+    position += nonce_size;
+    /* inScheme = NULL selects the AK's default ECDSA/SHA-256 scheme. */
+    write_be16(parameters + position, TPM2_ALG_NULL);
+    position += 2u;
+    tpm_policy_selection_bytes(select, parameters + position);
+    position += TPM2_QUOTE_SELECTION_SIZE;
+
+    handles[0] = attest_ak_handle;
+    (void)tpm_password_auth(auth);
+    status = tpm_command_handles(TPM2_CC_QUOTE, TPM2_ST_SESSIONS, handles, 1u,
+                                 auth, sizeof(auth), parameters, position,
+                                 response, sizeof(response), &response_size,
+                                 &rc);
+    if (status != 0 || rc != TPM2_RC_SUCCESS ||
+        !tpm_response_parameters(response, response_size, 0u, true,
+                                 &parameter_offset, &parameter_size)) {
+        statistics.quote_failures++;
+        return -UAPI_EIO;
+    }
+    offset = parameter_offset;
+    if (!tpm_read_tpm2b(response, parameter_offset + parameter_size, &offset,
+                        &field, &field_size) ||
+        field_size == 0u || field_size > quote_capacity ||
+        field_size > TPM_QUOTE_MAX) {
+        statistics.quote_failures++;
+        return -UAPI_ENOSPC;
+    }
+    {
+        size_t attest_size = field_size;
+        size_t signature_bytes = parameter_offset + parameter_size - offset;
+
+        if (signature_bytes < 8u || signature_bytes > signature_capacity ||
+            signature_bytes > TPM_SIGNATURE_MAX) {
+            statistics.quote_failures++;
+            return -UAPI_ENOSPC;
+        }
+        /* TPMT_SIGNATURE: ECDSA/SHA-256 with two 32-byte ECC parameters. */
+        if (read_be16(response + offset) != TPM2_ALG_ECDSA ||
+            read_be16(response + offset + 2u) != TPM2_ALG_SHA256 ||
+            read_be16(response + offset + 4u) != TPM_PCR_DIGEST_SIZE ||
+            read_be16(response + offset + 6u + TPM_PCR_DIGEST_SIZE) !=
+                TPM_PCR_DIGEST_SIZE ||
+            signature_bytes != 8u + 2u * TPM_PCR_DIGEST_SIZE) {
+            statistics.quote_failures++;
+            return -UAPI_EIO;
+        }
+        status = tpm_quote_check_attest(field, attest_size, nonce, nonce_size,
+                                        select, pcr_digest);
+        if (status != 0) {
+            statistics.quote_failures++;
+            return status;
+        }
+        memcpy(quote, field, attest_size);
+        *quote_size = attest_size;
+        memcpy(signature, response + offset, signature_bytes);
+        *signature_size = signature_bytes;
+    }
+
+    memcpy(ak_public, attest_ak_public, attest_ak_public_size);
+    *ak_size = attest_ak_public_size;
+    sha256_hash(attest_ak_public, attest_ak_public_size, ak_fingerprint);
+    *pcr_count = count;
+    statistics.quotes++;
+    return 0;
+}
+
+int tpm_event_log_read(size_t offset, uint8_t *buffer, size_t capacity,
+                       size_t *total)
+{
+    size_t available;
+
+    if (total == NULL) {
+        return -UAPI_EINVAL;
+    }
+    available = statistics.event_log_present ? statistics.event_log_bytes : 0u;
+    *total = available;
+    if (offset > available) {
+        return -UAPI_EINVAL;
+    }
+    if (capacity == 0u) {
+        return 0;
+    }
+    if (buffer == NULL) {
+        return -UAPI_EINVAL;
+    }
+    if (capacity > available - offset) {
+        capacity = available - offset;
+    }
+    memcpy(buffer, event_log_copy + offset, capacity);
+    return 0;
 }
 
 static size_t tpm_sealed_blob_write(uint8_t *blob, size_t capacity,

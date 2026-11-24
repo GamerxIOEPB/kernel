@@ -98,7 +98,7 @@ SECTIONS
     .kfncov : {
         __kfncov_start = .;
         KEEP(*(.kfncov))
-        . = __kfncov_start + 0x12000;
+        . = __kfncov_start + 0x13000;
         __kfncov_end = .;
     } :data
 
