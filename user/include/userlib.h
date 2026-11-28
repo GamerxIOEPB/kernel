@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <uapi/revocation.h>
 #include <uapi/spec.h>
 #include <uapi/syscall.h>
 #include <uapi/trace.h>
@@ -177,6 +178,14 @@ static inline long user_attest_log(uint32_t kind, uint64_t offset,
     return user_syscall6(UAPI_SYS_ATTEST_LOG, (long)kind, (long)offset,
                          (long)(uintptr_t)output, (long)capacity, (long)flags,
                          0);
+}
+
+static inline long user_revocation_apply(
+    const char *path, struct uapi_revocation_status *status)
+{
+    return user_syscall6(UAPI_SYS_REVOCATION_APPLY, (long)(uintptr_t)path,
+                         (long)(uintptr_t)status,
+                         status != NULL ? (long)sizeof(*status) : 0, 0, 0, 0);
 }
 
 static inline long user_open(const char *path, int flags, int mode)

@@ -1,0 +1,211 @@
+M45 signed-revocation-distribution evidence
+===========================================
+
+Source revision
+---------------
+Git commit before M45: 45dd866 (M44: add nonce-bound TPM remote attestation)
+Working tree: M45 implementation, signed revocation bundle, boot apply path,
+syscall 76, persistent serial/tombstones, ring-3 revocationctl, tests 341-345,
+evidence, and documentation
+Kernel build ID: m45-dev
+Self-test build date: 2026-11-26T09:45:46Z (SELFTEST=1)
+Release build date: 2026-11-26T09:46:05Z (SELFTEST=0)
+Kernel command line: m4
+Limine: 12.11.1
+limine.conf: cmdline: m4, 16 module_path entries, kaslr: yes,
+measured_boot: yes
+
+Host and toolchain
+------------------
+Host CPU: Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+Host topology: family 6 model 142 (0x8E) stepping 9, microcode 0xf6
+OS: CachyOS (Arch-based rolling), kernel 7.3.6-1-cachyos
+QEMU: 11.1.3
+edk2-ovmf: 202608-1 (local tool tree)
+swtpm: 0.10.2
+GCC: 16.2.1 20261122
+NASM: 3.02
+xorriso: 1.5.8.pl02
+Limine host utility: /usr/bin/limine 12.11.1
+Python: 3.14.10
+OpenSSL: 4.1.0
+
+The host is bare metal, not a nested guest. KVM uses -cpu host; TCG uses
+-cpu max. The TPM is swtpm 0.10.2 attached through a unix socket as a TPM 2.0
+CRB device. The OVMF firmware used by every UEFI cell is:
+
+  /home/abhinav/.local/m43-tools/usr/share/edk2/x64/OVMF.4m.fd
+  SHA-256 2a489a243844bc210f46c6d2093766830a97763ee1456ef83f8b3ae033f41f4c
+  MD5     a5bbe22b136dc5b188b3157e28c99ab6
+
+The two-boot swtpm cells keep the same swtpm state directory, KFS images, ISO,
+command line, and firmware across both boots. The first boot seals the M36 key
+store and applies the bundle; the second boot unseals the store, rejects the
+same bundle as stale, and still denies the revoked module.
+
+Implementation
+--------------
+M45 adds signed, file-based revocation distribution over the M36 module-signing
+keyring. It raises the syscall ABI from 75 to 76 and adds no Limine module. The
+module count stays 16; the initramfs gains `/bin/revocationctl`,
+`/bin/m45module`, and `/etc/revocations.bundle`.
+
+Bundle format. `include/kernel/revocation.h` and `uapi/revocation.h` define a
+bounded binary bundle:
+
+  header     80 bytes
+    magic                  "KREVB001" (0x313030425645524B)
+    version                1
+    header_size            80
+    signature_algorithm    1 (RSA-2048 PKCS#1 v1.5 SHA-256)
+    entry_count            0..32
+    serial                 monotonic uint64
+    issued_at              issuer metadata, uint64
+    issuer_id              uint32
+    flags                  0
+    issuer_fingerprint     SHA-256 of the revocation public key
+  entries    entry_count * 40 bytes
+    key_id                 uint32
+    flags                  0
+    fingerprint            SHA-256 of the module-signing key
+  signature  256 bytes
+    RSA-2048 PKCS#1 v1.5 SHA-256 over header and entries
+
+The total size must be exactly header + entries + signature; the bundle is
+capped at 2,048 bytes by the UAPI bound. The kernel rejects an unknown magic or
+version, a nonzero header/entry flag, an entry count over 32, a truncated or
+oversized bundle, a bad signature, an issuer fingerprint that does not match
+the compiled-in revocation key, duplicate or conflicting entries, unknown key
+ids, fingerprint mismatches, and any entry that names the current revocation
+key itself. A failed validation leaves the keyring and stored serial unchanged.
+
+Revocation key. The offline revocation public key is generated per build and
+compiled into the kernel from `build/<tree>/generated/m45_revocation_key.h`.
+It is separate from the M25 module-signing anchor and from the M36 keyring.
+The test fixtures also generate module key A (id 6), module key B (id 7), and
+an alternate signing key (id 101); the revocation key id is 100. Private key
+JSON files remain only under `build/` and are never committed. The fixture
+generator uses the OpenSSL command line because the host Python installation
+has no `cryptography` module.
+
+Boot path. `revocation_boot()` runs before module loading. It applies
+`/mnt/revocations.bundle` when the file exists. The `revocation=seed` variant
+ISO copies `/etc/revocations.bundle` to `/mnt/revocations.bundle` only when the
+destination is absent, so both boots of a two-boot cell use the same ISO and
+the same PCR 10 measurement. A missing bundle is not an error and leaves the
+serial at zero. A malformed, stale, or badly signed boot bundle is logged and
+does not stop the boot; the persisted serial and tombstones still govern module
+verification.
+
+Syscall. `UAPI_SYS_REVOCATION_APPLY` is 76. The call takes a user path, an
+optional status output pointer, a status size, and three zero-required
+argument slots. A path of zero queries status without applying a bundle. The
+call requires root in the initial user namespace even for a query; denial emits
+`AUDIT_TYPE_REVOCATION_DENIED` (53) with `-UAPI_EPERM`. Nonzero flags or
+reserved values and a short status buffer are `-UAPI_EINVAL`. A bad path copy
+is `-UAPI_EFAULT`. Success returns the 72-byte `uapi_revocation_status`
+(serial, applied, denied, entries, format version, last error, key
+fingerprint) when an output buffer is supplied.
+
+Persistence. The M36 key-store format keeps its 56-byte header, 352-byte
+records, version 1, and zero reserved field when no bundle has been applied.
+After the first apply, export appends a 56-byte trailer:
+
+  magic          "MKREV001" (0x3130305645524B4D)
+  version        1
+  reserved       0
+  serial         last applied serial
+  tombstone[]    revoked key ids and fingerprints
+  checksum       SHA-256 over header, records, and trailer
+
+Load rejects a serial rollback, a missing trailer when a nonzero serial is
+live, a bad checksum, and malformed tombstones. `keyseal_persist_store()`
+re-seals the current keyring into the active TPM envelope with generation + 1,
+or writes the plaintext store when keyseal is off or unsealed. Revocation apply
+is atomic: the in-memory keyring and serial are rolled back if persistence
+fails. Re-provisioning a revoked key id or the same key material under a fresh
+id returns `-UAPI_EEXIST`.
+
+Tool. `user/revocationctl.c` is linked as `/bin/revocationctl`. Its single
+`argv[0]` command string is parsed as `apply <path>` or `status`. It prints the
+serial, applied/denied/entry counters, format version, and public-key
+fingerprint. The M45 test loads it as a ring-3 ELF and checks both commands.
+
+Tests. M45 adds tests 341-345:
+
+  revocation.import     valid bundle revokes named keys atomically
+  revocation.replay     equal and lower serials denied and audited
+  revocation.signature  wrong key, modified body, truncation, malformed entries
+  revocation.persist    serial and tombstones survive save/load and reboot;
+                        revoked keys cannot verify modules or be re-provisioned
+  syscall.m45_table     ABI 76, handler, privilege gate, frozen bounds
+
+Build procedure
+---------------
+The frozen self-test tree was built with:
+
+  make -j4 SELFTEST=1 BUILD_DIR=build/m45-final-selftest iso
+  make -j4 SELFTEST=1 BUILD_DIR=build/m45-final-selftest revocation-seed-iso
+
+The frozen release tree was built with:
+
+  make -j4 SELFTEST=0 BUILD_DIR=build/m45-final-release iso
+  make -j4 SELFTEST=0 BUILD_DIR=build/m45-final-release revocation-seed-iso
+
+Each tree retains the kernel, the normal ISO, the revocation-seed variant ISO,
+the initramfs, all signed module ELFs, the M45 module/tool, and the generated
+M45 key and bundle files. The extracted `/boot/kernel.elf` in both ISOs matches
+the tree's `kernel.elf` byte-for-byte. The self-test and release trees use
+different per-build M45 keys, so their bundles, module signatures, public-key
+fingerprints, and kernel hashes differ; `/bin/revocationctl` is identical.
+
+Evidence runs
+-------------
+Self-test matrix (four ordinary cells):
+
+  TIMEOUT=900 BUILD_DIR=build/m45-final-selftest tools/test-qemu.sh \
+      <bios|uefi> <tcg|kvm> normal
+
+Two-boot swtpm cells:
+
+  TIMEOUT=180 BUILD_DIR=build/m45-final-release tools/test-qemu.sh \
+      uefi kvm revocation-seed
+  TIMEOUT=180 BUILD_DIR=build/m45-final-release tools/test-qemu.sh \
+      uefi kvm revocation-unseal
+  TIMEOUT=240 BUILD_DIR=build/m45-final-release tools/test-qemu.sh \
+      uefi tcg revocation-seed
+  TIMEOUT=300 BUILD_DIR=build/m45-final-release tools/test-qemu.sh \
+      uefi tcg revocation-unseal
+
+No-bundle cell:
+
+  TIMEOUT=180 REVOCATION_MEDIA=build/m45-final-release/revocation-nobundle-uefi-kvm \
+      BUILD_DIR=build/m45-final-release tools/test-qemu.sh \
+      uefi kvm revocation-nobundle
+
+The seed and unseal modes require swtpm and a prior seed state. The no-bundle
+mode requires UEFI and no TPM; it uses a separate media image so it starts with
+serial zero. The ordinary self-test cells run without swtpm; the revocation
+tests use the compiled-in test keyring and bundle fixtures.
+
+The instrumentation audit ran:
+
+  python3 tools/check-instrumentation.py --build-dir <tree> \
+      --exceptions tools/instrumentation-exceptions.txt
+
+The audit now attributes compiler-generated `.text.unlikely/<parent>.cold`
+fragments to their parent function. GCC split the unlikely error path of
+`acpi_init` into `acpi_init.cold` in the final build directory; the fragment is
+not a C function and has no prologue of its own. The parent `acpi_init` still
+carries ENDBR64 and the `%fs:0x28` canary check. The audit reports 3,066 C
+functions for the self-test tree and 2,316 for the release tree.
+
+Non-claims
+----------
+M45 does not claim an online CRL or OCSP service, TLS distribution, a
+transparency log, wall-clock expiry (the kernel has no wall clock),
+key-compromise recovery beyond revocation, revocation of UEFI firmware keys, or
+protection against an attacker who can replace the kernel image or the
+compiled-in revocation public key. A stale bundle is rejected by serial, not by
+time. The tests use per-build test keys; they do not establish the security of a
+production key ceremony or an offline signing host.

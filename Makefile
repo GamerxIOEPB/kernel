@@ -58,6 +58,7 @@ TPM_REQUIRE_ISO := $(BUILD_DIR)/kernel-tpm-require.iso
 KEYSEAL_REQUIRE_ISO := $(BUILD_DIR)/kernel-keyseal-require.iso
 KEYSEAL_PCR_ISO := $(BUILD_DIR)/kernel-keyseal-pcr.iso
 KEYSEAL_PCR_REQUIRE_ISO := $(BUILD_DIR)/kernel-keyseal-pcr-require.iso
+REVOCATION_SEED_ISO := $(BUILD_DIR)/kernel-revocation-seed.iso
 MICROCODE_REQUIRE_ISO := $(BUILD_DIR)/kernel-microcode-require.iso
 USER_DIR  := user
 USER_BUILD_DIR := $(BUILD_DIR)/user
@@ -76,9 +77,10 @@ USER_M30_ELF := $(USER_BUILD_DIR)/m30test.elf
 USER_M38_ELF := $(USER_BUILD_DIR)/m38test.elf
 USER_M41_ELF := $(USER_BUILD_DIR)/specprobe.elf
 USER_M44_ELF := $(USER_BUILD_DIR)/attestprobe.elf
+USER_M45_ELF := $(USER_BUILD_DIR)/revocationctl.elf
 MODULE_DIR := modules
 MODULE_BUILD_DIR := $(BUILD_DIR)/modules
-MODULE_SOURCES := $(sort $(filter-out $(MODULE_DIR)/m31sample.c $(MODULE_DIR)/m36sample.c,$(wildcard $(MODULE_DIR)/*.c)))
+MODULE_SOURCES := $(sort $(filter-out $(MODULE_DIR)/m31sample.c $(MODULE_DIR)/m36sample.c $(MODULE_DIR)/m45sample.c,$(wildcard $(MODULE_DIR)/*.c)))
 MODULE_OBJECTS := $(patsubst $(MODULE_DIR)/%.c,$(MODULE_BUILD_DIR)/%.o,$(MODULE_SOURCES))
 MODULE_ELVES := $(patsubst $(MODULE_DIR)/%.c,$(MODULE_BUILD_DIR)/%.elf,$(MODULE_SOURCES))
 M31_MODULE_OBJECT := $(MODULE_BUILD_DIR)/m31sample.o
@@ -91,12 +93,24 @@ M36_SHORT_KEY := $(BUILD_DIR)/generated/m36-short-key.json
 M36_GRANDCHILD_KEY := $(BUILD_DIR)/generated/m36-grandchild-key.json
 M36_KEY_STAMP := $(BUILD_DIR)/generated/m36-keys.stamp
 M36_CERT_HEADER := $(BUILD_DIR)/generated/m36_certificates.h
+M45_REVOCATION_TOOL := tools/make-revocation-fixtures.py
+M45_REVOCATION_KEY := $(BUILD_DIR)/generated/m45-revocation-key.json
+M45_MODULE_A_KEY := $(BUILD_DIR)/generated/m45-module-a-key.json
+M45_MODULE_B_KEY := $(BUILD_DIR)/generated/m45-module-b-key.json
+M45_ALTERNATE_KEY := $(BUILD_DIR)/generated/m45-alternate-key.json
+M45_KEY_STAMP := $(BUILD_DIR)/generated/m45-keys.stamp
+M45_PUBLIC_KEY_HEADER := $(BUILD_DIR)/generated/m45_revocation_key.h
+M45_FIXTURE_HEADER := $(BUILD_DIR)/generated/m45_revocation_fixtures.h
+M45_RELEASE_BUNDLE := $(BUILD_DIR)/generated/revocations.bundle
+M45_MODULE_OBJECT := $(MODULE_BUILD_DIR)/m45sample.o
+M45_MODULE := $(MODULE_BUILD_DIR)/m45sample.elf
 MODULE_DEPS := $(MODULE_OBJECTS:.o=.d) $(M31_MODULE_OBJECT:.o=.d) \
-               $(M36_MODULE_OBJECT:.o=.d)
+               $(M36_MODULE_OBJECT:.o=.d) $(M45_MODULE_OBJECT:.o=.d)
 
 # Keep module objects after the link: the M37 instrumentation audit walks the
 # compiler-emitted prologues in these objects after the frozen build.
-.SECONDARY: $(MODULE_OBJECTS) $(M31_MODULE_OBJECT) $(M36_MODULE_OBJECT)
+.SECONDARY: $(MODULE_OBJECTS) $(M31_MODULE_OBJECT) $(M36_MODULE_OBJECT) \
+            $(M45_MODULE_OBJECT)
 
 INITRAMFS_STAGE := $(USER_DIR)/initramfs
 INITRAMFS_STAGE_BUILD := $(BUILD_DIR)/initramfs-stage
@@ -104,7 +118,7 @@ INITRAMFS := $(BUILD_DIR)/initramfs.cpio
 USER_SOURCES := $(shell find $(USER_DIR) -type f \
     \( -name '*.c' -o -name '*.h' -o -name '*.asm' -o -name '*.lds' \
        -o -name 'Makefile' \) | sort) uapi/syscall.h uapi/trace.h \
-    uapi/specprobe.h uapi/attest.h
+    uapi/specprobe.h uapi/attest.h uapi/revocation.h
 INITRAMFS_SOURCES := $(shell find $(INITRAMFS_STAGE) -type f | sort) \
     tools/make-initramfs.sh
 
@@ -182,7 +196,7 @@ user-build: $(USER_SOURCES)
 $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
 $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
 $(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF) $(USER_M30_ELF) \
-$(USER_M38_ELF) $(USER_M41_ELF) $(USER_M44_ELF): user-build
+$(USER_M38_ELF) $(USER_M41_ELF) $(USER_M44_ELF) $(USER_M45_ELF): user-build
 	@test -f $@
 
 # Modules are separately linked ET_REL objects. They are never linked into
@@ -234,9 +248,40 @@ $(M36_MODULE): $(M36_MODULE_OBJECT) $(MODULE_SIGNER) $(M36_KEY_STAMP)
 
 $(BUILD_DIR)/kernel/tests/m36_tests.o: $(M36_CERT_HEADER)
 
+$(M45_MODULE): $(M45_MODULE_OBJECT) $(MODULE_SIGNER) $(M45_KEY_STAMP)
+	@mkdir -p $(dir $@)
+	$(LD) -m elf_x86_64 -r -o $@ $<
+	$(PYTHON) $(MODULE_SIGNER) sign $(M45_MODULE_A_KEY) $@
+	@echo "built $@"
+
+# M45 offline revocation keys and signed bundle fixtures. Only the compiled
+# public modulus/fingerprint headers and the release bundle enter the image;
+# private keys stay under $(BUILD_DIR)/generated and are never committed.
+$(M45_KEY_STAMP): $(M45_REVOCATION_TOOL) certs/m25-test-key.json | $(BUILD_DIR)/generated
+	$(PYTHON) $(M45_REVOCATION_TOOL) keygen $(M45_REVOCATION_KEY) 100 \
+	    "M45 per-build TEST-ONLY offline revocation key; not committed."
+	$(PYTHON) $(M45_REVOCATION_TOOL) keygen $(M45_MODULE_A_KEY) 6 \
+	    "M45 per-build TEST-ONLY module key A; not committed."
+	$(PYTHON) $(M45_REVOCATION_TOOL) keygen $(M45_MODULE_B_KEY) 7 \
+	    "M45 per-build TEST-ONLY module key B; not committed."
+	$(PYTHON) $(M45_REVOCATION_TOOL) keygen $(M45_ALTERNATE_KEY) 101 \
+	    "M45 per-build TEST-ONLY alternate signing key; not committed."
+	@touch $@
+
+$(M45_PUBLIC_KEY_HEADER) $(M45_FIXTURE_HEADER) $(M45_RELEASE_BUNDLE) &: \
+        $(M45_KEY_STAMP) $(M45_REVOCATION_TOOL) certs/m25-test-key.json
+	$(PYTHON) $(M45_REVOCATION_TOOL) fixtures $(M45_REVOCATION_KEY) \
+	    $(M45_MODULE_A_KEY) $(M45_MODULE_B_KEY) $(M45_ALTERNATE_KEY) \
+	    certs/m25-test-key.json $(M45_PUBLIC_KEY_HEADER) \
+	    $(M45_FIXTURE_HEADER) $(M45_RELEASE_BUNDLE)
+
+$(BUILD_DIR)/kernel/revocation.o: $(M45_PUBLIC_KEY_HEADER)
+$(BUILD_DIR)/kernel/tests/m45_tests.o: $(M45_FIXTURE_HEADER)
+
 $(INITRAMFS): $(INITRAMFS_SOURCES) $(USER_M29_ELF) $(USER_M30_ELF) \
               $(USER_M38_ELF) $(USER_M41_ELF) $(USER_M44_ELF) \
-              $(M31_MODULE) $(M36_MODULE)
+              $(USER_M45_ELF) $(M31_MODULE) $(M36_MODULE) $(M45_MODULE) \
+              $(M45_RELEASE_BUNDLE)
 	rm -rf $(INITRAMFS_STAGE_BUILD)
 	cp -a $(INITRAMFS_STAGE) $(INITRAMFS_STAGE_BUILD)
 	mkdir -p $(INITRAMFS_STAGE_BUILD)/bin
@@ -245,8 +290,11 @@ $(INITRAMFS): $(INITRAMFS_SOURCES) $(USER_M29_ELF) $(USER_M30_ELF) \
 	cp $(USER_M38_ELF) $(INITRAMFS_STAGE_BUILD)/bin/m38test
 	cp $(USER_M41_ELF) $(INITRAMFS_STAGE_BUILD)/bin/specprobe
 	cp $(USER_M44_ELF) $(INITRAMFS_STAGE_BUILD)/bin/attestprobe
+	cp $(USER_M45_ELF) $(INITRAMFS_STAGE_BUILD)/bin/revocationctl
 	cp $(M31_MODULE) $(INITRAMFS_STAGE_BUILD)/bin/m31module
 	cp $(M36_MODULE) $(INITRAMFS_STAGE_BUILD)/bin/m36module
+	cp $(M45_MODULE) $(INITRAMFS_STAGE_BUILD)/bin/m45module
+	cp $(M45_RELEASE_BUNDLE) $(INITRAMFS_STAGE_BUILD)/etc/revocations.bundle
 	tools/make-initramfs.sh $(INITRAMFS_STAGE_BUILD) $@
 
 $(BUILD_DIR)/%.o: %.c
@@ -319,6 +367,11 @@ keyseal-pcr-require-iso: $(ISO)
 	BUILD_DIR=$(BUILD_DIR) ISO_VARIANT=keyseal-pcr-require \
 	    tools/make-variant-iso.sh $(KERNEL) $(KEYSEAL_PCR_REQUIRE_ISO) \
 	    keyseal=require m43pcr=mismatch
+
+revocation-seed-iso: $(ISO)
+	BUILD_DIR=$(BUILD_DIR) ISO_VARIANT=revocation-seed \
+	    tools/make-variant-iso.sh $(KERNEL) $(REVOCATION_SEED_ISO) \
+	    revocation=seed
 
 microcode-require-iso: $(ISO)
 	BUILD_DIR=$(BUILD_DIR) ISO_VARIANT=microcode-require \

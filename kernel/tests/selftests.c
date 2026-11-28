@@ -46,6 +46,7 @@
 #include <kernel/m42_tests.h>
 #include <kernel/m43_tests.h>
 #include <kernel/m44_tests.h>
+#include <kernel/m45_tests.h>
 #include <kernel/cet.h>
 #include <kernel/cfi.h>
 #include <kernel/module_keyring.h>
@@ -485,6 +486,12 @@ void kernel_selftests_run(void)
     ktest_run("attest.log_replay", m44_test_log_replay);
     ktest_run("attest.denial", m44_test_denial);
     ktest_run("syscall.m44_table", m44_test_syscall_table);
+
+    ktest_run("revocation.import", m45_test_import);
+    ktest_run("revocation.replay", m45_test_replay);
+    ktest_run("revocation.signature", m45_test_signature);
+    ktest_run("revocation.persist", m45_test_persist);
+    ktest_run("syscall.m45_table", m45_test_syscall_table);
 
     paging_report_kpti();
     paging_report_pcid();

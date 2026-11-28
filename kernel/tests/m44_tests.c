@@ -911,15 +911,15 @@ void m44_test_syscall_table(void)
 
     KTEST_ASSERT(UAPI_SYS_ATTEST_QUOTE == 74u);
     KTEST_ASSERT(UAPI_SYS_ATTEST_LOG == 75u);
-    KTEST_ASSERT(UAPI_SYSCALL_MAX == 75u);
-    KTEST_ASSERT(UAPI_SYSCALL_M44_MAX == UAPI_SYSCALL_MAX);
+    KTEST_ASSERT(UAPI_SYSCALL_M44_MAX == 75u);
+    KTEST_ASSERT(UAPI_SYSCALL_M45_MAX == UAPI_SYSCALL_MAX);
     KTEST_ASSERT(UAPI_SYSCALL_M43_MAX == 73u);
     KTEST_ASSERT(UAPI_SYSCALL_M42_MAX == 73u);
     KTEST_ASSERT(UAPI_SYSCALL_M41_MAX == 71u);
     KTEST_ASSERT(UAPI_SYSCALL_M24_MAX == 71u);
     KTEST_ASSERT(UAPI_SYSCALL_M40_MAX == 71u);
     KTEST_ASSERT(UAPI_SYSCALL_M22_MAX == UAPI_SYS_AUDIT_STREAM);
-    KTEST_ASSERT(syscall_count() == 75u);
+    KTEST_ASSERT(syscall_count() == UAPI_SYSCALL_MAX);
     KTEST_ASSERT(syscall_is_valid(UAPI_SYS_ATTEST_QUOTE));
     KTEST_ASSERT(syscall_is_valid(UAPI_SYS_ATTEST_LOG));
     KTEST_ASSERT(!syscall_is_valid(UAPI_SYSCALL_MAX + 1u));
@@ -943,7 +943,7 @@ void m44_test_syscall_table(void)
     KTEST_ASSERT(strcmp(attest_backend_name(ATTEST_BACKEND_TEST), "test") ==
                  0u);
     KTEST_ASSERT(speculation_fill_info(&info, UAPI_SPEC_SSBD_AUTO));
-    KTEST_ASSERT(info.abi_max == UAPI_SYSCALL_M44_MAX);
+    KTEST_ASSERT(info.abi_max == UAPI_SYSCALL_M45_MAX);
 
     for (uint64_t number = 1u; number <= UAPI_SYSCALL_MAX; number++) {
         KTEST_ASSERT(syscall_is_valid(number));

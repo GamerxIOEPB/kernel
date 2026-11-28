@@ -28,6 +28,12 @@ _Static_assert(KEYSEAL_ENVELOPE_MAX >=
 
 static const struct vfs_cred keyseal_root_cred = {0u, 0u};
 static struct keyseal_stats statistics;
+static char active_sealed_path[KEYSEAL_PATH_MAX];
+static char active_plaintext_path[KEYSEAL_PATH_MAX];
+static bool active_paths_valid;
+static enum keyseal_mode active_mode;
+static enum tpm_seal_policy active_policy;
+static uint32_t active_generation;
 
 #if CONFIG_SELFTEST
 static uint8_t test_pcr_digest[3][TPM_PCR_DIGEST_SIZE];
@@ -610,6 +616,34 @@ static int keyseal_load_plaintext(const char *path, const char **error)
     return status;
 }
 
+static int keyseal_set_active_paths(enum keyseal_mode mode,
+                                    enum tpm_seal_policy policy,
+                                    const char *sealed_path,
+                                    const char *plaintext_path)
+{
+    size_t sealed_length;
+    size_t plaintext_length;
+
+    if (sealed_path == NULL || plaintext_path == NULL) {
+        return -UAPI_EINVAL;
+    }
+    sealed_length = strlen(sealed_path);
+    plaintext_length = strlen(plaintext_path);
+    if (sealed_length == 0u ||
+        sealed_length >= sizeof(active_sealed_path) ||
+        plaintext_length == 0u ||
+        plaintext_length >= sizeof(active_plaintext_path)) {
+        return -UAPI_ENAMETOOLONG;
+    }
+    memcpy(active_sealed_path, sealed_path, sealed_length + 1u);
+    memcpy(active_plaintext_path, plaintext_path, plaintext_length + 1u);
+    active_mode = mode;
+    active_policy = policy;
+    active_generation = 0u;
+    active_paths_valid = true;
+    return 0;
+}
+
 static int keyseal_apply_paths(enum keyseal_mode mode,
                                enum tpm_seal_policy policy,
                                const char *sealed_path,
@@ -634,6 +668,14 @@ static int keyseal_apply_paths(enum keyseal_mode mode,
         (void)audit_emit(AUDIT_TYPE_KEYSEAL_STATE, -UAPI_EINVAL,
                          (uint64_t)mode, (uint64_t)policy);
         return -UAPI_EINVAL;
+    }
+    status = keyseal_set_active_paths(mode, policy, sealed_path,
+                                      plaintext_path);
+    if (status != 0) {
+        statistics.state = (uint32_t)KEYSEAL_STATE_ERROR;
+        (void)audit_emit(AUDIT_TYPE_KEYSEAL_STATE, status, (uint64_t)mode,
+                         (uint64_t)policy);
+        return status;
     }
     if (mode == KEYSEAL_MODE_OFF) {
         statistics.state = (uint32_t)KEYSEAL_STATE_DISABLED;
@@ -671,6 +713,7 @@ static int keyseal_apply_paths(enum keyseal_mode mode,
                 statistics.tpm_backed = true;
                 statistics.backend = (uint32_t)KEYSEAL_BACKEND_TPM;
                 statistics.generation = generation;
+                active_generation = generation;
                 sha256_hash(envelope, envelope_size,
                             statistics.envelope_digest);
                 statistics.envelope_digest_valid = true;
@@ -732,6 +775,7 @@ static int keyseal_apply_paths(enum keyseal_mode mode,
                 statistics.tpm_backed = true;
                 statistics.backend = (uint32_t)KEYSEAL_BACKEND_TPM;
                 statistics.envelope_digest_valid = true;
+                active_generation = 1u;
                 keyseal_remove_plaintext(plaintext_path);
                 (void)audit_emit(AUDIT_TYPE_KEYSEAL_STATE, 0,
                                  (uint64_t)KEYSEAL_STATE_ACTIVE, 1u);
@@ -768,6 +812,77 @@ static int keyseal_apply_paths(enum keyseal_mode mode,
     (void)audit_emit(AUDIT_TYPE_KEYSEAL_STATE, 0,
                      (uint64_t)KEYSEAL_STATE_UNSEALED, (uint64_t)mode);
     return 0;
+}
+
+int keyseal_persist_store(const char **error)
+{
+    uint8_t *store = NULL;
+    uint8_t *envelope = NULL;
+    size_t store_size = 0u;
+    size_t envelope_size = 0u;
+    uint32_t generation;
+    int status;
+
+    if (error != NULL) {
+        *error = NULL;
+    }
+    if (!active_paths_valid) {
+        return keyseal_error_status(
+            error, "keyseal: store persistence is not configured",
+            -UAPI_ENODEV);
+    }
+    if (active_mode == KEYSEAL_MODE_OFF ||
+        statistics.state == (uint32_t)KEYSEAL_STATE_UNSEALED) {
+        return module_keyring_store_save(active_plaintext_path, error);
+    }
+    if (statistics.state != (uint32_t)KEYSEAL_STATE_ACTIVE ||
+        statistics.backend != (uint32_t)KEYSEAL_BACKEND_TPM) {
+        return keyseal_error_status(
+            error, "keyseal: store persistence is unavailable",
+            -UAPI_EPERM);
+    }
+
+    store = heap_alloc(MODULE_KEY_STORE_MAX_BYTES);
+    if (store == NULL) {
+        return keyseal_error_status(error,
+                                    "keyseal: store allocation failed",
+                                    -UAPI_ENOMEM);
+    }
+    status = module_keyring_store_export(store, MODULE_KEY_STORE_MAX_BYTES,
+                                         &store_size, error);
+    if (status != 0) {
+        heap_free(store);
+        return status;
+    }
+    envelope = heap_alloc(KEYSEAL_ENVELOPE_MAX);
+    if (envelope == NULL) {
+        heap_free(store);
+        return keyseal_error_status(error,
+                                    "keyseal: envelope allocation failed",
+                                    -UAPI_ENOMEM);
+    }
+    generation = active_generation + 1u;
+    if (generation == 0u) {
+        generation = 1u;
+    }
+    status = keyseal_seal_buffer(KEYSEAL_BACKEND_TPM, active_policy,
+                                 generation, store, store_size, envelope,
+                                 KEYSEAL_ENVELOPE_MAX, &envelope_size, error);
+    if (status == 0) {
+        status = keyseal_write_file(active_sealed_path, envelope,
+                                    envelope_size, error);
+    }
+    if (status == 0) {
+        active_generation = generation;
+        statistics.generation = generation;
+        statistics.seals++;
+        statistics.envelope_digest_valid = true;
+        sha256_hash(envelope, envelope_size, statistics.envelope_digest);
+        keyseal_remove_plaintext(active_plaintext_path);
+    }
+    heap_free(envelope);
+    heap_free(store);
+    return status;
 }
 
 int keyseal_parse_boot(const char *cmdline, enum keyseal_mode *mode,
@@ -1005,6 +1120,12 @@ int keyseal_test_apply_paths(const char *sealed_path,
 void keyseal_test_reset(void)
 {
     memset(&statistics, 0, sizeof(statistics));
+    memset(active_sealed_path, 0, sizeof(active_sealed_path));
+    memset(active_plaintext_path, 0, sizeof(active_plaintext_path));
+    active_paths_valid = false;
+    active_mode = KEYSEAL_MODE_OFF;
+    active_policy = TPM_SEAL_POLICY_PCR7_10;
+    active_generation = 0u;
     test_random_counter = 0u;
 }
 #endif

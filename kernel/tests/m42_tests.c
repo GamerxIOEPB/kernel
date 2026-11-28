@@ -189,7 +189,7 @@ void m42_test_info(void)
     KTEST_ASSERT(first.version == UAPI_SPEC_INFO_VERSION);
     KTEST_ASSERT(first.size == sizeof(first));
     KTEST_ASSERT(first.abi_max == UAPI_SYSCALL_MAX);
-    KTEST_ASSERT(first.abi_max == UAPI_SYSCALL_M44_MAX);
+    KTEST_ASSERT(first.abi_max == UAPI_SYSCALL_M45_MAX);
     KTEST_ASSERT(first.policy == UAPI_SPEC_SSBD_AUTO);
     KTEST_ASSERT(first.features == m42_expected_features(source));
     KTEST_ASSERT(first.vulnerabilities ==
@@ -525,7 +525,8 @@ void m42_test_syscall_table(void)
     KTEST_ASSERT(UAPI_SYS_SPEC_INFO == 72u);
     KTEST_ASSERT(UAPI_SYS_SPEC_CONTROL == 73u);
     KTEST_ASSERT(UAPI_SYSCALL_M42_MAX == 73u);
-    KTEST_ASSERT(UAPI_SYSCALL_M44_MAX == UAPI_SYSCALL_MAX);
+    KTEST_ASSERT(UAPI_SYSCALL_M44_MAX == 75u);
+    KTEST_ASSERT(UAPI_SYSCALL_M45_MAX == UAPI_SYSCALL_MAX);
     KTEST_ASSERT(UAPI_SYSCALL_M41_MAX == 71u);
     KTEST_ASSERT(UAPI_SYSCALL_M41_MAX == UAPI_SYSCALL_M22_MAX);
     KTEST_ASSERT(UAPI_SYSCALL_M24_MAX == 71u);

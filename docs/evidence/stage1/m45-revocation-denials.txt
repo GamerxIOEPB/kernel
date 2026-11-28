@@ -1,0 +1,94 @@
+M45 revocation denial and persistence evidence
+==============================================
+
+Self-test cells (SELFTEST=1, m45-dev 2026-11-26T09:45:46Z)
+-----------------------------------------------------------
+
+bios-kvm:
+  [INFO] m45: import serial=2 revoked=2 applies=2
+  [TEST] revocation.import ... PASS
+  [INFO] m45: replay serial=2 stale_denials=3
+  [TEST] revocation.replay ... PASS
+  [INFO] m45: signature denials=11 tampered=1 truncated=1 serial=1
+  [TEST] revocation.signature ... PASS
+  [INFO] m45: persist serial=2 tombstones=2 plaintext=1 reboot=ok
+  [TEST] revocation.persist ... PASS
+  [INFO] m45: syscall table count=76 abi=76 frozen=71 revocation=76 audit=52/53
+  [TEST] syscall.m45_table ... PASS
+
+bios-tcg:
+  [INFO] m45: import serial=2 revoked=2 applies=2
+  [TEST] revocation.import ... PASS
+  [INFO] m45: replay serial=2 stale_denials=3
+  [TEST] revocation.replay ... PASS
+  [INFO] m45: signature denials=11 tampered=1 truncated=1 serial=1
+  [TEST] revocation.signature ... PASS
+  [INFO] m45: persist serial=2 tombstones=2 plaintext=1 reboot=ok
+  [TEST] revocation.persist ... PASS
+  [INFO] m45: syscall table count=76 abi=76 frozen=71 revocation=76 audit=52/53
+  [TEST] syscall.m45_table ... PASS
+
+uefi-kvm:
+  [INFO] m45: import serial=2 revoked=2 applies=2
+  [TEST] revocation.import ... PASS
+  [INFO] m45: replay serial=2 stale_denials=3
+  [TEST] revocation.replay ... PASS
+  [INFO] m45: signature denials=11 tampered=1 truncated=1 serial=1
+  [TEST] revocation.signature ... PASS
+  [INFO] m45: persist serial=2 tombstones=2 plaintext=1 reboot=ok
+  [TEST] revocation.persist ... PASS
+  [INFO] m45: syscall table count=76 abi=76 frozen=71 revocation=76 audit=52/53
+  [TEST] syscall.m45_table ... PASS
+
+uefi-tcg:
+  [INFO] m45: import serial=2 revoked=2 applies=2
+  [TEST] revocation.import ... PASS
+  [INFO] m45: replay serial=2 stale_denials=3
+  [TEST] revocation.replay ... PASS
+  [INFO] m45: signature denials=11 tampered=1 truncated=1 serial=1
+  [TEST] revocation.signature ... PASS
+  [INFO] m45: persist serial=2 tombstones=2 plaintext=1 reboot=ok
+  [TEST] revocation.persist ... PASS
+  [INFO] m45: syscall table count=76 abi=76 frozen=71 revocation=76 audit=52/53
+  [TEST] syscall.m45_table ... PASS
+
+Two-boot swtpm cells (SELFTEST=0, m45-dev 2026-11-26T09:46:05Z)
+--------------------------------------------------------------
+
+uefi-kvm-revocation-seed:
+  [INFO] keyseal: mode=auto state=sealed policy=pcr7_10 backend=tpm generation=1 plaintext=408 sealed=752 tpm=sealed
+  [INFO] revocation: seeded /mnt/revocations.bundle from /etc/revocations.bundle bytes=376
+  [INFO] revocation: serial=1 applied=1 denied=0 entries=1 seeds=1 version=1
+  [INFO] revocation: public key sha256=b97657072d33eba1e464ac3263f9a58024010b0a4350cd07195ad10249cc9f85
+  [WARN] kmod: sample module load failed: module signing key is revoked
+
+uefi-kvm-revocation-unseal:
+  [INFO] keyseal: mode=auto state=sealed policy=pcr7_10 backend=tpm generation=2 plaintext=464 sealed=808 tpm=sealed
+  [WARN] revocation: boot bundle denied: revocation bundle serial is stale
+  [INFO] revocation: serial=1 applied=0 denied=1 entries=0 seeds=0 version=1
+  [INFO] revocation: public key sha256=b97657072d33eba1e464ac3263f9a58024010b0a4350cd07195ad10249cc9f85
+  [WARN] revocation: boot apply failed status=-13
+  [WARN] kmod: sample module load failed: module signing key is revoked
+
+uefi-tcg-revocation-seed:
+  [INFO] keyseal: mode=auto state=sealed policy=pcr7_10 backend=tpm generation=1 plaintext=408 sealed=752 tpm=sealed
+  [INFO] revocation: seeded /mnt/revocations.bundle from /etc/revocations.bundle bytes=376
+  [INFO] revocation: serial=1 applied=1 denied=0 entries=1 seeds=1 version=1
+  [INFO] revocation: public key sha256=b97657072d33eba1e464ac3263f9a58024010b0a4350cd07195ad10249cc9f85
+  [WARN] kmod: sample module load failed: module signing key is revoked
+
+uefi-tcg-revocation-unseal:
+  [INFO] keyseal: mode=auto state=sealed policy=pcr7_10 backend=tpm generation=2 plaintext=464 sealed=808 tpm=sealed
+  [WARN] revocation: boot bundle denied: revocation bundle serial is stale
+  [INFO] revocation: serial=1 applied=0 denied=1 entries=0 seeds=0 version=1
+  [INFO] revocation: public key sha256=b97657072d33eba1e464ac3263f9a58024010b0a4350cd07195ad10249cc9f85
+  [WARN] revocation: boot apply failed status=-13
+  [WARN] kmod: sample module load failed: module signing key is revoked
+
+No-bundle cell (SELFTEST=0)
+---------------------------
+  [INFO] module-key: keyring capacity=8 trusted=1 revoked=0 provisions=1 rotations=0 revocations=0 verifications=0 failures=0 certificates=0 expired=0 chain_depth=0 store_saves=0 store_loads=0 store_errors=0 revocation_serial=0 revocation_applies=0
+  [INFO] keyseal: mode=auto state=unsealed policy=pcr7_10 backend=none generation=0 plaintext=0 sealed=0 tpm=none
+  [INFO] revocation: no bundle path=/mnt/revocations.bundle serial=0
+  [INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=83 exports=10
+  [INFO] module-key: keyring capacity=8 trusted=1 revoked=0 provisions=1 rotations=0 revocations=0 verifications=1 failures=0 certificates=0 expired=0 chain_depth=0 store_saves=0 store_loads=0 store_errors=1 revocation_serial=0 revocation_applies=0

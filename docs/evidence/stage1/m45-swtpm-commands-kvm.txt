@@ -1,0 +1,106 @@
+M45 swtpm TPM 2.0 seal/unseal command evidence (kvm)
+====================================================
+
+Source: build/m45-final-release/revocation-tpm-uefi-kvm/swtpm.log
+SHA-256: b84364294c8f6d979f9b050c292e20a8dfc9033cc7c77de3ebde4db2dc260fb8
+
+The swtpm level-5 trace contains the TPM 2.0 commands issued by the
+M43 keyseal path and the M45 revocation persistence roll. Counts in
+this log:
+
+  TPM2_CreatePrimary    (0x131): 3
+  TPM2_Create           (0x153): 2
+  TPM2_Load             (0x157): 1
+  TPM2_StartAuthSession (0x176): 1
+  TPM2_PolicyPCR        (0x17f): 1
+  TPM2_Unseal           (0x15e): 1
+  TPM2_FlushContext     (0x165): 5
+  TPM2_PCR_Read         (0x17e): 196
+  TPM2_PCR_Extend       (0x182): 194
+
+Command excerpts (received command bytes, then the swtpm decode line):
+
+ SWTPM_IO_Read: length 67
+ 80 02 00 00 00 43 00 00 01 31 40 00 00 01 00 00 
+ 00 09 40 00 00 09 00 00 00 00 00 00 04 00 00 00 
+ 00 00 1A 00 23 00 0B 00 03 00 72 00 00 00 06 00 
+ 80 00 43 00 10 00 03 00 10 00 00 00 00 00 00 00 
+ 00 00 00 
+    IsEnEnabled(0x131 = 'CreatePrimary'): 1
+
+ SWTPM_IO_Read: length 119
+ 80 02 00 00 00 77 00 00 01 53 80 00 00 00 00 00 
+ 00 09 40 00 00 09 00 00 00 00 00 00 24 00 00 00 
+ 20 FE CA 35 57 B1 A1 01 47 6B 6A AF 79 C7 E2 92 
+ D9 B3 D3 74 C3 50 C4 75 E6 76 0D 9D D4 6D 6C B9 
+ 00 00 2E 00 08 00 0B 00 00 04 92 00 20 BC 0B D3 
+ 22 82 23 24 28 AB 24 05 C2 A0 DA E9 C7 0A 30 13 
+ 87 01 23 35 9A 92 4E 89 27 67 12 D1 FF 00 10 00 
+ 00 00 00 00 00 00 00 
+    IsEnEnabled(0x153 = 'Create'): 1
+
+ SWTPM_IO_Read: length 67
+ 80 02 00 00 00 43 00 00 01 31 40 00 00 01 00 00 
+ 00 09 40 00 00 09 00 00 00 00 00 00 04 00 00 00 
+ 00 00 1A 00 23 00 0B 00 03 00 72 00 00 00 06 00 
+ 80 00 43 00 10 00 03 00 10 00 00 00 00 00 00 00 
+ 00 00 00 
+    IsEnEnabled(0x131 = 'CreatePrimary'): 1
+
+ SWTPM_IO_Read: length 119
+ 80 02 00 00 00 77 00 00 01 53 80 00 00 00 00 00 
+ 00 09 40 00 00 09 00 00 00 00 00 00 24 00 00 00 
+ 20 83 56 EA 83 43 74 3E 34 DE 17 65 BF B3 21 BA 
+ 3B B8 DB E7 C3 58 D8 63 7F CD BB 97 5D 96 CB EF 
+ 33 00 2E 00 08 00 0B 00 00 04 92 00 20 BC 0B D3 
+ 22 82 23 24 28 AB 24 05 C2 A0 DA E9 C7 0A 30 13 
+ 87 01 23 35 9A 92 4E 89 27 67 12 D1 FF 00 10 00 
+ 00 00 00 00 00 00 00 
+    IsEnEnabled(0x153 = 'Create'): 1
+
+ SWTPM_IO_Read: length 67
+ 80 02 00 00 00 43 00 00 01 31 40 00 00 01 00 00 
+ 00 09 40 00 00 09 00 00 00 00 00 00 04 00 00 00 
+ 00 00 1A 00 23 00 0B 00 03 00 72 00 00 00 06 00 
+ 80 00 43 00 10 00 03 00 10 00 00 00 00 00 00 00 
+ 00 00 00 
+    IsEnEnabled(0x131 = 'CreatePrimary'): 1
+
+ SWTPM_IO_Read: length 267
+ 80 02 00 00 01 0B 00 00 01 57 80 00 00 00 00 00 
+ 00 09 40 00 00 09 00 00 00 00 00 00 9E 00 20 6A 
+ 09 D2 5E 7C 05 D6 A7 05 AA EA 78 B4 59 3C 77 44 
+ 32 59 5E CC 98 B1 49 40 3F 38 A3 43 9A 05 43 00 
+ 10 05 D4 B3 79 26 63 7F 55 E9 34 1C 6A 8B 66 D5 
+ 81 04 75 C3 47 19 66 BA 3E 10 AA 80 03 78 81 26 
+ 50 FE 0F 17 D4 63 C3 B9 A9 B3 B4 AA 8A E4 EB EF 
+ DE 43 05 9E 71 FC C5 39 4D 72 D4 D9 E4 0C 07 78 
+ C9 1C AB 85 75 00 C8 06 22 DD 38 39 31 0D 65 CD 
+ E1 B5 F4 41 CF F5 85 15 7B 74 11 BB 2B 65 D5 01 
+ B6 9F 10 46 41 0A CF 19 CA 2E D9 CA B8 2F 9C B1 
+ B5 B3 51 87 D9 31 42 89 6D 8A BE 00 4E 00 08 00 
+ 0B 00 00 04 92 00 20 BC 0B D3 22 82 23 24 28 AB 
+ 24 05 C2 A0 DA E9 C7 0A 30 13 87 01 23 35 9A 92 
+ 4E 89 27 67 12 D1 FF 00 10 00 20 FD D1 83 BA 80 
+ 93 34 B4 CF E3 60 9F 35 BD B4 2D 5D 85 2D FE 7A 
+ 82 D7 AD 03 6F 89 78 94 97 57 02 
+    IsEnEnabled(0x157 = 'Load'): 1
+
+ SWTPM_IO_Read: length 59
+ 80 01 00 00 00 3B 00 00 01 76 40 00 00 07 40 00 
+ 00 07 00 20 00 00 00 00 00 00 00 00 00 00 00 00 
+ 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+ 00 00 00 00 00 00 01 00 10 00 0B 
+    IsEnEnabled(0x176 = 'StartAuthSession'): 1
+
+ SWTPM_IO_Read: length 58
+ 80 01 00 00 00 3A 00 00 01 7F 03 00 00 00 00 20 
+ BC 80 52 C2 B5 0F AC 8D 21 EA 29 87 7C 96 26 66 
+ E3 25 3A 2E 1B BE E2 33 8F 48 5E 06 F3 B7 B1 DB 
+ 00 00 00 01 00 0B 03 80 04 00 
+    IsEnEnabled(0x17f = 'PolicyPCR'): 1
+
+ SWTPM_IO_Read: length 27
+ 80 02 00 00 00 1B 00 00 01 5E 80 00 00 01 00 00 
+ 00 09 03 00 00 00 00 00 01 00 00 
+    IsEnEnabled(0x15e = 'Unseal'): 1

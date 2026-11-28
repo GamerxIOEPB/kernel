@@ -131,4 +131,9 @@ long syscall_invoke(uint64_t number, uint64_t arg1, uint64_t arg2,
                     uint64_t arg6);
 const struct syscall_stats *syscall_get_stats(void);
 
+#if CONFIG_SELFTEST
+/* Simulate a non-admin caller for privilege-gate tests. */
+void syscall_test_set_admin_denied(bool denied);
+#endif
+
 #endif /* KERNEL_SYSCALL_H */

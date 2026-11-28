@@ -39,6 +39,7 @@
 #include <kernel/pic.h>
 #include <kernel/pmm.h>
 #include <kernel/percpu.h>
+#include <kernel/revocation.h>
 #include <kernel/sched.h>
 #include <kernel/secureboot.h>
 #include <kernel/serial.h>
@@ -91,6 +92,28 @@ static void release_keyseal_storage_unavailable(void)
     }
 }
 
+/*
+ * M45: revocation bundles are applied after the key store is unsealed and
+ * before any module is verified. A missing bundle is not an error; a stale or
+ * malformed bundle is logged and leaves the keyring unchanged.
+ */
+static void release_module_boot(void)
+{
+    const char *error = NULL;
+    int status;
+
+    status = revocation_boot(boot_cmdline());
+    if (status != 0) {
+        pr_warn("revocation: boot apply failed status=%d", status);
+    }
+    if (kmod_load_boot("/boot/m12sample.elf", &error) != 0) {
+        pr_warn("kmod: sample module load failed: %s",
+                error != NULL ? error : "unknown error");
+    } else {
+        kmod_loader_report();
+    }
+}
+
 static void release_storage_boot(void)
 {
     static const struct vfs_cred root_cred = {0u, 0u};
@@ -114,16 +137,6 @@ static void release_storage_boot(void)
     } else {
         net_report();
     }
-    {
-        const char *error = NULL;
-
-        if (kmod_load_boot("/boot/m12sample.elf", &error) != 0) {
-            pr_warn("kmod: sample module load failed: %s",
-                    error != NULL ? error : "unknown error");
-        } else {
-            kmod_loader_report();
-        }
-    }
     if (!vfs_boot_init()) {
         pr_error("vfs: release boot initialization failed");
         return;
@@ -139,6 +152,7 @@ static void release_storage_boot(void)
     if (device == NULL) {
         pr_warn("kfs: no virtio-blk or ATA primary slave; persistent storage unavailable");
         release_keyseal_storage_unavailable();
+        release_module_boot();
         vfs_report();
         return;
     }
@@ -147,6 +161,7 @@ static void release_storage_boot(void)
         if (!kfs_format(device)) {
             pr_error("kfs: format failed");
             release_keyseal_storage_unavailable();
+            release_module_boot();
             vfs_report();
             return;
         }
@@ -163,6 +178,7 @@ static void release_storage_boot(void)
     if (!vfs_mount_kfs("/mnt", device)) {
         pr_error("kfs: mount failed");
         release_keyseal_storage_unavailable();
+        release_module_boot();
         vfs_report();
         return;
     }
@@ -172,6 +188,7 @@ static void release_storage_boot(void)
     } else {
         pr_warn("audit: persistent log sync failed");
     }
+    release_module_boot();
     status = vfs_open("/mnt/persist",
                       UAPI_O_CREAT | UAPI_O_RDWR, 0644u, root_cred, &file);
     if (status == 0) {
@@ -514,7 +531,7 @@ KERNEL_NO_STACK_PROTECTOR void kmain(void)
     cet_report();
     trace_report();
     stack_protector_rotation_report();
-    pr_info("kernel: M44 boot complete; KASLR-relocated PIE kernel active; TPM-sealed key store with AES-256-GCM and PCR 7/10 policy active; remote attestation with nonce-bound TPM 2.0 quotes and event-log retrieval active; measured boot with TPM 2.0 CRB PCR read/extend and Limine TCG2 event-log replay active; UEFI Secure Boot detection and fail-closed require policy active; typed forward-edge CFI active for syscall, module, and live-patch indirect targets; kernel page-table isolation active; microcode revision policy validated; RSB filling and BHI policy active; user-space Spectre-v1/v2 exploit-regression probes with positive controls and explicit TCG no-speculation reporting active; speculation status/control ABI 75 with per-process SSBD policy and scheduler apply/restore active; PCID/INVPCID tagging active where supported; supervisor CET-IBT and user CET shadow stacks active where supported; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on %u CPUs; container core ready; per-process chroot and container rootfs seeding active; VMX/EPT virtualization initialized; audit/lockdown policy active; user-visible audit/lockdown ABI active; boot lockdown parameters and persistent audit log active; log rotation and streaming active; TLS stack canaries with per-CPU/per-thread guards, per-transition rotation, and userland instrumentation active; exhaustive -fstack-protector-all/-finstrument-functions function-entry coverage active; speculative-index masking and the side-channel regression suite active; RSA-2048/SHA-256 module signatures, certificate-chain verification, key validity windows, persistent key-store tombstones, and key provisioning/rotation/revocation enforced; speculative-execution mitigations active (IBRS/IBPB/STIBP/SSBD where enumerated, retpoline indirect branches, MDS/TAA/L1TF policy); live patching ready; tracing ready, idling",
+    pr_info("kernel: M45 boot complete; KASLR-relocated PIE kernel active; TPM-sealed key store with AES-256-GCM and PCR 7/10 policy active; remote attestation with nonce-bound TPM 2.0 quotes and event-log retrieval active; signed revocation bundles with monotonic serials and persistent tombstones active; measured boot with TPM 2.0 CRB PCR read/extend and Limine TCG2 event-log replay active; UEFI Secure Boot detection and fail-closed require policy active; typed forward-edge CFI active for syscall, module, and live-patch indirect targets; kernel page-table isolation active; microcode revision policy validated; RSB filling and BHI policy active; user-space Spectre-v1/v2 exploit-regression probes with positive controls and explicit TCG no-speculation reporting active; speculation status/control ABI 76 with per-process SSBD policy and scheduler apply/restore active; PCID/INVPCID tagging active where supported; supervisor CET-IBT and user CET shadow stacks active where supported; ring-3 init exited status=0; user/mount/PID/network/UTS/IPC namespaces active; VFS/KFS active; PCI/drivers active; IOMMU/hotplug/AER active; Ethernet/IP/TCP/UDP/DHCP/DNS/socket stack active; loadable modules active; EEVDF scheduler active on %u CPUs; container core ready; per-process chroot and container rootfs seeding active; VMX/EPT virtualization initialized; audit/lockdown policy active; user-visible audit/lockdown ABI active; boot lockdown parameters and persistent audit log active; log rotation and streaming active; TLS stack canaries with per-CPU/per-thread guards, per-transition rotation, and userland instrumentation active; exhaustive -fstack-protector-all/-finstrument-functions function-entry coverage active; speculative-index masking and the side-channel regression suite active; RSA-2048/SHA-256 module signatures, certificate-chain verification, key validity windows, persistent key-store tombstones, and key provisioning/rotation/revocation enforced; speculative-execution mitigations active (IBRS/IBPB/STIBP/SSBD where enumerated, retpoline indirect branches, MDS/TAA/L1TF policy); live patching ready; tracing ready, idling",
             (unsigned int)percpu_online_count());
     sched_enter_idle();
 #endif

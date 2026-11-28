@@ -5,8 +5,10 @@ Every C translation unit is compiled with -fcf-protection=branch,
 -fstack-protector-all, and -finstrument-functions. This script walks the C
 objects recorded by the build's dependency files and requires each function
 symbol to start with ENDBR64 and to reference the TLS canary at %fs:0x28.
-Explicit source-level exceptions are listed with a reason in the exceptions
-file; assembly objects are outside this audit by construction.
+Compiler-generated .text.unlikely/<parent>.cold fragments are attributed to
+their parent function, which owns the prologue. Explicit source-level
+exceptions are listed with a reason in the exceptions file; assembly objects
+are outside this audit by construction.
 """
 
 import argparse
@@ -105,6 +107,15 @@ def audit_object(obj, exceptions):
         label_match = FUNCTION_LABEL.match(line)
         if label_match:
             name = label_match.group(2)
+            # GCC can split an unlikely path out of a C function into a
+            # compiler-generated <parent>.cold fragment in .text.unlikely.
+            # The fragment has no prologue of its own; the parent carries the
+            # ENDBR64 and canary checks. Do not count it as a C function.
+            if section is not None and section.startswith(".text.unlikely") \
+                    and name.endswith(".cold"):
+                current = None
+                pending_branch = None
+                continue
             current = {"name": name, "section": section, "endbr": False,
                        "canary": False, "instructions": 0, "calls": []}
             functions.append(current)

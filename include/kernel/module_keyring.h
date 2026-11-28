@@ -34,9 +34,21 @@
 #define MODULE_KEY_STORE_PATH_MAX 128u
 #define MODULE_KEY_STORE_HEADER_SIZE 56u
 #define MODULE_KEY_STORE_RECORD_SIZE 352u
+
+/*
+ * M45 revocation state is an optional trailer after the M36 records. A store
+ * written before any revocation bundle has no trailer and keeps the exact M36
+ * byte layout. Once a bundle is applied, export appends this trailer so the
+ * revocation serial and tombstones travel together through the M43 sealed
+ * envelope. The trailer checksum covers the complete preceding store.
+ */
+#define MODULE_KEY_STORE_TRAILER_MAGIC 0x3130305645524B4Dull /* "MKREV001" */
+#define MODULE_KEY_STORE_TRAILER_VERSION 1u
+#define MODULE_KEY_STORE_TRAILER_SIZE 56u
 #define MODULE_KEY_STORE_MAX_BYTES \
     (MODULE_KEY_STORE_HEADER_SIZE + \
-     MODULE_KEYRING_CAPACITY * MODULE_KEY_STORE_RECORD_SIZE)
+     MODULE_KEYRING_CAPACITY * MODULE_KEY_STORE_RECORD_SIZE + \
+     MODULE_KEY_STORE_TRAILER_SIZE)
 
 enum module_key_state {
     MODULE_KEY_STATE_EMPTY = 0u,
@@ -83,6 +95,8 @@ struct module_keyring_stats {
     uint64_t store_errors;
     uint32_t expired;
     uint32_t chain_depth;
+    uint64_t revocation_serial;
+    uint64_t revocation_applies;
 };
 
 /* Persistent key-store layout. All fields are little-endian host values. */
@@ -107,6 +121,28 @@ struct module_key_store_record {
     uint8_t fingerprint[MODULE_KEY_FINGERPRINT_BYTES];
 };
 
+struct module_key_store_trailer {
+    uint64_t magic;
+    uint32_t version;
+    uint32_t reserved;
+    uint64_t revocation_serial;
+    uint8_t checksum[32];
+};
+
+/* One authenticated revocation-bundle entry, keyed by id and fingerprint. */
+struct module_key_revocation_entry {
+    uint32_t id;
+    uint32_t reserved;
+    uint8_t fingerprint[MODULE_KEY_FINGERPRINT_BYTES];
+};
+
+/*
+ * Persistence callback invoked after an in-memory revocation commit. The
+ * keyring stays changed while the callback writes the store; a failure rolls
+ * every changed slot and the serial back before returning to the caller.
+ */
+typedef int (*module_keyring_persist_fn)(const char **error);
+
 /* Initialize an empty keyring and provision the compiled-in boot anchor. */
 void module_keyring_init(void);
 
@@ -130,6 +166,19 @@ int module_keyring_rotate(uint32_t current_id, uint32_t next_id,
 
 /* Revoke a trusted key. The id and its material stay reserved. */
 int module_keyring_revoke(uint32_t id, const char **error);
+
+/*
+ * Apply a signed-bundle revocation set atomically. Every entry must name a
+ * provisioned key and match its fingerprint; a stale serial, duplicate entry,
+ * unknown key, or persistence failure leaves the keyring and serial unchanged.
+ * Already-revoked entries are accepted so a newer bundle can repeat them.
+ */
+int module_keyring_revocation_apply(
+    uint64_t serial, const struct module_key_revocation_entry *entries,
+    uint32_t count, module_keyring_persist_fn persist, const char **error);
+
+/* Last successfully applied revocation serial (0 when none). */
+uint64_t module_keyring_revocation_serial(void);
 
 /*
  * Copy the material for a usable key. Returns -UAPI_EINVAL for an unknown id,

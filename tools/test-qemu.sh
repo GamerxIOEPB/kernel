@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Boot the hybrid ISO in QEMU and validate the kernel self-test result.
 #
-# Usage: test-qemu.sh <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|tpm|attest|tpm-require|keyseal-seal|keyseal-unseal|keyseal-fallback|keyseal-require|keyseal-tamper|keyseal-pcr|keyseal-pcr-require|microcode-require|microcode-require-ok]
+# Usage: test-qemu.sh <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|tpm|attest|tpm-require|keyseal-seal|keyseal-unseal|keyseal-fallback|keyseal-require|keyseal-tamper|keyseal-pcr|keyseal-pcr-require|microcode-require|microcode-require-ok|revocation-seed|revocation-unseal|revocation-nobundle]
 # Environment:
 #   BUILD_DIR   build kind directory (default: build/selftest)
 #   ISO         ISO path (default: $BUILD_DIR/kernel.iso)
@@ -30,7 +30,7 @@
 set -euo pipefail
 
 if [[ $# -lt 2 || $# -gt 3 ]]; then
-    echo "usage: $0 <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|tpm|attest|tpm-require|keyseal-seal|keyseal-unseal|keyseal-fallback|keyseal-require|keyseal-tamper|keyseal-pcr|keyseal-pcr-require|microcode-require|microcode-require-ok]" >&2
+    echo "usage: $0 <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|tpm|attest|tpm-require|keyseal-seal|keyseal-unseal|keyseal-fallback|keyseal-require|keyseal-tamper|keyseal-pcr|keyseal-pcr-require|microcode-require|microcode-require-ok|revocation-seed|revocation-unseal|revocation-nobundle]" >&2
     exit 2
 fi
 
@@ -47,6 +47,8 @@ case "${3:-normal}" in
     keyseal-pcr-require) iso=${ISO:-$build_dir/kernel-keyseal-pcr-require.iso} ;;
     microcode-require|microcode-require-ok)
         iso=${ISO:-$build_dir/kernel-microcode-require.iso} ;;
+    revocation-seed|revocation-unseal)
+        iso=${ISO:-$build_dir/kernel-revocation-seed.iso} ;;
     *) iso=${ISO:-$build_dir/kernel.iso} ;;
 esac
 timeout_seconds=${TIMEOUT:-180}
@@ -128,7 +130,10 @@ case "$expect" in
     keyseal-pcr-require) log_suffix="-keyseal-pcr-require" ;;
     microcode-require) log_suffix="-microcode-require" ;;
     microcode-require-ok) log_suffix="-microcode-require-ok" ;;
-    *) echo "error: expectation must be normal, panic, canary, canary-module, release, lockdown, sig-unsigned, sig-tampered, secureboot, secureboot-require, tpm, attest, tpm-require, keyseal-seal, keyseal-unseal, keyseal-fallback, keyseal-require, keyseal-tamper, keyseal-pcr, keyseal-pcr-require, microcode-require, or microcode-require-ok" >&2
+    revocation-seed) log_suffix="-revocation-seed" ;;
+    revocation-unseal) log_suffix="-revocation-unseal" ;;
+    revocation-nobundle) log_suffix="-revocation-nobundle" ;;
+    *) echo "error: expectation must be normal, panic, canary, canary-module, release, lockdown, sig-unsigned, sig-tampered, secureboot, secureboot-require, tpm, attest, tpm-require, keyseal-seal, keyseal-unseal, keyseal-fallback, keyseal-require, keyseal-tamper, keyseal-pcr, keyseal-pcr-require, microcode-require, microcode-require-ok, revocation-seed, revocation-unseal, or revocation-nobundle" >&2
        exit 2 ;;
 esac
 monitor_socket=$build_dir/logs/monitor-${mode}-${accel}${log_suffix}.sock
@@ -137,6 +142,7 @@ monitor_socket=$build_dir/logs/monitor-${mode}-${accel}${log_suffix}.sock
 # state directory. The fallback and require-denial cells get fresh media and
 # never share the sealed-store state.
 keyseal_media=${KEYSEAL_MEDIA:-$build_dir/keyseal-${mode}-${accel}}
+revocation_media=${REVOCATION_MEDIA:-$build_dir/revocation-${mode}-${accel}}
 case "$expect" in
     attest)
         kfs_image=${KFS_IMAGE:-$build_dir/kfs-attest-${mode}-${accel}.img}
@@ -146,6 +152,15 @@ case "$expect" in
         kfs_image=${KFS_IMAGE:-$keyseal_media-ata1.img}
         virtio_blk_image=${VIRTIO_BLK_IMAGE:-$keyseal_media-vda.img}
         tpm_dir=${KEYSEAL_TPM_DIR:-$build_dir/keyseal-tpm-${mode}-${accel}}
+        ;;
+    revocation-seed|revocation-unseal)
+        kfs_image=${KFS_IMAGE:-$revocation_media-ata1.img}
+        virtio_blk_image=${VIRTIO_BLK_IMAGE:-$revocation_media-vda.img}
+        tpm_dir=${REVOCATION_TPM_DIR:-$build_dir/revocation-tpm-${mode}-${accel}}
+        ;;
+    revocation-nobundle)
+        kfs_image=${KFS_IMAGE:-$revocation_media-ata1.img}
+        virtio_blk_image=${VIRTIO_BLK_IMAGE:-$revocation_media-vda.img}
         ;;
 esac
 
@@ -157,7 +172,10 @@ if [[ "$expect" == "secureboot" || "$expect" == "secureboot-require" ||
       "$expect" == "keyseal-require" ||
       "$expect" == "keyseal-tamper" ||
       "$expect" == "keyseal-pcr" ||
-      "$expect" == "keyseal-pcr-require" ]] &&
+      "$expect" == "keyseal-pcr-require" ||
+      "$expect" == "revocation-seed" ||
+      "$expect" == "revocation-unseal" ||
+      "$expect" == "revocation-nobundle" ]] &&
    [[ "$mode" != "uefi" ]]; then
     echo "error: $expect requires uefi mode" >&2
     exit 2
@@ -197,9 +215,9 @@ truncate -s "$swap_size" "$swap_image"
 # gate starts from a blank image so its audit log is deterministic.
 mkdir -p "$(dirname "$kfs_image")"
 case "$expect" in
-    lockdown|attest|keyseal-seal|keyseal-fallback|keyseal-require)
+    lockdown|attest|keyseal-seal|keyseal-fallback|keyseal-require|revocation-seed|revocation-nobundle)
         rm -f "$kfs_image" ;;
-    keyseal-unseal|keyseal-tamper|keyseal-pcr|keyseal-pcr-require)
+    keyseal-unseal|keyseal-tamper|keyseal-pcr|keyseal-pcr-require|revocation-unseal)
         if [[ ! -f "$kfs_image" ]]; then
             echo "error: $expect requires the sealed ATA image from keyseal-seal: $kfs_image" >&2
             exit 1
@@ -220,11 +238,11 @@ case "$expect" in
             truncate -s "$virtio_blk_size" "$virtio_blk_image"
         fi
         ;;
-    keyseal-seal|keyseal-fallback|keyseal-require)
+    keyseal-seal|keyseal-fallback|keyseal-require|revocation-seed|revocation-nobundle)
         rm -f "$virtio_blk_image"
         truncate -s "$virtio_blk_size" "$virtio_blk_image"
         ;;
-    keyseal-unseal|keyseal-tamper|keyseal-pcr|keyseal-pcr-require)
+    keyseal-unseal|keyseal-tamper|keyseal-pcr|keyseal-pcr-require|revocation-unseal)
         if [[ ! -f "$virtio_blk_image" ]]; then
             echo "error: $expect requires the sealed virtio image from keyseal-seal: $virtio_blk_image" >&2
             exit 1
@@ -320,7 +338,9 @@ if [[ "$expect" == "tpm" || "$expect" == "attest" ||
       "$expect" == "keyseal-unseal" ||
       "$expect" == "keyseal-tamper" ||
       "$expect" == "keyseal-pcr" ||
-      "$expect" == "keyseal-pcr-require" ]]; then
+      "$expect" == "keyseal-pcr-require" ||
+      "$expect" == "revocation-seed" ||
+      "$expect" == "revocation-unseal" ]]; then
     if ! command -v swtpm >/dev/null 2>&1; then
         echo "error: swtpm is required for the $expect expectation" >&2
         exit 1
@@ -329,9 +349,9 @@ if [[ "$expect" == "tpm" || "$expect" == "attest" ||
         tpm_dir="$build_dir/tpm-${mode}-${accel}"
     fi
     if [[ "$expect" != "tpm" && "$expect" != "attest" &&
-          "$expect" != "keyseal-seal" ]]; then
+          "$expect" != "keyseal-seal" && "$expect" != "revocation-seed" ]]; then
         if [[ ! -f "$tpm_dir/state/tpm2-00.permall" ]]; then
-            echo "error: $expect requires swtpm state from keyseal-seal: $tpm_dir/state" >&2
+            echo "error: $expect requires swtpm state from a prior seed boot: $tpm_dir/state" >&2
             exit 1
         fi
     else
@@ -409,7 +429,7 @@ monitor_command() {
     done
     return 1
 }
-if [[ "$expect" != "release" && "$expect" != keyseal-* ]] &&
+if [[ "$expect" != "release" && "$expect" != keyseal-* && "$expect" != revocation-* ]] &&
    command -v socat >/dev/null 2>&1; then
     (
         input_sent=0
@@ -450,7 +470,7 @@ fi
 
 peer_pid=""
 peer_log="$build_dir/logs/m11-peer-${mode}-${accel}.log"
-if [[ "$expect" != "release" && "$expect" != keyseal-* ]]; then
+if [[ "$expect" != "release" && "$expect" != keyseal-* && "$expect" != revocation-* ]]; then
     if ! command -v python3 >/dev/null 2>&1; then
         echo "error: python3 is required for the M11 network peer" >&2
         exit 1
@@ -504,13 +524,15 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
       "$expect" == "sig-tampered" || "$expect" == "microcode-require-ok" ||
       "$expect" == "keyseal-seal" || "$expect" == "keyseal-unseal" ||
       "$expect" == "keyseal-fallback" || "$expect" == "keyseal-tamper" ||
-      "$expect" == "keyseal-pcr" ]]; then
+      "$expect" == "keyseal-pcr" ||
+      "$expect" == "revocation-seed" || "$expect" == "revocation-unseal" ||
+      "$expect" == "revocation-nobundle" ]]; then
     if [[ $rc -ne 124 ]]; then
         echo "FAIL: release boot exited $rc instead of idling; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M44 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M45 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -540,7 +562,7 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] syscall: ABI=1..75 count=75 ' "$log"; then
+    if ! grep -q '^\[INFO\] syscall: ABI=1..76 count=76 ' "$log"; then
         echo "FAIL: release syscall ABI marker missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -829,6 +851,73 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
         grep -E '^\[(INFO|WARN)\] (keyseal|kfs|kernel):' "$log" | tail -n 20 || true
         exit 0
     fi
+    if [[ "$expect" == "revocation-seed" ]]; then
+        for marker in \
+            '^\[INFO\] revocation: seeded /mnt/revocations.bundle from /etc/revocations.bundle bytes=' \
+            '^\[INFO\] revocation: serial=1 applied=1 denied=0 entries=1 seeds=1 version=1' \
+            '^\[INFO\] keyseal: mode=auto state=sealed policy=pcr7_10 backend=tpm generation=1 ' \
+            '^\[WARN\] kmod: sample module load failed: module signing key is revoked'; do
+            if ! grep -q "$marker" "$log"; then
+                echo "FAIL: revocation seed marker missing: $marker; log: $log" >&2
+                tail -n 100 "$log" >&2 || true
+                exit 1
+            fi
+        done
+        if ! grep -Eq '^\[INFO\] revocation: public key sha256=[0-9a-f]{64}' "$log"; then
+            echo "FAIL: revocation public-key fingerprint missing; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+        if grep -q '^\[INFO\] kmod: loaded "m12sample"' "$log"; then
+            echo "FAIL: revoked module loaded on the seed boot; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+        echo "PASS: $mode/$accel revocation seed"
+        grep -E '^\[INFO\] (revocation|keyseal|kmod|module-key):' "$log" | tail -n 20 || true
+        exit 0
+    fi
+    if [[ "$expect" == "revocation-unseal" ]]; then
+        for marker in \
+            '^\[INFO\] keyseal: mode=auto state=sealed policy=pcr7_10 backend=tpm generation=2 ' \
+            '^\[WARN\] revocation: boot bundle denied: revocation bundle serial is stale' \
+            '^\[INFO\] revocation: serial=1 applied=0 denied=1 entries=0 seeds=0 version=1' \
+            '^\[WARN\] kmod: sample module load failed: module signing key is revoked'; do
+            if ! grep -q "$marker" "$log"; then
+                echo "FAIL: revocation unseal marker missing: $marker; log: $log" >&2
+                tail -n 100 "$log" >&2 || true
+                exit 1
+            fi
+        done
+        if grep -q '^\[INFO\] kmod: loaded "m12sample"' "$log"; then
+            echo "FAIL: revoked module loaded after reboot; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+        echo "PASS: $mode/$accel revocation survives reboot"
+        grep -E '^\[INFO\] (revocation|keyseal|kmod|module-key):' "$log" | tail -n 20 || true
+        exit 0
+    fi
+    if [[ "$expect" == "revocation-nobundle" ]]; then
+        for marker in \
+            '^\[INFO\] revocation: no bundle path=/mnt/revocations.bundle serial=0' \
+            '^\[INFO\] kmod: loaded "m12sample"' \
+            '^\[INFO\] module-key: keyring capacity=8 trusted=1 revoked=0'; do
+            if ! grep -q "$marker" "$log"; then
+                echo "FAIL: revocation no-bundle marker missing: $marker; log: $log" >&2
+                tail -n 100 "$log" >&2 || true
+                exit 1
+            fi
+        done
+        if grep -q 'revocation: boot bundle denied' "$log"; then
+            echo "FAIL: no-bundle boot reported a revocation denial; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+        echo "PASS: $mode/$accel revocation no-bundle"
+        grep -E '^\[INFO\] (revocation|keyseal|kmod|module-key):' "$log" | tail -n 20 || true
+        exit 0
+    fi
     echo "PASS: $mode/$accel release idle"
     grep -E '^\[INFO\] (kernel|vfs|kfs|user|smp|pci|driver|display|virtio|audit|lockdown|livepatch|vmx)|^init:|^m7test:' "$log" \
         | tail -n 40 || true
@@ -1004,7 +1093,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M44 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M45 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -1034,7 +1123,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] syscall: ABI=1..75 count=75 ' "$log"; then
+    if ! grep -q '^\[INFO\] syscall: ABI=1..76 count=76 ' "$log"; then
         echo "FAIL: lockdown syscall ABI marker missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -1318,7 +1407,7 @@ if [[ "$expect" == "attest" ]]; then
         '^\[INFO\] m44: nonce sizes=1..64 replay_rejected=1 ' \
         '^\[INFO\] m44: log entries=' \
         '^\[INFO\] m44: denial no_tpm=0 ' \
-        '^\[INFO\] m44: syscall table count=75 abi=75 frozen=71 ' \
+        '^\[INFO\] m44: syscall table count=76 abi=76 frozen=71 ' \
         '^\[TEST\] attest\.quote_shape \.\.\. PASS' \
         '^\[TEST\] attest\.pcr_binding \.\.\. PASS' \
         '^\[TEST\] attest\.nonce \.\.\. PASS' \
@@ -1527,7 +1616,7 @@ for marker in \
     '^\[INFO\] m32: buffers ' \
     '^\[INFO\] m32: syscall table unchanged ' \
     '^\[INFO\] m33: typed targets ' \
-    '^\[INFO\] m33: syscall targets typed=75 ' \
+    '^\[INFO\] m33: syscall targets typed=76 ' \
     '^\[INFO\] m33: livepatch replacements typed=' \
     '^\[INFO\] m33: module targets typed=' \
     '^\[INFO\] m33: syscall table unchanged ' \
@@ -1535,14 +1624,14 @@ for marker in \
     '^\[INFO\] m34: policy matrix evaluations=15 required-denials=4' \
     '^\[INFO\] m34: firmware=' \
     '^\[INFO\] m34: secureboot state audited; require fail-closed path exercised' \
-    '^\[INFO\] m34: syscall table unchanged count=75 abi=75 cfi-denials=0' \
+    '^\[INFO\] m34: syscall table unchanged count=76 abi=76 cfi-denials=0' \
     '^\[INFO\] m35: acpi=' \
     '^\[INFO\] m35: startup ' \
     '^\[INFO\] m35: pcr events=' \
     '^\[INFO\] m35: measurements=' \
     '^\[INFO\] m35: extend software=' \
     '^\[INFO\] m35: policy parse=' \
-    '^\[INFO\] m35: syscall table unchanged count=75 abi=75 cfi-denials=0' \
+    '^\[INFO\] m35: syscall table unchanged count=76 abi=76 cfi-denials=0' \
     '^\[INFO\] m36: certificate import ' \
     '^\[INFO\] m36: certificate chain ' \
     '^\[INFO\] m36: key expiry ' \
@@ -1589,13 +1678,18 @@ for marker in \
     '^\[INFO\] m43: keyseal tamper ' \
     '^\[INFO\] m43: keyseal pcr_mismatch ' \
     '^\[INFO\] m43: keyseal require ' \
-    '^\[INFO\] m43: syscall table count=75 abi=75 frozen=71 modules=16 ' \
+    '^\[INFO\] m43: syscall table count=76 abi=76 frozen=71 modules=16 ' \
     '^\[INFO\] m44: quote backend=' \
     '^\[INFO\] m44: pcr binding ' \
     '^\[INFO\] m44: nonce sizes=' \
     '^\[INFO\] m44: log entries=' \
     '^\[INFO\] m44: denial ' \
-    '^\[INFO\] m44: syscall table count=75 abi=75 frozen=71 ' \
+    '^\[INFO\] m44: syscall table count=76 abi=76 frozen=71 ' \
+    '^\[INFO\] m45: import serial=' \
+    '^\[INFO\] m45: replay serial=' \
+    '^\[INFO\] m45: signature denials=' \
+    '^\[INFO\] m45: persist serial=' \
+    '^\[INFO\] m45: syscall table count=76 abi=76 frozen=71 revocation=76 ' \
     '^\[INFO\] spec: ssbd ' \
     '^\[INFO\] microcode: vendor=' \
     '^\[INFO\] tpm: state=' \

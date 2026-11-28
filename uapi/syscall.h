@@ -117,7 +117,10 @@
 #define UAPI_SYS_ATTEST_QUOTE      74u
 #define UAPI_SYS_ATTEST_LOG        75u
 
-#define UAPI_SYSCALL_MAX UAPI_SYS_ATTEST_LOG
+/* M45 signed revocation distribution: apply a bundle or query status. */
+#define UAPI_SYS_REVOCATION_APPLY  76u
+
+#define UAPI_SYSCALL_MAX UAPI_SYS_REVOCATION_APPLY
 
 /*
  * M24 userland stack protection. The user image is linked with a global
@@ -179,7 +182,10 @@
 #define UAPI_SYSCALL_M43_MAX UAPI_SYS_SPEC_CONTROL
 
 /* M44 adds 74 attest_quote and 75 attest_log. */
-#define UAPI_SYSCALL_M44_MAX UAPI_SYSCALL_MAX
+#define UAPI_SYSCALL_M44_MAX UAPI_SYS_ATTEST_LOG
+
+/* M45 adds 76 revocation_apply. */
+#define UAPI_SYSCALL_M45_MAX UAPI_SYSCALL_MAX
 
 /* M16 container ABI. Zero limits mean unlimited. */
 #define UAPI_CONTAINER_NAME_MAX 32u

@@ -1,0 +1,69 @@
+M45 signed revocation bundle evidence
+=====================================
+
+Release bundles
+---------------
+
+self-test: build/m45-final-selftest/generated/revocations.bundle
+  size            376 bytes
+  sha256          63dda2e61342c0e9bae9b972c34c3bd8c26f8a12dd247e06e3f1e2b54fb9c77a
+  magic           KREVB001 (0x313030425645524b)
+  version         1
+  header_size     80
+  signature_alg   1 (RSA-2048 PKCS#1 v1.5 SHA-256)
+  entry_count     1
+  serial          1
+  issued_at       1764000000
+  issuer_id       1
+  flags           0x0
+  issuer_fp       7e649fe8ec6c26652524b84798a3a250f68e484a32f752f87d2fc6c6d7871c35
+  public_key_fp   7e649fe8ec6c26652524b84798a3a250f68e484a32f752f87d2fc6c6d7871c35
+  entry           id=1 flags=0x0 fingerprint=f79e1d4f438de3644c8631c582b3b3ae3496f309b1de5db5b46e103257aa81f5
+
+release: build/m45-final-release/generated/revocations.bundle
+  size            376 bytes
+  sha256          a47a2779abe7c46c7300cbc47dad02fd5c0b847158c0f2a4df1d2021b23c6b5c
+  magic           KREVB001 (0x313030425645524b)
+  version         1
+  header_size     80
+  signature_alg   1 (RSA-2048 PKCS#1 v1.5 SHA-256)
+  entry_count     1
+  serial          1
+  issued_at       1764000000
+  issuer_id       1
+  flags           0x0
+  issuer_fp       b97657072d33eba1e464ac3263f9a58024010b0a4350cd07195ad10249cc9f85
+  public_key_fp   b97657072d33eba1e464ac3263f9a58024010b0a4350cd07195ad10249cc9f85
+  entry           id=1 flags=0x0 fingerprint=f79e1d4f438de3644c8631c582b3b3ae3496f309b1de5db5b46e103257aa81f5
+
+The release bundle serial is 1 and revokes M25 module key id 1, whose
+fingerprint is f79e1d4f438de3644c8631c582b3b3ae3496f309b1de5db5b46e103257aa81f5.
+The seed boot applies it before module loading, so the /boot/m12sample.elf
+load is denied with "module signing key is revoked". The second boot
+replays the same bundle, is denied as stale, and the persisted serial 1
+still denies the module load.
+
+Test bundles (compiled into the self-test kernel)
+-------------------------------------------------
+  m45_bundle_valid_a    serial 1  revokes id 6
+  m45_bundle_valid_b    serial 2  revokes id 7
+  m45_bundle_valid_c    serial 3  revokes id 7
+  m45_bundle_wrong_key  serial 3  signed by id 101, rejected EACCES
+  m45_bundle_bad_issuer serial 3  issuer fingerprint 101, rejected EACCES
+  m45_bundle_self       serial 3  names revocation key 100, rejected EACCES
+  m45_bundle_duplicate  serial 3  duplicate id 6, rejected EINVAL
+  m45_bundle_conflict   serial 3  id 6 with two fingerprints, rejected EINVAL
+  m45_bundle_unknown_key serial 3 unknown id 42, rejected EINVAL
+  m45_bundle_mismatch   serial 3  id 6 with key B fingerprint, rejected EINVAL
+  m45_bundle_bad_version serial 3 version 2, rejected EINVAL
+  m45_bundle_bad_entry_flags serial 3 entry flags 1, rejected EINVAL
+  m45_bundle_zero_serial serial 0, rejected EINVAL
+
+Public revocation key provisioning
+----------------------------------
+The revocation public key is compiled into the kernel from a per-build
+generated header and is separate from the M25 module-signing anchor. The
+release key fingerprint is printed at boot as
+"revocation: public key sha256=b9765707...49cc9f85" and the self-test
+probe reports "key_sha256=7e649fe8...7871c35". Private key JSON files
+remain only under build/ and are not committed.

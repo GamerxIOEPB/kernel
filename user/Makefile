@@ -26,7 +26,7 @@ LDFLAGS := \
 
 ASMFLAGS := -f elf64 -g -F dwarf
 
-PROGRAMS    := init m6test m7test m11test m13test m14test m15test m16test m17test m20test m29test m30test m38test specprobe attestprobe
+PROGRAMS    := init m6test m7test m11test m13test m14test m15test m16test m17test m20test m29test m30test m38test specprobe attestprobe revocationctl
 COMMON_C    := start.c
 ASM_SOURCES := entry.asm
 COMMON_OBJECTS := $(BUILD_DIR)/start.o $(BUILD_DIR)/entry.o

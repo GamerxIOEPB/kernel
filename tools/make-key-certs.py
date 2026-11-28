@@ -25,8 +25,11 @@ include/kernel/module_certificate.h.
 
 import hashlib
 import json
+import os
 import struct
+import subprocess
 import sys
+import tempfile
 
 MAGIC = 0x4D333643
 VERSION = 1
@@ -110,14 +113,82 @@ def c_array(data, name, indent="    "):
     return "\n".join(lines)
 
 
+def openssl_pkey_values(pem_path):
+    """Extract (n, e, d) from an OpenSSL-generated private key."""
+    result = subprocess.run(
+        ["openssl", "pkey", "-in", pem_path, "-text", "-noout"],
+        check=True, capture_output=True, text=True)
+    values = {}
+    current = None
+    for line in result.stdout.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("modulus:"):
+            current = "modulus"
+            values[current] = ""
+            continue
+        if stripped.startswith("privateExponent:"):
+            current = "privateExponent"
+            values[current] = ""
+            continue
+        if stripped.startswith("publicExponent:"):
+            current = None
+            continue
+        if current is not None:
+            if line[:1].isspace():
+                values[current] += stripped
+            else:
+                current = None
+
+    def parse(name):
+        text = values.get(name, "")
+        data = bytes.fromhex(text.replace(":", ""))
+        if data[:1] == b"\x00":
+            data = data[1:]
+        return int.from_bytes(data, "big")
+
+    n = parse("modulus")
+    d = parse("privateExponent")
+    if n.bit_length() != 2048:
+        raise SystemExit("error: OpenSSL did not produce an RSA-2048 key")
+    return n, 65537, d
+
+
+def openssl_keygen(output, key_id, note):
+    with tempfile.TemporaryDirectory() as directory:
+        pem_path = os.path.join(directory, "key.pem")
+        subprocess.run(
+            ["openssl", "genpkey", "-algorithm", "RSA",
+             "-pkeyopt", "rsa_keygen_bits:2048", "-out", pem_path],
+            check=True, capture_output=True)
+        n, e, d = openssl_pkey_values(pem_path)
+    payload = {
+        "note": note,
+        "key_id": int(key_id),
+        "algorithm": "rsa-2048-pkcs1v15-sha256",
+        "public_exponent": e,
+        "modulus_hex": format(n, "x").zfill(512),
+        "private_exponent_hex": format(d, "x"),
+    }
+    with open(output, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle, indent=2, sort_keys=True)
+        handle.write("\n")
+    print(f"generated {output}: key_id={key_id} "
+          f"sha256={hashlib.sha256(modulus_bytes(payload)).hexdigest()}")
+
+
 def keygen(output, key_id):
-    from cryptography.hazmat.primitives.asymmetric import rsa
+    note = "M36 per-build TEST-ONLY RSA-2048 key; not committed."
+    try:
+        from cryptography.hazmat.primitives.asymmetric import rsa
+    except ImportError:
+        openssl_keygen(output, key_id, note)
+        return
 
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     numbers = key.private_numbers()
     public = numbers.public_numbers
     payload = {
-        "note": "M36 per-build TEST-ONLY RSA-2048 key; not committed.",
+        "note": note,
         "key_id": int(key_id),
         "algorithm": "rsa-2048-pkcs1v15-sha256",
         "public_exponent": public.e,

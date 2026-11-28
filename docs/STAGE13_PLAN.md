@@ -1,10 +1,11 @@
 # Stage 13 Plan — Attestation, General-Purpose Kernel, and Assurance (M43–M54)
 
-Stage 13 is **PLANNED**. No Stage 13 milestone is implemented or evidenced yet.
-M42 closed Stage 12 at commit `ffb2cd4` with 328 passing self-tests, the
-terminal Stage 12 syscall ABI at 73 calls, 16 Limine modules, a 32-mount VFS
-limit, and frozen `m42-*` evidence. M0–M42 evidence and every `m32-final-*`
-artifact remain byte-for-byte unchanged.
+Stage 13 is **IN PROGRESS**. M43, M44, and M45 are complete and evidenced in
+separate commits; M46–M54 remain planned. M42 closed Stage 12 at commit
+`ffb2cd4` with 328 passing self-tests, the terminal Stage 12 syscall ABI at 73
+calls, 16 Limine modules, a 32-mount VFS limit, and frozen `m42-*` evidence.
+M0–M42 evidence and every `m32-final-*` artifact remain byte-for-byte
+unchanged.
 
 Stage 13 has three workstreams:
 
@@ -41,7 +42,8 @@ below already exists.
 | M54 | C | Performance budgets and CI | Budgets are recorded and enforced; required CI checks build, boot, cover, and fuzz the tree |
 
 Stage 13 ends at a planned 403 in-kernel tests: the retained 328 plus 75 new
-tests. Each milestone is committed separately after its implementation, tests,
+tests. M43–M45 deliver 17 of the new tests, so the suite currently stands at
+345. Each milestone is committed separately after its implementation, tests,
 evidence, and documentation pass.
 
 ## Invariants
@@ -72,6 +74,8 @@ evidence, and documentation pass.
 ## Workstream A — Key management and attestation
 
 ### M43 — TPM-sealed key store
+
+**Status:** COMPLETE (commit `10f8b73`; evidence `m43-*`, tests 329–334).
 
 **Scope**
 
@@ -126,6 +130,8 @@ does not make the running keyring immutable.
 
 ### M44 — Remote attestation
 
+**Status:** COMPLETE (commit `45dd866`; evidence `m44-*`, tests 335–340).
+
 **Scope**
 
 - Create or load a TPM-backed attestation key (AK) under the endorsement
@@ -174,6 +180,9 @@ userspace. A quote proves what the TPM signed for the selected PCRs; it is not
 proof that the running kernel is free of compromise.
 
 ### M45 — Revocation distribution
+
+**Status:** COMPLETE (evidence `m45-*`, tests 341–345; committed separately
+after the M45 documentation pass).
 
 **Scope**
 

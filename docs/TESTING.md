@@ -1,16 +1,16 @@
-# Testing — M44 and Stage 13
+# Testing — M45 and Stage 13
 
 ## Tested environment
 
 | Component | Tested version |
 | --- | --- |
 | Host | CachyOS (Arch-based), x86-64, Intel Core i5-7200U, 4 threads, VT-x |
-| Kernel host | Linux 7.3.5-2-cachyos |
+| Kernel host | Linux 7.3.6-1-cachyos |
 | Compiler | GCC 16.2.1 |
 | Linker | GNU ld 2.47 |
 | Assembler | NASM 3.02 |
 | Emulator | QEMU 11.1.3 |
-| Bootloader | Limine 12.10.0 (`/usr/bin/limine`, assets in `/usr/share/limine`) |
+| Bootloader | Limine 12.11.1 (`/usr/bin/limine`, assets in `/usr/share/limine`) |
 | TPM emulator | swtpm 0.10.2 (`--tpm2`, unix socket, `tpm-crb`) |
 | ISO tool | xorriso 1.5.8.pl02 |
 | UEFI firmware | OVMF 202608 (`OVMF.4m.fd`; final evidence used the local tool tree) |
@@ -84,6 +84,13 @@ procedure, KFS bundle format, and non-proof limitations are in
 its per-cell markers, AK fingerprints, quote/PCR hashes, verifier output,
 artifact hashes, and evidence hashes are in
 [`evidence/stage1/m44-manifest.txt`](evidence/stage1/m44-manifest.txt).
+The M45 build, `KREVB001` bundle/signature/serial design, boot seed/apply and
+persistence protocol, two-boot swtpm procedure, and non-proof limitations are
+in
+[`evidence/stage1/m45-environment.txt`](evidence/stage1/m45-environment.txt);
+its per-cell markers, bundle fields, issuer fingerprints, swtpm command
+counts, artifact hashes, and evidence hashes are in
+[`evidence/stage1/m45-manifest.txt`](evidence/stage1/m45-manifest.txt).
 The M31 record remains at
 [`evidence/stage1/m31-environment.txt`](evidence/stage1/m31-environment.txt).
 The M30 record remains at
@@ -168,8 +175,8 @@ make BUILD_DIR=build/m32-release SELFTEST=0 iso
 The build is strict: all warnings are errors. Self-test, panic-test,
 canary-test, module-canary-test, and release builds use separate object
 directories and ISO paths, so switching modes cannot reuse a stale image. The
-M44 self-test suite is 340 tests (334 retained plus 6 new attestation
-quote-shape, PCR-binding, nonce, log-replay, denial, and ABI checks). The kernel is
+M45 self-test suite is 345 tests (340 retained plus 5 new revocation
+import, replay, signature, persistence, and ABI checks). The kernel is
 a static ET_DYN/PIE executable linked at virtual address 0 and relocated by
 Limine through PT_DYNAMIC and the `.rela.dyn` R_X86_64_RELATIVE table; with
 `kaslr: yes` Limine chooses its base in the topmost 2 GiB. Kernel and module
@@ -203,10 +210,11 @@ fingerprint.
 `build/<kind>/user/m15test.elf`, `build/<kind>/user/m16test.elf`,
 `build/<kind>/user/m17test.elf`, `build/<kind>/user/m20test.elf`,
 `build/<kind>/user/m29test.elf`, `build/<kind>/user/m30test.elf`,
-`build/<kind>/user/m38test.elf`, `build/<kind>/user/specprobe.elf`, and
-`build/<kind>/user/attestprobe.elf` from
-`user/`, `uapi/syscall.h`, `uapi/trace.h`, `uapi/specprobe.h`, and
-`uapi/attest.h`;
+`build/<kind>/user/m38test.elf`, `build/<kind>/user/specprobe.elf`,
+`build/<kind>/user/attestprobe.elf`, and
+`build/<kind>/user/revocationctl.elf` from
+`user/`, `uapi/syscall.h`, `uapi/trace.h`, `uapi/specprobe.h`,
+`uapi/attest.h`, and `uapi/revocation.h`;
 `tools/make-initramfs.sh` produces
 `build/<kind>/initramfs.cpio` from `user/initramfs/`; no user object or archive
 byte is linked into `kernel.elf`. `tools/make-iso.sh` installs them as
@@ -271,7 +279,19 @@ ISO at sixteen module paths. The plain `m4` command line is unchanged; the
 attestation modes attach a fresh swtpm CRB and add no variant ISO.
 `KFS_MAX_MOUNTS` rises from 2 to 4 so the `/m44` evidence store can remain
 mounted, and the instrumentation capacity rises from 8,192 to 8,448 functions
-with a 0x13000-byte linker reservation.
+with a 0x13000-byte linker reservation. M45 raises the ABI to 76 with
+`revocation_apply` (76), adds the initramfs-only `/bin/revocationctl`,
+`/bin/m45module`, and `/etc/revocations.bundle`, and keeps the ISO at sixteen
+module paths. The plain `m4` command line is unchanged; the
+`revocation-seed-iso` target generates a variant ISO whose only difference is
+the measured `revocation=seed` token, used for both boots of a two-boot swtpm
+cell so the PCR 10 measurement stays stable. The `revocation-unseal` and
+`revocation-nobundle` harness modes reuse the same build and add no ISO;
+`revocation-seed`/`revocation-unseal` require UEFI plus swtpm, and
+`revocation-nobundle` requires UEFI with no TPM. The key fixture generator
+`tools/make-revocation-fixtures.py` produces the per-build revocation key id
+100, module keys 6/7, alternate key 101, signed `m45sample.elf`, and the serial
+1 `revocations.bundle`.
 
 The top-level Makefile also compiles every `modules/*.c` with the kernel flags
 plus `-g0` and links it with `ld -r` into a standalone `ET_REL` ELF under
@@ -490,7 +510,7 @@ all seven M35 PASS lines, all seven M36 evidence markers, all eight M37
 evidence markers, all seven M38 evidence markers, all five M39 evidence
 markers, all five M40 evidence markers, all four M41 evidence markers, all
 seven M42 evidence markers, all six M43 evidence markers, all six M44
-evidence markers, a swtpm trace
+evidence markers, all five M45 evidence markers, a swtpm trace
 containing TPM2_Startup and a password-session PCR_Extend, and the persistent
 `tpm2-00.permall` state file. The M43 TPM run also requires the real-TPM
 `m43: keyseal require tpm=1 auto=sealed` marker; the M44 `attest` run also
@@ -505,13 +525,14 @@ marker. Ordinary UEFI/BIOS runs without swtpm prove the `auto` software
 fallback and must still report eight measurements and five modules.
 
 Each run is killed after 180 seconds by default (`TIMEOUT` overrides this).
-The M44 TCG cells use `TIMEOUT=1800` because the full 340-test boot plus the
-attestation probe and event-log runtime exceeds the previous allowance on the
-recording host; KVM cells use 900 seconds, release idles use 120 seconds (KVM)
-or 240 seconds (TCG), and the short keyseal denial cells use 45–90 seconds.
+The M45 self-test matrix uses `TIMEOUT=900` for all four cells; the full
+345-test boot plus the attestation and revocation runtimes fits within that on
+the recording host. Release idles use 120 seconds (KVM) or 240 seconds (TCG),
+the two-boot swtpm revocation cells use 180–300 seconds, the no-bundle cell
+uses 180 seconds, and the short keyseal denial cells use 45–90 seconds.
 Serial output is captured under
-`build/<kind>/logs/<firmware>-<accel>[-panic|-canary|-canary-module|-release|-lockdown|-attest].log`.
-Release mode expects exit 124 after the M44 idle banner and requires the
+`build/<kind>/logs/<firmware>-<accel>[-panic|-canary|-canary-module|-release|-lockdown|-attest|-revocation-{seed|unseal|nobundle}].log`.
+Release mode expects exit 124 after the M45 idle banner and requires the
 `boot: relocatable PIE link_base=0x0`, `kpti: kernel CR3=`,
 `kfs: persistent counter=`, `pci: devices=`, `pci: bridge`, `driver: registered=`,
 `display: devices=`, `iommu: DMA translation=`, `m10: hotplug port`,
@@ -522,12 +543,13 @@ device=vda`, `kmod: signature policy=enforce`, `kmod: loaded "m12sample"`,
 `audit: capacity=`, `audit: persist path=/mnt/audit.log boot=`,
 `lockdown: level=none`, `stack: canary armed source=`,
 `stack: guards tls=fs:0x28`, `stack: canary rotations=`, `livepatch: sites=0`,
-`syscall: ABI=1..75 count=75`, `spec: features `,
+`syscall: ABI=1..76 count=76`, `spec: features `,
 `spec: policy spectre_v2=retpoline`, `spec: controls `, `spec: rsb `,
 `spec: bhi `, `spec: ssbd `, the `cet: ss=` line,
 `m36: keyring final `, `keyseal: mode=`, `keyseal: stats `,
-`instrumentation: functions=`, `tpm: state=`, `microcode: vendor=`, and
-`M44 boot complete` markers.
+`revocation: serial=`, `instrumentation: functions=`, `tpm: state=`,
+`microcode: vendor=`, and
+`M45 boot complete` markers.
 Lockdown mode
 uses the same idle timeout and additionally requires the applied boot level,
 the module-load denial, the absence of `kmod: loaded "m12sample"`, and the
@@ -10471,7 +10493,7 @@ remains documented in the M1 evidence; it is not a current M2 result.
   sources. The hashes above identify the recorded evidence only.
 - Use one build plus direct `tools/test-qemu.sh` commands when the four normal
   logs must share a build ID.
-- The ISO build uses the host's Limine 12.10.0 assets and host `xorriso`; those
+- The ISO build uses the host's Limine 12.11.1 assets and host `xorriso`; those
   are not vendored. The Limine protocol header and the font are vendored and
   pinned.
 - KVM results depend on the host CPU features and kernel; TCG `-cpu max`
@@ -11025,6 +11047,95 @@ digest.
 | Host audit | **PASS** | [`evidence/stage1/m44-instrumentation-audit.txt`](evidence/stage1/m44-instrumentation-audit.txt); 3,020/3,020 self-test ENDBR64 with 3,006 canaries and 14 exceptions; 2,290/2,290 release ENDBR64 with 2,277 canaries and 13 exceptions. |
 | Remote service / hardware TPM | **NOT CLAIMED** | swtpm only; no attestation service, vendor AK chain, TPM provisioning/NV, DAA/ECDAA, privacy-preserving quoting, freshness beyond the caller nonce, userspace attestation, or resistance to a compromised kernel. |
 
+## M45 test cases
+
+M45 adds tests 341–345. Tests 1–340 and their assertions are unchanged at the
+behavior level, with retained ABI bound checks updated to the live 76-call
+table and pinned M44/M42/M43 bounds. The five M45 tests run in all four
+ordinary self-test cells. M45 raises the ABI from 75 to 76, adds no Limine
+module, keeps the module count at 16 and `VFS_MAX_MOUNTS` at 32, and adds the
+initramfs-only `/bin/revocationctl`, `/bin/m45module`, and
+`/etc/revocations.bundle`.
+
+| # | Test | Coverage |
+| --- | --- | --- |
+| 341 | `revocation.import` | Provisions M45 keys A (id 6) and B (id 7), applies serial 1 and 2 bundles, checks atomic slot revocation and fingerprints, verifies that the serial advances, and pins the applied/revoked counters and at least two type-52 audit records. Key A is denied after serial 1 while key B stays trusted; both are denied after serial 2. |
+| 342 | `revocation.replay` | Replays serial 2 and then serial 1 against the applied serial; both return `-UAPI_EACCES`, leave the serial and keyring unchanged, and leave an unrevoked key trusted. A zero serial returns `-UAPI_EINVAL`. Three stale EACCES and one EINVAL denial are audited as type 53. |
+| 343 | `revocation.signature` | Mutates the bundle and pins wrong-key, bad-issuer, self-naming, modified-signature, truncated, version-2, nonzero-entry-flag, duplicate-entry, conflicting-entry, unknown-id, and fingerprint-mismatch denials without state change; a valid bundle then advances to serial 1. Requires `denials=11 tampered=1 truncated=1`. |
+| 344 | `revocation.persist` | Mounts `ram1` at `/m45`, runs `/bin/revocationctl apply /m45/revocations.bundle` in ring 3, loads the revoked `/bin/m45module` (denied), runs `status`, applies once more, and loads the module again (still denied). A failed persistence step rolls back the in-memory serial and leaves key B trusted; a reset/reload preserves serial 1, tombstones, and tombstones key A; re-provisioning key A under its old id or the same key material under a fresh id returns `-UAPI_EEXIST`; serial 2 survives a second reset/reload. Requires `serial=2 tombstones=2 plaintext=1 reboot=ok`. |
+| 345 | `syscall.m45_table` | Pins call 76 and the 76-entry table, names and handlers, `UAPI_SYSCALL_M45_MAX == 76`, `UAPI_SYSCALL_M44_MAX == 75`, M42/M43 at 73, M24–M41 at 71, bundle/status/entry sizes, audit types 52/53, the status query, EINVAL/EFAULT paths, the admin-denied EPERM audit, and a successful syscall apply. |
+
+The M45 section prints five test markers plus five ring-3 tool/module markers:
+
+```text
+[INFO] m45: import serial=2 revoked=2 applies=2
+[INFO] m45: replay serial=2 stale_denials=3
+[INFO] m45: signature denials=11 tampered=1 truncated=1 serial=1
+[INFO] m45: persist serial=2 tombstones=2 plaintext=1 reboot=ok
+[INFO] m45: syscall table count=76 abi=76 frozen=71 revocation=76 audit=52/53
+[INFO] m45: revocationctl command="apply /m45/revocations.bundle" status=0
+[INFO] m45: revoked module load status=-13 error=module signing key is revoked
+[INFO] m45: revocationctl command="status" status=0
+[INFO] m45: revocationctl command="apply /m45/revocations.bundle" status=0
+[INFO] m45: revoked module load status=-13 error=module signing key is revoked
+```
+
+The ordinary M45 matrix uses one frozen self-test build:
+
+```bash
+make -j4 BUILD_DIR=build/m45-final-selftest SELFTEST=1 all iso
+make -j4 BUILD_DIR=build/m45-final-selftest SELFTEST=1 revocation-seed-iso
+BUILD_DIR=build/m45-final-selftest TIMEOUT=900 \
+    tools/test-qemu.sh bios kvm normal
+BUILD_DIR=build/m45-final-selftest TIMEOUT=900 \
+    tools/test-qemu.sh bios tcg normal
+BUILD_DIR=build/m45-final-selftest TIMEOUT=900 \
+    tools/test-qemu.sh uefi kvm normal
+BUILD_DIR=build/m45-final-selftest TIMEOUT=900 \
+    tools/test-qemu.sh uefi tcg normal
+```
+
+Every self-test cell must report `[TEST] summary: 345 passed, 0 failed`,
+`[TEST] exit: PASS`, the ten `m45:` markers, and no FAIL. The release evidence
+uses one frozen release tree and the same variant ISO for both boots of each
+two-boot cell:
+
+```bash
+make -j4 BUILD_DIR=build/m45-final-release SELFTEST=0 iso
+make -j4 BUILD_DIR=build/m45-final-release SELFTEST=0 revocation-seed-iso
+TIMEOUT=180 BUILD_DIR=build/m45-final-release \
+    tools/test-qemu.sh uefi kvm revocation-seed
+TIMEOUT=180 BUILD_DIR=build/m45-final-release \
+    tools/test-qemu.sh uefi kvm revocation-unseal
+TIMEOUT=240 BUILD_DIR=build/m45-final-release \
+    tools/test-qemu.sh uefi tcg revocation-seed
+TIMEOUT=300 BUILD_DIR=build/m45-final-release \
+    tools/test-qemu.sh uefi tcg revocation-unseal
+TIMEOUT=180 REVOCATION_MEDIA=build/m45-final-release/revocation-nobundle-uefi-kvm \
+    BUILD_DIR=build/m45-final-release \
+    tools/test-qemu.sh uefi kvm revocation-nobundle
+```
+
+The seed boot applies serial 1 and seals keyseal generation 1; the unseal boot
+loads generation 2, rejects the same serial as stale, and still denies the
+module. The no-bundle cell starts at serial 0 with `backend=none` and loads
+`m12sample`. `revocation-seed`/`revocation-unseal` require UEFI plus swtpm;
+`revocation-nobundle` requires UEFI and no TPM.
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Bundle import and atomic apply | **PASS** | `revocation.import`; serial 1 revokes key A, serial 2 revokes key B, counters `serial=2 revoked=2 applies=2`, type-52 records, and the module load denial. |
+| Replay and serial monotonicity | **PASS** | `revocation.replay`; equal/lower serials return `-UAPI_EACCES` with state unchanged and zero serial `-UAPI_EINVAL`; three stale and one invalid denial are audited. |
+| Signature and malformed bundles | **PASS** | `revocation.signature`; wrong key, bad issuer, self-naming, modified signature, truncation, version 2, entry flags, duplicate, conflict, unknown id, and fingerprint mismatch denied; `denials=11 tampered=1 truncated=1`. |
+| Persistence and rollback | **PASS** | `revocation.persist`; failed persistence leaves serial 1 and key B trusted; reset/reload preserves serial 1 and tombstones; re-provisioning returns `-UAPI_EEXIST`; serial 2 survives a second reset/reload. |
+| Ring-3 tool and revoked module | **PASS** | `revocation.persist`; `/bin/revocationctl apply` and `status` return 0, and `/bin/m45module` returns `-13 module signing key is revoked` after the apply. |
+| ABI and privilege gate | **PASS** | `syscall.m45_table`; call 76, 76-entry table, `UAPI_SYSCALL_M45_MAX == 76`, M44 at 75, M42/M43 at 73, older at 71, status query, EINVAL/EFAULT, admin-denied EPERM plus audit, and a successful syscall apply. |
+| Two-boot swtpm persistence | **PASS** | `m45-uefi-{kvm,tcg}-revocation-{seed,unseal}.log`; seed serial 1 applied and keyseal generation 1; reboot generation 2, stale denial, and module still denied. |
+| No-bundle path | **PASS** | `m45-uefi-kvm-revocation-nobundle.log`; `backend=none`, `serial=0`, no denial line, and `kmod: loaded "m12sample"`. |
+| Full matrix | **PASS** | 345/345 in four ordinary cells; four release seed/unseal boots and one no-bundle boot; artifacts and hashes in [`evidence/stage1/m45-manifest.txt`](evidence/stage1/m45-manifest.txt). |
+| Host audit | **PASS** | [`evidence/stage1/m45-instrumentation-audit.txt`](evidence/stage1/m45-instrumentation-audit.txt); 3,066/3,066 self-test ENDBR64 with 3,052 canaries and 14 exceptions; 2,316/2,316 release ENDBR64 with 2,303 canaries and 13 exceptions. |
+| Online service / hardware keys | **NOT CLAIMED** | File-based distribution only; no CRL/OCSP, TLS, transparency log, wall-clock expiry, compromised-revocation-key recovery, UEFI firmware-key revocation, production key ceremony, or physical-TPM evidence. |
+
 ## M42 test cases
 
 M42 adds tests 324–328. Tests 1–323 and their assertions are unchanged at the
@@ -11520,16 +11631,16 @@ sections.
 
 ## Stage 13 test program
 
-Stage 13 is **IN PROGRESS**. M43 (tests 329–334) and M44 (tests 335–340) are
-delivered and evidenced; M45–M54 remain planned. The authoritative milestone
-scope, gates, and non-claims are in [`STAGE13_PLAN.md`](STAGE13_PLAN.md); this
-section is the test-index summary.
+Stage 13 is **IN PROGRESS**. M43 (tests 329–334), M44 (tests 335–340), and M45
+(tests 341–345) are delivered and evidenced; M46–M54 remain planned. The
+authoritative milestone scope, gates, and non-claims are in
+[`STAGE13_PLAN.md`](STAGE13_PLAN.md); this section is the test-index summary.
 
 | Range | Milestone | Focus |
 | --- | --- | --- |
 | 329–334 | M43 | TPM-sealed key store: round-trip, policy, tamper, PCR mismatch, `require`, ABI — **COMPLETE** |
 | 335–340 | M44 | Remote attestation: quote shape, PCR binding, nonce, log replay, denial, ABI — **COMPLETE** |
-| 341–345 | M45 | Revocation: import, replay, signature, persistence, ABI |
+| 341–345 | M45 | Revocation: import, replay, signature, persistence, ABI — **COMPLETE** |
 | 346–350 | M46 | Production Secure Boot: anchor, test rejection, rotation, missing key, ABI |
 | 351–356 | M47 | `exec`: basic, argv/env, close-on-exec, atomic failure, permissions, ABI |
 | 357–363 | M48 | Signals: delivery, mask, default, `kill`, faults, exec reset, ABI |
@@ -11543,5 +11654,6 @@ section is the test-index summary.
 The planned Stage 13 suite ends at 403 tests. Each milestone must add its tests
 to the live inventory, run the ordinary BIOS/UEFI × TCG/KVM matrix, and add the
 TPM, Secure Boot, coverage, fuzz, or performance cells named in the plan.
-Historical M0–M43 tests and evidence remain unchanged, and the delivered M44
-tests and `m44-*` evidence are frozen at 340/340.
+Historical M0–M43 tests and evidence remain unchanged; the delivered M44 tests
+and `m44-*` evidence are frozen at 340/340, and the delivered M45 tests and
+`m45-*` evidence are frozen at 345/345.

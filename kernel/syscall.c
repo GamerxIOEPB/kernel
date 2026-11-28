@@ -3,6 +3,7 @@
 #include <stdint.h>
 
 #include <uapi/attest.h>
+#include <uapi/revocation.h>
 #include <uapi/spec.h>
 #include <uapi/syscall.h>
 
@@ -27,6 +28,7 @@
 #include <kernel/ns.h>
 #include <kernel/panic.h>
 #include <kernel/percpu.h>
+#include <kernel/revocation.h>
 #include <kernel/sched.h>
 #include <kernel/speculation.h>
 #include <kernel/string.h>
@@ -53,6 +55,9 @@ extern char syscall_entry[];
 
 static struct syscall_stats statistics;
 static uint64_t nospec_masks;
+#if CONFIG_SELFTEST
+static bool test_admin_denied;
+#endif
 static struct syscall_frame *active_frames[KERNEL_MAX_CPUS];
 static struct uapi_trace_record
     trace_read_buffer[UAPI_TRACE_MAX_CPUS][UAPI_TRACE_MAX_READ];
@@ -64,9 +69,21 @@ static struct uapi_trace_record
  */
 static bool syscall_initial_admin(void)
 {
+#if CONFIG_SELFTEST
+    if (test_admin_denied) {
+        return false;
+    }
+#endif
     return ns_current_user() == user_ns_initial() &&
            container_capable(UAPI_CAP_SYS_ADMIN);
 }
+
+#if CONFIG_SELFTEST
+void syscall_test_set_admin_denied(bool denied)
+{
+    test_admin_denied = denied;
+}
+#endif
 
 static bool syscall_copy_string(char *destination, size_t size,
                                 uint64_t source)
@@ -2625,6 +2642,55 @@ static long syscall_attest_log(uint64_t kind, uint64_t offset,
     return status != 0 ? status : (long)written;
 }
 
+/*
+ * M45: path 0 queries status; any other path applies that signed bundle.
+ * An optional status buffer reports the post-call serial. Root in the initial
+ * user namespace is required even for a query so the gate is uniform.
+ */
+static long syscall_revocation_apply(uint64_t path_address,
+                                     uint64_t output_address,
+                                     uint64_t output_size, uint64_t flags,
+                                     uint64_t reserved1,
+                                     uint64_t reserved2)
+{
+    struct uapi_revocation_status status_buffer;
+    char path[VFS_MAX_PATH];
+    const char *error = NULL;
+    int status = 0;
+
+    if (flags != 0u || reserved1 != 0u || reserved2 != 0u) {
+        return -UAPI_EINVAL;
+    }
+    if (output_address != 0u && output_size < sizeof(status_buffer)) {
+        return -UAPI_EINVAL;
+    }
+    if (!syscall_initial_admin()) {
+        (void)audit_emit(AUDIT_TYPE_REVOCATION_DENIED, -UAPI_EPERM,
+                         path_address, 1u);
+        return -UAPI_EPERM;
+    }
+    if (path_address != 0u) {
+        if (!syscall_copy_path(path, path_address)) {
+            return -UAPI_EFAULT;
+        }
+        if (path[0] == '\0') {
+            return -UAPI_EINVAL;
+        }
+        status = revocation_apply_path(path, true, &error);
+    }
+    if (status != 0) {
+        return status;
+    }
+    if (output_address != 0u) {
+        revocation_status_get(&status_buffer);
+        if (!copy_to_user((void *)(uintptr_t)output_address, &status_buffer,
+                          sizeof(status_buffer))) {
+            return -UAPI_EFAULT;
+        }
+    }
+    return 0;
+}
+
 static const struct syscall_entry syscall_table[UAPI_SYSCALL_MAX + 1u] = {
     [UAPI_SYS_WRITE] = {"write", syscall_write},
     [UAPI_SYS_EXIT] = {"exit", syscall_exit},
@@ -2705,6 +2771,8 @@ static const struct syscall_entry syscall_table[UAPI_SYSCALL_MAX + 1u] = {
     [UAPI_SYS_SPEC_CONTROL] = {"spec_control", syscall_spec_control},
     [UAPI_SYS_ATTEST_QUOTE] = {"attest_quote", syscall_attest_quote},
     [UAPI_SYS_ATTEST_LOG] = {"attest_log", syscall_attest_log},
+    [UAPI_SYS_REVOCATION_APPLY] = {"revocation_apply",
+                                   syscall_revocation_apply},
 };
 
 static syscall_handler_t syscall_handler(uint64_t number)

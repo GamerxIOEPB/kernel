@@ -4,8 +4,8 @@
 
 The table is the primary progress view. A stage is complete only when every
 listed milestone has executable tests and linked evidence. Stage 13 is in
-progress: M43 and M44 are delivered and M45–M54 remain planning rows, not
-implementation claims.
+progress: M43, M44, and M45 are delivered and M46–M54 remain planning rows,
+not implementation claims.
 
 | Stage | Theme | Milestones | Tests at stage end | State |
 | --- | --- | --- | ---: | --- |
@@ -21,33 +21,46 @@ implementation claims.
 | 10 | Intel VT-x/EPT virtualization | M18 | 193 | **COMPLETE** |
 | 11 | Hardening, CFI, KASLR/KPTI, TPM, and keys | M19–M38 | 309 | **COMPLETE** |
 | 12 | Security verification and speculation ABI | M39–M42 | 328 | **COMPLETE** |
-| 13 | Attestation, general-purpose kernel, and assurance | M43–M54 | 340 delivered / 403 planned | **IN PROGRESS** |
+| 13 | Attestation, general-purpose kernel, and assurance | M43–M54 | 345 delivered / 403 planned | **IN PROGRESS** |
 
-Stage 13 plans 75 tests; M43 and M44 deliver the first twelve, so the suite
-stands at 340 and the stage target remains 403. Its workstream and milestone
-detail is in [Stage 13 plan](#stage-13-plan); historical detail is in the
-milestone sections below, and current limits are in
+Stage 13 plans 75 tests; M43, M44, and M45 deliver the first seventeen, so the
+suite stands at 345 and the stage target remains 403. Its workstream and
+milestone detail is in [Stage 13 plan](#stage-13-plan); historical detail is in
+the milestone sections below, and current limits are in
 [Partial / limited](#partial--limited).
 
 ## Status by stage
 
 **Stage 1: COMPLETE (M0–M2)**
-**Stage 2: COMPLETE (M3–M4) — ACPI, APIC, HPET, IRQ dispatch, LAPIC timer, AP startup, IPIs, SMP synchronization, and a preemptive scheduler**
-**Stage 3: COMPLETE (M5) — ring 3, custom syscalls, ELF64 loader, and a separate init process**
-**Stage 4: COMPLETE (M6) — per-process address spaces, VMAs, demand/file-backed paging, COW fork, reclaim, and swap**
-**Stage 5: COMPLETE (M7) — VFS, tmpfs/initramfs, block devices, and persistent KFS with journaling and fsck**
-**Stage 6: COMPLETE (M10) — bridge-aware PCI enumeration, BAR/resource assignment, ACPI `_PRT` INTx routing, driver core, MSI/MSI-X, coherent DMA, virtio block/net/input, framebuffer display, PCIe native hotplug, Intel VT-d DMA/interrupt remapping, and PCIe AER recovery**
-**Stage 7: COMPLETE (M11) — Ethernet, ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, socket API, packet buffers and checksums, loopback, virtio-net and e1000, DHCP/DNS clients, routing, defensive parsing, and stress**
-**Stage 8: COMPLETE (M15) — loadable ET_REL modules, six namespace types and SysV-style message queues, a per-CPU EEVDF scheduler, and per-CPU overwrite-ring tracing**
-**Stage 9: COMPLETE (M17) — container lifecycle API, six-namespace composition, a private tmpfs mount root, per-process chroot, container rootfs seeding, a capability bitmap, CPU/memory/I/O/PID limits, and monotonic seccomp-style filtering**
-**Stage 10: COMPLETE (M18) — Intel VT-x/EPT detection and enablement, VMCS lifecycle, a four-level EPT, three 64-bit guest images, VM exits for HLT/EPT violation/VMCALL, guest isolation, and host resource reclamation**
-**Stage 11: COMPLETE (M38) — UEFI Secure Boot discovery and fail-closed policy, TPM 2.0 CRB measured boot with TCG2 event-log replay and software fallback, typed forward-edge control-flow integrity for syscall, module, and live-patch indirect targets, live patching with atomic apply/rollback and safety checks, a 32-record audit ring, a monotonic lockdown policy with a boot-time parameter, persistent audit storage with bounded rotation/retention and streaming retrieval, hardening self-tests, a user-visible audit/lockdown syscall ABI with privileged sync/stream, compiler stack canaries with TLS per-CPU/per-thread guards, per-process userland instrumentation, an exercised module canary, per-transition TLS kernel guard rotation at ring-3 boundaries with thread-lifecycle seed and retirement, mandatory RSA-2048/SHA-256 module-signature verification with unsigned/tampered/malformed denial, an eight-slot module-signing keyring with fingerprint-validated provisioning, atomic rotation, permanent revocation, reuse denial, verification accounting, and key-lifecycle audit records, certificate-chain import rooted at the M25 anchor with fixed 608-byte RSA-2048/SHA-256 certificates, monotonic-boot-time validity windows with terminal expiry, a checksummed KFS key store that preserves revocation/expiry tombstones across save/load, a fail-closed seccomp boundary above syscall 63, kernel-image KASLR through a relocated static ET_DYN/PIE image with a rebased symbol table and a KASLR-aware module arena, kernel page-table isolation with a full kernel root, per-process minimal user roots, and CR3 switches confined to ring-3 entry/return assembly, PCID/INVPCID tagging gated on both features with per-process identifiers, single-context invalidation, and a tested no-PCID fallback, supervisor CET-IBT plus per-process user CET shadow stacks with fork deep-copy, scheduler SSP restore, #CP accounting, and a tested no-CET fallback, and retpoline indirect branches with CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, VERW buffer clearing, and L1D flush before VM entry, exhaustive C-function instrumentation with a generated function-coverage table, per-CPU recursion-safe coverage bitmaps, module text-range coverage registration, and a host audit gate over every kernel and module C object, and a consolidated side-channel regression suite with branchless speculative-index masks at syscall dispatch and module-export lookup, a CPL3 kernel-read denial probe, and cache-timing calibration; the suite is a regression harness, not proof of attack resistance**
-**Stage 12: COMPLETE (M42) — Intel microcode revision discovery with a recorded family/model/stepping floor table and fail-closed `microcode=off|warn|require` policy, bounded RSB filling on context switch, ring-3 exit, and VM entry with per-reason accounting and conservative `BHI_DIS_S` gating, a reproducible userspace Spectre-v1/v2 exploit-regression harness with positive controls, a masked-lookup model, bounded userspace targets, and an explicit TCG `no-speculation` contract, and the terminal ABI 73 with read-only `spec_info`, privileged per-process `spec_control` for SSBD, scheduler apply/restore, and a ring-3 info/control probe; no microcode loading, blob verification, successful live BHI_DIS_S write, general mitigation switch, or attack-resistance claim**
-**Stage 13: IN PROGRESS (M43–M54) — M43 delivers a TPM-sealed key store with AES-256-GCM, a `keyseal=off|auto|require` boot policy, and a PCR 7/10 default policy over the M36 key-store format, with swtpm seal/unseal, no-TPM fallback, require denial, PCR-mismatch, and tamper evidence; M44 adds a nonce-bound TPM 2.0 remote-attestation ABI (`attest_quote`/`attest_log`), an endorsement-hierarchy ECDSA P-256 attestation key, TCG2 and kernel measurement log retrieval, a host ECDSA/log-replay verifier, and swtpm KVM/TCG quote evidence with replayed-nonce and altered-PCR rejection; signed revocation distribution, production Secure Boot key handling, exec, signals, multi-threaded processes with SMP user execution, bind mounts and overlays, interrupt affinity with per-bridge `_PRT`, branch/line coverage, coverage-guided fuzzing, performance budgets, and CI automation remain planned**
-**Next: M45 signed revocation distribution with a monotonic serial and persistence; M46–M54 remain planned**
 
-Last verified: 2026-11-24 (Asia/Kolkata); the M43 evidence builds are stamped
-2026-11-20 and the M44 evidence builds are stamped 2026-11-23 in UTC.
+**Stage 2: COMPLETE (M3–M4) — ACPI, APIC, HPET, IRQ dispatch, LAPIC timer, AP startup, IPIs, SMP synchronization, and a preemptive scheduler**
+
+**Stage 3: COMPLETE (M5) — ring 3, custom syscalls, ELF64 loader, and a separate init process**
+
+**Stage 4: COMPLETE (M6) — per-process address spaces, VMAs, demand/file-backed paging, COW fork, reclaim, and swap**
+
+**Stage 5: COMPLETE (M7) — VFS, tmpfs/initramfs, block devices, and persistent KFS with journaling and fsck**
+
+**Stage 6: COMPLETE (M10) — bridge-aware PCI enumeration, BAR/resource assignment, ACPI `_PRT` INTx routing, driver core, MSI/MSI-X, coherent DMA, virtio block/net/input, framebuffer display, PCIe native hotplug, Intel VT-d DMA/interrupt remapping, and PCIe AER recovery**
+
+**Stage 7: COMPLETE (M11) — Ethernet, ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, socket API, packet buffers and checksums, loopback, virtio-net and e1000, DHCP/DNS clients, routing, defensive parsing, and stress**
+
+**Stage 8: COMPLETE (M15) — loadable ET_REL modules, six namespace types and SysV-style message queues, a per-CPU EEVDF scheduler, and per-CPU overwrite-ring tracing**
+
+**Stage 9: COMPLETE (M17) — container lifecycle API, six-namespace composition, a private tmpfs mount root, per-process chroot, container rootfs seeding, a capability bitmap, CPU/memory/I/O/PID limits, and monotonic seccomp-style filtering**
+
+**Stage 10: COMPLETE (M18) — Intel VT-x/EPT detection and enablement, VMCS lifecycle, a four-level EPT, three 64-bit guest images, VM exits for HLT/EPT violation/VMCALL, guest isolation, and host resource reclamation**
+
+**Stage 11: COMPLETE (M38) — UEFI Secure Boot discovery and fail-closed policy, TPM 2.0 CRB measured boot with TCG2 event-log replay and software fallback, typed forward-edge control-flow integrity for syscall, module, and live-patch indirect targets, live patching with atomic apply/rollback and safety checks, a 32-record audit ring, a monotonic lockdown policy with a boot-time parameter, persistent audit storage with bounded rotation/retention and streaming retrieval, hardening self-tests, a user-visible audit/lockdown syscall ABI with privileged sync/stream, compiler stack canaries with TLS per-CPU/per-thread guards, per-process userland instrumentation, an exercised module canary, per-transition TLS kernel guard rotation at ring-3 boundaries with thread-lifecycle seed and retirement, mandatory RSA-2048/SHA-256 module-signature verification with unsigned/tampered/malformed denial, an eight-slot module-signing keyring with fingerprint-validated provisioning, atomic rotation, permanent revocation, reuse denial, verification accounting, and key-lifecycle audit records, certificate-chain import rooted at the M25 anchor with fixed 608-byte RSA-2048/SHA-256 certificates, monotonic-boot-time validity windows with terminal expiry, a checksummed KFS key store that preserves revocation/expiry tombstones across save/load, a fail-closed seccomp boundary above syscall 63, kernel-image KASLR through a relocated static ET_DYN/PIE image with a rebased symbol table and a KASLR-aware module arena, kernel page-table isolation with a full kernel root, per-process minimal user roots, and CR3 switches confined to ring-3 entry/return assembly, PCID/INVPCID tagging gated on both features with per-process identifiers, single-context invalidation, and a tested no-PCID fallback, supervisor CET-IBT plus per-process user CET shadow stacks with fork deep-copy, scheduler SSP restore, #CP accounting, and a tested no-CET fallback, and retpoline indirect branches with CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, VERW buffer clearing, and L1D flush before VM entry, exhaustive C-function instrumentation with a generated function-coverage table, per-CPU recursion-safe coverage bitmaps, module text-range coverage registration, and a host audit gate over every kernel and module C object, and a consolidated side-channel regression suite with branchless speculative-index masks at syscall dispatch and module-export lookup, a CPL3 kernel-read denial probe, and cache-timing calibration; the suite is a regression harness, not proof of attack resistance**
+
+**Stage 12: COMPLETE (M42) — Intel microcode revision discovery with a recorded family/model/stepping floor table and fail-closed `microcode=off|warn|require` policy, bounded RSB filling on context switch, ring-3 exit, and VM entry with per-reason accounting and conservative `BHI_DIS_S` gating, a reproducible userspace Spectre-v1/v2 exploit-regression harness with positive controls, a masked-lookup model, bounded userspace targets, and an explicit TCG `no-speculation` contract, and the terminal ABI 73 with read-only `spec_info`, privileged per-process `spec_control` for SSBD, scheduler apply/restore, and a ring-3 info/control probe; no microcode loading, blob verification, successful live BHI_DIS_S write, general mitigation switch, or attack-resistance claim**
+
+**Stage 13: IN PROGRESS (M43–M54) — M43 delivers a TPM-sealed key store with AES-256-GCM, a `keyseal=off|auto|require` boot policy, and a PCR 7/10 default policy over the M36 key-store format, with swtpm seal/unseal, no-TPM fallback, require denial, PCR-mismatch, and tamper evidence; M44 adds a nonce-bound TPM 2.0 remote-attestation ABI (`attest_quote`/`attest_log`), an endorsement-hierarchy ECDSA P-256 attestation key, TCG2 and kernel measurement log retrieval, a host ECDSA/log-replay verifier, and swtpm KVM/TCG quote evidence with replayed-nonce and altered-PCR rejection; M45 adds signed revocation bundles with a monotonic serial, atomic apply, persistent tombstones, syscall 76 `revocation_apply`, boot-time `/mnt/revocations.bundle` loading, and two-boot swtpm evidence; production Secure Boot key handling, exec, signals, multi-threaded processes with SMP user execution, bind mounts and overlays, interrupt affinity with per-bridge `_PRT`, branch/line coverage, coverage-guided fuzzing, performance budgets, and CI automation remain planned**
+**Next: M46 production Secure Boot key handling; M47–M54 remain planned**
+
+Last verified: 2026-11-26 (Asia/Kolkata); the M43 evidence builds are stamped
+2026-11-20, the M44 evidence builds 2026-11-23, and the M45 evidence builds
+2026-11-26 in UTC.
 
 This is a living status document. A feature is listed as **complete** only
 when it is implemented in this tree and has executable evidence. A successful
@@ -345,17 +358,44 @@ M44 adds no Limine module and keeps the module count at 16; the initramfs gains
 four ordinary no-TPM cells, two swtpm self-test cells, host verifier success
 plus replayed-nonce and altered-PCR rejection for both accelerators, AK
 fingerprints, quote hashes, and two release cells at the M44 banner and ABI 75.
-Stage 13 is **IN PROGRESS**; M45 is next. A quote proves what the TPM signed
+Stage 13 is **IN PROGRESS**. A quote proves what the TPM signed
 for the selected PCRs and nonce; it is not proof that the running kernel is
 free of compromise.
+
+M45 adds signed revocation distribution over the M36 keyring and raises the
+live ABI to 76 with `revocation_apply`; the M24–M41 bounds stay frozen at 71,
+M42/M43 at 73, and M44 at 75. A bounded bundle carries an 80-byte versioned
+header (magic `KREVB001`, format version 1, signature algorithm 1, entry count,
+monotonic serial, issuance metadata, issuer id, and a 32-byte issuer
+fingerprint), 40-byte key-id/fingerprint entries, and a 256-byte RSA-2048
+PKCS#1 v1.5 SHA-256 signature. The public revocation key is compiled in from a
+per-build header and is separate from the M25 anchor. `revocation_boot()`
+applies `/mnt/revocations.bundle` before module loading; the
+`revocation=seed` variant ISO copies `/etc/revocations.bundle` only when the
+destination is absent, so both boots of a two-boot cell use the same measured
+image. The key store keeps its M36 header/records and appends a 56-byte
+`MKREV001` trailer with the serial, tombstones, and a SHA-256 checksum; load
+rejects rollback and a missing trailer when a nonzero serial is live.
+`keyseal_persist_store()` re-seals generation + 1, and a persistence failure
+rolls back the in-memory serial and every slot. Re-provisioning a revoked id or
+the same key material under a fresh id returns `-UAPI_EEXIST`. The initramfs
+gains `/bin/revocationctl`, `/bin/m45module`, and `/etc/revocations.bundle`;
+the module count stays 16 and `VFS_MAX_MOUNTS` stays 32. The suite is now 345
+tests. Evidence includes four ordinary 345/345 cells, KVM/TCG two-boot swtpm
+seed/unseal cells with serial 1 applied and then replayed as stale, a no-bundle
+cell with serial 0 and a successful module load, a 376-byte release bundle,
+public-key fingerprints, and denial extracts. Stage 13 is **IN PROGRESS**;
+M46 is next. Revocation is file-based and permanent for the persisted keyring;
+it is not an online service, transparency log, or recovery from a compromised
+revocation key.
 
 ## Current snapshot
 
 | Item | Value |
 | --- | --- |
-| Planned next | M45 signed revocation distribution with a monotonic serial and persistence; M46–M54 remain planned: production Secure Boot keys, exec, signals, threads/SMP user execution, bind mounts/overlays, interrupt affinity/per-bridge `_PRT`, coverage/fuzzing/CI |
+| Planned next | M46 production Secure Boot key handling; M47–M54 remain planned: exec, signals, threads/SMP user execution, bind mounts/overlays, interrupt affinity/per-bridge `_PRT`, coverage/fuzzing/CI |
 | Architecture | x86-64, 4-level paging; branchless speculative-index masks for syscall and module-export lookups; static ET_DYN/PIE kernel linked at 0 and relocated by Limine with KASLR; UEFI Secure Boot discovery through Limine's EFI system table with a fail-closed boot policy; Intel microcode revision policy with recorded model floors; typed forward-edge CFI registry for syscall, module, and live-patch indirect targets; one full kernel PML4 plus per-process minimal user PML4s with private upper-level tables; PCID/INVPCID tagging where supported; supervisor CET-IBT and user CET shadow stacks where supported; per-transition TLS canary rotation at ring-3 boundaries; an eight-slot RSA-2048 module-signing keyring with provisioning, rotation, and permanent revocation; retpoline indirect branches with CPUID/MSR-gated speculation controls, RSB filling, and assessed BHI policy; 4 CPUs tested, 8-CPU static limit; xAPIC with one I/O APIC; Intel VMX/EPT with three 64-bit guests under QEMU KVM |
-| Bootloader | Limine 12.10.0, Limine boot protocol base revision 6, Limine MP request with x2APIC disabled, Limine module request in `limine.conf` order: `init.elf`, `m6test.elf`, `m7test.elf`, `initramfs.cpio`, `m11test.elf`, the five M12 module ELFs, `m13test.elf`, `m14test.elf`, `m15test.elf`, `m16test.elf`, `m17test.elf`, and `m20test.elf`; `cmdline: m4`, `kaslr: yes`, sixteen module paths |
+| Bootloader | Limine 12.11.1, Limine boot protocol base revision 6, Limine MP request with x2APIC disabled, Limine module request in `limine.conf` order: `init.elf`, `m6test.elf`, `m7test.elf`, `initramfs.cpio`, `m11test.elf`, the five M12 module ELFs, `m13test.elf`, `m14test.elf`, `m15test.elf`, `m16test.elf`, `m17test.elf`, and `m20test.elf`; `cmdline: m4`, `kaslr: yes`, sixteen module paths |
 | KASLR | Kernel image is ET_DYN/PIE with `PT_DYNAMIC`, 4,429 self-test or 3,557 release `R_X86_64_RELATIVE` entries, `DF_1_PIE`, and no `PT_INTERP`; Limine chooses a page-aligned base in the topmost 2 GiB and applies the relocations; runtime symbols rebase through `__kernel_start`; the module arena is plus or minus 512 MiB from the image |
 | Firmware | x86 BIOS and UEFI64 |
 | CPU mode | Long mode, ring 0 and ring 3; ring 0 runs on the full kernel PML4, each process has a minimal user PML4, and the entry/return stubs switch CR3 at the ring boundary |
@@ -364,8 +404,8 @@ free of compromise.
 | Microcode | Intel IA32_BIOS_SIGN_ID (MSR `0x8b`) read after zeroing the MSR and executing `CPUID.1`; bits 63:32 are the revision. Vendor-gated discovery records family/model/stepping and per-CPU revision agreement. Recorded floors cover 0x4E/0x5E, 0x8E, 0x9E, and 0xA6 steppings with conservative fallbacks. `microcode=off|warn|require` defaults to `warn`; `require` panics on an unreadable/unknown signature, a missing or disagreeing AP, or a below-floor revision. Audit types 44/45 record state and denial; the `microcode_test_revision=<hex>` boot token is parsed only by self-test builds. No microcode is loaded or verified |
 | Speculation (M42) | Retpoline indirect branches with CPUID/MSR-gated IBRS/IBPB/STIBP/SSBD, TSX disable, VERW buffer clearing, and L1D flush before VM entry; a bounded 32-call `__rsb_fill` sequence on every context switch, ring-3 exit, and VM entry, skipped only under enhanced IBRS without RSBA, with per-reason fill/skip counters; `ARCH_CAP_BHI_NO` and `CPUID.7.2:EDX.BHI_CTRL` decode; `SPEC_CTRL.BHI_DIS_S` attempted only where enumerated, requiring readback and restoring the prior value on failure; unsupported and not-affected hosts are reported honestly and no live cell claims a successful BHI_DIS_S write; an initramfs-only `/bin/specprobe` with control, Spectre-v1 masked/unmasked, best-effort v2, bounded contract, and ring-3 spec status/control modes, a packed 128-byte checksummed record, PID freshness validation, and a TCG `no-speculation` gate; ABI 73 `spec_info`/`spec_control` with a fixed 192-byte snapshot, per-process SSBD AUTO/ON/OFF policy, root-only and lockdown-gated OFF, fork inheritance, scheduler apply/restore, and policy audit records 46/47 |
 | CET | `-fcf-protection=branch` kernel image; supervisor IBT enabled with CR4.CET and `IA32_S_CET = ENDBR_EN` only when CPUID reports CET-IBT, with kernel shadow stacks deliberately disabled; user shadow stacks enabled with `IA32_U_CET = CET_SHSTK_EN` only when CPUID reports CET-SS; every process gets a private 16 KiB region at `0x7000000000`, mapped Write=0/Dirty=1/NX, initial SSP at the top; fork deep-copies pages and resumes at the captured PL3 SSP; scheduler saves/restores per-thread SSP; user #CP exits 149 and is accounted; CPUs without CET keep the unmodified path |
-| Userland | Separate `user/` build producing `init.elf`, `m6test.elf`, `m7test.elf`, `m11test.elf`, `m13test.elf`, `m14test.elf`, `m15test.elf`, `m16test.elf`, `m17test.elf`, `m20test.elf`, `m29test.elf`, `m30test.elf`, `m38test.elf`, `specprobe.elf`, and `attestprobe.elf` plus a reproducible newc `initramfs.cpio`; none is linked into the kernel; installed as `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`, `/boot/m13test.elf`, `/boot/m14test.elf`, `/boot/m15test.elf`, `/boot/m16test.elf`, `/boot/m17test.elf`, `/boot/m20test.elf`, and `/boot/initramfs.cpio`; `m29test.elf`, `m30test.elf`, `m38test.elf`, `specprobe.elf`, and `attestprobe.elf` are packed into the initramfs as `/bin/m29test`, `/bin/m30test`, `/bin/m38test`, `/bin/specprobe`, and `/bin/attestprobe`; the key-2-signed `m31sample.elf` fixture is `/bin/m31module` and the leaf-signed `m36sample.elf` fixture is `/bin/m36module`; all are snapshotted from the Limine module response except the initramfs-only probes |
-| Syscalls | Custom ABI (`rax` number, `rdi/rsi/rdx/r10/r8/r9`, negative `UAPI_E*`); 75 calls: M5 `write`–`gettid`, M6 `mmap`–`close`, M7 `open`–`umount`, M11 `socket`–`recv`, M13 `unshare`–`msgctl`, M14 `schedset`–`schedget`, M15 `tracectl`–`traceread`, M16 `container_create`–`capget`, M17 `chroot`–`container_rootfs`, M20 `audit_info`–`lockdown_set`, M21 `audit_sync`, M22 `audit_stream`, M42 `spec_info`/`spec_control`, and M44 `attest_quote`/`attest_log`; M24–M41 historical bounds stay frozen at 71 and the M42/M43 bounds stay pinned at 73 |
+| Userland | Separate `user/` build producing `init.elf`, `m6test.elf`, `m7test.elf`, `m11test.elf`, `m13test.elf`, `m14test.elf`, `m15test.elf`, `m16test.elf`, `m17test.elf`, `m20test.elf`, `m29test.elf`, `m30test.elf`, `m38test.elf`, `specprobe.elf`, `attestprobe.elf`, and `revocationctl.elf` plus a reproducible newc `initramfs.cpio`; none is linked into the kernel; installed as `/boot/init.elf`, `/boot/m6test.elf`, `/boot/m7test.elf`, `/boot/m11test.elf`, `/boot/m13test.elf`, `/boot/m14test.elf`, `/boot/m15test.elf`, `/boot/m16test.elf`, `/boot/m17test.elf`, `/boot/m20test.elf`, and `/boot/initramfs.cpio`; `m29test.elf`, `m30test.elf`, `m38test.elf`, `specprobe.elf`, `attestprobe.elf`, and `revocationctl.elf` are packed into the initramfs as `/bin/m29test`, `/bin/m30test`, `/bin/m38test`, `/bin/specprobe`, `/bin/attestprobe`, and `/bin/revocationctl`; the key-2-signed `m31sample.elf` fixture is `/bin/m31module` and the leaf-signed `m36sample.elf` fixture is `/bin/m36module`; all are snapshotted from the Limine module response except the initramfs-only probes and tool |
+| Syscalls | Custom ABI (`rax` number, `rdi/rsi/rdx/r10/r8/r9`, negative `UAPI_E*`); 76 calls: M5 `write`–`gettid`, M6 `mmap`–`close`, M7 `open`–`umount`, M11 `socket`–`recv`, M13 `unshare`–`msgctl`, M14 `schedset`–`schedget`, M15 `tracectl`–`traceread`, M16 `container_create`–`capget`, M17 `chroot`–`container_rootfs`, M20 `audit_info`–`lockdown_set`, M21 `audit_sync`, M22 `audit_stream`, M42 `spec_info`/`spec_control`, M44 `attest_quote`/`attest_log`, and M45 `revocation_apply`; M24–M41 historical bounds stay frozen at 71, the M42/M43 bounds at 73, and the M44 bound at 75 |
 | ELF loader | ELF64 `ET_EXEC`, x86-64, at most 8 PT_LOAD segments, W^X validation; image pages loaded eagerly into anonymous VMAs; 16 KiB demand-paged stack |
 | ACPI | RSDP/RSDT/XSDT/FADT/MADT/HPET validated through the HHDM; tables below 4 GiB |
 | MMIO | Fixed three-page window at `0xffffe00000000000` for LAPIC, I/O APIC, and HPET, mapped PCD/PWT/NX/global; 128 MiB PCI BAR window at `0xffffd00000000000`, mapped PCD/PWT/NX/global; 4 KiB VT-d register window at `0xffffc80000000000` |
@@ -402,6 +442,7 @@ free of compromise.
 | Loadable modules | ET_REL loader with x86-64 relocations, `.kmod_info` metadata, seven versioned kernel exports, load/unload/refcount lifecycle, eight 4 MiB slots anchored plus or minus 512 MiB from the randomized kernel image, per-section W^X, slot guard pages, ring-0 fault recovery during guarded module calls, mandatory RSA-2048 PKCS#1 v1.5 + SHA-256 verification of a 320-byte trailer before parsing, mapping, relocation, or execution, and an eight-slot RSA-2048 keyring with certificate-chain import, half-open validity windows, terminal expiry, a checksummed persistent store with tombstones, fingerprint-validated provisioning, atomic rotation, permanent revocation, and denial of unknown, revoked, expired, duplicate, or reused key material |
 | Key store (M43) | TPM 2.0 CRB sealing of the M36 key-store image with a random 256-bit data key, AES-256-GCM ciphertext/tag, a 12-byte TPM nonce, and an 80-byte authenticated envelope header; default PCR 7/10 policy with a narrower PCR 7 recovery policy; `keyseal=off\|auto\|require` defaults to `auto`, `require` fails closed on a missing TPM, policy mismatch, authentication failure, or missing persistent storage, and `auto` reports a plaintext fallback as `unsealed`; audit types 48/49; KFS paths `/mnt/keys.sealed` and `/mnt/keys.store` |
 | Remote attestation (M44) | Endorsement-hierarchy restricted ECDSA P-256/SHA-256 AK via TPM2_CreatePrimary; `attest_quote` (74) returns a 176-byte versioned header, AK public area and SHA-256 fingerprint, selected PCR values, raw `TPMS_ATTEST`, and raw `TPMT_SIGNATURE`; `attest_log` (75) pages the TCG2 and kernel measurement logs in 4,096-byte chunks with a total-length query; nonce 1–64 bytes, PCR selection 1–8 of 0–23, generation serialized by a spinlock; audit types 50/51; test backend compiled only under `CONFIG_SELFTEST` and unreachable from syscall 74 |
+| Revocation (M45) | Offline RSA-2048/SHA-256 revocation key compiled in separately from the M25 anchor; bounded `KREVB001` bundle (80-byte header, 40-byte key-id/fingerprint entries, 256-byte signature, 32-entry cap, 2,048-byte UAPI cap); monotonic serial and atomic apply; `/mnt/revocations.bundle` boot apply before module loading and `revocation=seed` variant ISO; 56-byte `MKREV001` key-store trailer with serial, tombstones, and SHA-256; `revocation_apply` (76) is root-in-initial-namespace, path 0 queries status; audit types 52/53; `/bin/revocationctl`; no online CRL/OCSP, TLS distribution, transparency log, or wall-clock expiry |
 | M34 Secure Boot build | `m34-dev`, `2026-11-15T13:04:45Z` |
 | M34 self-test kernel | `build/m34-final-selftest/kernel.elf`, 14,867,592 bytes |
 | M34 self-test ISO | `build/m34-final-selftest/kernel.iso`, 19,699,712 bytes |
@@ -430,14 +471,16 @@ free of compromise.
 | Module-canary-test build | `m32-dev`, `2026-11-13T15:45:48Z` |
 | Module-canary-test kernel | `build/m32-final-canary-module/kernel.elf`, 14,686,088 bytes |
 | Module-canary-test ISO | `build/m32-final-canary-module/kernel.iso`, 19,517,440 bytes |
-| Self-test build | `m44-dev`, `2026-11-23T16:32:59Z` |
-| Self-test kernel | `build/m44-final-selftest/kernel.elf`, 18,443,128 bytes |
-| Self-test ISO | `build/m44-final-selftest/kernel.iso`, 23,461,888 bytes |
-| Initramfs | `build/m44-final-selftest/initramfs.cpio`, 192,512 bytes; retains `/bin/m29test`, `/bin/m30test`, `/bin/m31module`, `/bin/m36module`, `/bin/m38test`, and the initramfs-only `/bin/specprobe`; M44 adds the initramfs-only `/bin/attestprobe` |
-| Release build | `m44-dev`, `2026-11-23T16:33:04Z` |
-| Release kernel | `build/m44-final-release/kernel.elf`, 14,983,240 bytes |
-| Release ISO | `build/m44-final-release/kernel.iso`, 20,002,816 bytes |
-| In-kernel tests | 340 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19 + 5 M20 + 4 M21 + 4 M22 + 2 M23 + 5 M24 + 5 M25 + 6 M26 + 6 M27 + 6 M28 + 9 M29 + 5 M30 + 6 M31 + 6 M32 + 5 M33 + 6 M34 + 7 M35 + 6 M36 + 7 M37 + 7 M38 + 5 M39 + 5 M40 + 4 M41 + 5 M42 + 6 M43 + 6 M44) |
+| Self-test build | `m45-dev`, `2026-11-26T09:45:46Z` |
+| Self-test kernel | `build/m45-final-selftest/kernel.elf`, 18,698,784 bytes |
+| Self-test ISO | `build/m45-final-selftest/kernel.iso`, 23,742,464 bytes |
+| Self-test revocation-seed ISO | `build/m45-final-selftest/kernel-revocation-seed.iso`, 23,742,464 bytes |
+| Initramfs | `build/m45-final-selftest/initramfs.cpio`, 216,064 bytes; retains `/bin/m29test`, `/bin/m30test`, `/bin/m31module`, `/bin/m36module`, `/bin/m38test`, `/bin/specprobe`, and `/bin/attestprobe`; M45 adds `/bin/revocationctl`, `/bin/m45module`, and `/etc/revocations.bundle` |
+| Release build | `m45-dev`, `2026-11-26T09:46:05Z` |
+| Release kernel | `build/m45-final-release/kernel.elf`, 15,042,176 bytes |
+| Release ISO | `build/m45-final-release/kernel.iso`, 20,084,736 bytes |
+| Release revocation-seed ISO | `build/m45-final-release/kernel-revocation-seed.iso`, 20,084,736 bytes |
+| In-kernel tests | 345 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19 + 5 M20 + 4 M21 + 4 M22 + 2 M23 + 5 M24 + 5 M25 + 6 M26 + 6 M27 + 6 M28 + 9 M29 + 5 M30 + 6 M31 + 6 M32 + 5 M33 + 6 M34 + 7 M35 + 6 M36 + 7 M37 + 7 M38 + 5 M39 + 5 M40 + 4 M41 + 5 M42 + 6 M43 + 6 M44 + 5 M45) |
 | Runtime symbols | 3,926 in self-test builds; 3,087 in release builds (7,856 and 6,178 total `nm` symbols) |
 
 The self-test ELF and ISO hashes for the recorded matrix are:
@@ -486,7 +529,38 @@ deliberate page-fault panic build is
 (ISO). The module canary panic build is
 `dd68109891428fd61398ca9ca37412edb294648155b11af8a16462ea954ae2f4`
 (ELF) and `69d3d3c72824bebec160b0dbe50da24d06e1cceefad3c31247a0182cdafbab41`
-(ISO). The M44 self-test build is
+(ISO). The M45 self-test build is
+`42b32f949dd801751e58ac0844ee978a3691656b04e336f7b6282d7d9b774f15`
+(ELF, 18,698,784 bytes),
+`93f07ba64c2f43036d66f981712fea196546c21bdd6db362f3f3bba109965c0c`
+(ISO, 23,742,464 bytes),
+`602304aa53f6f9426fc495e68ea802b313bbc8653db2848e28100f5006ce7704`
+(`kernel-revocation-seed.iso`, 23,742,464 bytes), and
+`38e78ba1bba30abd929ec8ddc101f3274fb7edfdcb7d5dcd6dabd87c13387c8b`
+(`initramfs.cpio`, 216,064 bytes); the M45 release build is
+`3834c1b5c662972a24f96dee06512a593e6893870d89a2097c4beba46ceaec7c`
+(ELF, 15,042,176 bytes),
+`267743c18c363d5b1d94b60b1ae1bd5300dd83852182ba5298cfff502a70d367`
+(ISO, 20,084,736 bytes),
+`8a395ac8487143397ddfbae69d77e4b915c62e8d217ed25343aa6d75195619c7`
+(`kernel-revocation-seed.iso`, 20,084,736 bytes), and
+`23adf006acf1d49e583c5448c65063cebfae3ba3363f81f154fbc588e9ea95ac`
+(`initramfs.cpio`, 216,064 bytes). The M45 ring-3 tool is
+`13de8d21f30f2b1de60f97013b6def33f98f1089db9940ff3148cc45eb86c9af`
+(`build/m45-final-*/user/revocationctl.elf`, 19,936 bytes, identical in both
+trees); the M45 module is
+`8b8bcdfcd7ace19b8194f4c2b241df1b890dd88df3a7aed0aa5f4485c9ad4b15`
+(self-test) and
+`cc61aa670a57b349206830bf0f5af504e5f3e9da5c48926e2dad5a9cd9276569`
+(release), 2,744 bytes each. The M45 release bundle is
+`a47a2779abe7c46c7300cbc47dad02fd5c0b847158c0f2a4df1d2021b23c6b5c`
+with public-key fingerprint
+`b97657072d33eba1e464ac3263f9a58024010b0a4350cd07195ad10249cc9f85`;
+the self-test bundle is
+`63dda2e61342c0e9bae9b972c34c3bd8c26f8a12dd247e06e3f1e2b54fb9c77a`
+with fingerprint
+`7e649fe8ec6c26652524b84798a3a250f68e484a32f752f87d2fc6c6d7871c35`.
+The M44 self-test build is
 `b874b1ce75ecb1cd126437b8d91e0a863cf8d2eba21df492815cc478ebbf9f9c`
 (ELF, 18,443,128 bytes),
 `96b97dcb1277c853e46be2eeaf6ea5716e8b40c419e7451d833c0c4b7f0799f3`
@@ -617,8 +691,8 @@ was run between those boots and the hash capture.
 
 ## Stage 13 plan
 
-Stage 13 is **IN PROGRESS** across M43–M54. M43 and M44 are complete with
-executable evidence; M45–M54 remain planned.
+Stage 13 is **IN PROGRESS** across M43–M54. M43, M44, and M45 are complete
+with executable evidence; M46–M54 remain planned.
 [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md) is the authoritative plan with
 scope, tests, gates, evidence, dependencies, and non-claims.
 
@@ -633,7 +707,7 @@ scope, tests, gates, evidence, dependencies, and non-claims.
 | --- | --- | --- | --- |
 | M43 | A | TPM-sealed key store with PCR policy — **COMPLETE** | 329–334 |
 | M44 | A | Nonce-bound TPM quote and event-log retrieval — **COMPLETE** | 335–340 |
-| M45 | A | Signed revocation bundle, serial, and persistence | 341–345 |
+| M45 | A | Signed revocation bundle, serial, and persistence — **COMPLETE** | 341–345 |
 | M46 | A | Production Secure Boot key hierarchy and rotation | 346–350 |
 | M47 | B | Atomic ELF64 `execve` | 351–356 |
 | M48 | B | Signals, masks, pending sets, and `sigreturn` | 357–363 |
@@ -646,19 +720,52 @@ scope, tests, gates, evidence, dependencies, and non-claims.
 
 The Stage 13 exit gates are the full 403-test suite across the ordinary matrix
 and the dedicated TPM, Secure Boot, coverage, fuzz, and performance cells named
-in the plan, plus unchanged M0–M42 evidence and, from now on, unchanged M43 and
-M44 evidence. M43 and M44 are complete; M45–M54 stay **PLANNED** until their
-tests and evidence land.
+in the plan, plus unchanged M0–M42 evidence and, from now on, unchanged M43,
+M44, and M45 evidence. M43, M44, and M45 are complete; M46–M54 stay
+**PLANNED** until their tests and evidence land.
 
 ## Verification matrix
 
-The M44 matrix, the M43 matrix, the Stage 12 matrices, and the retained M32
-matrix follow. Later Stage 13 milestones will add `m45-*` through `m54-*`
+The M45, M44, and M43 matrices, the Stage 12 matrices, and the retained M32
+matrix follow. Later Stage 13 milestones will add `m46-*` through `m54-*`
 matrices as they land.
 
 The harness trusts only QEMU exit status **and** a kernel log marker. For a
 normal run it requires exit 33 and `[TEST] exit: PASS`; for a panic run it
 requires exit 35 and the structured panic markers.
+
+### M45 matrix
+
+All M45 self-test cells share the frozen `m45-dev (2026-11-26T09:45:46Z)`
+build; the release cells use `m45-dev (2026-11-26T09:46:05Z)`. The ordinary
+345-test boots use `TIMEOUT=900`; the two-boot swtpm cells use
+`TIMEOUT=180`–`300`, and the no-bundle cell uses `TIMEOUT=180`. The seed and
+unseal boots use the same
+`kernel-revocation-seed.iso` and persistent KFS/swtpm state.
+
+| Firmware | Acceleration | Result | Evidence |
+| --- | --- | --- | --- |
+| BIOS | QEMU KVM | **PASS**, 345/345, ten M45 markers, ABI 76, serial 2 | [`m45-bios-kvm.log`](docs/evidence/stage1/m45-bios-kvm.log) |
+| BIOS | QEMU TCG | **PASS**, 345/345, ten M45 markers, ABI 76, serial 2 | [`m45-bios-tcg.log`](docs/evidence/stage1/m45-bios-tcg.log) |
+| UEFI64 | QEMU KVM | **PASS**, 345/345, ten M45 markers, ABI 76, serial 2 | [`m45-uefi-kvm.log`](docs/evidence/stage1/m45-uefi-kvm.log) |
+| UEFI64 | QEMU TCG | **PASS**, 345/345, ten M45 markers, ABI 76, serial 2 | [`m45-uefi-tcg.log`](docs/evidence/stage1/m45-uefi-tcg.log) |
+| UEFI64 | QEMU KVM + swtpm | **PASS**, seed applies serial 1, revoked module denied, `seals=1` | [`m45-uefi-kvm-revocation-seed.log`](docs/evidence/stage1/m45-uefi-kvm-revocation-seed.log) |
+| UEFI64 | QEMU KVM + swtpm | **PASS**, reboot unseals generation 2, stale replay denied, module still denied | [`m45-uefi-kvm-revocation-unseal.log`](docs/evidence/stage1/m45-uefi-kvm-revocation-unseal.log) |
+| UEFI64 | QEMU TCG + swtpm | **PASS**, seed applies serial 1, revoked module denied, `seals=1` | [`m45-uefi-tcg-revocation-seed.log`](docs/evidence/stage1/m45-uefi-tcg-revocation-seed.log) |
+| UEFI64 | QEMU TCG + swtpm | **PASS**, reboot unseals generation 2, stale replay denied, module still denied | [`m45-uefi-tcg-revocation-unseal.log`](docs/evidence/stage1/m45-uefi-tcg-revocation-unseal.log) |
+| UEFI64 | QEMU KVM, no TPM | **PASS**, no bundle, serial 0, module loads | [`m45-uefi-kvm-revocation-nobundle.log`](docs/evidence/stage1/m45-uefi-kvm-revocation-nobundle.log) |
+| — | — | **PASS**, host audit of both frozen trees | [`m45-instrumentation-audit.txt`](docs/evidence/stage1/m45-instrumentation-audit.txt) |
+| — | — | environment, bundle, boot, persistence, and non-proof notes | [`m45-environment.txt`](docs/evidence/stage1/m45-environment.txt) |
+
+Every self-test cell reports `[TEST] summary: 345 passed, 0 failed` and
+`[TEST] exit: PASS`, with ten M45 markers and no FAIL. Both seed boots report
+`serial=1 applied=1 denied=0 entries=1 seeds=1 version=1` and
+`kmod: sample module load failed: module signing key is revoked`; both unseal
+boots report `serial=1 applied=0 denied=1` and the stale-bundle denial, and
+still deny the module. The no-bundle cell reports `serial=0` and loads
+`m12sample`. The full per-cell record, bundle fields, public-key fingerprints,
+swtpm command counts, and evidence hashes are in
+[`m45-manifest.txt`](docs/evidence/stage1/m45-manifest.txt).
 
 ### M44 matrix
 
@@ -1340,9 +1447,104 @@ matrices is rewritten by M32; see
 ## Milestone gates
 
 Each subsection records the acceptance gate and the frozen evidence for a
-delivered milestone. The M44 and M43 gates are listed below; the remaining
-Stage 13 gates are planned in [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md)
-and are not listed until their tests and evidence exist.
+delivered milestone. The M45, M44, and M43 gates are listed below; the
+remaining Stage 13 gates are planned in
+[`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md) and are not listed until their
+tests and evidence exist.
+
+### M45: signed revocation distribution
+
+M45 adds file-based revocation distribution over the M36 keyring. It is not an
+online service and does not recover a compromised revocation key.
+
+- **Bundle:** `include/kernel/revocation.h` and `uapi/revocation.h` define an
+  80-byte header (`KREVB001`, version 1, header size 80, signature algorithm 1,
+  entry count 0–32, monotonic serial, `issued_at`, issuer id, flags, and a
+  32-byte issuer fingerprint), 40-byte entries (`key_id`, zero flags, 32-byte
+  key fingerprint), and a 256-byte RSA-2048 PKCS#1 v1.5 SHA-256 signature over
+  the header and entries. The exact size must be header + entries + signature;
+  the UAPI cap is 2,048 bytes.
+- **Validation:** the kernel rejects an unknown magic/version, nonzero
+  header/entry flags, an entry count over 32, truncation or oversize, a bad
+  signature, an issuer fingerprint mismatch, duplicate or conflicting entries,
+  an unknown key id, a fingerprint mismatch, a bundle naming the current
+  revocation key, and an equal/lower serial. Every denial leaves the keyring
+  and stored serial unchanged and emits audit type 53.
+- **Boot:** `revocation_boot()` runs before module loading. A missing
+  `/mnt/revocations.bundle` is not an error. The `revocation=seed` variant ISO
+  copies `/etc/revocations.bundle` only when the destination is absent, so a
+  two-boot cell can use one measured ISO. A stale or malformed boot bundle is
+  logged and does not stop the boot; the persisted serial and tombstones still
+  govern verification.
+- **Persistence:** the M36 store keeps its 56-byte header, 352-byte records,
+  version 1, and zero reserved field when no bundle has been applied. After an
+  apply, export appends a 56-byte `MKREV001` trailer with version 1, reserved
+  zero, the serial, revoked ids/fingerprints, and a SHA-256 checksum over the
+  header, records, and trailer. Load rejects rollback, a missing trailer when a
+  nonzero serial is live, a bad checksum, and malformed tombstones.
+  `keyseal_persist_store()` re-seals generation + 1 or writes the plaintext
+  store when keyseal is off/unsealed. Apply rolls back the in-memory serial and
+  every slot if persistence fails.
+- **Syscall:** `UAPI_SYS_REVOCATION_APPLY` is 76. The call takes a user path,
+  optional status output pointer and size, and three zero-required slots. Path
+  0 queries the 72-byte status without applying. It requires root in the
+  initial user namespace even for a query, emits type 53 with `-UAPI_EPERM` on
+  denial, and returns `-UAPI_EINVAL` for nonzero flags/reserved values or a
+  short status buffer and `-UAPI_EFAULT` for a bad path. Success emits type 52
+  and returns serial, applied/denied/entry counters, format version, last
+  error, and the revocation public-key fingerprint.
+- **Tool and module:** `/bin/revocationctl` parses its single `argv[0]` string
+  as `apply <path>` or `status`. `/bin/m45module` is a module signed by M45
+  key A and packed into the initramfs for the revoked-module check. The
+  revocation key id is 100; module keys are ids 6 and 7, and the alternate
+  wrong-key fixture is id 101.
+- **Five tests (341–345):** `revocation.import` applies serial 1/2 and checks
+  atomic revocation and counters; `revocation.replay` rejects equal/lower
+  serials and zero serial with audit checks; `revocation.signature` covers
+  wrong key, bad issuer, self-naming, modified signature, truncation, bad
+  version/flags, duplicate, conflict, unknown id, and fingerprint mismatch;
+  `revocation.persist` mounts KFS, applies through the ring-3 tool, rolls back
+  a failed persistence step, reloads after a simulated reboot, rejects
+  re-provisioning with `-UAPI_EEXIST`, and advances to serial 2;
+  `syscall.m45_table` pins syscall 76, the 76-entry table, all names, frozen
+  bounds, audit types 52/53, bundle/status sizes, the status query, error
+  paths, the admin-denied audit, and a successful syscall apply.
+- **Matrix and limits:** four ordinary cells pass 345/345 and four release
+  two-boot cells show serial 1 applied then replayed as stale, with the module
+  denied in both boots; a no-bundle cell starts at serial 0 and loads the
+  module. The self-test tree audits 145 objects plus 8 module objects, 3,066
+  functions, 3,066 ENDBR64, 3,052 canaries, and 14 exceptions; the release tree
+  audits 97 objects plus 8 module objects, 2,316 functions, 2,316 ENDBR64,
+  2,303 canaries, and 13 exceptions.
+- **Artifacts:** M45 adds `include/kernel/revocation.h`,
+  `include/kernel/m45_tests.h`, `kernel/revocation.c`,
+  `kernel/tests/m45_tests.c`, `uapi/revocation.h`,
+  `user/revocationctl.c`, `modules/m45sample.c`, and
+  `tools/make-revocation-fixtures.py`; it extends `kernel/module_keyring.c`,
+  `include/kernel/module_keyring.h`, `kernel/keyseal.c`,
+  `include/kernel/keyseal.h`, `kernel/syscall.c`, `include/kernel/syscall.h`,
+  `kernel/main.c`, `include/kernel/audit.h`, `include/kernel/config.h`,
+  `uapi/syscall.h`, `user/include/userlib.h`, `user/Makefile`, `Makefile`,
+  `tools/test-qemu.sh`, and `tools/check-instrumentation.py`. It adds no
+  Limine module and keeps `VFS_MAX_MOUNTS` at 32.
+
+### M45 gate
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Bundle import | **PASS** | `revocation.import`; serial 1 revokes id 6, serial 2 revokes id 7, both are denied, counters report `serial=2 revoked=2 applies=2`, and at least two type-52 records are present |
+| Replay and serial monotonicity | **PASS** | `revocation.replay`; equal and lower serials return `-UAPI_EACCES` with the serial unchanged and the unrevoked key still trusted; serial 0 is `-UAPI_EINVAL`; three stale EACCES and one EINVAL denial are audited |
+| Signature and malformed bundles | **PASS** | `revocation.signature`; wrong key, bad issuer, self-naming, modified signature, truncation, version 2, nonzero entry flags, duplicate, conflict, unknown id, and fingerprint mismatch are denied; `denials=11 tampered=1 truncated=1`; a valid bundle then advances to serial 1 |
+| Atomic apply and persistence | **PASS** | `revocation.persist`; a failed persistence path leaves serial 1 and key B trusted, a reset/reload preserves serial 1 and denies key A, re-provisioning key A under its old or a fresh id returns `-UAPI_EEXIST`, and serial 2 survives a second reset/reload |
+| Revoked module | **PASS** | `revocation.persist` and all ordinary cells; `/bin/m45module` load returns `-13` with `module signing key is revoked` after key A is revoked |
+| Syscall and privilege gate | **PASS** | `syscall.m45_table`; call 76, 76-entry table, `UAPI_SYSCALL_M45_MAX == 76`, M44 bound at 75, M43/M42 at 73, older at 71, status query, EINVAL/EFAULT, admin-denied EPERM plus audit, and a successful syscall apply |
+| Two-boot swtpm persistence | **PASS** | `m45-uefi-{kvm,tcg}-revocation-{seed,unseal}.log`; seed reports serial 1 applied and seals generation 1; reboot unseals generation 2, rejects the same bundle as stale, and still denies the module |
+| No-bundle path | **PASS** | `m45-uefi-kvm-revocation-nobundle.log`; `backend=none`, `serial=0`, no denial line, and `kmod: loaded "m12sample"` |
+| Bundle and public key | **PASS** | `m45-revocation-bundle.txt`; 376-byte release bundle `a47a2779...b5c`, serial 1, M25 id 1 entry, issuer/public fingerprint `b9765707...f85`; self-test fingerprint `7e649fe8...c35` |
+| swtpm command path | **PASS** | `m45-swtpm-commands-{kvm,tcg}.txt`; KVM CreatePrimary 3/Create 2/Load 1/Unseal 1, TCG CreatePrimary 4/Create 2/Load 2/Unseal 2, plus policy/session/flush counts |
+| Full matrix | **PASS** | 345/345 in four ordinary cells; four release seed/unseal boots and one no-bundle boot; frozen `build/m45-final-{selftest,release}` trees |
+| Host audit | **PASS** | [`m45-instrumentation-audit.txt`](docs/evidence/stage1/m45-instrumentation-audit.txt); 3,066/3,066 self-test ENDBR64 with 3,052 canaries and 14 exceptions; 2,316/2,316 release ENDBR64 with 2,303 canaries and 13 exceptions |
+| Online service / hardware key custody | **NOT CLAIMED** | File-based distribution only; no CRL/OCSP, TLS, transparency log, wall-clock expiry, compromised-revocation-key recovery, UEFI firmware-key revocation, production key ceremony, or physical-TPM evidence |
 
 ### M44: remote attestation
 
@@ -2703,7 +2905,7 @@ real handler run. There is no synthetic panic text standing in for a fault.
 ## Implemented and tested
 
 This section preserves the historical implementation and test inventory for
-M0–M32. M33–M42 detail is in the milestone gates above and the M33–M42 test
+M0–M32. M33–M45 detail is in the milestone gates above and the M33–M45 test
 sections in [`docs/TESTING.md`](docs/TESTING.md); Stage 13 planning is in
 [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md).
 
@@ -5771,6 +5973,18 @@ here until its milestone is implemented and evidenced.
   running configuration as a whole, and a compromised kernel can lie before
   the TPM is asked to sign. The recorded cells use swtpm; no physical TPM 2.0
   device was exercised.
+- **Revocation:** M45 distributes signed revocation bundles from a file and
+  persists the serial and tombstones in the key store. It is not an online
+  CRL/OCSP service, a TLS distribution channel, a transparency log, or a
+  wall-clock-expiring policy; the kernel has no wall clock. A stale bundle is
+  rejected by serial, not by time. Revocation is permanent for the persisted
+  keyring but there is no recovery from a compromised revocation signing key,
+  no revocation of UEFI firmware keys, no production key ceremony, and no
+  protection against an attacker who can replace the kernel image or the
+  compiled-in revocation public key. The boot seed path copies the initramfs
+  bundle only when the destination is absent; it is a test/evidence aid, not a
+  general-purpose distribution agent. The recorded cells use swtpm and
+  per-build test keys, not physical TPM or production signing hardware.
 - **Speculation:** retpoline is unconditional, but the architectural MSR
   controls are only exercised where CPUID and IA32_ARCH_CAPABILITIES
   enumerate them. On this host QEMU TCG exposes none of the optional
@@ -5967,7 +6181,7 @@ here until its milestone is implemented and evidenced.
   statistics; the global monotonic clock is advanced only by the BSP's count.
   The HPET is initialized but not read as a clocksource.
 - **Build portability:** ISO creation depends on host-installed Limine
-  12.10.0 assets, `xorriso`, `nasm`, and OVMF. Only Linux/QEMU has been
+  12.11.1 assets, `xorriso`, `nasm`, and OVMF. Only Linux/QEMU has been
   exercised. Build timestamps make links non-reproducible.
 - **Test automation:** in-kernel tests plus QEMU exit-code/marker checks.
   There are no host-side unit tests, coverage measurements, or CI runners.
@@ -6984,27 +7198,27 @@ unusable covert channel from the cache-timing calibration.
 
 ## Reproduce
 
-The frozen M43 evidence is `build/m43-final-selftest` (334/334 in four ordinary
-cells and two swtpm cells) and `build/m43-final-release` (four release ISOs and
-the two-boot seal/unseal, fallback, require, PCR-mismatch, and tamper cells).
-The exact commands, expected markers, TPM setup, artifact/envelope/state
-hashes, and non-proof notes are recorded in
-[`docs/evidence/stage1/m43-environment.txt`](docs/evidence/stage1/m43-environment.txt)
-and [`docs/evidence/stage1/m43-manifest.txt`](docs/evidence/stage1/m43-manifest.txt).
+The frozen M45 evidence is `build/m45-final-selftest` (345/345 in four ordinary
+cells) and `build/m45-final-release` (KVM/TCG two-boot seed/unseal cells and a
+no-bundle cell). The exact commands, expected markers, bundle fields,
+artifact/TPM-state hashes, and non-proof notes are recorded in
+[`docs/evidence/stage1/m45-environment.txt`](docs/evidence/stage1/m45-environment.txt)
+and [`docs/evidence/stage1/m45-manifest.txt`](docs/evidence/stage1/m45-manifest.txt).
 The ordinary four-cell matrix is:
 
 ```bash
-make -j4 BUILD_DIR=build/m43-final-selftest SELFTEST=1 all iso
-BUILD_DIR=build/m43-final-selftest TIMEOUT=900 tools/test-qemu.sh bios kvm
-BUILD_DIR=build/m43-final-selftest TIMEOUT=1800 tools/test-qemu.sh bios tcg
-BUILD_DIR=build/m43-final-selftest TIMEOUT=900 tools/test-qemu.sh uefi kvm
-BUILD_DIR=build/m43-final-selftest TIMEOUT=1800 tools/test-qemu.sh uefi tcg
+make -j4 BUILD_DIR=build/m45-final-selftest SELFTEST=1 iso
+make -j4 BUILD_DIR=build/m45-final-selftest SELFTEST=1 revocation-seed-iso
+BUILD_DIR=build/m45-final-selftest TIMEOUT=900 tools/test-qemu.sh bios kvm normal
+BUILD_DIR=build/m45-final-selftest TIMEOUT=900 tools/test-qemu.sh bios tcg normal
+BUILD_DIR=build/m45-final-selftest TIMEOUT=900 tools/test-qemu.sh uefi kvm normal
+BUILD_DIR=build/m45-final-selftest TIMEOUT=900 tools/test-qemu.sh uefi tcg normal
 ```
 
-TPM self-test, two-boot, fallback, require, PCR-mismatch, and tamper cells are
-listed in the M43 environment note. The text below is the retained M32
-long-form procedure; its `m32-final-*` paths, 271-test counts, and ABI-71
-lines are historical and must not be used for Stage 13 evidence.
+The two-boot and no-bundle cells are listed in the M45 environment note. The
+text below is the retained M32 long-form procedure; its `m32-final-*` paths,
+271-test counts, and ABI-71 lines are historical and must not be used for
+Stage 13 evidence.
 
 ### Historical M32 long-form procedure
 

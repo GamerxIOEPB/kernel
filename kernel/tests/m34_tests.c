@@ -255,7 +255,7 @@ void m34_test_lockdown(void)
 
 void m34_test_syscall_table(void)
 {
-    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M44_MAX);
+    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M45_MAX);
     KTEST_ASSERT(syscall_count() == UAPI_SYSCALL_MAX);
     KTEST_ASSERT(syscall_get_stats()->cfi_denials == 0u);
 

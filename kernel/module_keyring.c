@@ -39,6 +39,8 @@ _Static_assert(sizeof(struct module_key_store_header) == 56u,
                "module key store header layout changed");
 _Static_assert(sizeof(struct module_key_store_record) == 352u,
                "module key store record layout changed");
+_Static_assert(sizeof(struct module_key_store_trailer) == 56u,
+               "module key store trailer layout changed");
 
 static struct module_key keys[MODULE_KEYRING_CAPACITY];
 static struct module_keyring_stats stats;
@@ -46,6 +48,7 @@ static struct spinlock keyring_lock = SPINLOCK_INITIALIZER;
 static bool keyring_initialized;
 static bool test_time_override;
 static uint64_t test_time_seconds;
+static uint64_t revocation_serial;
 
 static const struct vfs_cred keyring_root_cred = {0u, 0u};
 
@@ -177,6 +180,7 @@ static void keyring_reset_locked(void)
     memset(keys, 0, sizeof(keys));
     memset(&stats, 0, sizeof(stats));
     stats.capacity = MODULE_KEYRING_CAPACITY;
+    revocation_serial = 0u;
 }
 
 static int keyring_provision_locked(uint32_t id, const uint8_t *modulus,
@@ -437,6 +441,149 @@ unlock_denied:
     }
 denied:
     (void)audit_emit(AUDIT_TYPE_MODULE_KEY_DENIED, status, id, 0);
+    return status;
+}
+
+static bool keyring_fingerprint_zero(
+    const uint8_t fingerprint[MODULE_KEY_FINGERPRINT_BYTES])
+{
+    for (uint32_t i = 0; i < MODULE_KEY_FINGERPRINT_BYTES; i++) {
+        if (fingerprint[i] != 0u) {
+            return false;
+        }
+    }
+    return true;
+}
+
+uint64_t module_keyring_revocation_serial(void)
+{
+    uint64_t serial;
+    uint64_t flags = spinlock_lock_irqsave(&keyring_lock);
+
+    serial = revocation_serial;
+    spinlock_unlock_irqrestore(&keyring_lock, flags);
+    return serial;
+}
+
+int module_keyring_revocation_apply(
+    uint64_t serial, const struct module_key_revocation_entry *entries,
+    uint32_t count, module_keyring_persist_fn persist, const char **error)
+{
+    struct module_key *targets[MODULE_KEYRING_CAPACITY];
+    uint32_t previous_states[MODULE_KEYRING_CAPACITY];
+    struct module_keyring_stats previous_stats;
+    uint64_t previous_serial;
+    uint64_t flags;
+    uint32_t target_count = 0u;
+    int status = 0;
+
+    if (error != NULL) {
+        *error = NULL;
+    }
+    if (entries == NULL || count == 0u || count > MODULE_KEYRING_CAPACITY ||
+        serial == 0u) {
+        return keyring_error(error, "revocation bundle entries are invalid",
+                             -UAPI_EINVAL);
+    }
+
+    flags = spinlock_lock_irqsave(&keyring_lock);
+    if (serial <= revocation_serial) {
+        status = keyring_error(error, "revocation bundle serial is stale",
+                               -UAPI_EACCES);
+        goto unlock;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        struct module_key *key;
+
+        if (entries[i].id == MODULE_KEY_ID_NONE ||
+            entries[i].reserved != 0u ||
+            keyring_fingerprint_zero(entries[i].fingerprint)) {
+            status = keyring_error(error,
+                                   "revocation bundle entries are invalid",
+                                   -UAPI_EINVAL);
+            goto unlock;
+        }
+        for (uint32_t j = 0; j < i; j++) {
+            if (entries[j].id == entries[i].id) {
+                if (memcmp(entries[j].fingerprint, entries[i].fingerprint,
+                           MODULE_KEY_FINGERPRINT_BYTES) != 0) {
+                    status = keyring_error(
+                        error, "revocation bundle entries conflict",
+                        -UAPI_EINVAL);
+                } else {
+                    status = keyring_error(
+                        error, "revocation bundle entries are duplicated",
+                        -UAPI_EINVAL);
+                }
+                goto unlock;
+            }
+            if (memcmp(entries[j].fingerprint, entries[i].fingerprint,
+                       MODULE_KEY_FINGERPRINT_BYTES) == 0) {
+                status = keyring_error(error,
+                                       "revocation bundle entries conflict",
+                                       -UAPI_EINVAL);
+                goto unlock;
+            }
+        }
+        key = keyring_find_locked(entries[i].id);
+        if (key == NULL) {
+            status = keyring_error(
+                error, "revocation bundle names an unknown key",
+                -UAPI_EINVAL);
+            goto unlock;
+        }
+        if (memcmp(key->fingerprint, entries[i].fingerprint,
+                   MODULE_KEY_FINGERPRINT_BYTES) != 0) {
+            status = keyring_error(
+                error, "revocation bundle entry does not match the key",
+                -UAPI_EINVAL);
+            goto unlock;
+        }
+        targets[target_count] = key;
+        target_count++;
+    }
+
+    previous_stats = stats;
+    previous_serial = revocation_serial;
+    for (uint32_t i = 0; i < target_count; i++) {
+        previous_states[i] = targets[i]->state;
+        if (targets[i]->state == MODULE_KEY_STATE_REVOKED) {
+            continue;
+        }
+        if (targets[i]->state == MODULE_KEY_STATE_TRUSTED) {
+            stats.trusted--;
+        } else if (targets[i]->state == MODULE_KEY_STATE_EXPIRED) {
+            stats.expired--;
+        }
+        targets[i]->state = MODULE_KEY_STATE_REVOKED;
+        stats.revoked++;
+        stats.revocations++;
+    }
+    revocation_serial = serial;
+    stats.revocation_serial = serial;
+    stats.revocation_applies++;
+    spinlock_unlock_irqrestore(&keyring_lock, flags);
+
+    if (persist != NULL) {
+        status = persist(error);
+        if (status != 0) {
+            if (error != NULL && *error == NULL) {
+                *error = "revocation bundle persistence failed";
+            }
+            flags = spinlock_lock_irqsave(&keyring_lock);
+            for (uint32_t i = 0; i < target_count; i++) {
+                targets[i]->state = previous_states[i];
+            }
+            stats = previous_stats;
+            revocation_serial = previous_serial;
+            spinlock_unlock_irqrestore(&keyring_lock, flags);
+            return status;
+        }
+    }
+    return 0;
+
+unlock:
+    spinlock_unlock_irqrestore(&keyring_lock, flags);
     return status;
 }
 
@@ -1007,9 +1154,12 @@ int module_keyring_store_export(uint8_t *buffer, size_t capacity, size_t *size,
 {
     struct module_key_store_header header;
     struct module_key_store_record *records;
+    struct module_key_store_trailer trailer;
     struct sha256_context context;
     uint64_t flags;
+    uint64_t serial;
     size_t records_size;
+    size_t store_size;
     size_t needed;
     uint32_t count = 0u;
 
@@ -1049,6 +1199,7 @@ int module_keyring_store_export(uint8_t *buffer, size_t capacity, size_t *size,
                MODULE_KEY_FINGERPRINT_BYTES);
         count++;
     }
+    serial = revocation_serial;
     spinlock_unlock_irqrestore(&keyring_lock, flags);
 
     memset(&header, 0, sizeof(header));
@@ -1057,7 +1208,11 @@ int module_keyring_store_export(uint8_t *buffer, size_t capacity, size_t *size,
     header.record_size = sizeof(*records);
     header.record_count = count;
     records_size = (size_t)count * sizeof(*records);
-    needed = sizeof(header) + records_size;
+    store_size = sizeof(header) + records_size;
+    needed = store_size;
+    if (serial != 0u) {
+        needed += sizeof(trailer);
+    }
 
     sha256_init(&context);
     sha256_update(&context, &header, sizeof(header));
@@ -1075,6 +1230,17 @@ int module_keyring_store_export(uint8_t *buffer, size_t capacity, size_t *size,
     if (records_size != 0u) {
         memcpy(buffer + sizeof(header), records, records_size);
     }
+    if (serial != 0u) {
+        memset(&trailer, 0, sizeof(trailer));
+        trailer.magic = MODULE_KEY_STORE_TRAILER_MAGIC;
+        trailer.version = MODULE_KEY_STORE_TRAILER_VERSION;
+        trailer.revocation_serial = serial;
+        sha256_init(&context);
+        sha256_update(&context, buffer, store_size);
+        sha256_update(&context, &trailer, sizeof(trailer));
+        sha256_final(&context, trailer.checksum);
+        memcpy(buffer + store_size, &trailer, sizeof(trailer));
+    }
     heap_free(records);
     *size = needed;
     return 0;
@@ -1086,11 +1252,16 @@ int module_keyring_store_import(const uint8_t *buffer, size_t size,
     struct module_key_store_header header;
     struct module_key_store_header hashed_header;
     struct module_key_store_record *records = NULL;
+    struct module_key_store_trailer trailer;
+    struct module_key_store_trailer hashed_trailer;
     struct sha256_context context;
+    uint64_t base_size;
     uint64_t expected_size;
+    uint64_t new_serial = 0u;
     uint64_t now;
     uint64_t flags;
     uint8_t digest[SHA256_DIGEST_SIZE];
+    bool trailer_present = false;
     size_t records_size;
     int status = 0;
 
@@ -1119,12 +1290,30 @@ int module_keyring_store_import(const uint8_t *buffer, size_t size,
     }
     records_size = (size_t)header.record_count *
                    sizeof(struct module_key_store_record);
-    expected_size = sizeof(header) + records_size;
+    base_size = sizeof(header) + records_size;
+    expected_size = base_size;
+    if (size == base_size + sizeof(trailer)) {
+        trailer_present = true;
+        expected_size += sizeof(trailer);
+    }
     if (size != expected_size) {
         status = keyring_error(
             error, "key store size does not match its records",
             -UAPI_EINVAL);
         goto out;
+    }
+    if (trailer_present) {
+        memcpy(&trailer, buffer + base_size, sizeof(trailer));
+        if (trailer.magic != MODULE_KEY_STORE_TRAILER_MAGIC ||
+            trailer.version != MODULE_KEY_STORE_TRAILER_VERSION ||
+            trailer.reserved != 0u ||
+            trailer.revocation_serial == 0u) {
+            status = keyring_error(error,
+                                   "key store revocation state is invalid",
+                                   -UAPI_EINVAL);
+            goto out;
+        }
+        new_serial = trailer.revocation_serial;
     }
     if (records_size != 0u) {
         records = heap_alloc(records_size);
@@ -1149,6 +1338,21 @@ int module_keyring_store_import(const uint8_t *buffer, size_t size,
                                -UAPI_EACCES);
         goto out;
     }
+    if (trailer_present) {
+        memcpy(&hashed_trailer, &trailer, sizeof(hashed_trailer));
+        memset(hashed_trailer.checksum, 0,
+               sizeof(hashed_trailer.checksum));
+        sha256_init(&context);
+        sha256_update(&context, buffer, (size_t)base_size);
+        sha256_update(&context, &hashed_trailer, sizeof(hashed_trailer));
+        sha256_final(&context, digest);
+        if (memcmp(digest, trailer.checksum, sizeof(digest)) != 0) {
+            status = keyring_error(
+                error, "key store revocation checksum mismatch",
+                -UAPI_EACCES);
+            goto out;
+        }
+    }
     status = keyring_store_validate_records(records, header.record_count,
                                             error);
     if (status != 0) {
@@ -1157,6 +1361,18 @@ int module_keyring_store_import(const uint8_t *buffer, size_t size,
 
     now = module_keyring_now_seconds();
     flags = spinlock_lock_irqsave(&keyring_lock);
+    if (new_serial < revocation_serial) {
+        status = keyring_error(
+            error, "key store revocation serial is stale", -UAPI_EACCES);
+        spinlock_unlock_irqrestore(&keyring_lock, flags);
+        goto out;
+    }
+    if (!trailer_present && revocation_serial != 0u) {
+        status = keyring_error(
+            error, "key store revocation state is missing", -UAPI_EACCES);
+        spinlock_unlock_irqrestore(&keyring_lock, flags);
+        goto out;
+    }
     status = keyring_store_check_capacity_locked(records,
                                                  header.record_count, error);
     if (status != 0) {
@@ -1173,6 +1389,8 @@ int module_keyring_store_import(const uint8_t *buffer, size_t size,
     for (uint32_t i = 0; i < header.record_count; i++) {
         keyring_store_apply_locked(&records[i], now);
     }
+    revocation_serial = new_serial;
+    stats.revocation_serial = new_serial;
     stats.store_loads++;
     spinlock_unlock_irqrestore(&keyring_lock, flags);
 
@@ -1366,7 +1584,7 @@ void module_keyring_report(void)
     snapshot = stats;
     spinlock_unlock_irqrestore(&keyring_lock, flags);
 
-    pr_info("module-key: keyring capacity=%u trusted=%u revoked=%u provisions=%llu rotations=%llu revocations=%llu verifications=%llu failures=%llu certificates=%llu expired=%u chain_depth=%u store_saves=%llu store_loads=%llu store_errors=%llu",
+    pr_info("module-key: keyring capacity=%u trusted=%u revoked=%u provisions=%llu rotations=%llu revocations=%llu verifications=%llu failures=%llu certificates=%llu expired=%u chain_depth=%u store_saves=%llu store_loads=%llu store_errors=%llu revocation_serial=%llu revocation_applies=%llu",
             snapshot.capacity, snapshot.trusted, snapshot.revoked,
             (unsigned long long)snapshot.provisions,
             (unsigned long long)snapshot.rotations,
@@ -1377,7 +1595,9 @@ void module_keyring_report(void)
             snapshot.chain_depth,
             (unsigned long long)snapshot.store_saves,
             (unsigned long long)snapshot.store_loads,
-            (unsigned long long)snapshot.store_errors);
+            (unsigned long long)snapshot.store_errors,
+            (unsigned long long)snapshot.revocation_serial,
+            (unsigned long long)snapshot.revocation_applies);
 
     for (uint32_t i = 0; i < MODULE_KEYRING_CAPACITY; i++) {
         struct module_key_info info;

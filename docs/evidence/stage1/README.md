@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M44; Stage 13 in progress)
+# Stage 1 evidence (M0–M45; Stage 13 in progress)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -20,18 +20,18 @@ prefix, M33 files use the `m33-` prefix, M34 files use the `m34-` prefix,
 M35 files use the `m35-` prefix, M36 files use the `m36-` prefix, M37 files
 use the `m37-` prefix, M38 files use the `m38-` prefix, M39 files use the
 `m39-` prefix, M40 files use the `m40-` prefix, M41 files use the `m41-`
-prefix, M42 files use the `m42-` prefix, M43 files use the `m43-` prefix, and
-M44 files use the `m44-` prefix.
-M0–M43 evidence is preserved byte-for-byte, including every M0–M43 matrix,
+prefix, M42 files use the `m42-` prefix, M43 files use the `m43-` prefix,
+M44 files use the `m44-` prefix, and M45 files use the `m45-` prefix.
+M0–M44 evidence is preserved byte-for-byte, including every M0–M44 matrix,
 panic, canary, release, lockdown, signature-gate, Secure Boot, TPM,
 side-channel, microcode, RSB/BHI, exploit-probe, speculation-control,
-keyseal, and framebuffer artifact; M37–M44 add only new prefixed files and
-leave every `m32-final-*` output intact.
+keyseal, attestation, and framebuffer artifact; M37–M45 add only new prefixed
+files and leave every `m32-final-*` output intact.
 
-Stage 13 is **IN PROGRESS** across M43–M54; M43 and M44 are complete and later
-milestones remain planned. Stage 13 evidence uses the `m43-` through `m54-`
-prefixes. M44 is evidenced below; no M45+ log, manifest, or artifact exists
-yet. Stage references inside the M39–M44 sections below are as-of that
+Stage 13 is **IN PROGRESS** across M43–M54; M43, M44, and M45 are complete and
+later milestones remain planned. Stage 13 evidence uses the `m43-` through
+`m54-` prefixes. M45 is evidenced below; no M46+ log, manifest, or artifact
+exists yet. Stage references inside the M39–M45 sections below are as-of that
 milestone; the current stage state is at the top of
 [`../../../KERNEL_STATUS.md`](../../../KERNEL_STATUS.md).
 
@@ -8122,4 +8122,166 @@ ownership/provisioning or NV storage, DAA/ECDAA or privacy-preserving quoting,
 freshness beyond the caller nonce, attestation of userspace, or physical-TPM
 behavior. The swtpm cells use a software TPM, and the TCG2 log is the
 firmware/OVMF log plus Limine/kernel measurements, not a vendor log. Stage 13
-continues with M45.
+continued with M45.
+
+## M45
+
+The four self-test M45 logs share the frozen build `m45-dev
+(2026-11-26T09:45:46Z)`; the five release logs use `m45-dev
+(2026-11-26T09:46:05Z)`. M45 adds signed, file-based revocation distribution
+over the M36 module-signing keyring: an 80-byte versioned bundle header with a
+monotonic serial, issuance metadata, and an issuer SHA-256 fingerprint;
+40-byte entries naming a key id and fingerprint; and a 256-byte RSA-2048
+PKCS#1 v1.5 SHA-256 signature. The kernel applies `/mnt/revocations.bundle`
+before module loading, persists the applied serial and tombstones in a
+56-byte trailer after the M36 key-store records, and exposes syscall 76
+`revocation_apply` plus the initramfs-only `/bin/revocationctl`. It raises the
+ABI from 75 to 76, adds no Limine module, keeps the module count at 16, and
+keeps `VFS_MAX_MOUNTS` at 32 and the internal `KFS_MAX_MOUNTS` at 4. Five tests
+(341–345) cover import, replay, signature, persistence, and the ABI.
+`m45-environment.txt` records the host, toolchain, bundle format, boot and
+persistence protocol, evidence procedure, and non-claims; `m45-manifest.txt`
+records the per-cell markers, artifacts, bundle fields, swtpm command counts,
+audit counts, and evidence hashes.
+
+| Log | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m45-bios-kvm.log` | BIOS | QEMU KVM | 345 passed, 0 failed; ten M45 markers, serial 2, ABI 76 | `bda77b082e5d896e97b9b5d8609b062d4d20ce084bb6b210c268a3c12edfb83d` |
+| `m45-bios-tcg.log` | BIOS | QEMU TCG | 345 passed, 0 failed; ten M45 markers, serial 2, ABI 76 | `dcfefc30674e4363c852cc5e512b378123fa72cc24f156f23dba700e9cd27531` |
+| `m45-uefi-kvm.log` | UEFI64 | QEMU KVM | 345 passed, 0 failed; ten M45 markers, serial 2, ABI 76 | `6e395e4b2007b4bccd6f1fb88c5fc0e964909374b09552d6c79d7e4647cdae31` |
+| `m45-uefi-tcg.log` | UEFI64 | QEMU TCG | 345 passed, 0 failed; ten M45 markers, serial 2, ABI 76 | `0f046d3eaa42ec7bb88a50b03f687ea27b4c09c35635cf96713d21bf9e5eaae9` |
+| `m45-uefi-kvm-revocation-seed.log` | UEFI64 | QEMU KVM + swtpm | release seed; serial 1 applied, module load denied | `850fe872c30e79584a3cc6e6cce9e0a634e72d86f4e02cc48a784cceeffb03cd` |
+| `m45-uefi-kvm-revocation-unseal.log` | UEFI64 | QEMU KVM + swtpm | release reboot; serial 1 persisted, stale bundle denied | `79164d9528cae98b7202ee682f603be717499b5f162006ff6b7c06baf524ce51` |
+| `m45-uefi-tcg-revocation-seed.log` | UEFI64 | QEMU TCG + swtpm | release seed; serial 1 applied, module load denied | `30e4405fbf63d65b41982fa039dabeb42ad93422c4f54c81fde68e48bc9cebb7` |
+| `m45-uefi-tcg-revocation-unseal.log` | UEFI64 | QEMU TCG + swtpm | release reboot; serial 1 persisted, stale bundle denied | `869c485bfc515adc8bb5fbf60cc759cbb020f3853fcc3e18dcc7dd9ef6b5f3d2` |
+| `m45-uefi-kvm-revocation-nobundle.log` | UEFI64 | QEMU KVM, no TPM | no bundle; serial 0, module loads | `e78b6455052d03fb8bfb74ad076134574930878ee9fa7e6c7963f86e38c4628a` |
+| `m45-revocation-bundle.txt` | — | — | bundle fields, signatures, and test fixtures | `b4654afa2d6f5d29d89cfd5efd6bebc992e0966d4650fdfb1ee8c16e3fe7b5e7` |
+| `m45-revocation-denials.txt` | — | — | per-cell denial and two-boot extracts | `22e7ed05bb6a4252f2e3026d7b3dd01143683491b536e84f09d7fbdd315bfe16` |
+| `m45-swtpm-commands-kvm.txt` | — | — | KVM Create/Unseal command extract | `7214062d9506f81e2abbbb9f825f9fbc0a35d5800ce0649c53628207e35c9435` |
+| `m45-swtpm-commands-tcg.txt` | — | — | TCG Create/Unseal command extract | `cc0ded7ef8b5202a8b2463dbc30a6d31f53004788dc736a0d1162c01f41a4247` |
+| `m45-instrumentation-audit.txt` | — | — | host audit of both frozen trees | `e8d410499e4994cfeefe666d1127b1afb708a3f7120cdca20b073beffac55012` |
+| `m45-environment.txt` | — | — | environment, protocol, build, and non-proof notes | `ef0388d6099060b38dc21a6df4f24db88af50dc4799aa3dd3539d25c39f59174` |
+| `m45-manifest.txt` | — | — | per-cell markers, artifacts, bundle, and evidence hashes | `ce01a1f58a069397bcbb4fa9cda2c1387b892cd691d477ecbd071043a3cc3cef` |
+
+Each self-test log contains 346 test PASS lines (345 tests plus the exit
+line), no FAIL, and `[TEST] exit: PASS`. The five new tests are
+`revocation.import`, `revocation.replay`, `revocation.signature`,
+`revocation.persist`, and `syscall.m45_table`; the suite grows from 340 to
+345. The four cells report the same five test markers plus five ring-3
+tool/module markers:
+
+```text
+[INFO] m45: import serial=2 revoked=2 applies=2
+[INFO] m45: replay serial=2 stale_denials=3
+[INFO] m45: signature denials=11 tampered=1 truncated=1 serial=1
+[INFO] m45: persist serial=2 tombstones=2 plaintext=1 reboot=ok
+[INFO] m45: syscall table count=76 abi=76 frozen=71 revocation=76 audit=52/53
+[INFO] m45: revocationctl command="apply /m45/revocations.bundle" status=0
+[INFO] m45: revoked module load status=-13 error=module signing key is revoked
+[INFO] m45: revocationctl command="status" status=0
+[INFO] m45: revocationctl command="apply /m45/revocations.bundle" status=0
+[INFO] m45: revoked module load status=-13 error=module signing key is revoked
+```
+
+The two-boot swtpm cells use the same `kernel-revocation-seed.iso` for both
+boots, so the PCR 10 measurement is stable. The seed boot reports:
+
+```text
+[INFO] keyseal: mode=auto state=sealed policy=pcr7_10 backend=tpm generation=1 plaintext=408 sealed=752 tpm=sealed
+[INFO] revocation: seeded /mnt/revocations.bundle from /etc/revocations.bundle bytes=376
+[INFO] revocation: serial=1 applied=1 denied=0 entries=1 seeds=1 version=1
+[INFO] revocation: public key sha256=b97657072d33eba1e464ac3263f9a58024010b0a4350cd07195ad10249cc9f85
+[WARN] kmod: sample module load failed: module signing key is revoked
+```
+
+The second boot unseals generation 2 and rejects the same serial as stale while
+the persisted tombstone still denies the module:
+
+```text
+[INFO] keyseal: mode=auto state=sealed policy=pcr7_10 backend=tpm generation=2 plaintext=464 sealed=808 tpm=sealed
+[WARN] revocation: boot bundle denied: revocation bundle serial is stale
+[INFO] revocation: serial=1 applied=0 denied=1 entries=0 seeds=0 version=1
+[WARN] revocation: boot apply failed status=-13
+[WARN] kmod: sample module load failed: module signing key is revoked
+```
+
+The no-bundle UEFI KVM cell has no TPM and no bundle. It reports
+`keyseal: ... backend=none`, `revocation: no bundle
+path=/mnt/revocations.bundle serial=0`, `kmod: loaded "m12sample"`, and
+`revocation_serial=0 revocation_applies=0`; it contains no revocation denial
+line. `m45-revocation-denials.txt` extracts the per-cell denial paths,
+including the three stale EACCES denials, the zero-serial EINVAL denial, four
+EACCES signature/issuer/self/tamper denials, seven EINVAL malformed-entry
+denials, and the boot-bundle stale denial.
+
+### M45 artifacts
+
+```text
+build/m45-final-selftest/kernel.elf                18,698,784 bytes
+  42b32f949dd801751e58ac0844ee978a3691656b04e336f7b6282d7d9b774f15
+build/m45-final-selftest/kernel.iso                23,742,464 bytes
+  93f07ba64c2f43036d66f981712fea196546c21bdd6db362f3f3bba109965c0c
+build/m45-final-selftest/kernel-revocation-seed.iso  23,742,464 bytes
+  602304aa53f6f9426fc495e68ea802b313bbc8653db2848e28100f5006ce7704
+build/m45-final-selftest/initramfs.cpio               216,064 bytes
+  38e78ba1bba30abd929ec8ddc101f3274fb7edfdcb7d5dcd6dabd87c13387c8b
+build/m45-final-release/kernel.elf                 15,042,176 bytes
+  3834c1b5c662972a24f96dee06512a593e6893870d89a2097c4beba46ceaec7c
+build/m45-final-release/kernel.iso                 20,084,736 bytes
+  267743c18c363d5b1d94b60b1ae1bd5300dd83852182ba5298cfff502a70d367
+build/m45-final-release/kernel-revocation-seed.iso  20,084,736 bytes
+  8a395ac8487143397ddfbae69d77e4b915c62e8d217ed25343aa6d75195619c7
+build/m45-final-release/initramfs.cpio                216,064 bytes
+  23adf006acf1d49e583c5448c65063cebfae3ba3363f81f154fbc588e9ea95ac
+```
+
+Every ISO embeds the matching `kernel.elf` exactly. Both initramfs archives
+have 15 entries, three more than M44: the existing 12 plus `/bin/m45module`
+(2,744 bytes, self-test
+`8b8bcdfcd7ace19b8194f4c2b241df1b890dd88df3a7aed0aa5f4485c9ad4b15`,
+release
+`cc61aa670a57b349206830bf0f5af504e5f3e9da5c48926e2dad5a9cd9276569`),
+`/bin/revocationctl` (19,936 bytes,
+`13de8d21f30f2b1de60f97013b6def33f98f1089db9940ff3148cc45eb86c9af`,
+identical in both trees), and `/etc/revocations.bundle` (376 bytes). The release
+bundle is
+`a47a2779abe7c46c7300cbc47dad02fd5c0b847158c0f2a4df1d2021b23c6b5c`
+with issuer/public-key fingerprint
+`b97657072d33eba1e464ac3263f9a58024010b0a4350cd07195ad10249cc9f85`;
+the self-test bundle is
+`63dda2e61342c0e9bae9b972c34c3bd8c26f8a12dd247e06e3f1e2b54fb9c77a`
+with issuer fingerprint
+`7e649fe8ec6c26652524b84798a3a250f68e484a32f752f87d2fc6c6d7871c35`.
+Both bundles are serial 1 and revoke M25 key id 1.
+
+The host audit reports 3,066 self-test C functions across 145 objects plus 8
+module objects and 2,316 release functions across 97 objects plus 8 module
+objects. Both trees have zero ENDBR64 exceptions and 14/13 documented canary
+exceptions. The audit now attributes compiler-generated
+`.text.unlikely/<parent>.cold` fragments to their parent function; the final
+self-test tree split `acpi_init.cold` from `acpi_init`, and the parent still
+carries ENDBR64 and the `%fs:0x28` canary check.
+
+The release logs print `M45 boot complete`, `signed revocation bundles with
+monotonic serials and persistent tombstones active`, `speculation
+status/control ABI 76`, and `syscall: ABI=1..76 count=76`; neither seed nor
+unseal contains a test marker. The swtpm command extracts record KVM
+CreatePrimary 3, Create 2, Load 1, StartAuthSession 1, PolicyPCR 1, Unseal 1,
+FlushContext 5, PCR_Read 196, PCR_Extend 194; TCG records CreatePrimary 4,
+Create 2, Load 2, StartAuthSession 2, PolicyPCR 2, Unseal 2, FlushContext 8,
+PCR_Read 294, PCR_Extend 291. Full swtpm log hashes are
+`b84364294c8f6d979f9b050c292e20a8dfc9033cc7c77de3ebde4db2dc260fb8`
+(KVM) and `66922c6165e8fbb55af329004ca151830752d7a542eec00cef6e2c04b4400eb0`
+(TCG).
+
+M45 proves that a signed revocation bundle can be applied atomically, that
+equal/lower serials and malformed or wrongly signed bundles are denied without
+changing the keyring or serial, that the serial and tombstones survive a
+save/load cycle and a real reboot, that a revoked key cannot verify a module or
+be re-provisioned, and that a missing bundle leaves revocation disabled. It
+does not provide an online CRL/OCSP service, TLS distribution, a transparency
+log, wall-clock expiry, recovery from a compromised revocation key, revocation
+of UEFI firmware keys, a production key ceremony, or protection against an
+attacker who can replace the kernel image or the compiled-in revocation public
+key. The tests use per-build keys and swtpm; they do not establish physical
+TPM or production signing-host behavior. Stage 13 continues with M46.

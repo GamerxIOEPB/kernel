@@ -104,6 +104,14 @@ enum keyseal_state keyseal_evaluate(enum keyseal_mode mode, bool tpm_ready,
  */
 int keyseal_apply_boot(const char *cmdline);
 
+/*
+ * Persist the live keyring after a runtime change (M45 revocation). When the
+ * booted mode produced a TPM-sealed envelope, the current store is re-sealed
+ * with the next generation; otherwise the plaintext store is rewritten. A
+ * failure leaves the on-disk generation untouched so the caller can roll back.
+ */
+int keyseal_persist_store(const char **error);
+
 void keyseal_report(void);
 const struct keyseal_stats *keyseal_get_stats(void);
 
