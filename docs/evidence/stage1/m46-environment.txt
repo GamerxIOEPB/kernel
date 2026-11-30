@@ -1,0 +1,117 @@
+M46 production Secure Boot environment and procedure
+=====================================================
+
+Recorded: 2026-11-30T17:23:59Z
+
+Host
+----
+Model name:                              Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+Model:                                   142
+Stepping:                                9
+Microcode version:                       0xf6
+Vulnerability Gather data sampling:      Mitigation; Microcode
+Vulnerability Srbds:                     Mitigation; Microcode
+Linux 7.3.6-3-cachyos x86_64
+
+Toolchain
+---------
+QEMU emulator version 11.1.3
+gcc (GCC) 16.2.1 20261122
+GNU ld (GNU Binutils) 2.47
+NASM version 3.02 compiled on Jun 30 2026
+Python 3.14.10
+OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026)
+xorriso 1.5.8.pl02 : RockRidge filesystem manipulator, libburnia project.
+Limine 12.11.1
+Usage: sign-efi-sig-list [-r] [-m] [-a] [-g <guid>] [-o] [-t <timestamp>] [-i <infile>] [-c <crt file>] [-k <key file>] <var> <efi sig list file> <output file>
+
+Firmware
+--------
+2a489a243844bc210f46c6d2093766830a97763ee1456ef83f8b3ae033f41f4c  /home/abhinav/.local/m43-tools/usr/share/edk2/x64/OVMF.4m.fd
+cc150d941d4f1d39e596dedc545384a66ccfb3c9ba5cf9bc3a54d8d427d4d88f  /usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd
+5d2ac383371b408398accee7ec27c8c09ea5b74a0de0ceea6513388b15be5d1e  /usr/share/edk2/x64/OVMF_VARS.4m.fd
+
+Builds
+------
+KERNEL_BUILD_ID: m46-dev
+Self-test tree: build/m46-final-selftest (SELFTEST=1, 2026-11-29T16:38:24Z)
+Production self-test tree: build/m46-final-prod (SELFTEST=1, PROD_SB=1, final link 2026-11-29T16:39:12Z)
+Production release tree: build/m46-final-release (SELFTEST=0, PROD_SB=1, 2026-11-29T16:40:06Z)
+
+Production key source: build/m46-prod-keys (ignored throwaway hierarchy)
+Release anchor: CN=Kernel M46 Production Release Signing
+Release SHA-256: C3:18:6E:F2:55:C5:46:81:C8:AB:5F:6C:B9:8C:A7:34:D6:03:45:54:1B:4B:51:70:C3:EA:F4:94:23:BA:F0:CC
+Old release SHA-256: F5:5F:54:73:49:1E:28:06:E1:3A:D7:9D:DB:4E:8A:35:90:55:D5:AA:7F:8B:85:80:80:FA:B7:C4:76:AF:CD:28
+Root SHA-256: 25:25:4B:6F:95:F7:87:7F:AA:13:10:57:5F:1E:71:CA:00:34:DD:7D:31:69:41:99:9A:39:CE:65:06:9A:EC:58
+Intermediate SHA-256: 87:46:9A:CD:D2:85:E1:A9:AE:56:69:D8:7D:56:A1:33:13:25:19:41:2A:59:66:6C:A3:DA:8E:37:FD:0D:2B:9B
+
+Frozen configuration
+--------------------
+limine.conf module_path count (self-test): 16
+limine.conf module_path count (production): 16
+limine.conf module_path count (release): 16
+measured_boot: yes
+    cmdline: m4
+    kaslr: yes
+measured_boot: yes
+    cmdline: m4 secureboot=production
+    kaslr: yes
+14:#define VFS_MAX_MOUNTS     32u
+Live syscall count: #define UAPI_SYSCALL_MAX UAPI_SYS_REVOCATION_APPLY
+M45 bound: #define UAPI_SYSCALL_M45_MAX UAPI_SYSCALL_MAX
+M46 bound: #define UAPI_SYSCALL_M46_MAX UAPI_SYSCALL_M45_MAX
+
+Cells
+-----
+Self-test: bios/kvm, bios/tcg, uefi/kvm, uefi/tcg, uefi/kvm/secureboot (test anchor)
+Production self-test: uefi/kvm/secureboot-prod, uefi/kvm/secureboot-rotation,
+  uefi/kvm/secureboot-prod-reject, uefi/kvm/secureboot-rotation-old
+Production release: uefi/kvm/secureboot-prod-release
+
+Commands
+--------
+make -j BUILD_DIR=build/m46-final-selftest SELFTEST=1 iso
+make -j BUILD_DIR=build/m46-final-selftest SELFTEST=1 secureboot-iso
+BUILD_DIR=build/m46-final-selftest TIMEOUT=600 tools/test-qemu.sh bios kvm normal
+BUILD_DIR=build/m46-final-selftest TIMEOUT=900 tools/test-qemu.sh bios tcg normal
+BUILD_DIR=build/m46-final-selftest TIMEOUT=600 tools/test-qemu.sh uefi kvm normal
+BUILD_DIR=build/m46-final-selftest TIMEOUT=900 tools/test-qemu.sh uefi tcg normal
+BUILD_DIR=build/m46-final-selftest TIMEOUT=600 tools/test-qemu.sh uefi kvm secureboot
+
+make -j BUILD_DIR=build/m46-final-prod SELFTEST=1 PROD_SB=1 \
+    SECUREBOOT_KEY_DIR=build/m46-prod-keys prod-secureboot-iso
+make -j BUILD_DIR=build/m46-final-prod SELFTEST=1 PROD_SB=1 \
+    SECUREBOOT_KEY_DIR=build/m46-prod-keys prod-rotation-iso
+make -j BUILD_DIR=build/m46-final-prod SELFTEST=1 PROD_SB=1 \
+    SECUREBOOT_KEY_DIR=build/m46-prod-keys prod-reject-iso
+make -j BUILD_DIR=build/m46-final-prod SELFTEST=1 PROD_SB=1 \
+    SECUREBOOT_KEY_DIR=build/m46-prod-keys prod-old-reject-iso
+BUILD_DIR=build/m46-final-prod TIMEOUT=600 tools/test-qemu.sh uefi kvm secureboot-prod
+BUILD_DIR=build/m46-final-prod TIMEOUT=600 tools/test-qemu.sh uefi kvm secureboot-rotation
+BUILD_DIR=build/m46-final-prod TIMEOUT=300 tools/test-qemu.sh uefi kvm secureboot-prod-reject
+BUILD_DIR=build/m46-final-prod TIMEOUT=90 tools/test-qemu.sh uefi kvm secureboot-rotation-old
+
+make -j BUILD_DIR=build/m46-final-release SELFTEST=0 PROD_SB=1 \
+    SECUREBOOT_KEY_DIR=build/m46-prod-keys prod-release-iso
+BUILD_DIR=build/m46-final-release TIMEOUT=240 tools/test-qemu.sh uefi kvm secureboot-prod-release
+
+Procedure notes
+---------------
+- OVMF runs use a fresh writable VARS copy; production cells enroll PK, KEK,
+  and db through the enrollment bootstrap and chainload signed Limine.
+- The production policy is ; the production self-test
+  boot cell leaves policy=detect so the self-tests can exercise the policy
+  matrix, while the release image boots with policy=production.
+- The rotation cell enrolls both old and new release certificates in db but
+  signs only with the new release key.
+- The old-key cell signs with the old release key and enrolls only the new
+  certificate in db; firmware rejects the image before the kernel starts.
+- The test-chain rejection cell keeps the production-anchored kernel but
+  signs and enrolls the test certificate; the kernel panics before tests.
+
+Limitations
+-----------
+The hierarchy is a throwaway PKI under build/, not an HSM or vendor
+ceremony. OVMF and QEMU provide the firmware and variable store. M46 does
+not claim UEFI revocation, kernel firmware-key writes, full-chain kernel
+appraisal, or protection from a compromised build host or release signer.

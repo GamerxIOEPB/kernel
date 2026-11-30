@@ -104,6 +104,69 @@ M45_FIXTURE_HEADER := $(BUILD_DIR)/generated/m45_revocation_fixtures.h
 M45_RELEASE_BUNDLE := $(BUILD_DIR)/generated/revocations.bundle
 M45_MODULE_OBJECT := $(MODULE_BUILD_DIR)/m45sample.o
 M45_MODULE := $(MODULE_BUILD_DIR)/m45sample.elf
+PROD_SB ?= 0
+SECUREBOOT_KEY_DIR ?= build/prod-keys
+SECUREBOOT_ANCHOR_TOOL := tools/make-secureboot-anchor.py
+SECUREBOOT_ANCHOR_HEADER := $(BUILD_DIR)/generated/secureboot_anchor.h
+SECUREBOOT_TEST_DIR := $(BUILD_DIR)/secureboot/keys
+SECUREBOOT_TEST_KEY := $(SECUREBOOT_TEST_DIR)/key.pem
+SECUREBOOT_TEST_CERT := $(SECUREBOOT_TEST_DIR)/cert.pem
+SECUREBOOT_TEST_STAMP := $(SECUREBOOT_TEST_DIR)/.stamp
+SECUREBOOT_CHAIN_TOOL := tools/sign-boot-chain.sh
+PROD_SECUREBOOT_ISO := $(BUILD_DIR)/kernel-prod-secureboot.iso
+PROD_RELEASE_ISO := $(BUILD_DIR)/kernel-prod-release.iso
+PROD_ROTATION_ISO := $(BUILD_DIR)/kernel-prod-rotation.iso
+PROD_OLD_REJECT_ISO := $(BUILD_DIR)/kernel-prod-old-reject.iso
+PROD_REJECT_ISO := $(BUILD_DIR)/kernel-prod-reject.iso
+ifeq ($(PROD_SB),1)
+SECUREBOOT_ANCHOR_KIND := production
+SECUREBOOT_ANCHOR_CERT ?= $(SECUREBOOT_KEY_DIR)/release.crt
+SECUREBOOT_SIGN_KEY ?= $(SECUREBOOT_KEY_DIR)/release.key
+SECUREBOOT_SIGN_CERT ?= $(SECUREBOOT_KEY_DIR)/release.crt
+SECUREBOOT_BOOTSTRAP_KEY ?= $(SECUREBOOT_SIGN_KEY)
+SECUREBOOT_BOOTSTRAP_CERT ?= $(SECUREBOOT_SIGN_CERT)
+SECUREBOOT_PK_KEY ?= $(SECUREBOOT_KEY_DIR)/root.key
+SECUREBOOT_PK_CERT ?= $(SECUREBOOT_KEY_DIR)/root.crt
+SECUREBOOT_KEK_KEY ?= $(SECUREBOOT_KEY_DIR)/intermediate.key
+SECUREBOOT_KEK_CERT ?= $(SECUREBOOT_KEY_DIR)/intermediate.crt
+SECUREBOOT_CHAIN_DIR ?= $(BUILD_DIR)/prod-chain
+# The Limine module fixtures keep their independent M25 key id 1; the UEFI
+# release hierarchy never replaces the KMODSIG1 trust path.
+SECUREBOOT_MODULE_KEY ?= $(MODULE_SIGN_KEY)
+else
+SECUREBOOT_ANCHOR_KIND := test
+SECUREBOOT_ANCHOR_CERT := $(SECUREBOOT_TEST_CERT)
+SECUREBOOT_SIGN_KEY := $(SECUREBOOT_TEST_KEY)
+SECUREBOOT_SIGN_CERT := $(SECUREBOOT_TEST_CERT)
+SECUREBOOT_BOOTSTRAP_KEY := $(SECUREBOOT_TEST_KEY)
+SECUREBOOT_BOOTSTRAP_CERT := $(SECUREBOOT_TEST_CERT)
+SECUREBOOT_PK_KEY := $(SECUREBOOT_TEST_KEY)
+SECUREBOOT_PK_CERT := $(SECUREBOOT_TEST_CERT)
+SECUREBOOT_KEK_KEY := $(SECUREBOOT_TEST_KEY)
+SECUREBOOT_KEK_CERT := $(SECUREBOOT_TEST_CERT)
+SECUREBOOT_CHAIN_DIR :=
+SECUREBOOT_MODULE_KEY :=
+endif
+SECUREBOOT_DB_CERTS ?= $(SECUREBOOT_SIGN_CERT)
+SECUREBOOT_EXTRA_CMDLINE ?=
+SECUREBOOT_ROTATION_OLD_CERT ?=
+SECUREBOOT_ANCHOR_STAMP := $(BUILD_DIR)/generated/.secureboot-anchor-$(SECUREBOOT_ANCHOR_KIND)
+SECUREBOOT_IMAGE_ENV = BUILD_DIR=$(BUILD_DIR) \
+    SECUREBOOT_ANCHOR_KIND=$(SECUREBOOT_ANCHOR_KIND) \
+    SECUREBOOT_KEY_DIR=$(SECUREBOOT_KEY_DIR) \
+    SECUREBOOT_CHAIN_DIR=$(SECUREBOOT_CHAIN_DIR) \
+    SECUREBOOT_SIGN_KEY=$(SECUREBOOT_SIGN_KEY) \
+    SECUREBOOT_SIGN_CERT=$(SECUREBOOT_SIGN_CERT) \
+    SECUREBOOT_BOOTSTRAP_KEY=$(SECUREBOOT_BOOTSTRAP_KEY) \
+    SECUREBOOT_BOOTSTRAP_CERT=$(SECUREBOOT_BOOTSTRAP_CERT) \
+    SECUREBOOT_PK_KEY=$(SECUREBOOT_PK_KEY) \
+    SECUREBOOT_PK_CERT=$(SECUREBOOT_PK_CERT) \
+    SECUREBOOT_KEK_KEY=$(SECUREBOOT_KEK_KEY) \
+    SECUREBOOT_KEK_CERT=$(SECUREBOOT_KEK_CERT) \
+    SECUREBOOT_DB_CERTS="$(SECUREBOOT_DB_CERTS)" \
+    SECUREBOOT_MODULE_KEY="$(SECUREBOOT_MODULE_KEY)" \
+    SECUREBOOT_ROTATION_OLD_CERT="$(SECUREBOOT_ROTATION_OLD_CERT)" \
+    SECUREBOOT_EXTRA_CMDLINE="$(SECUREBOOT_EXTRA_CMDLINE)"
 MODULE_DEPS := $(MODULE_OBJECTS:.o=.d) $(M31_MODULE_OBJECT:.o=.d) \
                $(M36_MODULE_OBJECT:.o=.d) $(M45_MODULE_OBJECT:.o=.d)
 
@@ -169,7 +232,9 @@ SYMBOLS_STAGE := $(BUILD_DIR)/generated/kernel.pre-symbols.elf
 OBJECTS       := $(BASE_OBJECTS) $(SYMBOLS_OBJECT) $(FUNCTIONS_OBJECT)
 DEPS          := $(BASE_OBJECTS:.o=.d)
 
-.PHONY: all user iso secureboot-iso require-iso tpm-require-iso microcode-require-iso test test-bios test-uefi \
+.PHONY: all user iso secureboot-iso prod-secureboot-iso prod-release-iso \
+        prod-rotation-iso prod-old-reject-iso prod-reject-iso prod-sb-check \
+        require-iso tpm-require-iso microcode-require-iso test test-bios test-uefi \
         test-kvm test-bios-kvm \
         test-uefi-kvm test-panic test-panic-run test-panic-kvm inspect \
         test-canary test-canary-run test-canary-module \
@@ -278,6 +343,42 @@ $(M45_PUBLIC_KEY_HEADER) $(M45_FIXTURE_HEADER) $(M45_RELEASE_BUNDLE) &: \
 $(BUILD_DIR)/kernel/revocation.o: $(M45_PUBLIC_KEY_HEADER)
 $(BUILD_DIR)/kernel/tests/m45_tests.o: $(M45_FIXTURE_HEADER)
 
+# M46 UEFI anchor metadata. Test builds generate a throwaway self-signed
+# certificate under $(BUILD_DIR)/secureboot/keys; production builds require an
+# operator-supplied release certificate under $(SECUREBOOT_KEY_DIR). Only the
+# public SHA-256 fingerprint and subject reach the compiled header.
+$(SECUREBOOT_ANCHOR_STAMP):
+	@mkdir -p $(dir $@)
+	@rm -f $(BUILD_DIR)/generated/.secureboot-anchor-test \
+	       $(BUILD_DIR)/generated/.secureboot-anchor-production
+	@touch $@
+
+$(SECUREBOOT_TEST_STAMP):
+	@mkdir -p $(SECUREBOOT_TEST_DIR)
+	openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 \
+	    -subj "/CN=Kernel M34 Test Secure Boot/" \
+	    -keyout $(SECUREBOOT_TEST_KEY) -out $(SECUREBOOT_TEST_CERT) \
+	    -addext "basicConstraints=critical,CA:TRUE" \
+	    -addext "keyUsage=critical,digitalSignature,keyCertSign" \
+	    -addext "extendedKeyUsage=codeSigning" \
+	    >$(SECUREBOOT_TEST_DIR)/keygen.log 2>&1
+	chmod 600 $(SECUREBOOT_TEST_KEY)
+	@touch $@
+
+$(SECUREBOOT_ANCHOR_HEADER): $(SECUREBOOT_ANCHOR_TOOL) \
+                             $(SECUREBOOT_ANCHOR_STAMP) \
+                             $(if $(filter test,$(SECUREBOOT_ANCHOR_KIND)),$(SECUREBOOT_TEST_STAMP))
+	@test -f $(SECUREBOOT_ANCHOR_CERT) || { \
+	    echo "error: PROD_SB=1 requires a production certificate at $(SECUREBOOT_ANCHOR_CERT)" >&2; \
+	    echo "error: run tools/make-prod-key-hierarchy.sh $(SECUREBOOT_KEY_DIR)" >&2; \
+	    exit 1; \
+	}
+	$(PYTHON) $(SECUREBOOT_ANCHOR_TOOL) --kind $(SECUREBOOT_ANCHOR_KIND) \
+	    --cert $(SECUREBOOT_ANCHOR_CERT) --output $@
+
+$(BUILD_DIR)/kernel/secureboot.o: $(SECUREBOOT_ANCHOR_HEADER)
+$(BUILD_DIR)/kernel/tests/m46_tests.o: $(SECUREBOOT_ANCHOR_HEADER)
+
 $(INITRAMFS): $(INITRAMFS_SOURCES) $(USER_M29_ELF) $(USER_M30_ELF) \
               $(USER_M38_ELF) $(USER_M41_ELF) $(USER_M44_ELF) \
               $(USER_M45_ELF) $(M31_MODULE) $(M36_MODULE) $(M45_MODULE) \
@@ -342,8 +443,85 @@ $(KERNEL): $(OBJECTS) kernel/linker.lds
 
 iso: $(ISO)
 
-secureboot-iso: $(ISO)
-	BUILD_DIR=$(BUILD_DIR) tools/make-secureboot-image.sh $(KERNEL) $(SECUREBOOT_ISO)
+# The production gate refuses to build a Secure Boot image unless the external
+# hierarchy is present and the compiled anchor is the production release
+# certificate.  It never removes or replaces an existing image.
+prod-sb-check: $(SECUREBOOT_ANCHOR_HEADER)
+	@if [ "$(PROD_SB)" = "1" ]; then \
+	    for file in "$(SECUREBOOT_KEY_DIR)/root.crt" \
+	                "$(SECUREBOOT_KEY_DIR)/root.key" \
+	                "$(SECUREBOOT_KEY_DIR)/intermediate.crt" \
+	                "$(SECUREBOOT_KEY_DIR)/intermediate.key" \
+	                "$(SECUREBOOT_KEY_DIR)/release.crt" \
+	                "$(SECUREBOOT_KEY_DIR)/release.key"; do \
+	        test -f "$$file" || { \
+	            echo "error: PROD_SB=1 requires production key material: $$file" >&2; \
+	            echo "error: run tools/make-prod-key-hierarchy.sh $(SECUREBOOT_KEY_DIR)" >&2; \
+	            exit 1; }; \
+	    done; \
+	    subject=$$(openssl x509 -in "$(SECUREBOOT_KEY_DIR)/release.crt" \
+	        -noout -subject); \
+	    case "$$subject" in \
+	        *[Tt][Ee][Ss][Tt]*) \
+	            echo "error: PROD_SB=1 refuses a test certificate: $$subject" >&2; \
+	            exit 1 ;; \
+	    esac; \
+	    openssl verify -CAfile "$(SECUREBOOT_KEY_DIR)/root.crt" \
+	        -untrusted "$(SECUREBOOT_KEY_DIR)/intermediate.crt" \
+	        "$(SECUREBOOT_KEY_DIR)/release.crt" >/dev/null || { \
+	        echo "error: release certificate does not chain to the offline root" >&2; \
+	        exit 1; }; \
+	    grep -q 'SECUREBOOT_ANCHOR_IS_PRODUCTION 1u' \
+	        "$(SECUREBOOT_ANCHOR_HEADER)" || { \
+	        echo "error: kernel anchor header is not a production anchor" >&2; \
+	        exit 1; }; \
+	fi
+
+secureboot-iso: $(ISO) prod-sb-check
+	$(SECUREBOOT_IMAGE_ENV) tools/make-secureboot-image.sh \
+	    $(KERNEL) $(SECUREBOOT_ISO)
+
+prod-secureboot-iso: $(ISO) prod-sb-check
+	$(SECUREBOOT_IMAGE_ENV) \
+	    tools/make-secureboot-image.sh $(KERNEL) $(PROD_SECUREBOOT_ISO)
+
+prod-release-iso: $(ISO) prod-sb-check
+	$(SECUREBOOT_IMAGE_ENV) \
+	    SECUREBOOT_EXTRA_CMDLINE="secureboot=production" \
+	    tools/make-secureboot-image.sh $(KERNEL) $(PROD_RELEASE_ISO)
+
+prod-rotation-iso: $(ISO) prod-sb-check
+	$(SECUREBOOT_IMAGE_ENV) \
+	    SECUREBOOT_DB_CERTS="$(SECUREBOOT_KEY_DIR)/release-old.crt $(SECUREBOOT_KEY_DIR)/release.crt" \
+	    SECUREBOOT_ROTATION_OLD_CERT="$(SECUREBOOT_KEY_DIR)/release-old.crt" \
+	    tools/make-secureboot-image.sh $(KERNEL) $(PROD_ROTATION_ISO)
+
+prod-old-reject-iso: $(ISO) prod-sb-check
+	$(SECUREBOOT_IMAGE_ENV) \
+	    SECUREBOOT_SIGN_KEY="$(SECUREBOOT_KEY_DIR)/release-old.key" \
+	    SECUREBOOT_SIGN_CERT="$(SECUREBOOT_KEY_DIR)/release-old.crt" \
+	    SECUREBOOT_BOOTSTRAP_KEY="$(SECUREBOOT_KEY_DIR)/release-old.key" \
+	    SECUREBOOT_BOOTSTRAP_CERT="$(SECUREBOOT_KEY_DIR)/release-old.crt" \
+	    SECUREBOOT_DB_CERTS="$(SECUREBOOT_KEY_DIR)/release.crt" \
+	    SECUREBOOT_ROTATION_OLD_CERT= \
+	    tools/make-secureboot-image.sh $(KERNEL) $(PROD_OLD_REJECT_ISO)
+
+prod-reject-iso: $(ISO) prod-sb-check $(SECUREBOOT_TEST_STAMP)
+	BUILD_DIR=$(BUILD_DIR) \
+	SECUREBOOT_ANCHOR_KIND=test \
+	SECUREBOOT_EXTRA_CMDLINE=secureboot=production \
+	SECUREBOOT_SIGN_KEY=$(SECUREBOOT_TEST_KEY) \
+	SECUREBOOT_SIGN_CERT=$(SECUREBOOT_TEST_CERT) \
+	SECUREBOOT_BOOTSTRAP_KEY=$(SECUREBOOT_TEST_KEY) \
+	SECUREBOOT_BOOTSTRAP_CERT=$(SECUREBOOT_TEST_CERT) \
+	SECUREBOOT_PK_KEY=$(SECUREBOOT_TEST_KEY) \
+	SECUREBOOT_PK_CERT=$(SECUREBOOT_TEST_CERT) \
+	SECUREBOOT_KEK_KEY=$(SECUREBOOT_TEST_KEY) \
+	SECUREBOOT_KEK_CERT=$(SECUREBOOT_TEST_CERT) \
+	SECUREBOOT_DB_CERTS=$(SECUREBOOT_TEST_CERT) \
+	SECUREBOOT_CHAIN_DIR= \
+	SECUREBOOT_MODULE_KEY= \
+	tools/make-secureboot-image.sh $(KERNEL) $(PROD_REJECT_ISO)
 
 require-iso: $(ISO)
 	BUILD_DIR=$(BUILD_DIR) ISO_VARIANT=require tools/make-variant-iso.sh \

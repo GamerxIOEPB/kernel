@@ -1,0 +1,44 @@
+M46 rotation Secure Boot chain
+==============================
+
+Chain manifest
+--------------
+M46 signed boot chain
+tag: KERNELM34
+root_fingerprint_sha256: 25:25:4B:6F:95:F7:87:7F:AA:13:10:57:5F:1E:71:CA:00:34:DD:7D:31:69:41:99:9A:39:CE:65:06:9A:EC:58
+intermediate_fingerprint_sha256: 87:46:9A:CD:D2:85:E1:A9:AE:56:69:D8:7D:56:A1:33:13:25:19:41:2A:59:66:6C:A3:DA:8E:37:FD:0D:2B:9B
+release_fingerprint_sha256: C3:18:6E:F2:55:C5:46:81:C8:AB:5F:6C:B9:8C:A7:34:D6:03:45:54:1B:4B:51:70:C3:EA:F4:94:23:BA:F0:CC
+signer_fingerprint_sha256: C3:18:6E:F2:55:C5:46:81:C8:AB:5F:6C:B9:8C:A7:34:D6:03:45:54:1B:4B:51:70:C3:EA:F4:94:23:BA:F0:CC
+db_cert_fingerprint_sha256: F5:5F:54:73:49:1E:28:06:E1:3A:D7:9D:DB:4E:8A:35:90:55:D5:AA:7F:8B:85:80:80:FA:B7:C4:76:AF:CD:28
+db_cert_fingerprint_sha256: C3:18:6E:F2:55:C5:46:81:C8:AB:5F:6C:B9:8C:A7:34:D6:03:45:54:1B:4B:51:70:C3:EA:F4:94:23:BA:F0:CC
+rotation_old_fingerprint_sha256: F5:5F:54:73:49:1E:28:06:E1:3A:D7:9D:DB:4E:8A:35:90:55:D5:AA:7F:8B:85:80:80:FA:B7:C4:76:AF:CD:28
+kernel_sha256: ae7c653b57f8dc7173aa9d3544868e666945399833922e9aa731c6c435973d02
+kernel_blake2b512: 7fad95c9ebb122f4a3437c4019eadeca6a21242b95d3c69eb450119c6b191dbc19ad7d7571d5f7d48f9e9bba460836bed46851576058fd60859b8f37a6bf795d
+limine_unsigned_sha256: c3addab6fc2dce299fba898bd182a98403043bc475a5781599977ed43e4df9cb
+limine_signed_sha256: 23440f74a58d83fc6261276d698962b5e5a170df5d777c017cbf31a58cd0407f
+bootstrap_signed_sha256: ed02cb60dc7d6010c0887ae3bafa9a3dd458d6cd35cff40b23779ba3ba039506
+config_blake2b512: 437b415f97637b21d98ad713132db50450a05202472418421bfa2ce967a80bb1f18dc1dbcda3abd4c78af2cef346b43049db08c0388d40a7b38853b614557cc0
+db_esl_sha256: 95a393e825d77d99b8c500c2346c4de6c9a17caf1c841c2e86a67f56ab99e16e
+module: m12sample.elf sha256=d0a0021b9240ba540c38370eae8b3792dde83a9d36c3f24e43468ac4a9a93cbc blake2b512=f8d51a42f19fa0584a782bb4465a9308fefc0f5fe26e0b3c9da7bcf55014084cb30a680a9702c42a3f68f3564fe3141c0e7b1ffc36496563499ef43cdf003c48
+module: m12fault.elf sha256=d79f0d133c5f1642207aefdf3fb0dacc565c68b4a7d779a254047ace4eb10252 blake2b512=873df3011fb051d47cced63b0c1c99b9f98abd726b2151d4ac99849b55f426aa1947e605961af72c70ceba7e665b1afa318fa0a45e668eef809539389e63528a
+module: m12undef.elf sha256=3c8e730ff3b62d087884c243a9aef1f6a15594d320bd5aaf75da03dad20be81e blake2b512=eda969eeccb40545ed1cae979a46c32dc1b4232414a1fade3415931ece59ba87a65fa13d34177abbab78e6352a3a9c3b5e818c174a5ed8f4c004342a9c091f31
+module: m12badver.elf sha256=b7169fab58ae92b3b4fd9fadd5d21177175e196cbba5d5f8d21989c82d1439ea blake2b512=db885cacb1286b3fa37aa8d08b5bcaba85f4d9230064c004b379795bc8f02ad3d8c0b39f5e6a9429d70af37c438c1ddbfebe806e7f4889a5f24f680b7a309102
+module: m12fail.elf sha256=804a36a6357b984da595fa21b45ea0f5ac0b6c7e1f3e614bde2b51c720705b34 blake2b512=263b9c3ae685e60ca57fe64e8c587ea4d7f6e2c9684219b8185e633a9940326b17788b633553b8550c0e4165435d06a50987b36a25d8aa20fb6ff25cf87da380
+
+Enrollment payload
+------------------
+M46 operator enrollment payload
+tag: KERNELM34
+pk_cert_sha256: 25:25:4B:6F:95:F7:87:7F:AA:13:10:57:5F:1E:71:CA:00:34:DD:7D:31:69:41:99:9A:39:CE:65:06:9A:EC:58
+kek_cert_sha256: 87:46:9A:CD:D2:85:E1:A9:AE:56:69:D8:7D:56:A1:33:13:25:19:41:2A:59:66:6C:A3:DA:8E:37:FD:0D:2B:9B
+db_cert_sha256: F5:5F:54:73:49:1E:28:06:E1:3A:D7:9D:DB:4E:8A:35:90:55:D5:AA:7F:8B:85:80:80:FA:B7:C4:76:AF:CD:28
+db_cert_sha256: C3:18:6E:F2:55:C5:46:81:C8:AB:5F:6C:B9:8C:A7:34:D6:03:45:54:1B:4B:51:70:C3:EA:F4:94:23:BA:F0:CC
+signer_cert_sha256: C3:18:6E:F2:55:C5:46:81:C8:AB:5F:6C:B9:8C:A7:34:D6:03:45:54:1B:4B:51:70:C3:EA:F4:94:23:BA:F0:CC
+chain_manifest_sha256: f5ad8e77d140a32952abac90ecb8d06aae97ce5b703690e7425fdb8cff77ab27
+chain_signature: chain.sig
+modules_signed: 5
+private_keys_in_payload: 0
+
+Manifest signature verification
+-------------------------------
+Verified OK

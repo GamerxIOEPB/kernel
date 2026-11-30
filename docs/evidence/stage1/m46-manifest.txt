@@ -1,0 +1,194 @@
+M46 production Secure Boot key handling manifest
+================================================
+
+Frozen builds
+-------------
+Self-test:              m46-dev (2026-11-29T16:38:24Z), SELFTEST=1
+Production self-test:   m46-dev (2026-11-29T16:39:12Z), SELFTEST=1, PROD_SB=1
+Production release:     m46-dev (2026-11-29T16:40:06Z), SELFTEST=0, PROD_SB=1
+Production hierarchy:   build/m46-prod-keys (throwaway, ignored)
+
+Each production ISO was linked by a separate make invocation, so each
+embeds its own kernel.elf. The build/m46-final-prod/kernel.elf left in the
+tree is the final old-reject link; the table below records the kernel hash
+actually embedded in every ISO, verified by extraction.
+
+Self-test artifacts
+-------------------
+build/m46-final-selftest/kernel.elf
+  18768584 bytes
+  f961f814469ec6573192ee20e174ca40c959a334b539d5d61fe79c4ec7504e2c
+build/m46-final-selftest/kernel.iso
+  23812096 bytes
+  d23ee47f99939460cb6956103b09ee5355962d1111ea07f0997f2410124d7f09
+build/m46-final-selftest/kernel-secureboot.iso
+  124475392 bytes
+  cd33dcea9c9366443ce795297b8560ed6ea705718c4b75dc20cd1e0c53a20bea
+build/m46-final-selftest/initramfs.cpio
+  216064 bytes
+  f687b57731e3412511fc902d3c3db3d451e5568d35d99325da9334447331815c
+
+Extracted-ELF checks:
+  kernel.iso             f961f814469ec6573192ee20e174ca40c959a334b539d5d61fe79c4ec7504e2c
+  kernel-secureboot.iso  f961f814469ec6573192ee20e174ca40c959a334b539d5d61fe79c4ec7504e2c
+Both match build/m46-final-selftest/kernel.elf. The test Secure Boot
+certificate is CN=Kernel M34 Test Secure Boot with SHA-256
+07:A1:92:8C:6E:25:D7:AD:8B:DC:5E:FD:EC:A0:25:0E:31:78:AB:AE:84:CC:C8:BE:7F:DD:2B:FC:0C:A9:C0:A8.
+
+Production self-test artifacts
+------------------------------
+build/m46-final-prod/kernel.elf
+  18768704 bytes
+  31d7608f806efd2316fd259d73fadb6a1d5ff1f1402dd6bb47d32d9493f1939c
+build/m46-final-prod/kernel-prod-secureboot.iso
+  124475392 bytes
+  cef7b171ab90fdc75e6f5ba721e1db53d081ddaa253418078f7aed3becdb97fd
+build/m46-final-prod/kernel-prod-rotation.iso
+  124475392 bytes
+  8d1eb55864c73688276ece4b3396989b14a6a74467c86faebfb5201feb24df40
+build/m46-final-prod/kernel-prod-reject.iso
+  124475392 bytes
+  3cff33057e0bda075dc08fec33929998842f218eb31626cb70ff468213b3813a
+build/m46-final-prod/kernel-prod-old-reject.iso
+  124475392 bytes
+  13ffd3c0a659a520fd3af9e99b0a0f1b26a26209b7cfe5ac58914bd35c532e8e
+build/m46-final-prod/initramfs.cpio
+  216064 bytes
+  08f99d1a98d951fa69a7d1dcb5e6f642e999274c5396b698442da950a6e4592d
+
+Embedded kernels:
+  kernel-prod-secureboot.iso  e6a04dcc59a7b749553d90236c08af6edae8fb021232051f43c56d27a7988039
+  kernel-prod-rotation.iso    ae7c653b57f8dc7173aa9d3544868e666945399833922e9aa731c6c435973d02
+  kernel-prod-reject.iso      d813464812eace0115bfcfa5a872fc0a59e9486b1b9738a0165ef79873d3f87a
+  kernel-prod-old-reject.iso  31d7608f806efd2316fd259d73fadb6a1d5ff1f1402dd6bb47d32d9493f1939c
+The first, second, and fourth match the production anchor; the third is
+the deliberate test-anchor rejection image.
+
+Production release artifacts
+----------------------------
+build/m46-final-release/kernel.elf
+  15089216 bytes
+  194b08d9be678913079dceb941fa8c8cd30591c40438ffc03d13cd7aab697df5
+build/m46-final-release/kernel-prod-release.iso
+  120795136 bytes
+  5940053623efcae7911ea13dd285bae93ce77cf94e9985009597136abc461c19
+build/m46-final-release/initramfs.cpio
+  216064 bytes
+  6ffc1db073b6c0351556198a0937db48303e66a2fae1173b087c58145ab900c5
+
+Extracted kernel from kernel-prod-release.iso:
+  194b08d9be678913079dceb941fa8c8cd30591c40438ffc03d13cd7aab697df5
+matches build/m46-final-release/kernel.elf.
+
+Production public hierarchy
+---------------------------
+root          25:25:4B:6F:95:F7:87:7F:AA:13:10:57:5F:1E:71:CA:00:34:DD:7D:31:69:41:99:9A:39:CE:65:06:9A:EC:58
+intermediate  87:46:9A:CD:D2:85:E1:A9:AE:56:69:D8:7D:56:A1:33:13:25:19:41:2A:59:66:6C:A3:DA:8E:37:FD:0D:2B:9B
+release       C3:18:6E:F2:55:C5:46:81:C8:AB:5F:6C:B9:8C:A7:34:D6:03:45:54:1B:4B:51:70:C3:EA:F4:94:23:BA:F0:CC
+old release   F5:5F:54:73:49:1E:28:06:E1:3A:D7:9D:DB:4E:8A:35:90:55:D5:AA:7F:8B:85:80:80:FA:B7:C4:76:AF:CD:28
+test anchor   07:A1:92:8C:6E:25:D7:AD:8B:DC:5E:FD:EC:A0:25:0E:31:78:AB:AE:84:CC:C8:BE:7F:DD:2B:FC:0C:A9:C0:A8
+reject anchor 51:F9:26:E9:B4:F1:3F:55:69:A6:91:A4:30:71:8E:16:64:94:0C:FC:50:34:02:7C:85:89:83:5A:28:71:39:2D
+
+The compiled production anchor is
+CN=Kernel M46 Production Release Signing with the release fingerprint
+above. The release and old-release certificates have critical CA:FALSE,
+critical digitalSignature key usage, codeSigning EKU, and no test label.
+
+ABI and frozen configuration
+----------------------------
+Live ABI: 76 calls, unchanged from M45; M46 adds no syscall.
+UAPI_SYSCALL_M46_MAX = UAPI_SYSCALL_M45_MAX = 76
+UAPI_SYSCALL_M44_MAX = 75; UAPI_SYSCALL_M43_MAX = UAPI_SYSCALL_M42_MAX = 73;
+M24-M41 bounds remain 71.
+Limine modules: 16; limine.conf module_path entries: 16.
+cmdline: m4 (self-test and production self-test);
+cmdline: m4 secureboot=production (release).
+kaslr: yes; measured_boot: yes; VFS_MAX_MOUNTS = 32.
+KERNEL_MODULE_MAX = 16; no M46 module or initramfs entry.
+
+Test matrix
+-----------
+Cell                         Result
+bios/kvm normal              PASS 350/350
+bios/tcg normal              PASS 350/350
+uefi/kvm normal              PASS 350/350
+uefi/tcg normal              PASS 350/350
+uefi/kvm secureboot          PASS 350/350, anchor=test kind=test db=1 entries=1
+uefi/kvm secureboot-prod     PASS 350/350, anchor=production kind=production db=1 entries=1
+uefi/kvm secureboot-rotation PASS 350/350, anchor=production kind=production db=1 entries=2
+uefi/kvm secureboot-prod-reject PASS panic exit 35, anchor=unknown kind=production
+uefi/kvm secureboot-rotation-old PASS firmware Access Denied, exit 124, no kernel
+uefi/kvm secureboot-prod-release PASS M46 banner, policy=production, no tests
+
+Build gates
+-----------
+Missing production material: exit 2 before generated/secureboot_anchor.h; no ISO.
+Test certificate as production anchor: exit 2 at the same target; no ISO.
+
+Evidence files
+--------------
+The next section lists every m46-* evidence file except this manifest with
+its size and SHA-256.
+docs/evidence/stage1/m46-bios-kvm.log
+  77327 bytes
+  af33bb8b5a00fc1945c6611cf3b357915aad366e580044c8209a5e163813bb33
+docs/evidence/stage1/m46-bios-tcg.log
+  77326 bytes
+  d34cc6afc5a7b7e84267f75fd888842c649d46894cde3067a32c5b5c119283ca
+docs/evidence/stage1/m46-build-failures.txt
+  1423 bytes
+  c0212b56e38f113e17f2477f7e702e45198b8fb1d929b9ac97e5b3c6081b9e77
+docs/evidence/stage1/m46-environment.txt
+  5822 bytes
+  b9c6e8d3b46360f64a669c28e24ad9c0538ea5292cb08fcfa59e76d5cc5a16f5
+docs/evidence/stage1/m46-instrumentation-audit.txt
+  4003 bytes
+  05fd9bef2c4ed15c3fa5a925a66d643c492dc92d3d8d08046ffe88e5bb4b784a
+docs/evidence/stage1/m46-missing-key-build.log
+  133332 bytes
+  4caa66ed546f51d01bc65d8f653658745f0fd84ccac1414ea36d408321d5ea09
+docs/evidence/stage1/m46-prod-hierarchy.txt
+  4819 bytes
+  0117cc44910f59a2981e96376dd186a42c5fd477e85c7d306042395a1bc70127
+docs/evidence/stage1/m46-prod-old-reject-chain.txt
+  3409 bytes
+  9e269dc00fce44f5a0c03118475b6bcf91a843db62e0b64cbfb60ea07b1d7a04
+docs/evidence/stage1/m46-prod-reject-manifest.txt
+  1937 bytes
+  8811add3377fd0047433a6d8f5be5b2823df47d0786def9a6208aa17d3d49905
+docs/evidence/stage1/m46-prod-rotation-chain.txt
+  3780 bytes
+  961b45ff2525e9da74777b8d70ca013f58439d3f646de911c5cdb40a0d953e09
+docs/evidence/stage1/m46-prod-secureboot-chain.txt
+  3419 bytes
+  7a30533262bd7c317458d15312902d0e6ebc0860c1ff2d6a62bf5cdea52370db
+docs/evidence/stage1/m46-test-anchor-build.log
+  135824 bytes
+  4f0d8dcbd7730e9bec428b6420b4d04feaba2729a2b05845026c653c0eabdbc2
+docs/evidence/stage1/m46-tracked-file-audit.txt
+  5100 bytes
+  07a4fe4fef3bc6e8ec6f60c0aacb833ea856aece91443041ab46eec64cbee655
+docs/evidence/stage1/m46-uefi-kvm.log
+  89010 bytes
+  878bcf25acf26642da610ae034eb740e2479a8182a90935945de341dbcaeb14d
+docs/evidence/stage1/m46-uefi-kvm-secureboot.log
+  89283 bytes
+  3bf6e03cb3618fc8240a20677b9f15ef97b8ed811b36abe046006bc0d749f2a9
+docs/evidence/stage1/m46-uefi-kvm-secureboot-prod.log
+  89215 bytes
+  5d9defcda3c2011d70bd03dbef72f51be08833fcbd14e4d2a9182e34423632c7
+docs/evidence/stage1/m46-uefi-kvm-secureboot-prod-reject.log
+  25784 bytes
+  078dcc9e0a39695d1b6f478b5ae3208801b44e1e6ca584e07740db5d4489b64a
+docs/evidence/stage1/m46-uefi-kvm-secureboot-prod-release.log
+  35926 bytes
+  16a076cb6699cf55313e59c50b5b941fd381f47065466c35843b8247e059dcf6
+docs/evidence/stage1/m46-uefi-kvm-secureboot-rotation.log
+  89215 bytes
+  9476762ec60686be480cbcadb9682d0423e4c1e43d53744f6e9e2f69f0269bdd
+docs/evidence/stage1/m46-uefi-kvm-secureboot-rotation-old.log
+  1392 bytes
+  d50b95764bfd7fd2bef044af44e28c1740a0269b1ebd433752f155120b54dfb3
+docs/evidence/stage1/m46-uefi-tcg.log
+  89904 bytes
+  eee12e701046b92ee3e7e6e8923875f745a9e27e51e448a38db2cbf99f7a0b45

@@ -47,6 +47,7 @@
 #include <kernel/m43_tests.h>
 #include <kernel/m44_tests.h>
 #include <kernel/m45_tests.h>
+#include <kernel/m46_tests.h>
 #include <kernel/cet.h>
 #include <kernel/cfi.h>
 #include <kernel/module_keyring.h>
@@ -492,6 +493,13 @@ void kernel_selftests_run(void)
     ktest_run("revocation.signature", m45_test_signature);
     ktest_run("revocation.persist", m45_test_persist);
     ktest_run("syscall.m45_table", m45_test_syscall_table);
+
+    pr_info("selftest: starting M46 production Secure Boot tests");
+    ktest_run("secureboot.prod_anchor", m46_test_prod_anchor);
+    ktest_run("secureboot.test_reject", m46_test_test_reject);
+    ktest_run("secureboot.rotation", m46_test_rotation);
+    ktest_run("secureboot.key_policy", m46_test_key_policy);
+    ktest_run("syscall.m46_table", m46_test_syscall_table);
 
     paging_report_kpti();
     paging_report_pcid();

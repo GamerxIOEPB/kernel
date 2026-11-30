@@ -187,6 +187,9 @@
 /* M45 adds 76 revocation_apply. */
 #define UAPI_SYSCALL_M45_MAX UAPI_SYSCALL_MAX
 
+/* M46 keeps the M45 ABI: production Secure Boot adds policy, not a syscall. */
+#define UAPI_SYSCALL_M46_MAX UAPI_SYSCALL_M45_MAX
+
 /* M16 container ABI. Zero limits mean unlimited. */
 #define UAPI_CONTAINER_NAME_MAX 32u
 #define UAPI_CONTAINER_NS_COUNT 6u

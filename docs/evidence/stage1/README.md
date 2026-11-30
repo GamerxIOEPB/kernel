@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M45; Stage 13 in progress)
+# Stage 1 evidence (M0–M46; Stage 13 in progress)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -21,18 +21,19 @@ M35 files use the `m35-` prefix, M36 files use the `m36-` prefix, M37 files
 use the `m37-` prefix, M38 files use the `m38-` prefix, M39 files use the
 `m39-` prefix, M40 files use the `m40-` prefix, M41 files use the `m41-`
 prefix, M42 files use the `m42-` prefix, M43 files use the `m43-` prefix,
-M44 files use the `m44-` prefix, and M45 files use the `m45-` prefix.
-M0–M44 evidence is preserved byte-for-byte, including every M0–M44 matrix,
+M44 files use the `m44-` prefix, M45 files use the `m45-` prefix, and M46
+files use the `m46-` prefix.
+M0–M45 evidence is preserved byte-for-byte, including every M0–M45 matrix,
 panic, canary, release, lockdown, signature-gate, Secure Boot, TPM,
 side-channel, microcode, RSB/BHI, exploit-probe, speculation-control,
-keyseal, attestation, and framebuffer artifact; M37–M45 add only new prefixed
-files and leave every `m32-final-*` output intact.
+keyseal, attestation, revocation, and framebuffer artifact; M37–M46 add only
+new prefixed files and leave every `m32-final-*` output intact.
 
-Stage 13 is **IN PROGRESS** across M43–M54; M43, M44, and M45 are complete and
-later milestones remain planned. Stage 13 evidence uses the `m43-` through
-`m54-` prefixes. M45 is evidenced below; no M46+ log, manifest, or artifact
-exists yet. Stage references inside the M39–M45 sections below are as-of that
-milestone; the current stage state is at the top of
+Stage 13 is **IN PROGRESS** across M43–M54; M43, M44, M45, and M46 are
+complete and later milestones remain planned. Stage 13 evidence uses the
+`m43-` through `m54-` prefixes. M46 is evidenced below; no M47+ log, manifest,
+or artifact exists yet. Stage references inside the M39–M46 sections below are
+as-of that milestone; the current stage state is at the top of
 [`../../../KERNEL_STATUS.md`](../../../KERNEL_STATUS.md).
 
 ## M0 (unchanged)
@@ -8285,3 +8286,173 @@ of UEFI firmware keys, a production key ceremony, or protection against an
 attacker who can replace the kernel image or the compiled-in revocation public
 key. The tests use per-build keys and swtpm; they do not establish physical
 TPM or production signing-host behavior. Stage 13 continues with M46.
+
+## M46
+
+The four ordinary and test-anchor self-test logs share the frozen build
+`m46-dev (2026-11-29T16:38:24Z)`. The production self-test images were linked
+separately in `build/m46-final-prod` at `2026-11-29T16:39:12Z` and the
+production release at `2026-11-29T16:40:06Z`. Each production ISO was built by
+its own make invocation, so each embeds its own `kernel.elf`; the extracted
+hashes below are the kernels actually present in those images.
+
+M46 adds external production Secure Boot key handling without changing the
+ABI or module count. `PROD_SB=1` requires a root, intermediate, and release
+certificate plus matching private keys under `SECUREBOOT_KEY_DIR`, verifies
+the release chain, rejects test-labelled production subjects, and compiles
+only the release certificate's public SHA-256 fingerprint and subject into
+`generated/secureboot_anchor.h`. At boot the kernel reads the UEFI `db`
+variable under the image security database GUID, parses
+`EFI_SIGNATURE_LIST` X.509 entries after the 16-byte owner, and classifies the
+observed anchor as `production`, `test`, or `unknown`. `secureboot=production`
+requires active Secure Boot and the compiled production anchor; `off`,
+`detect`, and `require` keep their M34 behavior. Five tests (346–350) cover the
+anchor observation, production-policy matrix and test-chain denial, rotation,
+public-key policy, and the unchanged 76-call ABI. The throwaway hierarchy,
+signing scripts, and enrollment payloads live under `build/` only.
+
+| Log or record | Firmware | Acceleration | Observed result | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `m46-bios-kvm.log` | BIOS | QEMU KVM | 350 passed, 0 failed; test anchor unknown, `db=0`, five M46 markers | `af33bb8b5a00fc1945c6611cf3b357915aad366e580044c8209a5e163813bb33` |
+| `m46-bios-tcg.log` | BIOS | QEMU TCG | 350 passed, 0 failed; test anchor unknown, `db=0`, five M46 markers | `d34cc6afc5a7b7e84267f75fd888842c649d46894cde3067a32c5b5c119283ca` |
+| `m46-uefi-kvm.log` | UEFI64 | QEMU KVM | 350 passed, 0 failed; test anchor unknown, `db=0`, five M46 markers | `878bcf25acf26642da610ae034eb740e2479a8182a90935945de341dbcaeb14d` |
+| `m46-uefi-tcg.log` | UEFI64 | QEMU TCG | 350 passed, 0 failed; test anchor unknown, `db=0`, five M46 markers | `eee12e701046b92ee3e7e6e8923875f745a9e27e51e448a38db2cbf99f7a0b45` |
+| `m46-uefi-kvm-secureboot.log` | UEFI64 | QEMU KVM, split OVMF | 350 passed, 0 failed; `anchor=test kind=test db=1 entries=1` | `3bf6e03cb3618fc8240a20677b9f15ef97b8ed811b36abe046006bc0d749f2a9` |
+| `m46-uefi-kvm-secureboot-prod.log` | UEFI64 | QEMU KVM, split OVMF | 350 passed, 0 failed; `anchor=production kind=production db=1 entries=1` | `5d9defcda3c2011d70bd03dbef72f51be08833fcbd14e4d2a9182e34423632c7` |
+| `m46-uefi-kvm-secureboot-rotation.log` | UEFI64 | QEMU KVM, split OVMF | 350 passed, 0 failed; production anchor, `db=1 entries=2` | `9476762ec60686be480cbcadb9682d0423e4c1e43d53744f6e9e2f69f0269bdd` |
+| `m46-uefi-kvm-secureboot-prod-reject.log` | UEFI64 | QEMU KVM, split OVMF | production policy panic, exit 35, `anchor=unknown kind=production`, no tests | `078dcc9e0a39695d1b6f478b5ae3208801b44e1e6ca584e07740db5d4489b64a` |
+| `m46-uefi-kvm-secureboot-rotation-old.log` | UEFI64 | QEMU KVM, split OVMF | firmware `Access Denied`, timeout 124, no kernel | `d50b95764bfd7fd2bef044af44e28c1740a0269b1ebd433752f155120b54dfb3` |
+| `m46-uefi-kvm-secureboot-prod-release.log` | UEFI64 | QEMU KVM, split OVMF | M46 banner, `policy=production`, integrity lockdown, no tests | `16a076cb6699cf55313e59c50b5b941fd381f47065466c35843b8247e059dcf6` |
+| `m46-prod-hierarchy.txt` | — | — | public root/intermediate/release/old records and chain verification | `0117cc44910f59a2981e96376dd186a42c5fd477e85c7d306042395a1bc70127` |
+| `m46-prod-secureboot-chain.txt` | — | — | production chain manifest, enrollment payload, signature verification | `7a30533262bd7c317458d15312902d0e6ebc0860c1ff2d6a62bf5cdea52370db` |
+| `m46-prod-rotation-chain.txt` | — | — | old+new db enrollment and new-key signature | `961b45ff2525e9da74777b8d70ca013f58439d3f646de911c5cdb40a0d953e09` |
+| `m46-prod-old-reject-chain.txt` | — | — | old-key image with only the new certificate in db | `9e269dc00fce44f5a0c03118475b6bcf91a843db62e0b64cbfb60ea07b1d7a04` |
+| `m46-prod-reject-manifest.txt` | — | — | production-anchored kernel image signed/enrolled with the test certificate | `8811add3377fd0047433a6d8f5be5b2823df47d0786def9a6208aa17d3d49905` |
+| `m46-build-failures.txt` | — | — | missing-key and test-anchor build-gate extracts; no ISO emitted | `c0212b56e38f113e17f2477f7e702e45198b8fb1d929b9ac97e5b3c6081b9e77` |
+| `m46-missing-key-build.log` | — | — | `PROD_SB=1` rejects missing production material before the anchor header | `4caa66ed546f51d01bc65d8f653658745f0fd84ccac1414ea36d408321d5ea09` |
+| `m46-test-anchor-build.log` | — | — | production anchor generator rejects a test-labelled certificate | `4f0d8dcbd7730e9bec428b6420b4d04feaba2729a2b05845026c653c0eabdbc2` |
+| `m46-instrumentation-audit.txt` | — | — | host audit of the self-test, production, and release trees | `05fd9bef2c4ed15c3fa5a925a66d643c492dc92d3d8d08046ffe88e5bb4b784a` |
+| `m46-tracked-file-audit.txt` | — | — | tracked-file and private-material audit | `07a4fe4fef3bc6e8ec6f60c0aacb833ea856aece91443041ab46eec64cbee655` |
+| `m46-environment.txt` | — | — | host, toolchain, firmware, hierarchy, matrix, and non-proof notes | `b9c6e8d3b46360f64a669c28e24ad9c0538ea5292cb08fcfa59e76d5cc5a16f5` |
+| `m46-manifest.txt` | — | — | artifacts, extracted kernels, hierarchy, matrix, and evidence hashes | `65164daf821a3c97224e3601f614db67bb0ec9e614fbc534ed210a671b089d66` |
+
+Each 350-test log contains 350 test PASS lines, no FAIL, and
+`[TEST] exit: PASS`. The five new tests are `secureboot.prod_anchor`,
+`secureboot.test_reject`, `secureboot.rotation`, `secureboot.key_policy`, and
+`syscall.m46_table`. The production self-test section reports:
+
+```text
+[INFO] m46: prod anchor observed=production kind=production fingerprint=c3186ef255c54681c8ab5f6cb98ca734d60345541b4b5170c3eaf49423baf0cc db=1 entries=1
+[INFO] m46: test reject production-policy denials=6 anchor=production
+[INFO] m46: rotation anchor=production next-anchor=production fingerprint=c3186ef255c54681c8ab5f6cb98ca734d60345541b4b5170c3eaf49423baf0cc
+[INFO] m46: key policy anchor=production production=1 fingerprint=c3186ef255c54681c8ab5f6cb98ca734d60345541b4b5170c3eaf49423baf0cc private_path=0
+[INFO] m46: syscall table count=76 abi=76 frozen=71 modules=0 revocation=1
+```
+
+The test-anchor cell reports `observed=test kind=test db=1 entries=1`, eight
+production-policy denials, and `production=0`; ordinary cells report
+`observed=unknown kind=test db=0 entries=0`, nine denials, and
+`anchor=unknown next-anchor=test`. The rotation cell differs only in
+`db=1 entries=2`. The production cells report
+`[INFO] secureboot: ... policy=detect ... anchor=production kind=production`;
+the release cell reports `policy=production`, `anchor=production`, and
+`lockdown: level=integrity`.
+
+The rejection cell keeps the production-anchored kernel but signs and enrolls
+the per-build test certificate
+`51:F9:26:E9:B4:F1:3F:55:69:A6:91:A4:30:71:8E:16:64:94:0C:FC:50:34:02:7C:85:89:83:5A:28:71:39:2D`.
+It stops before self-tests with:
+
+```text
+[ERROR] secureboot: denied policy=production state=active active=1 setup=0 ... anchor=unknown kind=production
+*** KERNEL PANIC ***
+detail: secureboot: production policy but the platform anchor is not the production certificate
+```
+
+The old-key cell signs with the old release key and enrolls only the new
+certificate, so firmware stops before the kernel:
+
+```text
+Access Denied
+BdsDxe: loading Boot0001 "UEFI QEMU DVD-ROM ..." ...
+```
+
+### M46 artifacts
+
+```text
+build/m46-final-selftest/kernel.elf                  18,768,584 bytes
+  f961f814469ec6573192ee20e174ca40c959a334b539d5d61fe79c4ec7504e2c
+build/m46-final-selftest/kernel.iso                  23,812,096 bytes
+  d23ee47f99939460cb6956103b09ee5355962d1111ea07f0997f2410124d7f09
+build/m46-final-selftest/kernel-secureboot.iso      124,475,392 bytes
+  cd33dcea9c9366443ce795297b8560ed6ea705718c4b75dc20cd1e0c53a20bea
+build/m46-final-selftest/initramfs.cpio                 216,064 bytes
+  f687b57731e3412511fc902d3c3db3d451e5568d35d99325da9334447331815c
+build/m46-final-prod/kernel.elf                      18,768,704 bytes
+  31d7608f806efd2316fd259d73fadb6a1d5ff1f1402dd6bb47d32d9493f1939c
+build/m46-final-prod/kernel-prod-secureboot.iso     124,475,392 bytes
+  cef7b171ab90fdc75e6f5ba721e1db53d081ddaa253418078f7aed3becdb97fd
+build/m46-final-prod/kernel-prod-rotation.iso       124,475,392 bytes
+  8d1eb55864c73688276ece4b3396989b14a6a74467c86faebfb5201feb24df40
+build/m46-final-prod/kernel-prod-reject.iso         124,475,392 bytes
+  3cff33057e0bda075dc08fec33929998842f218eb31626cb70ff468213b3813a
+build/m46-final-prod/kernel-prod-old-reject.iso     124,475,392 bytes
+  13ffd3c0a659a520fd3af9e99b0a0f1b26a26209b7cfe5ac58914bd35c532e8e
+build/m46-final-prod/initramfs.cpio                    216,064 bytes
+  08f99d1a98d951fa69a7d1dcb5e6f642e999274c5396b698442da950a6e4592d
+build/m46-final-release/kernel.elf                   15,089,216 bytes
+  194b08d9be678913079dceb941fa8c8cd30591c40438ffc03d13cd7aab697df5
+build/m46-final-release/kernel-prod-release.iso     120,795,136 bytes
+  5940053623efcae7911ea13dd285bae93ce77cf94e9985009597136abc461c19
+build/m46-final-release/initramfs.cpio                 216,064 bytes
+  6ffc1db073b6c0351556198a0937db48303e66a2fae1173b087c58145ab900c5
+```
+
+The production ISOs embed distinct kernels because each was linked separately:
+`e6a04dcc59a7b749553d90236c08af6edae8fb021232051f43c56d27a7988039`
+(`prod-secureboot`),
+`ae7c653b57f8dc7173aa9d3544868e666945399833922e9aa731c6c435973d02`
+(`prod-rotation`),
+`d813464812eace0115bfcfa5a872fc0a59e9486b1b9738a0165ef79873d3f87a`
+(`prod-reject`), and
+`31d7608f806efd2316fd259d73fadb6a1d5ff1f1402dd6bb47d32d9493f1939c`
+(`prod-old-reject`). The release ISO embeds
+`194b08d9be678913079dceb941fa8c8cd30591c40438ffc03d13cd7aab697df5`, matching
+its `kernel.elf`.
+
+The M46 public hierarchy is:
+
+```text
+root          25:25:4B:6F:95:F7:87:7F:AA:13:10:57:5F:1E:71:CA:00:34:DD:7D:31:69:41:99:9A:39:CE:65:06:9A:EC:58
+intermediate  87:46:9A:CD:D2:85:E1:A9:AE:56:69:D8:7D:56:A1:33:13:25:19:41:2A:59:66:6C:A3:DA:8E:37:FD:0D:2B:9B
+release       C3:18:6E:F2:55:C5:46:81:C8:AB:5F:6C:B9:8C:A7:34:D6:03:45:54:1B:4B:51:70:C3:EA:F4:94:23:BA:F0:CC
+old release   F5:5F:54:73:49:1E:28:06:E1:3A:D7:9D:DB:4E:8A:35:90:55:D5:AA:7F:8B:85:80:80:FA:B7:C4:76:AF:CD:28
+test anchor   07:A1:92:8C:6E:25:D7:AD:8B:DC:5E:FD:EC:A0:25:0E:31:78:AB:AE:84:CC:C8:BE:7F:DD:2B:FC:0C:A9:C0:A8
+reject cert   51:F9:26:E9:B4:F1:3F:55:69:A6:91:A4:30:71:8E:16:64:94:0C:FC:50:34:02:7C:85:89:83:5A:28:71:39:2D
+```
+
+The release and old-release certificates have critical `CA:FALSE`, critical
+`digitalSignature` key usage, `codeSigning` extended key usage, and no test
+label. The compiled production anchor is
+`CN=Kernel M46 Production Release Signing` with the release fingerprint. The
+root and intermediate private keys exist only under `build/m46-prod-keys/`;
+the enrollment payloads contain public certificates and authenticated
+`.auth` lists, and no private key is recorded in evidence.
+
+The host audit reports 3,086 self-test and 3,086 production-anchor C functions
+across 146 objects plus 8 module objects, and 2,328 release functions across
+97 objects plus 8 module objects. All three trees have zero ENDBR64 exceptions;
+the canary exceptions are the same 14/14/13 documented bootstrap and panic
+paths.
+
+M46 proves that a production-anchored kernel observes the enrolled release
+certificate, that a production-only policy rejects a test chain before
+self-tests, that a new-key image boots while the old certificate is still
+trusted, that firmware rejects the old-key image after the old `db` entry is
+removed, that missing or test-labelled production material is refused before
+an image is emitted, and that no private key or enrollment payload is tracked.
+It does not provide an HSM, an automated operator ceremony, kernel firmware-key
+management, UEFI revocation, full-chain kernel appraisal, or protection from a
+compromised build host or release signer. The recorded cells use a throwaway
+hierarchy under `build/`, OVMF, and QEMU, not a physical HSM or vendor firmware.
+Stage 13 continues with M47.

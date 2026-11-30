@@ -1,7 +1,7 @@
-# x86-64 Kernel — M45 Delivered, Stage 13 In Progress
+# x86-64 Kernel — M46 Delivered, Stage 13 In Progress
 
 A freestanding monolithic x86-64 kernel built from scratch. The latest
-delivered milestone, **M45**, boots through Limine 12.11.1 under BIOS and UEFI64, owns its
+delivered milestone, **M46**, boots through Limine 12.11.1 under BIOS and UEFI64, owns its
 physical frame allocator, per-process 4-level page tables, heap, and slab
 caches, enforces W^X/NX policy and guard pages, discovers ACPI tables, brings up
 the local APIC, one I/O APIC, and the HPET, dispatches external IRQ vectors, and
@@ -189,15 +189,20 @@ a ring-3 attestation probe, and a dependency-free host verifier. M45 adds
 signed revocation distribution over the module-signing keyring: a versioned
 `KREVB001` bundle with a monotonic serial, an offline RSA-2048/SHA-256
 signature, boot-time `/mnt/revocations.bundle` apply, a persistent key-store
-trailer, and syscall 76 `revocation_apply` with `/bin/revocationctl`. It runs
-345 in-kernel self-tests and drives both a serial console and a framebuffer
-console.
+trailer, and syscall 76 `revocation_apply` with `/bin/revocationctl`. M46 adds
+production Secure Boot key handling: an external offline root, intermediate,
+and release signer, a production-only build gate, a compiled anchor
+fingerprint checked against the firmware `db`, a `secureboot=production`
+policy that rejects test chains, operator enrollment and rotation tooling, and
+independent KMODSIG1 module signatures. It runs 350 in-kernel self-tests and
+drives both a serial console and a framebuffer console.
 
-**Status:** M0 through M45 are delivered and tested under BIOS/UEFI64 with QEMU
+**Status:** M0 through M46 are delivered and tested under BIOS/UEFI64 with QEMU
 TCG and KVM, using four emulated CPUs; M43, M44, and M45 also have swtpm
-cells. Stages 1–12 are complete for the recorded scope, and Stage 13 is **IN
-PROGRESS** with M43, M44, and M45 complete; see
-[`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md). M46–M54 remain planned. For
+cells, and M46 adds production-anchor, test-chain rejection, and rotation
+Secure Boot cells. Stages 1–12 are complete for the recorded scope, and Stage
+13 is **IN PROGRESS** with M43, M44, M45, and M46 complete; see
+[`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md). M47–M54 remain planned. For
 the delivered stages: Stage 6
 delivers PCI, the driver core, MSI/MSI-X, DMA, virtio, display, bridge-aware
 resource assignment, ACPI INTx routing, PCIe native hotplug, VT-d
@@ -281,7 +286,23 @@ initramfs-only `/bin/revocationctl`) applies or queries bundles for root in
 the initial user namespace. Equal/lower serials, malformed bundles, bad
 signatures, duplicate or conflicting entries, unknown ids, fingerprint
 mismatches, and self-naming bundles are denied without changing the keyring or
-serial. See
+serial. M46 adds production Secure Boot key handling without changing the ABI
+or module count: a build-time hierarchy gate (`PROD_SB=1`) requires an offline
+root, an intermediate, and a release signer under `SECUREBOOT_KEY_DIR`,
+verifies the chain, rejects test-labelled subjects, and compiles only the
+release certificate's public SHA-256 fingerprint and subject into the kernel.
+At boot the kernel reads the firmware `db` variable, walks its
+`EFI_SIGNATURE_LIST` X.509 entries, skips the 16-byte `EFI_SIGNATURE_DATA`
+owner, and classifies the observed anchor as `production`, `test`, or
+`unknown`; `secureboot=production` requires active Secure Boot and the compiled
+production anchor, while `off`, `detect`, and `require` keep their M34
+behavior. `tools/sign-boot-chain.sh` verifies the chain, PE-signs Limine and
+the enrollment bootstrap with the release key, signs independent KMODSIG1
+module copies, signs a chain manifest, and emits PK/KEK/db `.auth` payloads;
+`tools/make-prod-key-hierarchy.sh` generates a throwaway hierarchy under
+`build/`. Rotation trusts the old and new release certificates in `db` while
+signing with the new key, and the old-key image is rejected once `db` holds
+only the new certificate. See
 [`KERNEL_STATUS.md`](KERNEL_STATUS.md)
 for the living status, limitations, roadmap, and evidence.
 
@@ -345,7 +366,10 @@ to 75 and adds the initramfs-only `/bin/attestprobe` and host verifier; it adds
 no Limine module and six kernel/ring-3 attestation tests. M45 raises the ABI to
 76 and adds the initramfs-only `/bin/revocationctl`, `/bin/m45module`, and
 `/etc/revocations.bundle`, plus five revocation/ABI tests; it adds no Limine
-module and keeps the module count at 16. The M12 mutation tests
+module and keeps the module count at 16. M46 adds no syscall, no Limine module,
+no user program, and no initramfs file; its five anchor/policy/rotation/ABI
+tests are kernel-only, and the production key hierarchy lives outside the
+source tree. The M12 mutation tests
 use the selftest-only unchecked loader entry because they deliberately rewrite
 module metadata; the M24 module canary uses that same self-test-only path
 because the M31 suite ends with every key revoked, the M25 enforcement test and
@@ -476,7 +500,7 @@ release path prefers `vda` and falls back to `ata1` only when virtio-blk is
 absent. The virtio-blk image is reused across release boots, which is what
 makes the persistence check observable.
 
-## What M45 actually does
+## What M46 actually does
 
 - Retains the M0–M38 boot snapshot, physical frame allocator, kernel-owned
   4-level page tables, W^X/NX image policy, guard pages, 8 MiB heap, slab
@@ -499,7 +523,10 @@ makes the persistence check observable.
   attestation key, TCG2/kernel log retrieval, a ring-3 probe, and a host
   verifier, and the M45 signed revocation distribution with a monotonic
   serial, atomic boot/syscall apply, persistent tombstones, and a ring-3
-  revocation tool.
+  revocation tool, and the M46 production Secure Boot hierarchy with an
+  offline root, intermediate, and release signer, a compiled production-anchor
+  fingerprint checked against the firmware `db`, a fail-closed
+  `secureboot=production` policy, and operator enrollment/rotation tooling.
 - Implements a VFS object model with static pools of 256 inodes, 512 dentries,
   64 open files, 8 superblocks, and 32 mounts under one IRQ-safe spinlock.
   Paths are absolute, shorter than 256 bytes, and resolved through `.`, `..`,
@@ -589,7 +616,7 @@ makes the persistence check observable.
   `socket`, `bind`, `connect`, `listen`, `accept`, `sendto`, `recvfrom`, `send`,
   and `recv`, then exits 0. The kernel test asserts the process status and the
   socket/send/receive statistics.
-- Runs 345 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/
+- Runs 350 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/
   virtio/display tests, 6 M9 bridge/resource/INTx/IRQ-stress/DMA-stress tests,
   8 M10 DMAR/DMA/fault/interrupt-remapping/hotplug/AER tests, 14 M11
   packet-buffer/checksum/stack/loopback/IPv6/fuzz/DHCP/routing/live/DNS/
@@ -628,7 +655,8 @@ makes the persistence check observable.
   info/control/switch/report/ABI tests, 6 M43
   keyseal-roundtrip/policy/tamper/PCR-mismatch/require/ABI tests, 6 M44
   quote-shape/PCR-binding/nonce/log-replay/denial/ABI tests, and 5 M45
-  revocation-import/replay/signature/persist/ABI tests.
+  revocation-import/replay/signature/persist/ABI tests, and 5 M46
+  production-anchor/test-chain-rejection/rotation/key-policy/ABI tests.
   Pass writes `0x10` to QEMU port `0x501` (exit 33); failure or panic writes
   `0x11` (exit 35).
 - M8 adds a 64-device static PCI registry scanned through ACPI MCFG ECAM with
@@ -1483,6 +1511,26 @@ makes the persistence check observable.
   76, pins the M44 bound at 75 and M42/M43 at 73, adds no Limine module, and
   does not claim an online CRL/OCSP service, transparency log, wall-clock
   expiry, or recovery from a compromised revocation key.
+- M46 adds `include/kernel/m46_tests.h`, `kernel/tests/m46_tests.c`,
+  `tools/make-prod-key-hierarchy.sh`, `tools/make-secureboot-anchor.py`, and
+  `tools/sign-boot-chain.sh`, and extends `include/kernel/secureboot.h`,
+  `kernel/secureboot.c`, `kernel/main.c`, `include/kernel/config.h`,
+  `uapi/syscall.h`, `Makefile`, `tools/make-secureboot-image.sh`,
+  `tools/sign-pe.py`, and `tools/test-qemu.sh`. The build compiles exactly one
+  public production-certificate SHA-256 fingerprint and subject; at boot the
+  kernel reads the UEFI `db` variable, walks `EFI_SIGNATURE_LIST` X.509
+  entries, skips the 16-byte owner, and classifies the anchor as `production`,
+  `test`, or `unknown`. `secureboot=production` requires active Secure Boot
+  and the compiled production anchor; `PROD_SB=1` fails before emitting an
+  image when the hierarchy is missing, broken, or test-labelled.
+  `sign-boot-chain.sh` verifies the chain, PE-signs Limine and the bootstrap,
+  keeps KMODSIG1 module signatures independent, signs a chain manifest, and
+  emits PK/KEK/db `.auth` payloads; rotation trusts old and new release
+  certificates in `db` while signing with the new key. M46 keeps the ABI at
+  76, adds no syscall, no Limine module, no user program, and no initramfs
+  entry, and does not claim an HSM, an automated operator ceremony, kernel
+  firmware-key management, UEFI revocation, or protection from a compromised
+  build host.
 - Binds PCI class `0x03` to the Limine framebuffer through a display driver
   that records the physical address, geometry, pitch, and bits per pixel; the
   M1 framebuffer console remains the output path.
@@ -1501,7 +1549,7 @@ makes the persistence check observable.
   live patching with zero sites, enable
   interrupts, launch the separate init module, wait for status 0, sync the
   audit ring to `/mnt/audit.log`, print
-  `M45 boot complete; KASLR-relocated PIE kernel active; TPM-sealed key store
+  `M46 boot complete; KASLR-relocated PIE kernel active; TPM-sealed key store
   with AES-256-GCM and PCR 7/10 policy active; signed revocation bundles with
   monotonic serials and persistent tombstones active; remote attestation with
   nonce-bound TPM 2.0 quotes and event-log retrieval active; microcode revision
@@ -1510,7 +1558,8 @@ makes the persistence check observable.
   no-speculation reporting active; speculation status/control ABI 76 with
   per-process SSBD policy and scheduler apply/restore active; measured boot with
   TPM 2.0 CRB PCR read/extend and Limine TCG2 event-log replay active; UEFI
-  Secure Boot detection and fail-closed require policy active; typed
+  Secure Boot detection, production-anchor verification, key rotation, and
+  fail-closed require/production policy active; typed
   forward-edge CFI active for syscall, module, and live-patch indirect
   targets; kernel page-table isolation active; PCID/INVPCID tagging active
   where supported; supervisor CET-IBT and user CET shadow stacks active where
@@ -1540,7 +1589,8 @@ makes the persistence check observable.
   and the seven M18, nine M19, five M20, four M21, four M22, two M23, five
   M24, five M25, six M26, six M27, six M28, nine M29, five M30, six M31, six
   M32, five M33, six M34, seven M35, six M36, seven M37, seven M38, five M39,
-  five M40, four M41, five M42, six M43, six M44, and five M45 tests are
+  five M40, four M41, five M42, six M43, six M44, five M45, and five M46
+  tests are
   kernel-only
   (except for the reused M20 ring-3 workload, the M29/M30 `/bin` ring-3
   workloads, the M38 `/bin/m38test` probe, the M41/M42 `/bin/specprobe`
@@ -1548,7 +1598,21 @@ makes the persistence check observable.
   `/bin/revocationctl` plus `/bin/m45module` workloads; M32 reuses
   `/bin/m30test`).
 
-## What M45 does not do
+## What M46 does not do
+
+M46 provides a scripted production key hierarchy, a compiled anchor check, and
+operator enrollment/rotation payloads. It is not an HSM integration, an
+automated key ceremony, or a kernel firmware-key management interface: the
+root and intermediate keys are ordinary files on the build host, and the
+scripts assume the operator protects and transports them out of band. The
+kernel reads but never writes `PK`, `KEK`, `db`, or `dbx`, does not perform
+UEFI revocation, and cannot detect a compromised build host, a malicious
+release signer, or a firmware that lies about its variable store. Anchor
+matching covers only the compiled release certificate fingerprint; it does not
+appraise the full chain, the signed chain manifest, or the module signatures.
+Module authenticity remains a separate KMODSIG1 requirement. The recorded
+production cells use a throwaway hierarchy under `build/`, OVMF, and QEMU, not
+a physical HSM, vendor firmware, or a real product signing service.
 
 M45 distributes revocation bundles from a file and persists the applied serial
 and tombstones in the key store. It is not an online CRL/OCSP service, a TLS
@@ -1849,8 +1913,8 @@ listed in [`KERNEL_STATUS.md`](KERNEL_STATUS.md) and
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 Stage 11 is complete for the recorded scope with M38; Stage 12 is complete for
-the recorded scope with M42. Stage 13 is **IN PROGRESS**: M43, M44, and M45
-are complete and evidenced, and M46–M54 remain planned; see
+the recorded scope with M42. Stage 13 is **IN PROGRESS**: M43, M44, M45, and
+M46 are complete and evidenced, and M47–M54 remain planned; see
 [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md).
 Live patching supports four sites, a five-byte NOP-sled
 entry only, and a `rel32` replacement; there is no patch module, general
@@ -1993,20 +2057,21 @@ are not acceptable. The current ABI is this kernel's own contract in
 
 ## Stage 13 plan
 
-Stage 13 is **IN PROGRESS**. M43, M44, and M45 are implemented and evidenced;
-M46–M54 remain planned. The authoritative scope, tests, gates, evidence, and
-non-claims are in
+Stage 13 is **IN PROGRESS**. M43, M44, M45, and M46 are implemented and
+evidenced; M47–M54 remain planned. The authoritative scope, tests, gates,
+evidence, and non-claims are in
 [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md).
 
 | Workstream | Milestones | Scope |
 | --- | --- | --- |
-| A — Key management and attestation | M43–M46 | TPM-sealed key store (**M43 complete**), remote attestation (**M44 complete**), revocation distribution (**M45 complete**), production Secure Boot keys |
+| A — Key management and attestation | M43–M46 | TPM-sealed key store (**M43 complete**), remote attestation (**M44 complete**), revocation distribution (**M45 complete**), production Secure Boot keys (**M46 complete**) |
 | B — General-purpose kernel | M47–M51 | `exec`, signals, threads and SMP user execution, bind mounts/overlays, interrupt affinity and per-bridge `_PRT` |
 | C — Assurance and automation | M52–M54 | Branch/line coverage, coverage-guided fuzzing, performance budgets and CI |
 
 The plan extends the ABI from 73 to a planned maximum of 85 across M44, M45,
 M47, M48, and M49, and keeps the historical M24–M42 bounds frozen at 71 and 73;
-M43 keeps the ABI at 73, M44 raises it to 75, and M45 raises it to 76. Every
+M43 keeps the ABI at 73, M44 raises it to 75, M45 raises it to 76, and M46 adds
+no call. Every
 Stage 13 claim requires
 named tests and frozen `m43-*` through `m54-*` evidence; a planned row is not a
 capability claim.
@@ -2350,11 +2415,12 @@ M5 72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13.
 ## Documentation
 
 - [`KERNEL_STATUS.md`](KERNEL_STATUS.md) — progress Roadmap, implemented /
-  partial / in-progress status, M45/M44/M43 and retained M42–M1 gates, M0–M45
-  test matrix, Stage 13 plan summary, Stage 1–12 history, and evidence rules.
+  partial / in-progress status, M46/M45/M44/M43 and retained M42–M1 gates,
+  M0–M46 test matrix, Stage 13 plan summary, Stage 1–12 history, and evidence
+  rules.
 - [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md) — in-progress M43–M54
   attestation, general-purpose kernel, and assurance milestones with tests,
-  gates, evidence, and non-claims; M43, M44, and M45 delivered.
+  gates, evidence, and non-claims; M43, M44, M45, and M46 delivered.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — boot flow, linker layout,
   boot snapshot, PMM, per-process page tables, VMAs, page cache, COW, reclaim,
   swap, ATA, VFS/tmpfs/initramfs/block/KFS design, PCI bridge/resource/ACPI
@@ -2392,7 +2458,8 @@ M5 72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13.
   process-boundary rule, VERW placement and IRQ stack discipline, L1TF
   VM-entry flush, and fallback reporting design, the M43 AES-GCM/sealed-envelope/
   PCR-policy/key-store design, the M44 AK/quote/log/verifier design, the M45
-  bundle/signature/serial/tombstone/boot-apply/syscall design,
+  bundle/signature/serial/tombstone/boot-apply/syscall design, the M46
+  production hierarchy/anchor-probe/policy/rotation/enrollment design,
   heap/slab, ACPI/APIC/IRQ/timer design, SMP/per-CPU/IPI/scheduler design,
   module snapshot, ELF loader, ring-3 and syscall design, CPU/exception design,
   and ownership boundaries.
@@ -2466,7 +2533,7 @@ kernel/drivers/           framebuffer console, ATA PIO disk, virtio PCI transpor
                           virtio-blk, virtio-net, virtio-input, and e1000
 kernel/debug/             logging, console lock, panic, symbols, unwinder
 kernel/lib/               string/memory and formatter
-kernel/tests/             in-kernel test framework, M0–M45 tests
+kernel/tests/             in-kernel test framework, M0–M46 tests
 kernel/boot.c             Limine requests, boot snapshot, MP snapshot, report
 kernel/acpi.c             RSDP/RSDT/XSDT/FADT/MADT/HPET/DMAR discovery
 kernel/acpi_pci.c         root _PRT/PRTA parsing and GSI-link resolution

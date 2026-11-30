@@ -30,7 +30,7 @@
 set -euo pipefail
 
 if [[ $# -lt 2 || $# -gt 3 ]]; then
-    echo "usage: $0 <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|tpm|attest|tpm-require|keyseal-seal|keyseal-unseal|keyseal-fallback|keyseal-require|keyseal-tamper|keyseal-pcr|keyseal-pcr-require|microcode-require|microcode-require-ok|revocation-seed|revocation-unseal|revocation-nobundle]" >&2
+    echo "usage: $0 <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|secureboot-prod|secureboot-prod-release|secureboot-prod-reject|secureboot-rotation|secureboot-rotation-old|tpm|attest|tpm-require|keyseal-seal|keyseal-unseal|keyseal-fallback|keyseal-require|keyseal-tamper|keyseal-pcr|keyseal-pcr-require|microcode-require|microcode-require-ok|revocation-seed|revocation-unseal|revocation-nobundle]" >&2
     exit 2
 fi
 
@@ -41,6 +41,11 @@ build_dir=${BUILD_DIR:-build/selftest}
 case "${3:-normal}" in
     secureboot) iso=${ISO:-$build_dir/kernel-secureboot.iso} ;;
     secureboot-require) iso=${ISO:-$build_dir/kernel-require.iso} ;;
+    secureboot-prod) iso=${ISO:-$build_dir/kernel-prod-secureboot.iso} ;;
+    secureboot-prod-release) iso=${ISO:-$build_dir/kernel-prod-release.iso} ;;
+    secureboot-prod-reject) iso=${ISO:-$build_dir/kernel-prod-reject.iso} ;;
+    secureboot-rotation) iso=${ISO:-$build_dir/kernel-prod-rotation.iso} ;;
+    secureboot-rotation-old) iso=${ISO:-$build_dir/kernel-prod-old-reject.iso} ;;
     tpm-require) iso=${ISO:-$build_dir/kernel-tpm-require.iso} ;;
     keyseal-require) iso=${ISO:-$build_dir/kernel-keyseal-require.iso} ;;
     keyseal-pcr) iso=${ISO:-$build_dir/kernel-keyseal-pcr.iso} ;;
@@ -50,6 +55,11 @@ case "${3:-normal}" in
     revocation-seed|revocation-unseal)
         iso=${ISO:-$build_dir/kernel-revocation-seed.iso} ;;
     *) iso=${ISO:-$build_dir/kernel.iso} ;;
+esac
+secureboot_cell=0
+case "$expect" in
+    secureboot|secureboot-prod|secureboot-prod-release|secureboot-prod-reject|secureboot-rotation|secureboot-rotation-old)
+        secureboot_cell=1 ;;
 esac
 timeout_seconds=${TIMEOUT:-180}
 ovmf_fd=${OVMF_FD:-/usr/share/edk2/x64/OVMF.4m.fd}
@@ -99,7 +109,7 @@ case "$accel" in
         ;;
 esac
 
-if [[ "$expect" == "secureboot" ]]; then
+if [[ "$secureboot_cell" -eq 1 ]]; then
     if [[ "$accel" == "kvm" ]]; then
         machine_args=(-M q35,smm=on,kernel-irqchip=split)
     else
@@ -118,6 +128,11 @@ case "$expect" in
     sig-tampered) log_suffix="-sig-tampered" ;;
     secureboot) log_suffix="-secureboot" ;;
     secureboot-require) log_suffix="-secureboot-require" ;;
+    secureboot-prod) log_suffix="-secureboot-prod" ;;
+    secureboot-prod-release) log_suffix="-secureboot-prod-release" ;;
+    secureboot-prod-reject) log_suffix="-secureboot-prod-reject" ;;
+    secureboot-rotation) log_suffix="-secureboot-rotation" ;;
+    secureboot-rotation-old) log_suffix="-secureboot-rotation-old" ;;
     tpm) log_suffix="-tpm" ;;
     attest) log_suffix="-attest" ;;
     tpm-require) log_suffix="-tpm-require" ;;
@@ -133,7 +148,7 @@ case "$expect" in
     revocation-seed) log_suffix="-revocation-seed" ;;
     revocation-unseal) log_suffix="-revocation-unseal" ;;
     revocation-nobundle) log_suffix="-revocation-nobundle" ;;
-    *) echo "error: expectation must be normal, panic, canary, canary-module, release, lockdown, sig-unsigned, sig-tampered, secureboot, secureboot-require, tpm, attest, tpm-require, keyseal-seal, keyseal-unseal, keyseal-fallback, keyseal-require, keyseal-tamper, keyseal-pcr, keyseal-pcr-require, microcode-require, microcode-require-ok, revocation-seed, revocation-unseal, or revocation-nobundle" >&2
+    *) echo "error: expectation must be normal, panic, canary, canary-module, release, lockdown, sig-unsigned, sig-tampered, secureboot, secureboot-require, secureboot-prod, secureboot-prod-release, secureboot-prod-reject, secureboot-rotation, secureboot-rotation-old, tpm, attest, tpm-require, keyseal-seal, keyseal-unseal, keyseal-fallback, keyseal-require, keyseal-tamper, keyseal-pcr, keyseal-pcr-require, microcode-require, microcode-require-ok, revocation-seed, revocation-unseal, or revocation-nobundle" >&2
        exit 2 ;;
 esac
 monitor_socket=$build_dir/logs/monitor-${mode}-${accel}${log_suffix}.sock
@@ -164,7 +179,7 @@ case "$expect" in
         ;;
 esac
 
-if [[ "$expect" == "secureboot" || "$expect" == "secureboot-require" ||
+if [[ "$secureboot_cell" -eq 1 ||
       "$expect" == "tpm" || "$expect" == "attest" ||
       "$expect" == "tpm-require" ||
       "$expect" == "keyseal-seal" || "$expect" == "keyseal-unseal" ||
@@ -388,7 +403,7 @@ if [[ "$expect" == "tpm" || "$expect" == "attest" ||
 fi
 
 if [[ "$mode" == "uefi" ]]; then
-    if [[ "$expect" == "secureboot" ]]; then
+    if [[ "$secureboot_cell" -eq 1 ]]; then
         if [[ ! -f "$ovmf_code" || ! -f "$ovmf_vars" ]]; then
             echo "error: split OVMF Secure Boot firmware not found: $ovmf_code or $ovmf_vars" >&2
             exit 1
@@ -520,7 +535,8 @@ if [[ -n "$peer_pid" ]]; then
 fi
 rm -f "$monitor_socket"
 
-if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
+if [[ "$expect" == "release" || "$expect" == "secureboot-prod-release" ||
+      "$expect" == "sig-unsigned" ||
       "$expect" == "sig-tampered" || "$expect" == "microcode-require-ok" ||
       "$expect" == "keyseal-seal" || "$expect" == "keyseal-unseal" ||
       "$expect" == "keyseal-fallback" || "$expect" == "keyseal-tamper" ||
@@ -532,7 +548,7 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M45 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M46 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -619,7 +635,13 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] lockdown: level=none' "$log"; then
+    if [[ "$expect" == "secureboot-prod-release" ]]; then
+        if ! grep -q '^\[INFO\] lockdown: level=integrity transitions=1 denials=0 ' "$log"; then
+            echo "FAIL: production release did not enter integrity lockdown; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+    elif ! grep -q '^\[INFO\] lockdown: level=none' "$log"; then
         echo "FAIL: lockdown policy marker missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -634,6 +656,25 @@ if [[ "$expect" == "release" || "$expect" == "sig-unsigned" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
+    if [[ "$expect" == "secureboot-prod-release" ]]; then
+        for marker in \
+            '^bootstrap: M34 enroll/chainload' \
+            '^bootstrap: SetupMode=0x0000000000000000 SecureBoot=0x0000000000000001' \
+            '^bootstrap: starting signed limine' \
+            '^\[INFO\] secureboot: firmware=UEFI64 state=active active=1 setup=0 .* policy=production .* anchor=production kind=production '; do
+            if ! grep -q "$marker" "$log"; then
+                echo "FAIL: production release marker missing: $marker; log: $log" >&2
+                tail -n 100 "$log" >&2 || true
+                exit 1
+            fi
+        done
+        if grep -q '^\[TEST\]' "$log"; then
+            echo "FAIL: release image unexpectedly ran self-tests; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+    fi
+
     if [[ "$expect" == "release" ]]; then
         if ! grep -q '^\[INFO\] kmod: loaded "m12sample"' "$log"; then
             echo "FAIL: loadable module marker missing; log: $log" >&2
@@ -926,7 +967,8 @@ fi
 
 if [[ $rc -eq 124 && "$expect" != "lockdown" &&
       "$expect" != "keyseal-require" &&
-      "$expect" != "keyseal-pcr-require" ]]; then
+      "$expect" != "keyseal-pcr-require" &&
+      "$expect" != "secureboot-rotation-old" ]]; then
     echo "FAIL: QEMU timed out after ${timeout_seconds}s; log: $log" >&2
     tail -n 100 "$log" >&2 || true
     exit 1
@@ -1093,7 +1135,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M45 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M46 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -1197,6 +1239,61 @@ if [[ "$expect" == "secureboot-require" ]]; then
     fi
     echo "PASS: $mode/$accel secureboot=require fail-closed panic"
     grep -E '^\[INFO\] (kernel|secureboot|boot)|^\*\*\* KERNEL PANIC|^detail:' "$log" \
+        | tail -n 20 || true
+    exit 0
+fi
+
+if [[ "$expect" == "secureboot-prod-reject" ]]; then
+    if [[ $rc -ne 35 ]]; then
+        echo "FAIL: expected QEMU exit 35 for the production-anchor rejection, got $rc; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[ERROR\] secureboot: denied policy=production state=active active=1 setup=0 .* anchor=unknown kind=production' "$log"; then
+        echo "FAIL: production policy did not reject the test anchor; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\*\*\* KERNEL PANIC \*\*\*' "$log"; then
+        echo "FAIL: production-anchor rejection panic banner missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^detail: secureboot: production policy but the platform anchor is not the production certificate' "$log"; then
+        echo "FAIL: production-anchor panic reason missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if grep -q '^\[TEST\]' "$log"; then
+        echo "FAIL: test-signed chain reached the self-test phase; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    echo "PASS: $mode/$accel production anchor rejects a test-signed chain"
+    grep -E '^\[INFO\] (kernel|secureboot|boot)|^\*\*\* KERNEL PANIC|^detail:' "$log" \
+        | tail -n 20 || true
+    exit 0
+fi
+
+if [[ "$expect" == "secureboot-rotation-old" ]]; then
+    if [[ $rc -ne 124 ]]; then
+        echo "FAIL: expected the firmware to reject the old-key image (timeout), got exit $rc; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if grep -q 'kernel: M46 boot complete' "$log" ||
+       grep -q '^\[TEST\] exit: PASS' "$log"; then
+        echo "FAIL: old-key image reached the kernel after old db entry removal; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -Eq 'Security Violation|Access Denied|BdsDxe|No bootable option' "$log"; then
+        echo "FAIL: no firmware rejection marker for the old-key image; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    echo "PASS: $mode/$accel old-key image rejected after db removal"
+    grep -Ei 'security violation|access denied|bdsdxe|no bootable|image' "$log" \
         | tail -n 20 || true
     exit 0
 fi
@@ -1352,6 +1449,44 @@ if [[ "$expect" == "secureboot" ]]; then
             exit 1
         fi
     done
+fi
+
+if [[ "$expect" == "secureboot-prod" || "$expect" == "secureboot-rotation" ]]; then
+    for marker in \
+        '^bootstrap: M34 enroll/chainload' \
+        '^bootstrap: SetupMode=0x0000000000000000 SecureBoot=0x0000000000000001' \
+        '^bootstrap: starting signed limine' \
+        '^\[INFO\] secureboot: firmware=UEFI64 state=active active=1 setup=0 .* policy=detect .* anchor=production kind=production ' \
+        '^\[TEST\] secureboot\.prod_anchor \.\.\. PASS' \
+        '^\[TEST\] secureboot\.test_reject \.\.\. PASS' \
+        '^\[TEST\] secureboot\.rotation \.\.\. PASS' \
+        '^\[TEST\] secureboot\.key_policy \.\.\. PASS' \
+        '^\[TEST\] syscall\.m46_table \.\.\. PASS' \
+        '^\[TEST\] summary: 350 passed, 0 failed'; do
+        if ! grep -q "$marker" "$log"; then
+            echo "FAIL: production Secure Boot evidence marker missing: $marker; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+    done
+    if [[ "$expect" == "secureboot-rotation" ]]; then
+        if ! grep -q 'anchor=production kind=production .* db=1 entries=2' "$log"; then
+            echo "FAIL: rotation boot did not observe both db certificates; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+        if ! grep -q '^\[INFO\] m46: rotation anchor=production next-anchor=production ' "$log"; then
+            echo "FAIL: rotation anchor report missing; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+    else
+        if ! grep -q 'anchor=production kind=production .* db=1 entries=1' "$log"; then
+            echo "FAIL: production boot did not observe exactly one db certificate; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+    fi
 fi
 
 if [[ "$expect" == "tpm" ]]; then

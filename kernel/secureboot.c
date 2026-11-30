@@ -13,7 +13,10 @@
 #include <kernel/mm.h>
 #include <kernel/paging.h>
 #include <kernel/secureboot.h>
+#include <kernel/sha256.h>
 #include <kernel/string.h>
+
+#include "secureboot_anchor.h"
 
 #define EFI_SYSTEM_TABLE_SIGNATURE 0x5453595320494249ull /* "IBI SYST" */
 #define EFI_SYSTEM_TABLE_RUNTIME_SERVICES_OFFSET 0x58u
@@ -24,6 +27,8 @@
 #define EFI_NOT_FOUND 0x800000000000000Eull
 #define SECUREBOOT_TOKEN_PREFIX "secureboot="
 #define SECUREBOOT_TOKEN_PREFIX_LENGTH 11u
+#define SECUREBOOT_DB_MAX_BYTES (32u * 1024u)
+#define EFI_SIGNATURE_LIST_HEADER_SIZE 28u
 
 struct efi_guid {
     uint32_t data1;
@@ -51,6 +56,14 @@ static const struct efi_guid efi_global_variable_guid = {
     .data4 = {0xaau, 0x0du, 0x00u, 0xe0u, 0x98u, 0x03u, 0x2bu, 0x8cu},
 };
 
+/* db and KEK live under the image security database GUID, not the global one. */
+static const struct efi_guid efi_image_security_database_guid = {
+    .data1 = 0xd719b2cbu,
+    .data2 = 0x3d3au,
+    .data3 = 0x4596u,
+    .data4 = {0xa3u, 0xbcu, 0xdau, 0xd0u, 0x0eu, 0x67u, 0x65u, 0x6fu},
+};
+
 static const uint16_t secureboot_variable[] = {
     'S', 'e', 'c', 'u', 'r', 'e', 'B', 'o', 'o', 't', 0u,
 };
@@ -63,12 +76,30 @@ static const uint16_t audit_mode_variable[] = {
 static const uint16_t deployed_mode_variable[] = {
     'D', 'e', 'p', 'l', 'o', 'y', 'e', 'd', 'M', 'o', 'd', 'e', 0u,
 };
+static const uint16_t db_variable[] = {
+    'd', 'b', 0u,
+};
+
+/*
+ * EFI_CERT_X509_GUID, in the byte order used by an EFI_SIGNATURE_LIST on
+ * x86-64. The list header stores the 16-byte GUID as written to flash, not as
+ * a host struct, so comparing raw bytes avoids endianness assumptions.
+ */
+static const uint8_t efi_cert_x509_guid[16] = {
+    0xa1u, 0x59u, 0xc0u, 0xa5u, 0xe4u, 0x94u, 0xa7u, 0x4au,
+    0x87u, 0xb5u, 0xabu, 0x15u, 0x5cu, 0x2bu, 0xf0u, 0x72u,
+};
 
 static struct secureboot_stats statistics;
 static enum secureboot_state observed_state;
+static enum secureboot_anchor observed_anchor;
 static enum secureboot_policy boot_policy = SECUREBOOT_POLICY_DETECT;
+static const char *denial_reason = "";
 static bool boot_policy_present;
 static bool probed;
+static uint8_t secureboot_db[SECUREBOOT_DB_MAX_BYTES]
+    __attribute__((aligned(8)));
+static uint64_t secureboot_db_size;
 
 #define CR4_LA57 (1ull << 12)
 #define EFI_IDENTITY_GIB 4u
@@ -225,6 +256,24 @@ static void secureboot_firmware_leave(struct secureboot_firmware_state saved)
     }
 }
 
+static uint64_t secureboot_read_variable(efi_get_variable_fn get_variable,
+                                         const struct efi_guid *guid,
+                                         const uint16_t *name, void *data,
+                                         uint64_t *data_size,
+                                         uint32_t *attributes)
+{
+    uint64_t status;
+
+    status = get_variable((uint16_t *)(uintptr_t)name,
+                          (struct efi_guid *)(uintptr_t)guid,
+                          attributes, data_size, data);
+    statistics.variable_reads++;
+    if (status != EFI_SUCCESS) {
+        statistics.variable_failures++;
+    }
+    return status;
+}
+
 static uint64_t secureboot_read_u8(efi_get_variable_fn get_variable,
                                    const uint16_t *name, uint8_t *value)
 {
@@ -233,13 +282,9 @@ static uint64_t secureboot_read_u8(efi_get_variable_fn get_variable,
     uint32_t attributes = 0;
     uint64_t status;
 
-    status = get_variable((uint16_t *)(uintptr_t)name,
-                          (struct efi_guid *)(uintptr_t)
-                              &efi_global_variable_guid,
-                          &attributes, &data_size, data);
-    statistics.variable_reads++;
+    status = secureboot_read_variable(get_variable, &efi_global_variable_guid,
+                                      name, data, &data_size, &attributes);
     if (status != EFI_SUCCESS) {
-        statistics.variable_failures++;
         return status;
     }
     if (data_size < 1u ||
@@ -249,6 +294,91 @@ static uint64_t secureboot_read_u8(efi_get_variable_fn get_variable,
     }
     *value = data[0];
     return EFI_SUCCESS;
+}
+
+static bool secureboot_read_db(efi_get_variable_fn get_variable)
+{
+    uint64_t data_size = sizeof(secureboot_db);
+    uint32_t attributes = 0;
+    uint64_t status;
+
+    statistics.db_reads++;
+    status = secureboot_read_variable(
+        get_variable, &efi_image_security_database_guid, db_variable,
+        secureboot_db, &data_size, &attributes);
+    if (status != EFI_SUCCESS ||
+        (attributes & EFI_VARIABLE_NV_BS_RT) == 0u ||
+        data_size < EFI_SIGNATURE_LIST_HEADER_SIZE) {
+        return false;
+    }
+    secureboot_db_size = data_size;
+    statistics.db_access = true;
+    return true;
+}
+
+static uint32_t secureboot_le32(const uint8_t *bytes)
+{
+    return (uint32_t)bytes[0] |
+           ((uint32_t)bytes[1] << 8) |
+           ((uint32_t)bytes[2] << 16) |
+           ((uint32_t)bytes[3] << 24);
+}
+
+/*
+ * Walk the concatenated EFI_SIGNATURE_LIST values in db. Only X.509 entries
+ * are relevant: their payload is the DER certificate itself, whose SHA-256
+ * must equal the compiled anchor fingerprint. Malformed lists stop the scan
+ * without matching, so a truncated variable cannot accidentally classify as
+ * trusted.
+ */
+static bool secureboot_db_contains_fingerprint(const uint8_t *data,
+                                               size_t size)
+{
+    size_t offset = 0u;
+    uint64_t entries = 0u;
+    bool matched = false;
+
+    while (offset + EFI_SIGNATURE_LIST_HEADER_SIZE <= size) {
+        const uint8_t *list = data + offset;
+        uint32_t list_size = secureboot_le32(list + 16u);
+        uint32_t header_size = secureboot_le32(list + 20u);
+        uint32_t signature_size = secureboot_le32(list + 24u);
+        uint32_t entry_offset;
+        uint32_t entry_count;
+
+        if (list_size < EFI_SIGNATURE_LIST_HEADER_SIZE ||
+            list_size > size - offset ||
+            header_size > list_size - EFI_SIGNATURE_LIST_HEADER_SIZE ||
+            signature_size == 0u) {
+            break;
+        }
+        entry_count = (list_size - EFI_SIGNATURE_LIST_HEADER_SIZE -
+                       header_size) / signature_size;
+        entry_offset = EFI_SIGNATURE_LIST_HEADER_SIZE + header_size;
+        for (uint32_t index = 0; index < entry_count; index++) {
+            const uint8_t *entry =
+                list + entry_offset + index * signature_size;
+
+            entries++;
+            if (memcmp(list, efi_cert_x509_guid,
+                       sizeof(efi_cert_x509_guid)) == 0 &&
+                signature_size > sizeof(struct efi_guid)) {
+                uint8_t digest[32];
+
+                /* EFI_SIGNATURE_DATA prefixes the DER with a 16-byte owner. */
+                sha256_hash(entry + sizeof(struct efi_guid),
+                            signature_size - sizeof(struct efi_guid),
+                            digest);
+                if (memcmp(digest, secureboot_anchor_cert_fingerprint,
+                           sizeof(digest)) == 0) {
+                    matched = true;
+                }
+            }
+        }
+        offset += list_size;
+    }
+    statistics.db_entries = entries;
+    return matched;
 }
 
 void secureboot_probe(void)
@@ -272,6 +402,8 @@ void secureboot_probe(void)
     }
     probed = true;
     statistics.probes = 1u;
+    statistics.anchor = (uint32_t)SECUREBOOT_ANCHOR_UNKNOWN;
+    statistics.anchor_kind = (uint32_t)secureboot_anchor_kind();
     observed_state = SECUREBOOT_UNSUPPORTED;
 
     if (!secureboot_is_uefi() || !boot_efi_system_table_available()) {
@@ -354,6 +486,10 @@ void secureboot_probe(void)
                                &deployed_mode) == EFI_SUCCESS &&
             deployed_mode != 0u;
     }
+    if (secure_boot_ok && setup_mode_ok && secure_boot != 0u &&
+        setup_mode == 0u) {
+        statistics.db_access = secureboot_read_db(get_variable);
+    }
     secureboot_firmware_leave(firmware);
     if (!secure_boot_ok || !setup_mode_ok) {
         observed_state = SECUREBOOT_ERROR;
@@ -373,7 +509,16 @@ void secureboot_probe(void)
     } else {
         observed_state = SECUREBOOT_INACTIVE;
     }
+
+    observed_anchor = SECUREBOOT_ANCHOR_UNKNOWN;
+    if (observed_state == SECUREBOOT_ACTIVE && statistics.db_access) {
+        observed_anchor = secureboot_classify_anchor(
+            true, secureboot_db_contains_fingerprint(secureboot_db,
+                                                     secureboot_db_size));
+    }
     statistics.state = (uint32_t)observed_state;
+    statistics.anchor = (uint32_t)observed_anchor;
+    statistics.anchor_kind = (uint32_t)secureboot_anchor_kind();
 }
 
 static bool secureboot_policy_from_name(const char *value, size_t length,
@@ -389,6 +534,10 @@ static bool secureboot_policy_from_name(const char *value, size_t length,
     }
     if (length == 7u && strncmp(value, "require", 7) == 0) {
         *policy = SECUREBOOT_POLICY_REQUIRE;
+        return true;
+    }
+    if (length == 10u && strncmp(value, "production", 10) == 0) {
+        *policy = SECUREBOOT_POLICY_PRODUCTION;
         return true;
     }
     return false;
@@ -458,11 +607,37 @@ enum secureboot_decision secureboot_evaluate(enum secureboot_policy policy,
     if (state == SECUREBOOT_ACTIVE) {
         return SECUREBOOT_BOOT_ACTIVE;
     }
-    if (policy == SECUREBOOT_POLICY_REQUIRE) {
+    if (policy == SECUREBOOT_POLICY_REQUIRE ||
+        policy == SECUREBOOT_POLICY_PRODUCTION) {
         statistics.denials++;
         return SECUREBOOT_BOOT_DENIED;
     }
     return SECUREBOOT_BOOT_INACTIVE;
+}
+
+enum secureboot_anchor secureboot_classify_anchor(bool active, bool matched)
+{
+    if (!active || !matched) {
+        return SECUREBOOT_ANCHOR_UNKNOWN;
+    }
+    return secureboot_anchor_kind();
+}
+
+enum secureboot_decision secureboot_evaluate_anchor(
+    enum secureboot_policy policy, enum secureboot_state state,
+    enum secureboot_anchor anchor)
+{
+    if (policy != SECUREBOOT_POLICY_PRODUCTION) {
+        return secureboot_evaluate(policy, state);
+    }
+    statistics.policy_checks++;
+    if (state == SECUREBOOT_ACTIVE &&
+        anchor == SECUREBOOT_ANCHOR_PRODUCTION &&
+        secureboot_anchor_kind() == SECUREBOOT_ANCHOR_PRODUCTION) {
+        return SECUREBOOT_BOOT_ACTIVE;
+    }
+    statistics.denials++;
+    return SECUREBOOT_BOOT_DENIED;
 }
 
 int secureboot_apply_boot(const char *cmdline)
@@ -481,7 +656,9 @@ int secureboot_apply_boot(const char *cmdline)
     boot_policy = requested;
     boot_policy_present = present;
     statistics.policy = (uint32_t)boot_policy;
-    decision = secureboot_evaluate(boot_policy, observed_state);
+    denial_reason = "";
+    decision = secureboot_evaluate_anchor(boot_policy, observed_state,
+                                          observed_anchor);
 
     flags = (uint64_t)observed_state |
             ((uint64_t)statistics.secure_boot << 8) |
@@ -489,7 +666,9 @@ int secureboot_apply_boot(const char *cmdline)
             ((uint64_t)statistics.audit_mode << 10) |
             ((uint64_t)statistics.deployed_mode << 11) |
             ((uint64_t)statistics.variable_access << 12) |
-            ((uint64_t)boot_policy << 16);
+            ((uint64_t)boot_policy << 16) |
+            ((uint64_t)observed_anchor << 32) |
+            ((uint64_t)secureboot_anchor_kind() << 36);
 
     if (observed_state == SECUREBOOT_ACTIVE) {
         status = lockdown_set(LOCKDOWN_INTEGRITY);
@@ -505,12 +684,22 @@ int secureboot_apply_boot(const char *cmdline)
                      decision == SECUREBOOT_BOOT_DENIED ? -UAPI_EPERM : 0,
                      flags, (uint64_t)boot_policy);
     if (decision == SECUREBOOT_BOOT_DENIED) {
-        pr_error("secureboot: denied policy=%s state=%s active=%u setup=%u variable_access=%u",
+        if (boot_policy == SECUREBOOT_POLICY_PRODUCTION) {
+            denial_reason = observed_state != SECUREBOOT_ACTIVE
+                ? "production policy but firmware is not in Secure Boot user mode"
+                : "production policy but the platform anchor is not the production certificate";
+        } else {
+            denial_reason =
+                "require policy but firmware is not in Secure Boot user mode";
+        }
+        pr_error("secureboot: denied policy=%s state=%s active=%u setup=%u variable_access=%u anchor=%s kind=%s",
                  secureboot_policy_name(boot_policy),
                  secureboot_state_name(observed_state),
                  statistics.secure_boot ? 1u : 0u,
                  statistics.setup_mode ? 1u : 0u,
-                 statistics.variable_access ? 1u : 0u);
+                 statistics.variable_access ? 1u : 0u,
+                 secureboot_anchor_name(observed_anchor),
+                 secureboot_anchor_name(secureboot_anchor_kind()));
         (void)audit_emit(AUDIT_TYPE_SECUREBOOT_DENIED, -UAPI_EPERM, flags,
                          (uint64_t)boot_policy);
         return -UAPI_EPERM;
@@ -531,6 +720,38 @@ enum secureboot_policy secureboot_get_policy(void)
 bool secureboot_policy_present(void)
 {
     return boot_policy_present;
+}
+
+enum secureboot_anchor secureboot_get_anchor(void)
+{
+    return observed_anchor;
+}
+
+enum secureboot_anchor secureboot_anchor_kind(void)
+{
+#if SECUREBOOT_ANCHOR_IS_PRODUCTION
+    return SECUREBOOT_ANCHOR_PRODUCTION;
+#else
+    return SECUREBOOT_ANCHOR_TEST;
+#endif
+}
+
+const uint8_t *secureboot_anchor_fingerprint(size_t *length)
+{
+    if (length != NULL) {
+        *length = sizeof(secureboot_anchor_cert_fingerprint);
+    }
+    return secureboot_anchor_cert_fingerprint;
+}
+
+const char *secureboot_anchor_subject(void)
+{
+    return SECUREBOOT_ANCHOR_SUBJECT;
+}
+
+const char *secureboot_denial_reason(void)
+{
+    return denial_reason;
 }
 
 bool secureboot_is_active(void)
@@ -575,6 +796,22 @@ const char *secureboot_policy_name(enum secureboot_policy policy)
         return "detect";
     case SECUREBOOT_POLICY_REQUIRE:
         return "require";
+    case SECUREBOOT_POLICY_PRODUCTION:
+        return "production";
+    default:
+        return "unknown";
+    }
+}
+
+const char *secureboot_anchor_name(enum secureboot_anchor anchor)
+{
+    switch (anchor) {
+    case SECUREBOOT_ANCHOR_UNKNOWN:
+        return "unknown";
+    case SECUREBOOT_ANCHOR_TEST:
+        return "test";
+    case SECUREBOOT_ANCHOR_PRODUCTION:
+        return "production";
     default:
         return "unknown";
     }
@@ -598,7 +835,7 @@ const char *secureboot_decision_name(enum secureboot_decision decision)
 
 void secureboot_report(void)
 {
-    pr_info("secureboot: firmware=%s state=%s active=%u setup=%u audit=%u deployed=%u variable_access=%u system_table=%u policy=%s checks=%llu denials=%llu",
+    pr_info("secureboot: firmware=%s state=%s active=%u setup=%u audit=%u deployed=%u variable_access=%u system_table=%u policy=%s checks=%llu denials=%llu anchor=%s kind=%s fingerprint=%s db=%u entries=%llu",
             boot_firmware_name(),
             secureboot_state_name(observed_state),
             statistics.secure_boot ? 1u : 0u,
@@ -609,5 +846,10 @@ void secureboot_report(void)
             statistics.system_table ? 1u : 0u,
             secureboot_policy_name(boot_policy),
             (unsigned long long)statistics.policy_checks,
-            (unsigned long long)statistics.denials);
+            (unsigned long long)statistics.denials,
+            secureboot_anchor_name(observed_anchor),
+            secureboot_anchor_name(secureboot_anchor_kind()),
+            SECUREBOOT_ANCHOR_FINGERPRINT_HEX,
+            statistics.db_access ? 1u : 0u,
+            (unsigned long long)statistics.db_entries);
 }

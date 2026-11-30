@@ -1,4 +1,4 @@
-# Testing — M45 and Stage 13
+# Testing — M46 and Stage 13
 
 ## Tested environment
 
@@ -14,7 +14,9 @@
 | TPM emulator | swtpm 0.10.2 (`--tpm2`, unix socket, `tpm-crb`) |
 | ISO tool | xorriso 1.5.8.pl02 |
 | UEFI firmware | OVMF 202608 (`OVMF.4m.fd`; final evidence used the local tool tree) |
+| Secure Boot firmware | Split OVMF `OVMF_CODE.secboot.4m.fd` + `OVMF_VARS.4m.fd`, SMM-enabled q35 |
 | Host verifier | Python 3.14.10, dependency-free `tools/verify-quote.py` 1.0 |
+| Signing/verification | OpenSSL 4.1.0 CLI; `cert-to-efi-sig-list`, `sign-efi-sig-list`, `mtools`; no `sbsign`/`osslsigncode` |
 
 The exact artifact, log, screenshot, persistent-image, toolchain, host-asset,
 KPTI entry-layout, user-root, supervisor-isolation, CR3-transition,
@@ -91,6 +93,12 @@ in
 its per-cell markers, bundle fields, issuer fingerprints, swtpm command
 counts, artifact hashes, and evidence hashes are in
 [`evidence/stage1/m45-manifest.txt`](evidence/stage1/m45-manifest.txt).
+The M46 build, production hierarchy, compiled-anchor format, `db` parse and
+policy design, enrollment/rotation procedure, and non-proof limitations are in
+[`evidence/stage1/m46-environment.txt`](evidence/stage1/m46-environment.txt);
+its per-cell markers, public certificate fingerprints, chain manifests,
+build-failure logs, artifact hashes, and evidence hashes are in
+[`evidence/stage1/m46-manifest.txt`](evidence/stage1/m46-manifest.txt).
 The M31 record remains at
 [`evidence/stage1/m31-environment.txt`](evidence/stage1/m31-environment.txt).
 The M30 record remains at
@@ -175,8 +183,8 @@ make BUILD_DIR=build/m32-release SELFTEST=0 iso
 The build is strict: all warnings are errors. Self-test, panic-test,
 canary-test, module-canary-test, and release builds use separate object
 directories and ISO paths, so switching modes cannot reuse a stale image. The
-M45 self-test suite is 345 tests (340 retained plus 5 new revocation
-import, replay, signature, persistence, and ABI checks). The kernel is
+M46 self-test suite is 350 tests (345 retained plus 5 new production
+anchor, test-chain rejection, rotation, key-policy, and ABI checks). The kernel is
 a static ET_DYN/PIE executable linked at virtual address 0 and relocated by
 Limine through PT_DYNAMIC and the `.rela.dyn` R_X86_64_RELATIVE table; with
 `kaslr: yes` Limine chooses its base in the topmost 2 GiB. Kernel and module
@@ -292,6 +300,20 @@ cell so the PCR 10 measurement stays stable. The `revocation-unseal` and
 `tools/make-revocation-fixtures.py` produces the per-build revocation key id
 100, module keys 6/7, alternate key 101, signed `m45sample.elf`, and the serial
 1 `revocations.bundle`.
+
+M46 keeps the ABI at 76 and adds no syscall, Limine module, user program, or
+initramfs file. It compiles one public production-anchor fingerprint and
+subject from `SECUREBOOT_KEY_DIR/release.crt` into
+`build/<tree>/generated/secureboot_anchor.h`; `PROD_SB=1` verifies the
+root/intermediate/release hierarchy, rejects test-labelled production
+subjects, and fails before an image is emitted when material is missing or
+broken. The `prod-secureboot-iso`, `prod-rotation-iso`, `prod-reject-iso`,
+`prod-old-reject-iso`, and `prod-release-iso` targets build variant ISOs from
+the same source tree; the primary self-test ISO keeps `cmdline: m4`, and only
+the release image adds the measured `secureboot=production` token.
+`tools/make-prod-key-hierarchy.sh` and `tools/sign-boot-chain.sh` generate and
+sign a throwaway hierarchy under `build/`; module signatures remain the
+independent KMODSIG1 path.
 
 The top-level Makefile also compiles every `modules/*.c` with the kernel flags
 plus `-g0` and links it with `ld -r` into a standalone `ET_REL` ELF under
@@ -498,10 +520,29 @@ expectation instead uses the split `OVMF_CODE.secboot.4m.fd` plus a fresh
 copy of `OVMF_VARS.4m.fd`, `-M q35,smm=on`, and secure pflash. It requires the
 bootstrap enrollment lines, `SetupMode=0x0 SecureBoot=0x1`, the signed-Limine
 chainload marker, the kernel's `state=active active=1 setup=0` report, and
-`lockdown: level=integrity`. `secureboot-require` uses ordinary OVMF, requires
-QEMU exit 35, the `[ERROR] secureboot: denied policy=require state=inactive`
-line, the panic banner, and the exact reason, and rejects any
+`lockdown: level=integrity`. The test-anchor cell also runs tests 346–350 and
+requires the five `m46:`/`secureboot.*` PASS lines, reporting
+`anchor=test kind=test db=1 entries=1`. `secureboot-require` uses ordinary
+OVMF, requires QEMU exit 35, the `[ERROR] secureboot: denied policy=require
+state=inactive` line, the panic banner, and the exact reason, and rejects any
 `[TEST] exit: PASS` marker.
+
+The M46 production cells use the same split-firmware setup with a fresh
+`VARS` copy. `secureboot-prod` enrolls the production PK/KEK/db chain and
+requires the enrollment and signed-Limine markers,
+`anchor=production kind=production`, `db=1 entries=1`, all five M46 PASS
+lines, and 350/350. `secureboot-rotation` enrolls both the old and new release
+certificates, requires `db=1 entries=2`, the same five PASS lines and 350/350,
+and the `m46: rotation anchor=production` marker. `secureboot-prod-reject`
+keeps the production-anchored kernel but signs and enrolls the test
+certificate; it requires QEMU exit 35, the production-policy denial with
+`anchor=unknown kind=production`, the exact panic reason, and no `[TEST]`
+marker. `secureboot-rotation-old` signs with the old release key and enrolls
+only the new certificate; firmware must print `Access Denied` (or another
+rejection marker) and never reach the kernel, so the harness expects timeout
+124. `secureboot-prod-release` boots the release image with
+`policy=production`, `anchor=production`, integrity lockdown, the M46 banner,
+and no self-tests.
 
 The `tpm` expectation starts a fresh swtpm socket and state directory, attaches
 `-device tpm-crb`, and requires the ACPI/CRB report, Startup/SelfTest, the
@@ -525,14 +566,17 @@ marker. Ordinary UEFI/BIOS runs without swtpm prove the `auto` software
 fallback and must still report eight measurements and five modules.
 
 Each run is killed after 180 seconds by default (`TIMEOUT` overrides this).
-The M45 self-test matrix uses `TIMEOUT=900` for all four cells; the full
-345-test boot plus the attestation and revocation runtimes fits within that on
-the recording host. Release idles use 120 seconds (KVM) or 240 seconds (TCG),
-the two-boot swtpm revocation cells use 180–300 seconds, the no-bundle cell
-uses 180 seconds, and the short keyseal denial cells use 45–90 seconds.
+The M46 self-test matrix uses `TIMEOUT=600` (KVM) or `TIMEOUT=900` (TCG); the
+full 350-test boot fits within that on the recording host. The production
+anchor and rotation cells use 600 seconds, the test-chain rejection cell uses
+300 seconds, the old-key firmware rejection uses 90 seconds, and the
+production release idle uses 240 seconds. Release idles use 120 seconds (KVM)
+or 240 seconds (TCG), the two-boot swtpm revocation cells use 180–300 seconds,
+the no-bundle cell uses 180 seconds, and the short keyseal denial cells use
+45–90 seconds.
 Serial output is captured under
-`build/<kind>/logs/<firmware>-<accel>[-panic|-canary|-canary-module|-release|-lockdown|-attest|-revocation-{seed|unseal|nobundle}].log`.
-Release mode expects exit 124 after the M45 idle banner and requires the
+`build/<kind>/logs/<firmware>-<accel>[-panic|-canary|-canary-module|-release|-lockdown|-attest|-revocation-{seed|unseal|nobundle}|secureboot-{prod|prod-release|prod-reject|rotation|rotation-old}].log`.
+Release mode expects exit 124 after the M46 idle banner and requires the
 `boot: relocatable PIE link_base=0x0`, `kpti: kernel CR3=`,
 `kfs: persistent counter=`, `pci: devices=`, `pci: bridge`, `driver: registered=`,
 `display: devices=`, `iommu: DMA translation=`, `m10: hotplug port`,
@@ -549,7 +593,9 @@ device=vda`, `kmod: signature policy=enforce`, `kmod: loaded "m12sample"`,
 `m36: keyring final `, `keyseal: mode=`, `keyseal: stats `,
 `revocation: serial=`, `instrumentation: functions=`, `tpm: state=`,
 `microcode: vendor=`, and
-`M45 boot complete` markers.
+`M46 boot complete` markers. The production release cell requires the same
+idle markers, `policy=production`, `anchor=production`, and
+`lockdown: level=integrity`, and rejects any `[TEST]` marker.
 Lockdown mode
 uses the same idle timeout and additionally requires the applied boot level,
 the module-load denial, the absence of `kmod: loaded "m12sample"`, and the
@@ -11047,6 +11093,114 @@ digest.
 | Host audit | **PASS** | [`evidence/stage1/m44-instrumentation-audit.txt`](evidence/stage1/m44-instrumentation-audit.txt); 3,020/3,020 self-test ENDBR64 with 3,006 canaries and 14 exceptions; 2,290/2,290 release ENDBR64 with 2,277 canaries and 13 exceptions. |
 | Remote service / hardware TPM | **NOT CLAIMED** | swtpm only; no attestation service, vendor AK chain, TPM provisioning/NV, DAA/ECDAA, privacy-preserving quoting, freshness beyond the caller nonce, userspace attestation, or resistance to a compromised kernel. |
 
+## M46 test cases
+
+M46 adds tests 346–350. Tests 1–345 and their assertions are unchanged at the
+behavior level, with retained ABI bound checks updated to the live 76-call
+table and pinned M45/M44/M42/M43 bounds. The five M46 tests run in every
+self-test cell, including the test-anchor `secureboot` cell and the
+production-anchor self-test cells. M46 adds no syscall (ABI 76), no Limine
+module (16), no user program, and no initramfs entry, and keeps
+`VFS_MAX_MOUNTS` at 32. The production hierarchy, anchor header,
+`secureboot=production` policy, and operator scripts are build/evidence
+artifacts outside the kernel image.
+
+| # | Test | Coverage |
+| --- | --- | --- |
+| 346 | `secureboot.prod_anchor` | Requires a compiled production or test kind, nonzero 32-byte fingerprint and nonempty public subject, matching stats, and `unknown` classification unless both Secure Boot is active and the `db` entry matches. An active platform must observe the compiled kind; a production subject may not contain `test`. Reports the observed/compiled anchor, fingerprint, `db` access, and entry count. |
+| 347 | `secureboot.test_reject` | Parses `secureboot=production`, rejects the malformed `production=1` token, and exercises the production-policy matrix: a test anchor is denied, an inactive production platform is denied, a compiled test build cannot accept a production anchor, and `require` still accepts a test anchor. Applies the policy to the live boot, requires success only on an active production-anchored production build, otherwise requires `-UAPI_EPERM` with a reason, then restores the measured cmdline. |
+| 348 | `secureboot.rotation` | Rechecks anchor classification and the production policy against the compiled kind, then requires stable 32-byte fingerprint pointers, a nonzero fingerprint, and the rotation report with the observed and next anchor. The rotation image observes old and new certificates in `db` while signing with the new key. |
+| 349 | `secureboot.key_policy` | Pins `SECUREBOOT_ANCHOR_IS_PRODUCTION` to the compiled kind, requires a 64-hex fingerprint and a public subject with no `.pem`, `SECUREBOOT_KEY_DIR`, `build/`, or path component, and rejects a `test` label on a production anchor. Reports `private_path=0`; no private key is compiled or recorded. |
+| 350 | `syscall.m46_table` | Pins the 76-call table and `UAPI_SYSCALL_M46_MAX == 76`, the M45 bound at 76, M44 at 75, M42/M43 at 73, M24–M41 at 71, the `revocation_apply` name/handler/validity, and a zero-argument query. Requires the loaded-module count and revocation serial to be unchanged by the query. |
+
+The M46 production self-test section prints:
+
+```text
+[INFO] m46: prod anchor observed=production kind=production fingerprint=c3186ef255c54681c8ab5f6cb98ca734d60345541b4b5170c3eaf49423baf0cc db=1 entries=1
+[INFO] m46: test reject production-policy denials=6 anchor=production
+[INFO] m46: rotation anchor=production next-anchor=production fingerprint=c3186ef255c54681c8ab5f6cb98ca734d60345541b4b5170c3eaf49423baf0cc
+[INFO] m46: key policy anchor=production production=1 fingerprint=c3186ef255c54681c8ab5f6cb98ca734d60345541b4b5170c3eaf49423baf0cc private_path=0
+[INFO] m46: syscall table count=76 abi=76 frozen=71 modules=0 revocation=1
+```
+
+The test-anchor cell reports `observed=test kind=test db=1 entries=1`, eight
+production-policy denials, and `key policy ... production=0`; ordinary cells
+report `observed=unknown kind=test db=0 entries=0`, nine denials, and
+`anchor=unknown next-anchor=test`. The rotation cell differs only in
+`db=1 entries=2`.
+
+The four ordinary cells and the test-anchor Secure Boot cell use one frozen
+self-test build:
+
+```bash
+make -j4 BUILD_DIR=build/m46-final-selftest SELFTEST=1 all iso
+make -j4 BUILD_DIR=build/m46-final-selftest SELFTEST=1 secureboot-iso
+BUILD_DIR=build/m46-final-selftest TIMEOUT=600 \
+    tools/test-qemu.sh bios kvm normal
+BUILD_DIR=build/m46-final-selftest TIMEOUT=900 \
+    tools/test-qemu.sh bios tcg normal
+BUILD_DIR=build/m46-final-selftest TIMEOUT=600 \
+    tools/test-qemu.sh uefi kvm normal
+BUILD_DIR=build/m46-final-selftest TIMEOUT=900 \
+    tools/test-qemu.sh uefi tcg normal
+BUILD_DIR=build/m46-final-selftest TIMEOUT=600 \
+    tools/test-qemu.sh uefi kvm secureboot
+```
+
+The production self-test tree builds four variant images. Each target relinks
+the kernel, so each ISO embeds its own `kernel.elf`; this is expected and the
+extracted hashes are recorded in `m46-manifest.txt`.
+
+```bash
+make -j4 BUILD_DIR=build/m46-final-prod SELFTEST=1 PROD_SB=1 \
+    SECUREBOOT_KEY_DIR=build/m46-prod-keys prod-secureboot-iso
+make -j4 BUILD_DIR=build/m46-final-prod SELFTEST=1 PROD_SB=1 \
+    SECUREBOOT_KEY_DIR=build/m46-prod-keys prod-rotation-iso
+make -j4 BUILD_DIR=build/m46-final-prod SELFTEST=1 PROD_SB=1 \
+    SECUREBOOT_KEY_DIR=build/m46-prod-keys prod-reject-iso
+make -j4 BUILD_DIR=build/m46-final-prod SELFTEST=1 PROD_SB=1 \
+    SECUREBOOT_KEY_DIR=build/m46-prod-keys prod-old-reject-iso
+BUILD_DIR=build/m46-final-prod TIMEOUT=600 \
+    tools/test-qemu.sh uefi kvm secureboot-prod
+BUILD_DIR=build/m46-final-prod TIMEOUT=600 \
+    tools/test-qemu.sh uefi kvm secureboot-rotation
+BUILD_DIR=build/m46-final-prod TIMEOUT=300 \
+    tools/test-qemu.sh uefi kvm secureboot-prod-reject
+BUILD_DIR=build/m46-final-prod TIMEOUT=90 \
+    tools/test-qemu.sh uefi kvm secureboot-rotation-old
+```
+
+Every 350-test cell must report `[TEST] summary: 350 passed, 0 failed`,
+`[TEST] exit: PASS`, all five M46 PASS lines, and no FAIL. The production
+release uses a separate frozen tree:
+
+```bash
+make -j4 BUILD_DIR=build/m46-final-release SELFTEST=0 PROD_SB=1 \
+    SECUREBOOT_KEY_DIR=build/m46-prod-keys prod-release-iso
+BUILD_DIR=build/m46-final-release TIMEOUT=240 \
+    tools/test-qemu.sh uefi kvm secureboot-prod-release
+```
+
+The release cell must reach the M46 banner with `policy=production`,
+`anchor=production`, and integrity lockdown, and must not contain a `[TEST]`
+marker. The rejection cell exits 35 with the production-anchor panic; the
+old-key cell exits 124 after firmware `Access Denied` and never reaches the
+kernel.
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Production build gate | **PASS** | `PROD_SB=1` with `build/m46-prod-keys` compiles the release anchor and builds the production ISOs; missing material exits 2 before an image, and a test certificate is refused as the production anchor. |
+| Anchor observation | **PASS** | `secureboot.prod_anchor`; ordinary cells report `anchor=unknown kind=test`, the test-anchor cell `anchor=test kind=test db=1 entries=1`, and production cells `anchor=production kind=production` with one or two `db` entries. |
+| Test-chain rejection | **PASS** | `secureboot.test_reject` and `m46-uefi-kvm-secureboot-prod-reject.log`; production policy denies the test anchor with `anchor=unknown kind=production`, panic exit 35, exact reason, and no self-test marker. |
+| Rotation | **PASS** | `secureboot.rotation` and `m46-uefi-kvm-secureboot-rotation.log`; new-key image boots with old+new certificates and 350/350, then the old-key image is rejected by firmware after `db` removes the old entry. |
+| Public key policy | **PASS** | `secureboot.key_policy`; compiled production flag, 64-hex release fingerprint, public subject, no private path; release `C3186EF2...F0CC`, old `F55F5473...CD28`. |
+| ABI and module independence | **PASS** | `syscall.m46_table`; 76 calls, frozen bounds, revocation query unchanged; KMODSIG1 module signatures remain mandatory and independent of the UEFI anchor. |
+| Chain manifests and enrollment | **PASS** | `m46-prod-secureboot-chain.txt`, `m46-prod-rotation-chain.txt`, and `m46-prod-old-reject-chain.txt`; each chain manifest signature verifies with the public key in that chain directory (old release for the old-key image), and the enrollment payloads contain public material only. |
+| Full matrix | **PASS** | 350/350 in four ordinary cells, the test-anchor cell, and the production-anchor and rotation cells; production release idle, test-chain panic, and old-key firmware rejection; artifacts and hashes in [`evidence/stage1/m46-manifest.txt`](evidence/stage1/m46-manifest.txt). |
+| Host audit | **PASS** | [`evidence/stage1/m46-instrumentation-audit.txt`](evidence/stage1/m46-instrumentation-audit.txt); 3,086/3,086 self-test ENDBR64 with 3,072 canaries and 14 exceptions in both self-test trees; 2,328/2,328 release ENDBR64 with 2,315 canaries and 13 exceptions. |
+| Tracked-file audit | **PASS** | [`evidence/stage1/m46-tracked-file-audit.txt`](evidence/stage1/m46-tracked-file-audit.txt); no production private key, `.auth`, `.esl`, `efi.img`, `vars-sec.fd`, `sec-qemu.log`, or `xorriso.log` is tracked. |
+| HSM / operator ceremony | **NOT CLAIMED** | The hierarchy is a throwaway PKI under `build/`; no HSM, automated ceremony, vendor firmware, UEFI revocation, or protection from a compromised build host or release signer. |
+
 ## M45 test cases
 
 M45 adds tests 341–345. Tests 1–340 and their assertions are unchanged at the
@@ -11631,17 +11785,17 @@ sections.
 
 ## Stage 13 test program
 
-Stage 13 is **IN PROGRESS**. M43 (tests 329–334), M44 (tests 335–340), and M45
-(tests 341–345) are delivered and evidenced; M46–M54 remain planned. The
-authoritative milestone scope, gates, and non-claims are in
-[`STAGE13_PLAN.md`](STAGE13_PLAN.md); this section is the test-index summary.
+Stage 13 is **IN PROGRESS**. M43 (tests 329–334), M44 (tests 335–340), M45
+(tests 341–345), and M46 (tests 346–350) are delivered and evidenced; M47–M54
+remain planned. The authoritative milestone scope, gates, and non-claims are
+in [`STAGE13_PLAN.md`](STAGE13_PLAN.md); this section is the test-index summary.
 
 | Range | Milestone | Focus |
 | --- | --- | --- |
 | 329–334 | M43 | TPM-sealed key store: round-trip, policy, tamper, PCR mismatch, `require`, ABI — **COMPLETE** |
 | 335–340 | M44 | Remote attestation: quote shape, PCR binding, nonce, log replay, denial, ABI — **COMPLETE** |
 | 341–345 | M45 | Revocation: import, replay, signature, persistence, ABI — **COMPLETE** |
-| 346–350 | M46 | Production Secure Boot: anchor, test rejection, rotation, missing key, ABI |
+| 346–350 | M46 | Production Secure Boot: anchor, test rejection, rotation, key policy, ABI — **COMPLETE** |
 | 351–356 | M47 | `exec`: basic, argv/env, close-on-exec, atomic failure, permissions, ABI |
 | 357–363 | M48 | Signals: delivery, mask, default, `kill`, faults, exec reset, ABI |
 | 364–370 | M49 | Threads/SMP: clone, shared VM, futex, exit, multi-CPU run, TLB, ABI |
@@ -11655,5 +11809,6 @@ The planned Stage 13 suite ends at 403 tests. Each milestone must add its tests
 to the live inventory, run the ordinary BIOS/UEFI × TCG/KVM matrix, and add the
 TPM, Secure Boot, coverage, fuzz, or performance cells named in the plan.
 Historical M0–M43 tests and evidence remain unchanged; the delivered M44 tests
-and `m44-*` evidence are frozen at 340/340, and the delivered M45 tests and
-`m45-*` evidence are frozen at 345/345.
+and `m44-*` evidence are frozen at 340/340, the delivered M45 tests and
+`m45-*` evidence are frozen at 345/345, and the delivered M46 tests and
+`m46-*` evidence are frozen at 350/350.

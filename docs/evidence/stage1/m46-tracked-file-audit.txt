@@ -1,0 +1,105 @@
+M46 tracked-file and private-material audit
+===========================================
+
+Audit date: 2026-11-30T17:23:04Z
+Command set: git ls-files, git grep, git check-ignore
+
+1. Tracked private-key or enrollment artifacts (expected: none)
+---------------------------------------------------------------
+none
+
+2. Tracked PEM/OpenSSH private-key markers (expected: none)
+-----------------------------------------------------------
+none
+
+3. Committed certificate/key fixtures (test-only, unchanged M25/M31)
+---------------------------------------------------------------------
+certs/README.md
+certs/m25-test-key.json
+certs/m31-test-key.json
+
+The committed JSON keys are deliberate reproducible test fixtures. The
+M46 production hierarchy is generated only under the ignored build tree.
+
+4. M46-generated material is under the ignored build tree
+----------------------------------------------------------
+build/m46-prod-keys/root.key: ignored
+build/m46-prod-keys/intermediate.key: ignored
+build/m46-prod-keys/release.key: ignored
+build/m46-prod-keys/release-old.key: ignored
+build/m46-final-prod/prod-chain/auth: ignored
+build/m46-final-prod/secureboot/efi.img: ignored
+build/m46-final-prod/secureboot/work/xorriso.log: ignored
+build/m46-final-prod/vars-sec.fd: absent
+
+5. M46 enrollment payload contents (public material only)
+---------------------------------------------------------
+=== build/m46-final-prod/evidence/prod-secureboot-chain
+pk_cert_sha256: 25:25:4B:6F:95:F7:87:7F:AA:13:10:57:5F:1E:71:CA:00:34:DD:7D:31:69:41:99:9A:39:CE:65:06:9A:EC:58
+kek_cert_sha256: 87:46:9A:CD:D2:85:E1:A9:AE:56:69:D8:7D:56:A1:33:13:25:19:41:2A:59:66:6C:A3:DA:8E:37:FD:0D:2B:9B
+db_cert_sha256: C3:18:6E:F2:55:C5:46:81:C8:AB:5F:6C:B9:8C:A7:34:D6:03:45:54:1B:4B:51:70:C3:EA:F4:94:23:BA:F0:CC
+signer_cert_sha256: C3:18:6E:F2:55:C5:46:81:C8:AB:5F:6C:B9:8C:A7:34:D6:03:45:54:1B:4B:51:70:C3:EA:F4:94:23:BA:F0:CC
+chain_manifest_sha256: de5e7868f88b2a2e4277811a22696c349a3031cf6130078566c9651a2560b731
+chain_signature: chain.sig
+modules_signed: 5
+private_keys_in_payload: 0
+no PEM private key in payload directory
+=== build/m46-final-prod/evidence/prod-rotation-chain
+pk_cert_sha256: 25:25:4B:6F:95:F7:87:7F:AA:13:10:57:5F:1E:71:CA:00:34:DD:7D:31:69:41:99:9A:39:CE:65:06:9A:EC:58
+kek_cert_sha256: 87:46:9A:CD:D2:85:E1:A9:AE:56:69:D8:7D:56:A1:33:13:25:19:41:2A:59:66:6C:A3:DA:8E:37:FD:0D:2B:9B
+db_cert_sha256: F5:5F:54:73:49:1E:28:06:E1:3A:D7:9D:DB:4E:8A:35:90:55:D5:AA:7F:8B:85:80:80:FA:B7:C4:76:AF:CD:28
+db_cert_sha256: C3:18:6E:F2:55:C5:46:81:C8:AB:5F:6C:B9:8C:A7:34:D6:03:45:54:1B:4B:51:70:C3:EA:F4:94:23:BA:F0:CC
+signer_cert_sha256: C3:18:6E:F2:55:C5:46:81:C8:AB:5F:6C:B9:8C:A7:34:D6:03:45:54:1B:4B:51:70:C3:EA:F4:94:23:BA:F0:CC
+chain_manifest_sha256: f5ad8e77d140a32952abac90ecb8d06aae97ce5b703690e7425fdb8cff77ab27
+chain_signature: chain.sig
+modules_signed: 5
+private_keys_in_payload: 0
+no PEM private key in payload directory
+=== build/m46-final-prod/evidence/prod-old-reject-chain
+pk_cert_sha256: 25:25:4B:6F:95:F7:87:7F:AA:13:10:57:5F:1E:71:CA:00:34:DD:7D:31:69:41:99:9A:39:CE:65:06:9A:EC:58
+kek_cert_sha256: 87:46:9A:CD:D2:85:E1:A9:AE:56:69:D8:7D:56:A1:33:13:25:19:41:2A:59:66:6C:A3:DA:8E:37:FD:0D:2B:9B
+db_cert_sha256: C3:18:6E:F2:55:C5:46:81:C8:AB:5F:6C:B9:8C:A7:34:D6:03:45:54:1B:4B:51:70:C3:EA:F4:94:23:BA:F0:CC
+signer_cert_sha256: F5:5F:54:73:49:1E:28:06:E1:3A:D7:9D:DB:4E:8A:35:90:55:D5:AA:7F:8B:85:80:80:FA:B7:C4:76:AF:CD:28
+chain_manifest_sha256: e5501482b33f609aaa71b1c28ad8489780f2af676032baed026ec343090145cb
+chain_signature: chain.sig
+modules_signed: 5
+private_keys_in_payload: 0
+no PEM private key in payload directory
+
+6. M46 tracked evidence files
+-----------------------------
+
+7. M46 source and documentation changes
+---------------------------------------
+ M Makefile
+ M include/kernel/config.h
+ M include/kernel/secureboot.h
+ M kernel/secureboot.c
+ M tools/make-secureboot-image.sh
+ M tools/sign-pe.py
+ M tools/test-qemu.sh
+ M uapi/syscall.h
+?? docs/evidence/stage1/m46-bios-kvm.log
+?? docs/evidence/stage1/m46-bios-tcg.log
+?? docs/evidence/stage1/m46-instrumentation-audit.txt
+?? docs/evidence/stage1/m46-missing-key-build.log
+?? docs/evidence/stage1/m46-prod-hierarchy.txt
+?? docs/evidence/stage1/m46-prod-old-reject-chain.txt
+?? docs/evidence/stage1/m46-prod-reject-manifest.txt
+?? docs/evidence/stage1/m46-prod-rotation-chain.txt
+?? docs/evidence/stage1/m46-prod-secureboot-chain.txt
+?? docs/evidence/stage1/m46-test-anchor-build.log
+?? docs/evidence/stage1/m46-tracked-file-audit.txt
+?? docs/evidence/stage1/m46-uefi-kvm-secureboot-prod-reject.log
+?? docs/evidence/stage1/m46-uefi-kvm-secureboot-prod-release.log
+?? docs/evidence/stage1/m46-uefi-kvm-secureboot-prod.log
+?? docs/evidence/stage1/m46-uefi-kvm-secureboot-rotation-old.log
+?? docs/evidence/stage1/m46-uefi-kvm-secureboot-rotation.log
+?? docs/evidence/stage1/m46-uefi-kvm-secureboot.log
+?? docs/evidence/stage1/m46-uefi-kvm.log
+?? docs/evidence/stage1/m46-uefi-tcg.log
+?? include/kernel/m46_tests.h
+?? kernel/tests/m46_tests.c
+?? tools/make-prod-key-hierarchy.sh
+?? tools/make-secureboot-anchor.py
+?? tools/sign-boot-chain.sh

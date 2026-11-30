@@ -42,6 +42,26 @@ limine=${LIMINE:-limine}
 limine_dir=${LIMINE_DIR:-/usr/share/limine}
 limine_conf=${LIMINE_CONF:-limine.conf}
 fat_size=${SECUREBOOT_FAT_SIZE:-96M}
+anchor_kind=${SECUREBOOT_ANCHOR_KIND:-test}
+tag=${SECUREBOOT_TAG:-KERNELM34}
+extra_cmdline=${SECUREBOOT_EXTRA_CMDLINE:-}
+chain_dir=${SECUREBOOT_CHAIN_DIR:-}
+key_dir=${SECUREBOOT_KEY_DIR:-}
+rotation_old=${SECUREBOOT_ROTATION_OLD_CERT:-}
+sign_key=${SECUREBOOT_SIGN_KEY:-$keys_dir/key.pem}
+sign_cert=${SECUREBOOT_SIGN_CERT:-$keys_dir/cert.pem}
+bootstrap_key=${SECUREBOOT_BOOTSTRAP_KEY:-$sign_key}
+bootstrap_cert=${SECUREBOOT_BOOTSTRAP_CERT:-$sign_cert}
+pk_key=${SECUREBOOT_PK_KEY:-$bootstrap_key}
+pk_cert=${SECUREBOOT_PK_CERT:-$bootstrap_cert}
+kek_key=${SECUREBOOT_KEK_KEY:-$pk_key}
+kek_cert=${SECUREBOOT_KEK_CERT:-$pk_cert}
+db_certs=${SECUREBOOT_DB_CERTS:-$sign_cert}
+explicit_sign=0
+if [[ -n "${SECUREBOOT_SIGN_KEY:-}" || -n "${SECUREBOOT_SIGN_CERT:-}" ]]; then
+    explicit_sign=1
+fi
+read -r -a db_cert_array <<<"$db_certs"
 
 user_elf=${USER_ELF:-$build_dir/user/init.elf}
 user_m6_elf=${USER_M6_ELF:-$build_dir/user/m6test.elf}
@@ -84,23 +104,49 @@ mkdir -p "$work_dir/auth" "$work_dir/limine" "$keys_dir" \
          "$iso_root/EFI" "$iso_root/boot/limine"
 
 # ---------------------------------------------------------------------------
-# Test key and self-signed certificate.
+# Signing material. Test builds generate a per-build self-signed certificate;
+# production builds must point SECUREBOOT_SIGN_KEY/CERT at an operator-owned
+# release key issued by the production hierarchy.
 # ---------------------------------------------------------------------------
-key=$keys_dir/key.pem
-cert=$keys_dir/cert.pem
-if [[ ! -f "$key" || ! -f "$cert" ]]; then
-    rm -f "$key" "$cert"
+case "$anchor_kind" in
+    test|production) ;;
+    *) fail "SECUREBOOT_ANCHOR_KIND must be test or production" ;;
+esac
+if [[ "$anchor_kind" == "production" && "$explicit_sign" == "0" ]]; then
+    fail "production anchor requires SECUREBOOT_SIGN_KEY and SECUREBOOT_SIGN_CERT"
+fi
+if [[ -n "$chain_dir" ]]; then
+    [[ "$anchor_kind" == "production" ]] ||
+        fail "SECUREBOOT_CHAIN_DIR requires a production anchor"
+    [[ -n "$key_dir" ]] ||
+        fail "SECUREBOOT_CHAIN_DIR requires SECUREBOOT_KEY_DIR"
+fi
+if [[ ! -f "$sign_key" || ! -f "$sign_cert" ]]; then
+    if [[ "$explicit_sign" != "0" ]]; then
+        fail "configured signing key/certificate is missing"
+    fi
+    rm -f "$sign_key" "$sign_cert"
     openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 \
         -subj "/CN=Kernel M34 Test Secure Boot/" \
-        -keyout "$key" -out "$cert" \
+        -keyout "$sign_key" -out "$sign_cert" \
         -addext "basicConstraints=critical,CA:TRUE" \
         -addext "keyUsage=critical,digitalSignature,keyCertSign" \
         -addext "extendedKeyUsage=codeSigning" \
         >"$work_dir/keygen.log" 2>&1 || fail "openssl key generation failed"
 fi
-chmod 600 "$key"
-cert_fingerprint=$(openssl x509 -in "$cert" -noout -fingerprint -sha256 |
+for file in "$bootstrap_key" "$bootstrap_cert" "$pk_key" "$pk_cert" \
+            "$kek_key" "$kek_cert" "${db_cert_array[@]}"; do
+    [[ -f "$file" ]] || fail "required signing file not found: $file"
+done
+chmod 600 "$sign_key" "$bootstrap_key" "$pk_key" "$kek_key" 2>/dev/null || true
+cert_fingerprint=$(openssl x509 -in "$sign_cert" -noout -fingerprint -sha256 |
                    cut -d= -f2)
+if [[ "$anchor_kind" == "production" ]]; then
+    subject=$(openssl x509 -in "$sign_cert" -noout -subject)
+    if [[ "${subject,,}" == *test* ]]; then
+        fail "refusing to use a test certificate as the production anchor"
+    fi
+fi
 
 # ---------------------------------------------------------------------------
 # Kernel/module payload.  The FAT image is what Limine sees as boot(), so
@@ -138,10 +184,50 @@ cp "$limine_dir/limine-bios.sys" "$iso_root/boot/limine/limine-bios.sys"
 cp "$limine_dir/limine-bios-cd.bin" "$iso_root/boot/limine/limine-bios-cd.bin"
 cp "$limine_dir/limine-uefi-cd.bin" "$iso_root/boot/limine/limine-uefi-cd.bin"
 
+# Production chain builds sign every module fixture before the configuration
+# hashes are computed, so limine.conf binds the exact KMODSIG1-signed bytes
+# that the image carries.  The module key stays independent of the UEFI
+# release hierarchy.
+if [[ -n "$chain_dir" ]]; then
+    [[ -n "${SECUREBOOT_MODULE_KEY:-}" ]] ||
+        fail "production chain requires SECUREBOOT_MODULE_KEY for module fixtures"
+    for module in "${module_array[@]}"; do
+        base=$(basename "$module")
+        python3 "$(dirname "$0")/sign-module.py" sign \
+            "$SECUREBOOT_MODULE_KEY" "$work_dir/fat/boot/$base" >/dev/null
+        cp "$work_dir/fat/boot/$base" "$iso_root/boot/$base"
+    done
+fi
+
 # ---------------------------------------------------------------------------
 # Hashed limine.conf.  The Limine Secure Boot policy requires a BLAKE2b
 # suffix on every non-EFI path once the config hash is enrolled.
 # ---------------------------------------------------------------------------
+input_conf=$limine_conf
+if [[ -n "$extra_cmdline" ]]; then
+    [[ "$extra_cmdline" =~ ^[A-Za-z0-9_=.,:+-]+$ ]] ||
+        fail "SECUREBOOT_EXTRA_CMDLINE contains unsupported characters"
+    awk -v extra="$extra_cmdline" '
+        /^[[:space:]]*cmdline:/ {
+            if (done) {
+                print "make-secureboot-image: duplicate cmdline entry" > "/dev/stderr"
+                exit 1
+            }
+            print $0 " " extra
+            done = 1
+            next
+        }
+        { print }
+        END {
+            if (!done) {
+                print "make-secureboot-image: missing cmdline entry" > "/dev/stderr"
+                exit 1
+            }
+        }
+    ' "$limine_conf" >"$work_dir/limine-input.conf"
+    input_conf=$work_dir/limine-input.conf
+fi
+
 hashed_conf=$work_dir/fat/EFI/BOOT/limine.conf
 : >"$hashed_conf"
 hash_of() {
@@ -169,7 +255,7 @@ while IFS= read -r line || [[ -n $line ]]; do
     else
         printf '%s\n' "$line" >>"$hashed_conf"
     fi
-done <"$limine_conf"
+done <"$input_conf"
 cp "$hashed_conf" "$iso_root/boot/limine/limine.conf"
 
 config_hash=$(b2sum -l 512 "$hashed_conf" | awk '{print $1}')
@@ -181,12 +267,11 @@ cp "$limine_dir/BOOTX64.EFI" "$work_dir/limine/limine.efi"
 "$limine" enroll-config "$work_dir/limine/limine.efi" "$config_hash" \
     >"$work_dir/enroll-config.log" 2>&1 ||
     fail "limine enroll-config failed"
-python3 "$(dirname "$0")/sign-pe.py" sign "$key" "$cert" \
-    "$work_dir/limine/limine.efi" "$work_dir/fat/EFI/BOOT/limine.efi" \
-    >"$work_dir/sign-limine.log"
-
-# The ISO root also carries the signed Limine for external inspection.
-cp "$work_dir/fat/EFI/BOOT/limine.efi" "$iso_root/EFI/BOOTX64.EFI"
+if [[ -z "$chain_dir" ]]; then
+    python3 "$(dirname "$0")/sign-pe.py" sign "$sign_key" "$sign_cert" \
+        "$work_dir/limine/limine.efi" "$work_dir/fat/EFI/BOOT/limine.efi" \
+        >"$work_dir/sign-limine.log"
+fi
 
 # ---------------------------------------------------------------------------
 # Enrollment bootstrap.
@@ -197,23 +282,82 @@ clang --target=x86_64-unknown-uefi -std=gnu17 -O2 -ffreestanding \
     -o "$work_dir/bootstrap.o"
 lld-link /subsystem:efi_application /entry:efi_main /nodefaultlib \
     /out:"$work_dir/bootstrap.efi" "$work_dir/bootstrap.o"
-python3 "$(dirname "$0")/sign-pe.py" sign "$key" "$cert" \
-    "$work_dir/bootstrap.efi" "$work_dir/fat/EFI/BOOT/BOOTX64.EFI" \
-    >"$work_dir/sign-bootstrap.log"
+if [[ -z "$chain_dir" ]]; then
+    python3 "$(dirname "$0")/sign-pe.py" sign "$bootstrap_key" "$bootstrap_cert" \
+        "$work_dir/bootstrap.efi" "$work_dir/fat/EFI/BOOT/BOOTX64.EFI" \
+        >"$work_dir/sign-bootstrap.log"
+fi
+
+# ---------------------------------------------------------------------------
+# Production chain signing.  The hierarchy-aware tool signs Limine, the
+# bootstrap, and every module fixture, then emits the enrollment payloads.
+# ---------------------------------------------------------------------------
+if [[ -n "$chain_dir" ]]; then
+    chain_args=(
+        --key-dir "$key_dir"
+        --output-dir "$chain_dir"
+        --limine "$work_dir/limine/limine.efi"
+        --bootstrap "$work_dir/bootstrap.efi"
+        --kernel "$kernel"
+        --config "$hashed_conf"
+        --tag "$tag"
+        --release-key "$sign_key"
+        --release-cert "$sign_cert"
+    )
+    for db_cert in "${db_cert_array[@]}"; do
+        chain_args+=(--db-cert "$db_cert")
+    done
+    if [[ -n "$rotation_old" ]]; then
+        chain_args+=(--rotation-old "$rotation_old")
+    fi
+    if [[ -n "${SECUREBOOT_MODULE_KEY:-}" ]]; then
+        chain_args+=(--module-key "$SECUREBOOT_MODULE_KEY")
+        for module in "${module_array[@]}"; do
+            chain_args+=(--module "$work_dir/fat/boot/$(basename "$module")")
+        done
+    fi
+    "$(dirname "$0")/sign-boot-chain.sh" "${chain_args[@]}"
+    cp "$chain_dir/limine-signed.efi" "$work_dir/fat/EFI/BOOT/limine.efi"
+    cp "$chain_dir/bootstrap-signed.efi" \
+        "$work_dir/fat/EFI/BOOT/BOOTX64.EFI"
+    for module in "${module_array[@]}"; do
+        base=$(basename "$module")
+        cmp -s "$chain_dir/modules/$base" "$work_dir/fat/boot/$base" ||
+            fail "signed module differs from the image payload: $base"
+    done
+fi
+
+# The ISO root also carries the signed Limine for external inspection.
+cp "$work_dir/fat/EFI/BOOT/limine.efi" "$iso_root/EFI/BOOTX64.EFI"
 
 # ---------------------------------------------------------------------------
 # Authenticated variable updates.  The timestamps must increase because the
 # firmware rejects a time-based update that is not newer than the variable's
 # current timestamp.
 # ---------------------------------------------------------------------------
-cert-to-efi-sig-list "$cert" "$work_dir/db.esl"
-sign-efi-sig-list -c "$cert" -k "$key" -t "2026-11-15 00:00:00" \
-    PK "$work_dir/db.esl" "$work_dir/auth/PK.auth" >/dev/null
-sign-efi-sig-list -c "$cert" -k "$key" -t "2026-11-15 00:00:01" \
-    KEK "$work_dir/db.esl" "$work_dir/auth/KEK.auth" >/dev/null
-sign-efi-sig-list -c "$cert" -k "$key" -g d719b2cb-3d3a-4596-a3bc-dad00e67656f \
-    -t "2026-11-15 00:00:02" db "$work_dir/db.esl" \
-    "$work_dir/auth/db.auth" >/dev/null
+if [[ -n "$chain_dir" ]]; then
+    cp "$chain_dir/pk.esl" "$work_dir/pk.esl"
+    cp "$chain_dir/kek.esl" "$work_dir/kek.esl"
+    cp "$chain_dir/db.esl" "$work_dir/db.esl"
+    cp "$chain_dir/auth/PK.auth" "$work_dir/auth/PK.auth"
+    cp "$chain_dir/auth/KEK.auth" "$work_dir/auth/KEK.auth"
+    cp "$chain_dir/auth/db.auth" "$work_dir/auth/db.auth"
+else
+    cert-to-efi-sig-list "$pk_cert" "$work_dir/pk.esl"
+    cert-to-efi-sig-list "$kek_cert" "$work_dir/kek.esl"
+    : >"$work_dir/db.esl"
+    for db_cert in "${db_cert_array[@]}"; do
+        cert-to-efi-sig-list "$db_cert" "$work_dir/db-part.esl"
+        cat "$work_dir/db-part.esl" >>"$work_dir/db.esl"
+    done
+    sign-efi-sig-list -c "$pk_cert" -k "$pk_key" -t "2026-11-15 00:00:00" \
+        PK "$work_dir/pk.esl" "$work_dir/auth/PK.auth" >/dev/null
+    sign-efi-sig-list -c "$pk_cert" -k "$pk_key" -t "2026-11-15 00:00:01" \
+        KEK "$work_dir/kek.esl" "$work_dir/auth/KEK.auth" >/dev/null
+    sign-efi-sig-list -c "$kek_cert" -k "$kek_key" -g d719b2cb-3d3a-4596-a3bc-dad00e67656f \
+        -t "2026-11-15 00:00:02" db "$work_dir/db.esl" \
+        "$work_dir/auth/db.auth" >/dev/null
+fi
 cp "$work_dir/auth/PK.auth" "$work_dir/fat/EFI/BOOT/PK.auth"
 cp "$work_dir/auth/KEK.auth" "$work_dir/fat/EFI/BOOT/KEK.auth"
 cp "$work_dir/auth/db.auth" "$work_dir/fat/EFI/BOOT/db.auth"
@@ -224,7 +368,7 @@ cp "$work_dir/auth/db.auth" "$work_dir/fat/EFI/BOOT/db.auth"
 efi_img=$secureboot_dir/efi.img
 rm -f "$efi_img"
 truncate -s "$fat_size" "$efi_img"
-mkfs.fat -F 32 -n KERNELM34 "$efi_img" >/dev/null
+mkfs.fat -F 32 -n "$tag" "$efi_img" >/dev/null
 mmd -i "$efi_img" ::/EFI ::/EFI/BOOT ::/boot
 mcopy -i "$efi_img" "$work_dir/fat/EFI/BOOT/BOOTX64.EFI" \
     ::/EFI/BOOT/BOOTX64.EFI
@@ -243,7 +387,7 @@ mkdir -p "$iso_root/EFI"
 cp "$efi_img" "$iso_root/EFI/efi.img"
 mkdir -p "$(dirname "$iso")"
 rm -f "$iso"
-xorriso -as mkisofs -R -r -J -V KERNELM34 \
+xorriso -as mkisofs -R -r -J -V "$tag" \
     --efi-boot EFI/efi.img -efi-boot-part --efi-boot-image \
     "$iso_root" -o "$iso" >"$work_dir/xorriso.log" 2>&1 ||
     fail "xorriso failed (see $work_dir/xorriso.log)"
@@ -253,10 +397,23 @@ xorriso -as mkisofs -R -r -J -V KERNELM34 \
 # ---------------------------------------------------------------------------
 manifest=$secureboot_dir/manifest.txt
 {
-    echo "M34 Secure Boot test image"
+    echo "M46 Secure Boot image"
+    echo "anchor_kind: $anchor_kind"
+    echo "chain: ${chain_dir:-test-self-signed}"
     echo "kernel: $(sha256sum "$kernel" | awk '{print $1}')"
     echo "cert_sha256: $cert_fingerprint"
-    echo "cert_subject: $(openssl x509 -in "$cert" -noout -subject)"
+    echo "cert_subject: $(openssl x509 -in "$sign_cert" -noout -subject)"
+    echo "bootstrap_cert_sha256: $(openssl x509 -in "$bootstrap_cert" -noout -fingerprint -sha256 | cut -d= -f2)"
+    echo "pk_cert_sha256: $(openssl x509 -in "$pk_cert" -noout -fingerprint -sha256 | cut -d= -f2)"
+    echo "kek_cert_sha256: $(openssl x509 -in "$kek_cert" -noout -fingerprint -sha256 | cut -d= -f2)"
+    for db_cert in "${db_cert_array[@]}"; do
+        echo "db_cert_sha256: $(openssl x509 -in "$db_cert" -noout -fingerprint -sha256 | cut -d= -f2)"
+    done
+    echo "db_esl_sha256: $(sha256sum "$work_dir/db.esl" | awk '{print $1}')"
+    if [[ -n "$rotation_old" ]]; then
+        echo "rotation_old_cert_sha256: $(openssl x509 -in "$rotation_old" -noout -fingerprint -sha256 | cut -d= -f2)"
+    fi
+    echo "cmdline_extra: $extra_cmdline"
     echo "limine_base_sha256: $(sha256sum "$limine_dir/BOOTX64.EFI" | awk '{print $1}')"
     echo "limine_signed_sha256: $(sha256sum "$work_dir/fat/EFI/BOOT/limine.efi" | awk '{print $1}')"
     echo "bootstrap_signed_sha256: $(sha256sum "$work_dir/fat/EFI/BOOT/BOOTX64.EFI" | awk '{print $1}')"

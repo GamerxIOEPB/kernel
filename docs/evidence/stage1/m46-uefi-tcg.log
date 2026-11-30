@@ -1,0 +1,1265 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0002 "UEFI QEMU DVD-ROM QM00005 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x2,0xFFFF,0x0)
+BdsDxe: starting Boot0002 "UEFI QEMU DVD-ROM QM00005 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x2,0xFFFF,0x0)
+[001;001H[001;001H[001;001Hl[001;002Hi[001;003Hm[001;004Hi[001;005Hn[001;006He[001;007H:[001;008H [001;009HL[001;010Ho[001;011Ha[001;012Hd[001;013Hi[001;014Hn[001;015Hg[001;016H [001;017He[001;018Hx[001;019He[001;020Hc[001;021Hu[001;022Ht[001;023Ha[001;024Hb[001;025Hl[001;026He[001;027H [001;028H`[001;029Hb[001;030Ho[001;031Ho[001;032Ht[001;033H([001;034H)[001;035H:[001;036H/[001;037Hb[001;038Ho[001;039Ho[001;040Ht[001;041H/[001;042Hk[001;043He[001;044Hr[001;045Hn[001;046He[001;047Hl[001;048H.[001;049He[001;050Hl[001;051Hf[001;052H`[001;053H.[001;054H.[001;055H.[001;056H[001;001H[002;001Hl[002;002Hi[002;003Hm[002;004Hi[002;005Hn[002;006He[002;007H:[002;008H [002;009HP[002;010Hh[002;011Hy[002;012Hs[002;013Hi[002;014Hc[002;015Ha[002;016Hl[002;017H [002;018Hb[002;019Ha[002;020Hs[002;021He[002;022H:[002;023H [002;024H [002;025H [002;026H0[002;027Hx[002;028H1[002;029H7[002;030H9[002;031H7[002;032Ha[002;033H0[002;034H0[002;035H0[002;036H[002;001H[003;001Hl[003;002Hi[003;003Hm[003;004Hi[003;005Hn[003;006He[003;007H:[003;008H [003;009HV[003;010Hi[003;011Hr[003;012Ht[003;013Hu[003;014Ha[003;015Hl[003;016H [003;017Hb[003;018Ha[003;019Hs[003;020He[003;021H:[003;022H [003;023H [003;024H [003;025H [003;026H0[003;027Hx[003;028Hf[003;029Hf[003;030Hf[003;031Hf[003;032Hf[003;033Hf[003;034Hf[003;035Hf[003;036Hb[003;037H4[003;038H4[003;039H0[003;040H3[003;041H0[003;042H0[003;043H0[003;044H[003;001H[004;001Hl[004;002Hi[004;003Hm[004;004Hi[004;005Hn[004;006He[004;007H:[004;008H [004;009HS[004;010Hl[004;011Hi[004;012Hd[004;013He[004;014H:[004;015H [004;016H [004;017H [004;018H [004;019H [004;020H [004;021H [004;022H [004;023H [004;024H [004;025H [004;026H0[004;027Hx[004;028Hf[004;029Hf[004;030Hf[004;031Hf[004;032Hf[004;033Hf[004;034Hf[004;035Hf[004;036Hb[004;037H4[004;038H4[004;039H0[004;040H3[004;041H0[004;042H0[004;043H0[004;044H[004;001H[005;001Hl[005;002Hi[005;003Hm[005;004Hi[005;005Hn[005;006He[005;007H:[005;008H [005;009HE[005;010HL[005;011HF[005;012H [005;013He[005;014Hn[005;015Ht[005;016Hr[005;017Hy[005;018H [005;019Hp[005;020Ho[005;021Hi[005;022Hn[005;023Ht[005;024H:[005;025H [005;026H0[005;027Hx[005;028Hf[005;029Hf[005;030Hf[005;031Hf[005;032Hf[005;033Hf[005;034Hf[005;035Hf[005;036Hb[005;037H4[005;038H5[005;039H3[005;040H6[005;041H3[005;042H2[005;043H0[005;044H[005;001H[006;001Hl[006;002Hi[006;003Hm[006;004Hi[006;005Hn[006;006He[006;007H:[006;008H [006;009HB[006;010Ha[006;011Hs[006;012He[006;013H [006;014Hr[006;015He[006;016Hv[006;017Hi[006;018Hs[006;019Hi[006;020Ho[006;021Hn[006;022H:[006;023H [006;024H [006;025H [006;026H6[006;027H[006;001H[007;001Hl[007;002Hi[007;003Hm[007;004Hi[007;005Hn[007;006He[007;007H:[007;008H [007;009HR[007;010He[007;011Hq[007;012Hu[007;013He[007;014Hs[007;015Ht[007;016Hs[007;017H [007;018Hc[007;019Ho[007;020Hu[007;021Hn[007;022Ht[007;023H:[007;024H [007;025H [007;026H1[007;027H4[007;028H[007;001H[008;001Hl[008;002Hi[008;003Hm[008;004Hi[008;005Hn[008;006He[008;007H:[008;008H [008;009HT[008;010Ho[008;011Hp[008;012H [008;013Ho[008;014Hf[008;015H [008;016HH[008;017HH[008;018HD[008;019HM[008;020H:[008;021H [008;022H [008;023H [008;024H [008;025H [008;026H0[008;027Hx[008;028H4[008;029H0[008;030H0[008;031H0[008;032H0[008;033H0[008;034H0[008;035H0[008;036H[008;001H[009;001Hl[009;002Hi[009;003Hm[009;004Hi[009;005Hn[009;006He[009;007H:[009;008H [009;009HC[009;010HP[009;011HU[009;012H [009;013Hh[009;014Ha[009;015Hs[009;016H [009;017H5[009;018H-[009;019Hl[009;020He[009;021Hv[009;022He[009;023Hl[009;024H [009;025Hp[009;026Ha[009;027Hg[009;028Hi[009;029Hn[009;030Hg[009;031H [009;032Hs[009;033Hu[009;034Hp[009;035Hp[009;036Ho[009;037Hr[009;038Ht[009;039H[009;001H[010;001Ha[010;002Hc[010;003Hp[010;004Hi[010;005H:[010;006H [010;007HF[010;008Ho[010;009Hu[010;010Hn[010;011Hd[010;012H [010;013HR[010;014HS[010;015HD[010;016HP[010;017H [010;018Ha[010;019Ht[010;020H [010;021H0[010;022Hx[010;023H1[010;024Hf[010;025He[010;026H5[010;027H3[010;028H0[010;029H0[010;030H0[010;031H[010;001H[011;001Ha[011;002Hc[011;003Hp[011;004Hi[011;005H:[011;006H [011;007HF[011;008Ho[011;009Hu[011;010Hn[011;011Hd[011;012H [011;013HX[011;014HS[011;015HD[011;016HP[011;017H [011;018Ha[011;019Ht[011;020H [011;021H0[011;022Hx[011;023H1[011;024Hf[011;025He[011;026H5[011;027H3[011;028H0[011;029H1[011;030H4[011;031H[011;001H[012;001Hl[012;002Hi[012;003Hm[012;004Hi[012;005Hn[012;006He[012;007H:[012;008H [012;009HL[012;010Ho[012;011Ha[012;012Hd[012;013Hi[012;014Hn[012;015Hg[012;016H [012;017Hm[012;018Ho[012;019Hd[012;020Hu[012;021Hl[012;022He[012;023H [012;024H`[012;025Hb[012;026Ho[012;027Ho[012;028Ht[012;029H([012;030H)[012;031H:[012;032H/[012;033Hb[012;034Ho[012;035Ho[012;036Ht[012;037H/[012;038Hi[012;039Hn[012;040Hi[012;041Ht[012;042H.[012;043He[012;044Hl[012;045Hf[012;046H`[012;047H.[012;048H.[012;049H.[012;050H[012;001H[013;001Hl[013;002Hi[013;003Hm[013;004Hi[013;005Hn[013;006He[013;007H:[013;008H [013;009HL[013;010Ho[013;011Ha[013;012Hd[013;013Hi[013;014Hn[013;015Hg[013;016H [013;017Hm[013;018Ho[013;019Hd[013;020Hu[013;021Hl[013;022He[013;023H [013;024H`[013;025Hb[013;026Ho[013;027Ho[013;028Ht[013;029H([013;030H)[013;031H:[013;032H/[013;033Hb[013;034Ho[013;035Ho[013;036Ht[013;037H/[013;038Hm[013;039H6[013;040Ht[013;041He[013;042Hs[013;043Ht[013;044H.[013;045He[013;046Hl[013;047Hf[013;048H`[013;049H.[013;050H.[013;051H.[013;052H[013;001H[014;001Hl[014;002Hi[014;003Hm[014;004Hi[014;005Hn[014;006He[014;007H:[014;008H [014;009HL[014;010Ho[014;011Ha[014;012Hd[014;013Hi[014;014Hn[014;015Hg[014;016H [014;017Hm[014;018Ho[014;019Hd[014;020Hu[014;021Hl[014;022He[014;023H [014;024H`[014;025Hb[014;026Ho[014;027Ho[014;028Ht[014;029H([014;030H)[014;031H:[014;032H/[014;033Hb[014;034Ho[014;035Ho[014;036Ht[014;037H/[014;038Hm[014;039H7[014;040Ht[014;041He[014;042Hs[014;043Ht[014;044H.[014;045He[014;046Hl[014;047Hf[014;048H`[014;049H.[014;050H.[014;051H.[014;052H[014;001H[015;001Hl[015;002Hi[015;003Hm[015;004Hi[015;005Hn[015;006He[015;007H:[015;008H [015;009HL[015;010Ho[015;011Ha[015;012Hd[015;013Hi[015;014Hn[015;015Hg[015;016H [015;017Hm[015;018Ho[015;019Hd[015;020Hu[015;021Hl[015;022He[015;023H [015;024H`[015;025Hb[015;026Ho[015;027Ho[015;028Ht[015;029H([015;030H)[015;031H:[015;032H/[015;033Hb[015;034Ho[015;035Ho[015;036Ht[015;037H/[015;038Hi[015;039Hn[015;040Hi[015;041Ht[015;042Hr[015;043Ha[015;044Hm[015;045Hf[015;046Hs[015;047H.[015;048Hc[015;049Hp[015;050Hi[015;051Ho[015;052H`[015;053H.[015;054H.[015;055H.[015;056H[015;001H[016;001Hl[016;002Hi[016;003Hm[016;004Hi[016;005Hn[016;006He[016;007H:[016;008H [016;009HL[016;010Ho[016;011Ha[016;012Hd[016;013Hi[016;014Hn[016;015Hg[016;016H [016;017Hm[016;018Ho[016;019Hd[016;020Hu[016;021Hl[016;022He[016;023H [016;024H`[016;025Hb[016;026Ho[016;027Ho[016;028Ht[016;029H([016;030H)[016;031H:[016;032H/[016;033Hb[016;034Ho[016;035Ho[016;036Ht[016;037H/[016;038Hm[016;039H1[016;040H1[016;041Ht[016;042He[016;043Hs[016;044Ht[016;045H.[016;046He[016;047Hl[016;048Hf[016;049H`[016;050H.[016;051H.[016;052H.[016;053H[016;001H[017;001Hl[017;002Hi[017;003Hm[017;004Hi[017;005Hn[017;006He[017;007H:[017;008H [017;009HL[017;010Ho[017;011Ha[017;012Hd[017;013Hi[017;014Hn[017;015Hg[017;016H [017;017Hm[017;018Ho[017;019Hd[017;020Hu[017;021Hl[017;022He[017;023H [017;024H`[017;025Hb[017;026Ho[017;027Ho[017;028Ht[017;029H([017;030H)[017;031H:[017;032H/[017;033Hb[017;034Ho[017;035Ho[017;036Ht[017;037H/[017;038Hm[017;039H1[017;040H2[017;041Hs[017;042Ha[017;043Hm[017;044Hp[017;045Hl[017;046He[017;047H.[017;048He[017;049Hl[017;050Hf[017;051H`[017;052H.[017;053H.[017;054H.[017;055H[017;001H[018;001Hl[018;002Hi[018;003Hm[018;004Hi[018;005Hn[018;006He[018;007H:[018;008H [018;009HL[018;010Ho[018;011Ha[018;012Hd[018;013Hi[018;014Hn[018;015Hg[018;016H [018;017Hm[018;018Ho[018;019Hd[018;020Hu[018;021Hl[018;022He[018;023H [018;024H`[018;025Hb[018;026Ho[018;027Ho[018;028Ht[018;029H([018;030H)[018;031H:[018;032H/[018;033Hb[018;034Ho[018;035Ho[018;036Ht[018;037H/[018;038Hm[018;039H1[018;040H2[018;041Hf[018;042Ha[018;043Hu[018;044Hl[018;045Ht[018;046H.[018;047He[018;048Hl[018;049Hf[018;050H`[018;051H.[018;052H.[018;053H.[018;054H[018;001H[019;001Hl[019;002Hi[019;003Hm[019;004Hi[019;005Hn[019;006He[019;007H:[019;008H [019;009HL[019;010Ho[019;011Ha[019;012Hd[019;013Hi[019;014Hn[019;015Hg[019;016H [019;017Hm[019;018Ho[019;019Hd[019;020Hu[019;021Hl[019;022He[019;023H [019;024H`[019;025Hb[019;026Ho[019;027Ho[019;028Ht[019;029H([019;030H)[019;031H:[019;032H/[019;033Hb[019;034Ho[019;035Ho[019;036Ht[019;037H/[019;038Hm[019;039H1[019;040H2[019;041Hu[019;042Hn[019;043Hd[019;044He[019;045Hf[019;046H.[019;047He[019;048Hl[019;049Hf[019;050H`[019;051H.[019;052H.[019;053H.[019;054H[019;001H[020;001Hl[020;002Hi[020;003Hm[020;004Hi[020;005Hn[020;006He[020;007H:[020;008H [020;009HL[020;010Ho[020;011Ha[020;012Hd[020;013Hi[020;014Hn[020;015Hg[020;016H [020;017Hm[020;018Ho[020;019Hd[020;020Hu[020;021Hl[020;022He[020;023H [020;024H`[020;025Hb[020;026Ho[020;027Ho[020;028Ht[020;029H([020;030H)[020;031H:[020;032H/[020;033Hb[020;034Ho[020;035Ho[020;036Ht[020;037H/[020;038Hm[020;039H1[020;040H2[020;041Hb[020;042Ha[020;043Hd[020;044Hv[020;045He[020;046Hr[020;047H.[020;048He[020;049Hl[020;050Hf[020;051H`[020;052H.[020;053H.[020;054H.[020;055H[020;001H[021;001Hl[021;002Hi[021;003Hm[021;004Hi[021;005Hn[021;006He[021;007H:[021;008H [021;009HL[021;010Ho[021;011Ha[021;012Hd[021;013Hi[021;014Hn[021;015Hg[021;016H [021;017Hm[021;018Ho[021;019Hd[021;020Hu[021;021Hl[021;022He[021;023H [021;024H`[021;025Hb[021;026Ho[021;027Ho[021;028Ht[021;029H([021;030H)[021;031H:[021;032H/[021;033Hb[021;034Ho[021;035Ho[021;036Ht[021;037H/[021;038Hm[021;039H1[021;040H2[021;041Hf[021;042Ha[021;043Hi[021;044Hl[021;045H.[021;046He[021;047Hl[021;048Hf[021;049H`[021;050H.[021;051H.[021;052H.[021;053H[021;001H[022;001Hl[022;002Hi[022;003Hm[022;004Hi[022;005Hn[022;006He[022;007H:[022;008H [022;009HL[022;010Ho[022;011Ha[022;012Hd[022;013Hi[022;014Hn[022;015Hg[022;016H [022;017Hm[022;018Ho[022;019Hd[022;020Hu[022;021Hl[022;022He[022;023H [022;024H`[022;025Hb[022;026Ho[022;027Ho[022;028Ht[022;029H([022;030H)[022;031H:[022;032H/[022;033Hb[022;034Ho[022;035Ho[022;036Ht[022;037H/[022;038Hm[022;039H1[022;040H3[022;041Ht[022;042He[022;043Hs[022;044Ht[022;045H.[022;046He[022;047Hl[022;048Hf[022;049H`[022;050H.[022;051H.[022;052H.[022;053H[022;001H[023;001Hl[023;002Hi[023;003Hm[023;004Hi[023;005Hn[023;006He[023;007H:[023;008H [023;009HL[023;010Ho[023;011Ha[023;012Hd[023;013Hi[023;014Hn[023;015Hg[023;016H [023;017Hm[023;018Ho[023;019Hd[023;020Hu[023;021Hl[023;022He[023;023H [023;024H`[023;025Hb[023;026Ho[023;027Ho[023;028Ht[023;029H([023;030H)[023;031H:[023;032H/[023;033Hb[023;034Ho[023;035Ho[023;036Ht[023;037H/[023;038Hm[023;039H1[023;040H4[023;041Ht[023;042He[023;043Hs[023;044Ht[023;045H.[023;046He[023;047Hl[023;048Hf[023;049H`[023;050H.[023;051H.[023;052H.[023;053H[023;001H[024;001Hl[024;002Hi[024;003Hm[024;004Hi[024;005Hn[024;006He[024;007H:[024;008H [024;009HL[024;010Ho[024;011Ha[024;012Hd[024;013Hi[024;014Hn[024;015Hg[024;016H [024;017Hm[024;018Ho[024;019Hd[024;020Hu[024;021Hl[024;022He[024;023H [024;024H`[024;025Hb[024;026Ho[024;027Ho[024;028Ht[024;029H([024;030H)[024;031H:[024;032H/[024;033Hb[024;034Ho[024;035Ho[024;036Ht[024;037H/[024;038Hm[024;039H1[024;040H5[024;041Ht[024;042He[024;043Hs[024;044Ht[024;045H.[024;046He[024;047Hl[024;048Hf[024;049H`[024;050H.[024;051H.[024;052H.[024;053H[024;001H[042;160H [024;001H[024;001Hl[024;002Hi[024;003Hm[024;004Hi[024;005Hn[024;006He[024;007H:[024;008H [024;009HL[024;010Ho[024;011Ha[024;012Hd[024;013Hi[024;014Hn[024;015Hg[024;016H [024;017Hm[024;018Ho[024;019Hd[024;020Hu[024;021Hl[024;022He[024;023H [024;024H`[024;025Hb[024;026Ho[024;027Ho[024;028Ht[024;029H([024;030H)[024;031H:[024;032H/[024;033Hb[024;034Ho[024;035Ho[024;036Ht[024;037H/[024;038Hm[024;039H1[024;040H6[024;041Ht[024;042He[024;043Hs[024;044Ht[024;045H.[024;046He[024;047Hl[024;048Hf[024;049H`[024;050H.[024;051H.[024;052H.[024;053H[024;001H[042;160H [024;001H[024;001Hl[024;002Hi[024;003Hm[024;004Hi[024;005Hn[024;006He[024;007H:[024;008H [024;009HL[024;010Ho[024;011Ha[024;012Hd[024;013Hi[024;014Hn[024;015Hg[024;016H [024;017Hm[024;018Ho[024;019Hd[024;020Hu[024;021Hl[024;022He[024;023H [024;024H`[024;025Hb[024;026Ho[024;027Ho[024;028Ht[024;029H([024;030H)[024;031H:[024;032H/[024;033Hb[024;034Ho[024;035Ho[024;036Ht[024;037H/[024;038Hm[024;039H1[024;040H7[024;041Ht[024;042He[024;043Hs[024;044Ht[024;045H.[024;046He[024;047Hl[024;048Hf[024;049H`[024;050H.[024;051H.[024;052H.[024;053H[024;001H[042;160H [024;001H[024;001Hl[024;002Hi[024;003Hm[024;004Hi[024;005Hn[024;006He[024;007H:[024;008H [024;009HL[024;010Ho[024;011Ha[024;012Hd[024;013Hi[024;014Hn[024;015Hg[024;016H [024;017Hm[024;018Ho[024;019Hd[024;020Hu[024;021Hl[024;022He[024;023H [024;024H`[024;025Hb[024;026Ho[024;027Ho[024;028Ht[024;029H([024;030H)[024;031H:[024;032H/[024;033Hb[024;034Ho[024;035Ho[024;036Ht[024;037H/[024;038Hm[024;039H2[024;040H0[024;041Ht[024;042He[024;043Hs[024;044Ht[024;045H.[024;046He[024;047Hl[024;048Hf[024;049H`[024;050H.[024;051H.[024;052H.[024;053H[024;001H[042;160H [024;001H[024;001H[INFO] kernel: M37 build m46-dev (2026-11-29T16:38:24Z)
+[INFO] kernel: entered on the bootstrap processor
+[INFO] stack: canary armed source=rdrand low-byte=zero failures=0
+[INFO] symbols: 4123 runtime symbols
+[INFO] cpu: vendor="AuthenticAMD" brand="QEMU TCG CPU version 2.5+"
+[INFO] cpu: family=6 model=6 stepping=3 max_basic=0xd max_extended=0x80000021
+[INFO] cpu: msr=yes tsc=yes pse=yes pge=yes pcid=no invpcid=no fsgsbase=yes
+[INFO] cpu: apic=yes x2apic=yes nx=yes smep=yes smap=yes la57=yes rdtscp=yes tsc_deadline=no
+[INFO] cpu: cet_ss=no cet_ibt=no
+[INFO] cpu: tsc_frequency=2727717600 Hz
+[INFO] cpu: controls nx=yes wp=yes pge=yes smep=yes smap=yes cet=no ibt=no shstk=no
+[INFO] cpu: cr0=0x80010011 cr2=0x0 cr3=0x17893000 cr4=0x3000a0 efer=0xd00
+[INFO] arch: GDT loaded selectors kernel=0x8/0x10 user=0x20/0x18 tss=0x28
+[INFO] arch: per-CPU GS base=0xffffffffb4dae000 bsp_index=0
+[INFO] arch: IDT loaded entries=256 IST: double-fault=1 NMI=2 machine-check=3
+[INFO] arch: 8259 PIC remapped to 0x20/0x28; all IRQs masked
+[WARN] pmm: physical memory above 4 GiB is outside the M2 allocator
+[INFO] pmm: total=1048576 frames free=108636 allocated=0 reserved=922836 deferred=17104
+[INFO] pmm: usable=125741 frames max_physical=4096 MiB reclaimed=0 frames first=0x0
+[INFO] paging: PML4=0x2000 kernel physical=0x1797a000 virtual=0xffffffffb4403000
+[INFO] kpti: kernel CR3=0x2000 entry_text=[0xffffffffb4404000,0xffffffffb4405000) idt=0xffffffffb459f000
+[INFO] paging: text=0xffffffffb4404000->0x1797b000 flags=RXS
+[INFO] paging: rodata=0xffffffffb4537000->0x17aae000 flags=R-S
+[INFO] paging: data=0xffffffffb459a000->0x17b11000 flags=W-S
+[INFO] pcid: supported=no enabled=no kernel_pcid=0 active=0 allocations=0 releases=0 invalidations=0
+[INFO] heap: 8192 KiB free=8192 KiB used=0 KiB allocated=0 KiB blocks=0/1
+[INFO] heap: peak=0 bytes allocations=0 frees=0 failures=0
+[INFO] instrumentation: functions=3408 covered=2 modules=0 cpus=4 entries=2
+[INFO] vm: vmas=64 managed_pages=8192 stats mmap=0 munmap=0 mprotect=0 faults=0 demand=0 cow=0 file=0
+[INFO] vm: reclaim=0 pressure=0 swap_out=0 swap_in=0 writeback=0 cache_hit=0 cache_miss=0 forks=0
+[INFO] vm: shadow_stack_maps=0 shadow_stack_pages=0
+[INFO] ata: primary master sectors=32768 (16 MiB)
+[INFO] ata: primary slave sectors=32768 (16 MiB)
+[INFO] swap: device=ata slots=4095 page_size=4096
+[INFO] swap: slots=4095 used=0 high=0 outs=0 ins=0 reads=0 writes=0 failures=0
+[INFO] module: copied=16 capacity=16 arena=665232/2097152 bytes
+[INFO] module: [0] path="/boot/init.elf" size=20928
+[INFO] module: [1] path="/boot/m6test.elf" size=41152
+[INFO] module: [2] path="/boot/m7test.elf" size=41136
+[INFO] module: [3] path="/boot/initramfs.cpio" size=216064
+[INFO] module: [4] path="/boot/m11test.elf" size=50904
+[INFO] module: [5] path="/boot/m12sample.elf" size=6576
+[INFO] module: [6] path="/boot/m12fault.elf" size=2144
+[INFO] module: [7] path="/boot/m12undef.elf" size=2192
+[INFO] module: [8] path="/boot/m12badver.elf" size=2120
+[INFO] module: [9] path="/boot/m12fail.elf" size=2120
+[INFO] module: [10] path="/boot/m13test.elf" size=51832
+[INFO] module: [11] path="/boot/m14test.elf" size=30344
+[INFO] module: [12] path="/boot/m15test.elf" size=29432
+[INFO] module: [13] path="/boot/m16test.elf" size=61320
+[INFO] module: [14] path="/boot/m17test.elf" size=66104
+[INFO] module: [15] path="/boot/m20test.elf" size=40800
+[INFO] module-key: keyring capacity=8 trusted=1 revoked=0 provisions=1 rotations=0 revocations=0 verifications=0 failures=0 certificates=0 expired=0 chain_depth=0 store_saves=0 store_loads=0 store_errors=0 revocation_serial=0 revocation_applies=0
+[INFO] module-key: [0] id=1 state=trusted depth=0 not-before=0 not-after=18446744073709551615 fingerprint=f79e1d4f438de3644c8631c582b3b3ae3496f309b1de5db5b46e103257aa81f5
+[INFO] kmod: loader ABI=1 export_version=1 exports=9 slots=8 region=0xffffffffd4403000
+[INFO] kmod: signature policy=enforce algorithm=rsa2048-pkcs1v15-sha256 key=1
+[INFO] ns: ready=1 created=6 destroyed=0 unshares=0 proxies=0/0
+[INFO] ns: initial user=1 uts=2 pid=3 mnt=4 net=5 ipc=6 hostname=kernel
+[INFO] ipc: ready=1 queues=0 creates=0 sends=0 receives=0 removes=0
+[INFO] container: ready objects=8 created=0 destroyed=0 enters=0 denials=0/0/0 rootfs=0/0
+[INFO] fb: 1280x800 pitch=5120 bpp=32 scale=2 console=80x50
+[INFO] boot: loader="Limine" version="12.11.1"
+[INFO] boot: firmware=UEFI64 requested_base_revision=6 loaded_base_revision=6
+[INFO] boot: cmdline="m4"
+[INFO] boot: HHDM offset=0xffff9a11c0000000
+[INFO] boot: kernel physical=0x1797a000 virtual=0xffffffffb4403000 size=14524432 bytes
+[INFO] boot: relocatable PIE link_base=0x0 runtime_base=0xffffffffb4403000
+[INFO] boot: paging_mode=4-level
+[INFO] boot: tsc_frequency=2727717600 Hz (2728 MHz)
+[INFO] boot: snapshot=ready memmap_entries=61 cmdline="m4"
+[INFO] boot: MP cpus=4 bsp_lapic=0 bsp_index=0 x2apic=0 records=live
+[INFO] acpi: RSDP at 0xffff9a11dfe53014 revision=2 oem="BOCHS "
+[INFO] acpi: XSDT physical=0x1fe520e8 table_length=36
+[INFO] memmap[0]: type=usable base=0x0 length=0x1000
+[INFO] memmap[1]: type=bootloader-reclaimable base=0x1000 length=0x1000
+[INFO] memmap[2]: type=usable base=0x2000 length=0x85000
+[INFO] memmap[3]: type=bootloader-reclaimable base=0x87000 length=0x1000
+[INFO] memmap[4]: type=usable base=0x88000 length=0x18000
+[INFO] memmap[5]: type=usable base=0x100000 length=0x700000
+[INFO] memmap[6]: type=acpi-nvs base=0x800000 length=0x8000
+[INFO] memmap[7]: type=usable base=0x808000 length=0x3000
+[INFO] memmap[8]: type=acpi-nvs base=0x80b000 length=0x1000
+[INFO] memmap[9]: type=usable base=0x80c000 length=0x6000
+[INFO] memmap[10]: type=reserved-mapped base=0x812000 length=0x1000
+[INFO] memmap[11]: type=usable base=0x813000 length=0x1000
+[INFO] memmap[12]: type=acpi-nvs base=0x814000 length=0xec000
+[INFO] memmap[13]: type=bootloader-reclaimable base=0x900000 length=0xe80000
+[INFO] memmap[14]: type=usable base=0x1780000 length=0x160bf000
+[INFO] memmap[15]: type=bootloader-reclaimable base=0x1783f000 length=0xd2000
+[INFO] memmap[16]: type=executable-and-modules base=0x17911000 length=0xa000
+[INFO] memmap[17]: type=bootloader-reclaimable base=0x1791b000 length=0x1000
+[INFO] memmap[18]: type=executable-and-modules base=0x1791c000 length=0x11000
+[INFO] memmap[19]: type=bootloader-reclaimable base=0x1792d000 length=0x1000
+[INFO] memmap[20]: type=executable-and-modules base=0x1792e000 length=0xe27000
+[INFO] memmap[21]: type=bootloader-reclaimable base=0x18755000 length=0x11e7000
+[INFO] memmap[22]: type=usable base=0x1993c000 length=0x2600000
+[INFO] memmap[23]: type=bootloader-reclaimable base=0x1bf3c000 length=0x22000
+[INFO] memmap[24]: type=executable-and-modules base=0x1bf5e000 length=0x8000
+[INFO] memmap[25]: type=bootloader-reclaimable base=0x1bf66000 length=0x1000
+[INFO] memmap[26]: type=executable-and-modules base=0x1bf67000 length=0xd000
+[INFO] memmap[27]: type=bootloader-reclaimable base=0x1bf74000 length=0x1000
+[INFO] memmap[28]: type=executable-and-modules base=0x1bf75000 length=0x1000
+[INFO] memmap[29]: type=bootloader-reclaimable base=0x1bf76000 length=0x1000
+[INFO] memmap[30]: type=executable-and-modules base=0x1bf77000 length=0x1000
+[INFO] memmap[31]: type=bootloader-reclaimable base=0x1bf78000 length=0x1000
+[INFO] memmap[32]: type=executable-and-modules base=0x1bf79000 length=0x1000
+[INFO] memmap[33]: type=bootloader-reclaimable base=0x1bf7a000 length=0x1000
+[INFO] memmap[34]: type=executable-and-modules base=0x1bf7b000 length=0x1000
+[INFO] memmap[35]: type=bootloader-reclaimable base=0x1bf7c000 length=0x1000
+[INFO] memmap[36]: type=executable-and-modules base=0x1bf7d000 length=0x2000
+[INFO] memmap[37]: type=bootloader-reclaimable base=0x1bf7f000 length=0x1000
+[INFO] memmap[38]: type=executable-and-modules base=0x1bf80000 length=0xd000
+[INFO] memmap[39]: type=bootloader-reclaimable base=0x1bf8d000 length=0x2000
+[INFO] memmap[40]: type=executable-and-modules base=0x1bf8f000 length=0xb000
+[INFO] memmap[41]: type=bootloader-reclaimable base=0x1bf9a000 length=0x1000
+[INFO] memmap[42]: type=executable-and-modules base=0x1bf9b000 length=0xb000
+[INFO] memmap[43]: type=bootloader-reclaimable base=0x1bfa6000 length=0x1000
+[INFO] memmap[44]: type=executable-and-modules base=0x1bfa7000 length=0x6000
+[INFO] memmap[45]: type=bootloader-reclaimable base=0x1bfad000 length=0x8f000
+[INFO] memmap[46]: type=usable base=0x1c03c000 length=0x19f6000
+[INFO] memmap[47]: type=bootloader-reclaimable base=0x1da32000 length=0x110d000
+[INFO] memmap[48]: type=reserved-mapped base=0x1eb3f000 length=0xc1000
+[INFO] memmap[49]: type=bootloader-reclaimable base=0x1ec00000 length=0xfc2000
+[INFO] memmap[50]: type=reserved-mapped base=0x1fbc2000 length=0x200000
+[INFO] memmap[51]: type=reserved base=0x1fdc2000 length=0x80000
+[INFO] memmap[52]: type=acpi-reclaimable base=0x1fe42000 length=0x12000
+[INFO] memmap[53]: type=acpi-nvs base=0x1fe54000 length=0x80000
+[INFO] memmap[54]: type=bootloader-reclaimable base=0x1fed4000 length=0x8000
+[INFO] memmap[55]: type=reserved-mapped base=0x1fedc000 length=0x84000
+[INFO] memmap[56]: type=acpi-nvs base=0x1ff60000 length=0xa0000
+[INFO] memmap[57]: type=framebuffer base=0x80000000 length=0x3e8000
+[INFO] memmap[58]: type=reserved base=0xe0000000 length=0x10000000
+[INFO] memmap[59]: type=reserved base=0xffc00000 length=0x400000
+[INFO] memmap[60]: type=reserved base=0xfd00000000 length=0x300000000
+[INFO] memmap: entries=61 usable=424 MiB covered=13063 MiB overflow_entries=0
+[INFO] syscall: ABI=1..76 count=76 entry=0xffffffffb4404b50 nospec_masks=0
+[INFO] user: ring-3 support ready (user base=0x400000 stack_top=0x7ffff00000)
+[INFO] cfi: targets=76 ranges=1 checks=0 allowed=0 denied=0 unregistered=0 type=0 range=0 endbr=0
+[INFO] acpi: root=XSDT rev=1 tables=7 invalid=0 root=0x1fe520e8
+[INFO] acpi: FADT rev=3 flags=0x84a5 pm_timer=0x608 width=4 24-bit
+[INFO] acpi: MADT lapic=0xfee00000 flags=0x1 lapics=4/4 ioapics=1 isos=5 nmis=1 x2apics=0
+[INFO] acpi: LAPIC[0] acpi_id=0 apic_id=0 flags=0x1
+[INFO] acpi: LAPIC[1] acpi_id=1 apic_id=1 flags=0x1
+[INFO] acpi: LAPIC[2] acpi_id=2 apic_id=2 flags=0x1
+[INFO] acpi: LAPIC[3] acpi_id=3 apic_id=3 flags=0x1
+[INFO] acpi: IOAPIC[0] id=0 address=0xfec00000 gsi_base=0
+[INFO] acpi: ISO[0] bus=0 source=0 gsi=2 flags=0x0
+[INFO] acpi: ISO[1] bus=0 source=5 gsi=5 flags=0xd
+[INFO] acpi: ISO[2] bus=0 source=9 gsi=9 flags=0xd
+[INFO] acpi: ISO[3] bus=0 source=10 gsi=10 flags=0xd
+[INFO] acpi: ISO[4] bus=0 source=11 gsi=11 flags=0xd
+[INFO] acpi: HPET id=0x8086a201 address=0xfed00000 min_tick=0 page_protection=0
+[INFO] apic: LAPIC id=0 version=0x50014 base=0xfee00000 svr=0x1ff bsp_id=0 x2apic=0
+[INFO] apic: IOAPIC id=0 version=0x20 redirections=24 base=0xfec00000 masked=1
+[INFO] apic: HPET base=0xfed00000 caps=0x9896808086a201 timers=3 counter=64-bit period=10000000 fs running=1
+[INFO] timer: source=ACPI-PM reference=3579545 Hz lapic=62735597 Hz divide=0x3
+[INFO] timer: calibration lapic_ticks=3136793 reference_ticks=178978 period=627356 ticks started=0
+[INFO] timer: PM timer port=0x608 width=24-bit
+[WARN] microcode: revision=0x0 status=unsupported; continuing under warn policy
+[INFO] audit: capacity=32 sequence=5 overwrites=0
+[INFO] lockdown: level=none transitions=0 denials=0 boot=default
+[INFO] secureboot: firmware=UEFI64 state=inactive active=0 setup=0 audit=0 deployed=0 variable_access=1 system_table=1 policy=detect checks=1 denials=0 anchor=unknown kind=test fingerprint=07a1928c6e25d7ad8bdc5efdeca0250e3178abae84ccc8be7fdd2bfc0ca9c0a8 db=0 entries=0
+[INFO] tpm: state=unsupported policy=auto acpi=0 crb=0 started=0 selftest=0 pcr_reads=0 extends=0 event_log=0 records=0 replay=absent pcr8=0 pcr9=0 measurements=8 modules=5 pcr10=software errors=0 denials=0
+[INFO] livepatch: sites=0 applied=0 capacity=4 text=0xffffffffb4404000-0xffffffffb4536667
+[INFO] iommu: DMAR host_width=47 flags=0x1 length=168
+[INFO] iommu: DRHD[0] base=0xfed90000 segment=0 flags=0x0
+[INFO] iommu: version=0x10 cap=0x80d2008c222f0606 ecap=0xf00f4a drhd=1 flags=0x0
+[INFO] iommu: DMA translation=1 identity_domain=1 ir=1 irtes=0 faults=0
+[INFO] iommu: DMA translation=1 identity_domain=1 ir=1 irtes=0 faults=0
+[INFO] smp: released cpu[1] lapic=1 stack=0xffffffffb4dda000 cr3=0x2000 fs=0xffffffffb4dd0048
+[INFO] smp: released cpu[2] lapic=2 stack=0xffffffffb4dfc000 cr3=0x2000 fs=0xffffffffb4df2048
+[INFO] smp: released cpu[3] lapic=3 stack=0xffffffffb4e1e000 cr3=0x2000 fs=0xffffffffb4e14048
+[INFO] smp: cpu[1] online lapic=1 cr3=0x2000 gs=0xffffffffb4dd0000
+[INFO] smp: cpu[2] online lapic=2 cr3=0x2000 gs=0xffffffffb4df2000
+[INFO] smp: cpu[3] online lapic=3 cr3=0x2000 gs=0xffffffffb4e14000
+[INFO] smp: all 4 CPUs online; MP records detached
+[INFO] smp: detected=4 online=4 bsp_index=0 bsp_lapic=0 max_cpus=8
+[INFO] smp: cpu[0] lapic=0 online=1 bsp=1 stack_top=0xffffffffb515a000
+[INFO] smp: cpu[1] lapic=1 online=1 bsp=0 stack_top=0xffffffffb4dda000
+[INFO] smp: cpu[2] lapic=2 online=1 bsp=0 stack_top=0xffffffffb4dfc000
+[INFO] smp: cpu[3] lapic=3 online=1 bsp=0 stack_top=0xffffffffb4e1e000
+[WARN] microcode: 4 of 4 CPUs are unknown or below the recorded floor
+[INFO] spec: features ibrs_ibpb=no stibp=no ssbd=no md_clear=no l1d_flush=no rtm=no arch_caps=no
+[INFO] spec: rsb policy=fill fills=0 skips=0 context=0 user_exit=0 vm_entry=0
+[INFO] spec: bhi state=not-affected bhi_no=no ctrl=no vulnerable=no writes=0 failures=0 skips=4
+[INFO] spec: caps arch=0x0 rdcl_no=no ibrs_all=no ssb_no=no mds_no=no taa_no=no tsx_ctrl=no
+[INFO] spec: policy spectre_v2=retpoline mds=unmitigated taa=not-affected l1tf=unmitigated ssb=unmitigated
+[INFO] spec: controls ibrs=no stibp=no ssbd=no ibpb=no tsx_disable=no verw=no l1d_flush=no cpus=4
+[INFO] spec: stats spec_ctrl_writes=0 ibrs_writes=0 stibp_writes=0 ssbd_writes=0 ibpb_requests=0 context_ibpb=0 l1d_flushes=0 l1d_skips=0 exits=0 verw=0 skips=0 tsx_writes=0
+[INFO] spec: ssbd policy=auto switches=0 writes=0 applies=0 releases=0 restores=0 noops=0 skips=0 denials=0
+[INFO] microcode: vendor="AuthenticAMD" family=6 model=6 stepping=3 revision=0x0 minimum=0x0
+[INFO] microcode: supported=no model_known=no status=unsupported policy=warn cpus=4 below=0 unknown=0 mismatches=0 override=no
+[INFO] stack: guards tls=fs:0x28 per-cpu=4 per-thread=1 active=yes
+[INFO] pmm: released 17104 bootloader-reclaimable frames
+[INFO] pmm: total=1048576 frames free=123399 allocated=2341 reserved=922836 deferred=0
+[INFO] pmm: usable=125741 frames max_physical=4096 MiB reclaimed=17104 frames first=0x1000
+[INFO] vmx: unsupported cpuid=0 locked=0 vmxon=0 ept=0/4=0/wb=0 unrestricted=0 hlt=0 efer=0/0
+[INFO] selftest: starting self-tests
+[INFO] selftest: starting M0 boot/library tests
+[TEST] boot.protocol ... PASS
+[TEST] boot.loader ... PASS
+[TEST] boot.cmdline ... PASS
+[TEST] boot.firmware ... PASS
+[TEST] boot.hhdm ... PASS
+[TEST] boot.kernel_address ... PASS
+[TEST] boot.paging_mode ... PASS
+[TEST] boot.memmap ... PASS
+[TEST] boot.rsdp ... PASS
+[TEST] cpu.identify ... PASS
+[TEST] cpu.paging_state ... PASS
+[TEST] lib.string ... PASS
+[TEST] lib.printf ... PASS
+[INFO] selftest: starting M1 CPU/exception/diagnostic tests
+[TEST] cpu.cpuid ... PASS
+[TEST] cpu.msr ... PASS
+[TEST] cpu.controls ... PASS
+[TEST] arch.gdt ... PASS
+[TEST] arch.idt ... PASS
+[TEST] arch.pic ... PASS
+[EXC] probe vector=3 (breakpoint) error=0x0 rip=0xffffffffb453651f cs=0x8 rflags=0x82
+[EXC] state rsp=0xffffffffb5159ee0 ss=0x10 cr2=0x0 cr3=0x2000
+[EXC] registers rax=0x0 rbx=0xffffffffb44dc410 rcx=0x0 rdx=0xffffffffb47152a0 rsi=0xffffffffb44dc447 rdi=0xffffffffb440eaa0 rbp=0xffffffffb5159f80 r15=0x0
+[TEST] exc.breakpoint ... PASS
+[EXC] probe vector=6 (invalid opcode) error=0x0 rip=0xffffffffb4536520 cs=0x8 rflags=0x10082
+[EXC] state rsp=0xffffffffb5159ee0 ss=0x10 cr2=0x0 cr3=0x2000
+[EXC] registers rax=0x0 rbx=0xffffffffb44dc600 rcx=0x0 rdx=0xffffffffb47152a0 rsi=0xffffffffb44dc637 rdi=0xffffffffb440eaa0 rbp=0xffffffffb5159f80 r15=0x0
+[TEST] exc.invalid_opcode ... PASS
+[EXC] probe vector=13 (general protection) error=0x28 rip=0xffffffffb4536527 cs=0x8 rflags=0x10082
+[EXC] state rsp=0xffffffffb5159ed0 ss=0x10 cr2=0x0 cr3=0x2000
+[EXC] registers rax=0x28 rbx=0xffffffffb44dd900 rcx=0x0 rdx=0xffffffffb47152a0 rsi=0xffffffffb44dd93d rdi=0xffffffffb440eaa0 rbp=0xffffffffb5159f80 r15=0x0
+[TEST] exc.general_protection ... PASS
+[EXC] probe vector=14 (page fault) error=0x0 rip=0xffffffffb453652a cs=0x8 rflags=0x10082
+[EXC] state rsp=0xffffffffb5159ed0 ss=0x10 cr2=0xffffffff7ffff000 cr3=0x2000
+[EXC] registers rax=0x0 rbx=0xffffffffb44dc740 rcx=0x0 rdx=0xffffffffb47152a0 rsi=0xffffffffb44dc77a rdi=0xffffffff7ffff000 rbp=0xffffffffb5159f80 r15=0x0
+[EXC] page-fault flags=present=0 write=0 user=0 reserved=0 instruction=0 pk=0 shadow_stack=0 sgx=0
+[TEST] exc.page_fault ... PASS
+[TEST] exc.page_fault_decode ... PASS
+[TEST] debug.symbols ... PASS
+[TEST] debug.unwind ... PASS
+[TEST] fb.pixels ... PASS
+[TEST] fb.console ... PASS
+[INFO] selftest: starting M2 memory-management tests
+[TEST] boot.snapshot ... PASS
+[TEST] pmm.stats ... PASS
+[TEST] pmm.alloc ... PASS
+[TEST] pmm.contiguous ... PASS
+[TEST] pmm.stress ... PASS
+[WARN] pmm: allocation of 0 frames rejected (free=123399)
+[WARN] pmm: allocation of 123400 frames rejected (free=123399)
+[WARN] pmm: allocation of 1048577 frames rejected (free=123399)
+[TEST] pmm.exhaustion ... PASS
+[TEST] pmm.reclaim ... PASS
+[TEST] paging.layout ... PASS
+[TEST] paging.wx ... PASS
+[TEST] paging.map ... PASS
+[EXC] probe vector=14 (page fault) error=0x3 rip=0xffffffffb453652e cs=0x8 rflags=0x10082
+[EXC] state rsp=0xffffffffb5159e80 ss=0x10 cr2=0xffffffffb4537000 cr3=0x2000
+[EXC] registers rax=0x0 rbx=0xffffffffb5159ef8 rcx=0x0 rdx=0xffffffffb47152a0 rsi=0x7063610054445352 rdi=0xffffffffb4537000 rbp=0xffffffffb5159ed0 r15=0x0
+[EXC] page-fault flags=present=1 write=1 user=0 reserved=0 instruction=0 pk=0 shadow_stack=0 sgx=0
+[TEST] paging.readonly ... PASS
+[EXC] probe vector=14 (page fault) error=0x11 rip=0xffffffffb459a000 cs=0x8 rflags=0x10086
+[EXC] state rsp=0xffffffffb5159e90 ss=0x10 cr2=0xffffffffb459a000 cr3=0x2000
+[EXC] registers rax=0x0 rbx=0xffffffffb5159f08 rcx=0x0 rdx=0xffffffffb47152a0 rsi=0xffffffffb44f3dd6 rdi=0xffffffffb459a000 rbp=0xffffffffb5159ee0 r15=0x0
+[EXC] page-fault flags=present=1 write=0 user=0 reserved=0 instruction=1 pk=0 shadow_stack=0 sgx=0
+[TEST] paging.nx ... PASS
+[EXC] probe vector=14 (page fault) error=0x2 rip=0xffffffffb453652e cs=0x8 rflags=0x10086
+[EXC] state rsp=0xffffffffb5159e60 ss=0x10 cr2=0xffffffffb5149000 cr3=0x2000
+[EXC] registers rax=0x0 rbx=0xffffffffb5159ee8 rcx=0x0 rdx=0xffffffffb47152a0 rsi=0x1 rdi=0xffffffffb5149000 rbp=0xffffffffb5159eb0 r15=0xffffc00000801000
+[EXC] page-fault flags=present=0 write=1 user=0 reserved=0 instruction=0 pk=0 shadow_stack=0 sgx=0
+[EXC] probe vector=14 (page fault) error=0x2 rip=0xffffffffb453652e cs=0x8 rflags=0x10086
+[EXC] state rsp=0xffffffffb5159e60 ss=0x10 cr2=0xffffc00000000000 cr3=0x2000
+[EXC] registers rax=0x0 rbx=0xffffffffb5159ee8 rcx=0x0 rdx=0xffffffffb47152a0 rsi=0x1 rdi=0xffffc00000000000 rbp=0xffffffffb5159eb0 r15=0xffffc00000801000
+[EXC] page-fault flags=present=0 write=1 user=0 reserved=0 instruction=0 pk=0 shadow_stack=0 sgx=0
+[EXC] probe vector=14 (page fault) error=0x2 rip=0xffffffffb453652e cs=0x8 rflags=0x10086
+[EXC] state rsp=0xffffffffb5159e60 ss=0x10 cr2=0xffffc00000801000 cr3=0x2000
+[EXC] registers rax=0x0 rbx=0xffffffffb5159ee8 rcx=0x0 rdx=0xffffffffb47152a0 rsi=0x1 rdi=0xffffc00000801000 rbp=0xffffffffb5159eb0 r15=0xffffc00000801000
+[EXC] page-fault flags=present=0 write=1 user=0 reserved=0 instruction=0 pk=0 shadow_stack=0 sgx=0
+[TEST] paging.guards ... PASS
+[TEST] heap.basic ... PASS
+[WARN] heap: alignment is not a power of two
+[WARN] heap: zero-sized allocation
+[WARN] heap: allocation size overflows the heap (18446744073709551615 bytes)
+[TEST] heap.aligned ... PASS
+[TEST] heap.stress ... PASS
+[WARN] heap: heap exhausted (65536 bytes)
+[TEST] heap.exhaustion ... PASS
+[TEST] slab.basic ... PASS
+[TEST] slab.grow ... PASS
+[INFO] selftest: starting M3 ACPI/APIC/timer tests
+[TEST] acpi.rsdp ... PASS
+[TEST] acpi.tables ... PASS
+[TEST] acpi.madt ... PASS
+[TEST] apic.local ... PASS
+[TEST] apic.ioapic ... PASS
+[TEST] apic.hpet ... PASS
+[TEST] irq.registry ... PASS
+[TEST] timer.calibration ... PASS
+[INFO] timer: started vector=0x40 period=627356 ticks frequency=62735597 Hz
+[INFO] timer: test observed ticks=11 dispatch=11 eoi=11 elapsed=140285238 ns expected=110000000 ns
+[TEST] timer.interrupts ... PASS
+[TEST] timer.monotonic ... PASS
+[INFO] selftest: starting M4 SMP/scheduler tests
+[TEST] smp.online ... PASS
+[TEST] smp.ping ... PASS
+[TEST] smp.call ... PASS
+[TEST] smp.tlb ... PASS
+[INFO] sched: EEVDF initialized idle threads=4 threads=32 slice=20000000 ns nice0_weight=1024
+[INFO] sched: cpu[0] adopted boot context id=4 name=cpu0-boot
+[INFO] sched: cpu[1] boot context id=5 parked; entering scheduler
+[INFO] sched: cpu[2] boot context id=6 parked; entering scheduler
+[INFO] sched: cpu[3] boot context id=7 parked; entering scheduler
+[INFO] sched: scheduler active on 4 CPUs
+[INFO] sched: created=0 finished=0 switches=3 preemptions=0 yields=0 idle=3 slices=0 deadline_preemptions=0
+[INFO] sched: cpu[0] enabled=1 current=4 name=cpu0-boot ready=0 switches=0 preemptions=0 ticks=0
+[INFO] sched: cpu[0] eevdf min_vruntime=0 runnable=0
+[INFO] sched: cpu[1] enabled=1 current=1 name=cpu1-idle ready=0 switches=1 preemptions=0 ticks=27
+[INFO] sched: cpu[1] eevdf min_vruntime=0 runnable=0
+[INFO] sched: cpu[2] enabled=1 current=2 name=cpu2-idle ready=0 switches=1 preemptions=0 ticks=36
+[INFO] sched: cpu[2] eevdf min_vruntime=0 runnable=0
+[INFO] sched: cpu[3] enabled=1 current=3 name=cpu3-idle ready=0 switches=1 preemptions=0 ticks=42
+[INFO] sched: cpu[3] eevdf min_vruntime=0 runnable=0
+[TEST] sched.init ... PASS
+[TEST] sched.thread ... PASS
+[TEST] sched.cross_cpu ... PASS
+[TEST] sched.preempt ... PASS
+[TEST] sched.spinlock ... PASS
+[TEST] sched.ticks ... PASS
+[INFO] selftest: starting M5 ELF/ring-3/syscall tests
+[TEST] elf.validate ... PASS
+[TEST] elf.load ... PASS
+[TEST] syscall.copy ... PASS
+[TEST] syscall.table ... PASS
+[INFO] user: pid=1 scheduled as thread=18 on cpu[0]
+[INFO] user: entering pid=1 tid=19 entry=0x400000 rsp=0x7fffefffd0
+init: hello from ring 3
+init: invalid user pointer rejected
+init: ring 3 syscall checks passed
+[INFO] user: pid=1 tid=19 exited status=0
+[INFO] m5: init exited status=0; syscalls getpid=1001 yield=10 write=4 exit=1
+[TEST] user.init ... PASS
+[INFO] selftest: starting M6 VM/paging/fork/swap tests
+[TEST] vm.address_space ... PASS
+[TEST] vm.vma ... PASS
+[TEST] vm.demand ... PASS
+[TEST] vm.file_mapping ... PASS
+[TEST] vm.cow_fork ... PASS
+[TEST] vm.reclaim_swap ... PASS
+[TEST] vm.pressure ... PASS
+[TEST] swap.device ... PASS
+[TEST] syscall.m6_table ... PASS
+[INFO] user: pid=2 scheduled as thread=18 on cpu[0]
+[INFO] user: entering pid=2 tid=19 entry=0x400000 rsp=0x7fffefffe0
+m6test: ring 3 VM checks starting
+[INFO] user: fork parent=2 child=3 tid=20
+[INFO] user: resuming pid=3 tid=20 entry=0x400000 rsp=0x7fffefffe0
+[INFO] user: pid=3 tid=20 exited status=0
+[INFO] user: fork parent=2 child=4 tid=20
+[INFO] user: resuming pid=4 tid=20 entry=0x400000 rsp=0x7fffefffe0
+[INFO] user: pid=4 tid=20 exited status=0
+m6test: all ring 3 VM checks passed
+[INFO] user: pid=2 tid=19 exited status=0
+[INFO] m6: ring-3 program pid=2 forks=2 mmaps=6 memfds=2
+[TEST] user.m6_program ... PASS
+[INFO] selftest: starting M7 VFS/filesystem tests
+[INFO] m7: block devices=4 ata1_sectors=32768
+[TEST] block.device ... PASS
+[TEST] vfs.root ... PASS
+[TEST] vfs.path ... PASS
+[TEST] vfs.file_io ... PASS
+[TEST] vfs.rename_unlink ... PASS
+[TEST] vfs.permissions ... PASS
+[TEST] vfs.mount ... PASS
+[TEST] vfs.page_cache ... PASS
+[INFO] m7: fresh kfs fsck errors=0 fixed=0 blocks=0 inodes=0 free_blocks=211 free_inodes=255
+[TEST] kfs.format ... PASS
+[TEST] kfs.persistence ... PASS
+[TEST] kfs.recovery ... PASS
+[TEST] kfs.fsck ... PASS
+[TEST] syscall.m7_table ... PASS
+[INFO] user: pid=5 scheduled as thread=18 on cpu[0]
+[INFO] user: entering pid=5 tid=19 entry=0x400000 rsp=0x7fffefffe0
+m7test: starting ring-3 VFS checks
+m7test: ring 3 VFS checks passed
+[INFO] user: pid=5 tid=19 exited status=0
+[INFO] m7: ring-3 program pid=5 opens=6 mounts=1 getdents=1
+[TEST] user.m7_program ... PASS
+[INFO] selftest: starting M8 PCI/driver/virtio tests
+[INFO] acpi: PCI routing entries=128
+[INFO] m10: hotplug port 00:07.0 secondary=2 slot_cap=0x7b control=0x3f9 status=0x50
+[INFO] m10: aer device 00:07.0 cap=0x100 severity=0x462030
+[INFO] m10: aer device 00:08.0 cap=0x100 severity=0x462030
+[INFO] m8: pci devices=15 ecam=1 blk=1af4:1001 net=1af4:1000 input=1af4:1052
+[TEST] pci.enum ... PASS
+[TEST] pci.ecam ... PASS
+[INFO] m8: bars blk_io=128 blk_mmio=16384 fb=0x80000000
+[TEST] pci.bars ... PASS
+[TEST] irq.vectors ... PASS
+[INFO] m8: dma regions=0
+[TEST] dma.alloc ... PASS
+[INFO] display: vga0 1280x800 pitch=5120 bpp=32 bar=0 phys=0x80000000
+[INFO] virtio-blk: vda io=0x8000 capacity=32768 block_size=512 irq=80
+[INFO] virtio-input: input0 io=0x0 modern=1 irq=81 key_a=1
+[INFO] virtio-net: net0 mac=52:54:00:12:34:56 io=0x8100 irq=82
+[INFO] driver: registered=4 bound=4
+[INFO] virtio-blk: vda io=0x8000 capacity=32768 block_size=512 irq=80
+[INFO] m8: drivers registered=4 bound=4
+[TEST] driver.core ... PASS
+[INFO] m8: msix entries=5 bar=1 vector=0 ir=1
+[TEST] pci.msix ... PASS
+[INFO] m8: virtio-blk sectors=32768 irq=3
+[TEST] virtio.blk ... PASS
+[INFO] virtio-blk: vda io=0x8000 capacity=32768 block_size=512 irq=80
+[INFO] m8: virtio-blk rebind preserved data and irq=2
+[TEST] virtio.blk_recover ... PASS
+[INFO] m8: input waiting
+[INFO] m8: virtio-input key_a=1 irq=1
+[TEST] virtio.input ... PASS
+[INFO] m8: virtio-net mac=52:54:00:12:34:56 arp_reply=64 irq=1
+[TEST] virtio.net ... PASS
+[INFO] m8: display 1280x800 bpp=32 phys=0x80000000
+[TEST] display.vga ... PASS
+[INFO] selftest: starting M9 PCI bridge/resource/INTx tests
+[INFO] m9: bridge 00:04.0 secondary=1 bus_count=3 bridge_count=2 child=01:01.0 pref_child=01:02.0
+[TEST] pci.bridge ... PASS
+[INFO] m9: resources mmio_bar=0 mmio=0xc0000000 io_bar=1 io=0x1000 pref=0xc8000000 mem=[0xc0000000-0xc00fffff] io=[0x1000-0x1fff] pref_win=[0xc8000000-0xc80fffff]
+[TEST] pci.resources ... PASS
+[INFO] m9: intx route pin=B slot=4 gsi=21 level=1 active_low=0 entries=128
+[TEST] pci.intx_route ... PASS
+[INFO] m9: intx gsi=21 vector=83 count=2
+[TEST] irq.intx ... PASS
+[INFO] m9: irq stress baseline=3 rounds=4
+[TEST] irq.stress ... PASS
+[INFO] m9: dma stress baseline=8 blocks=24 large=9633792
+[TEST] dma.stress ... PASS
+[INFO] selftest: starting M10 IOMMU/hotplug/AER tests
+[INFO] m10: iommu dmar base=0xfed90000 version=0x10 drhd=1 cap=0x80d2008c222f0606 ecap=0xf00f4a ir=1
+[TEST] iommu.dmar ... PASS
+[INFO] m10: iommu dma domain=2 iova=0x20000000 physical=0x930000 head=1 faults=0
+[TEST] iommu.dma ... PASS
+qemu-system-x86_64: vtd_iova_to_sspte: detected sspte permission error (iova=0x30000000, level=0x4, sspte=0x0, write=0, pasid=0x0)
+qemu-system-x86_64: Interrupt Mask set, irq is not generated
+qemu-system-x86_64: vtd_iommu_translate: detected translation failure (dev=00:08:00, iova=0x30000000)
+qemu-system-x86_64: New fault is not recorded due to compression of faults
+[WARN] iommu: fault source=0x0040 reason=0x00 address=0x30000000 raw=0xc000000600000040:0x30000000
+[INFO] m10: iommu fault iova=0x30000000 count=1 baseline=0
+[TEST] iommu.fault ... PASS
+[INFO] m10: iommu ir vector=83 handle=3 count=1 address=0xfee00070
+[TEST] iommu.ir ... PASS
+[INFO] m10: hotplug remove request port=00:07.0 bus=2 child=02:00.0
+[INFO] m10: hotplug port 00:07.0 removal request completed
+[INFO] m10: hotplug removed port=00:07.0 bus=2 devices=15
+[TEST] pci.hotplug ... PASS
+[INFO] m10: hotplug add waiting port=00:07.0 bus=2
+[INFO] m10: hotplug port 00:07.0 add event
+[INFO] m10: hotplug added port=00:07.0 child=02:00.0 bar0=0x81000000 devices=15
+[TEST] pci.hotplug_add ... PASS
+[INFO] m10: aer correctable request port=00:07.0 cap=0x100
+[INFO] m10: aer uncorrectable request port=00:07.0 severity=0x462030
+[INFO] m10: aer status cor=0x0 uncor=0x10000 severity=0x462030
+[TEST] pci.aer ... PASS
+[INFO] m10: aer recover 00:07.0 cor=0x0 uncor=0x10000
+[INFO] m10: aer recovered port=00:07.0 child=02:00.0 bar0=0x81000000 devices=15
+[TEST] pci.aer_recover ... PASS
+[INFO] selftest: starting M11 networking tests
+[INFO] m11: pbuf pool=64 high_watermark=64
+[TEST] net.pbuf ... PASS
+[INFO] m11: checksums verified ipv4=0x1078 pseudo=0x505d
+[TEST] net.checksum ... PASS
+[INFO] e1000: eth1 mac=52:54:00:12:34:57 mmio=0xc0000000 rx=16 tx=16
+[INFO] e1000: eth2 mac=52:54:00:12:34:58 mmio=0x81000000 rx=16 tx=16
+[INFO] net: stack ready interfaces=4 routes=2 default=eth0
+[INFO] m11: stack devices=4 routes=2 virtio=eth0 e1000=eth1
+[TEST] net.stack ... PASS
+[INFO] m11: loopback icmp/udp/tcp paths verified
+[TEST] net.loopback ... PASS
+[INFO] m11: ipv6 icmp/udp/tcp loopback paths verified
+[TEST] net.ipv6 ... PASS
+[INFO] m11: fuzz 256 frames rejected malformed=9 arp_drops=52
+[TEST] net.fuzz ... PASS
+[INFO] dhcp: eth1 address=10.0.2.15 mask=255.255.255.0 gateway=10.0.2.2 dns=10.0.2.3
+[INFO] m11: dhcp eth1 address=10.0.2.15 gateway=10.0.2.2 rtt=1585 us
+[TEST] net.dhcp ... PASS
+[INFO] m11: routing longest-prefix and arp cache/resolve verified
+[TEST] net.routing ... PASS
+[INFO] m11: live udp/tcp echo verified through e1000
+[TEST] net.live_sockets ... PASS
+[INFO] m11: dns A=192.0.2.45 AAAA=2001:db8::45
+[TEST] net.dns ... PASS
+[INFO] m11: host-forwarded tcp/udp server paths verified
+[TEST] net.hostfwd ... PASS
+[INFO] m11: socket exhaustion and 4 KiB tcp stream stress verified
+[TEST] net.stress ... PASS
+[INFO] m11: syscall ABI extended to 76 calls
+[TEST] syscall.m11_table ... PASS
+[INFO] user: pid=6 scheduled as thread=18 on cpu[0]
+[INFO] user: entering pid=6 tid=19 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: fork parent=6 child=7 tid=20
+[INFO] user: resuming pid=7 tid=20 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: pid=7 tid=20 exited status=0
+m11test: ring 3 socket checks passed
+[INFO] user: pid=6 tid=19 exited status=0
+[INFO] m11: ring-3 socket program pid=6 sockets=12 sends=5 recvs=5
+[TEST] user.m11_program ... PASS
+[INFO] selftest: starting M12 loadable-module tests
+[TEST] module.parse ... PASS
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=83 exports=10
+[INFO] kmod: m12 sample exit
+[TEST] module.load ... PASS
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=83 exports=10
+[INFO] kmod: m12 sample exit
+[TEST] module.reloc ... PASS
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=83 exports=10
+[INFO] kmod: m12 sample exit
+[TEST] module.wx ... PASS
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=83 exports=10
+[INFO] kmod: m12 sample exit
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=83 exports=10
+[INFO] kmod: m12 sample exit
+[TEST] module.unload ... PASS
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=83 exports=10
+[INFO] kmod: m12 sample exit
+[TEST] module.symbol ... PASS
+[WARN] kmod: init fault in module "m12fault" rip=0xffffffffd440403a cr2=0xffffffff7ffff000
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=83 exports=10
+[INFO] kmod: m12 sample exit
+[TEST] module.fault ... PASS
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12copy0" version=1.0 source=copy pages=6 relocations=83 exports=10
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12copy1" version=1.0 source=copy pages=6 relocations=83 exports=10
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12copy2" version=1.0 source=copy pages=6 relocations=83 exports=10
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12copy3" version=1.0 source=copy pages=6 relocations=83 exports=10
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12copy4" version=1.0 source=copy pages=6 relocations=83 exports=10
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12copy5" version=1.0 source=copy pages=6 relocations=83 exports=10
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12copy6" version=1.0 source=copy pages=6 relocations=83 exports=10
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12copy7" version=1.0 source=copy pages=6 relocations=83 exports=10
+[INFO] kmod: m12 sample exit
+[INFO] kmod: m12 sample exit
+[INFO] kmod: m12 sample exit
+[INFO] kmod: m12 sample exit
+[INFO] kmod: m12 sample exit
+[INFO] kmod: m12 sample exit
+[INFO] kmod: m12 sample exit
+[INFO] kmod: m12 sample exit
+[TEST] module.limit ... PASS
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=83 exports=10
+[INFO] kmod: m12 sample exit
+[TEST] module.init_fail ... PASS
+[INFO] selftest: starting M13 namespace/IPC tests
+[INFO] m13: initial namespaces user=1 uts=2 pid=3 mnt=4 net=5 ipc=6
+[TEST] ns.init ... PASS
+[INFO] m13: uts namespace clone/isolation/refcount verified
+[TEST] ns.uts ... PASS
+[INFO] m13: user namespace uid/gid mapping and nesting verified
+[TEST] ns.user ... PASS
+[INFO] m13: pid namespace depth limit and pid allocation verified
+[TEST] ns.pid ... PASS
+[INFO] m13: mount namespace clone, shared superblock, and isolation verified
+[TEST] ns.mount ... PASS
+[INFO] m13: per-network-namespace loopback and route isolation verified
+[TEST] ns.net ... PASS
+[INFO] m13: IPC queue keys, control commands, and ns release verified
+[TEST] ipc.queues ... PASS
+[INFO] m13: syscall ABI extended to 76 calls
+[TEST] syscall.m13_table ... PASS
+[INFO] user: pid=8 scheduled as thread=18 on cpu[0]
+[INFO] user: entering pid=8 tid=19 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: fork parent=8 child=9 tid=20
+[INFO] user: resuming pid=9 tid=20 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: pid=9 tid=20 exited status=7
+m13test: ring 3 namespace and IPC checks passed
+[INFO] user: pid=8 tid=19 exited status=0
+[INFO] m13: ring-3 namespace/IPC program pid=8 unshares=6
+[TEST] user.m13_program ... PASS
+[INFO] selftest: starting M14 EEVDF scheduler tests
+[INFO] m14: EEVDF weights, slice scaling, deadlines, and accounting verified
+[TEST] sched.eevdf_policy ... PASS
+[INFO] m14: eligibility, wakeup clamp, weighted order, and preemption verified
+[TEST] sched.eevdf_order ... PASS
+[INFO] m14: scheduler attributes nice=0 weight=1024 slice=20000000 ns ticks=234 min_vruntime=2400000000
+[TEST] sched.eevdf_attrs ... PASS
+[INFO] m14: fair pair counts=172355/180189 ticks=36/36 vruntime=420000000/420000000
+[TEST] sched.eevdf_fair ... PASS
+[INFO] m14: weighted nice=-5/3121 totals=335238/42890 ticks=64/8 vruntime=629983936/664537312
+[TEST] sched.eevdf_weighted ... PASS
+[INFO] m14: latency slices expirations short=36 long=7 switches=9/8 ticks=36/35
+[TEST] sched.eevdf_latency ... PASS
+[INFO] m14: syscall ABI extended to 76 calls
+[TEST] syscall.m14_table ... PASS
+[INFO] user: pid=10 scheduled as thread=24 on cpu[0]
+[INFO] user: entering pid=10 tid=25 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: fork parent=10 child=11 tid=26
+[INFO] user: resuming pid=11 tid=26 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: pid=11 tid=26 exited status=7
+m14test: ring 3 EEVDF scheduler checks passed
+[INFO] user: pid=10 tid=25 exited status=0
+[INFO] m14: ring-3 scheduler program pid=10 schedsets=10 schedgets=10
+[TEST] user.m14_program ... PASS
+[INFO] selftest: starting M15 tracing tests
+[INFO] m15: tracing initialized capacity=64 cpus=4 boot_ready=1 tsc_frequency=2727717600
+[TEST] trace.core ... PASS
+[INFO] m15: overwrite ring retained=64 overwritten=16 first=16 last=79
+[TEST] trace.ring ... PASS
+[INFO] m15: enable/disable/clear/read controls and bounded snapshots verified
+[TEST] trace.control ... PASS
+[INFO] m15: scheduler tracepoints switches=19 slices=32 preempts=17 yields=1
+[TEST] trace.sched ... PASS
+[INFO] m15: IRQ tracepoints external_vector=0xef timer_samples=8 hits=1
+[TEST] trace.irq ... PASS
+[INFO] m15: syscall tracepoints calls=1 unknown=1
+[TEST] trace.syscall ... PASS
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=83 exports=10
+[INFO] kmod: m12 sample exit
+[INFO] m15: module tracepoints load/unload verified
+[TEST] trace.kmod ... PASS
+[INFO] m15: trace overhead events=20000 elapsed_ns=98837726 ns_per_event=4941 ring=64
+[TEST] trace.overhead ... PASS
+[INFO] m15: syscall ABI extended to 76 calls
+[TEST] syscall.m15_table ... PASS
+[INFO] user: pid=12 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=12 tid=27 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: fork parent=12 child=13 tid=28
+[INFO] user: resuming pid=13 tid=28 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: pid=13 tid=28 exited status=7
+m15test: ring 3 tracing checks passed
+[INFO] user: pid=12 tid=27 exited status=0
+[INFO] m15: ring-3 tracing program pid=12 tracectls=15 tracereads=6 user_events=3
+[TEST] user.m15_program ... PASS
+[INFO] selftest: starting M16 container tests
+[INFO] m16: container core ready caps=0x63ef30eb default=0x1a430eb
+[TEST] container.init ... PASS
+[INFO] m16: lifecycle create/info/destroy objects created=2 destroyed=2
+[TEST] container.create ... PASS
+[INFO] m16: private root hides host paths and clamps parent traversal
+[TEST] container.isolation ... PASS
+[INFO] m16: cpu/memory/io/pid quotas enforced with per-limit hit counters
+[TEST] container.limits ... PASS
+[INFO] m16: capability bitmap stored per container and subset-checked at create
+[TEST] container.caps ... PASS
+[INFO] m16: monotonic seccomp mask denies getuid/capget and rejects widening
+[TEST] container.seccomp ... PASS
+[INFO] m16: syscall ABI extended to 76 calls
+[TEST] syscall.m16_table ... PASS
+[INFO] user: pid=14 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=14 tid=27 entry=0x400000 rsp=0x7fffefffd0
+m16test: start
+[INFO] user: fork parent=14 child=15 tid=28
+[INFO] user: resuming pid=15 tid=28 entry=0x400000 rsp=0x7fffefffd0
+[ERROR] user: pid=15 terminated vector=14 (page fault) error=0x6 rip=0x401471 cr2=0x1000080000
+[INFO] user: fork parent=14 child=16 tid=28
+[INFO] user: resuming pid=16 tid=28 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: fork parent=14 child=17 tid=29
+[INFO] user: resuming pid=17 tid=29 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: pid=16 tid=28 exited status=0
+[INFO] user: pid=17 tid=29 exited status=0
+m16test: cpu quota armed
+[INFO] user: pid=14 tid=27 exited status=137
+[INFO] m16: ring-3 container workload pid=14 exit=137 creates=10 destroys=10 enters=1 seccomp=3
+[TEST] user.m16_program ... PASS
+[INFO] selftest: starting M17 filesystem-view tests
+[INFO] m17: syscall ABI extended to 76 calls
+[TEST] syscall.m17_table ... PASS
+[TEST] container.rootfs ... PASS
+[TEST] container.rootfs_reject ... PASS
+[TEST] vfs.chroot ... PASS
+[TEST] vfs.chroot_ops ... PASS
+[INFO] user: pid=18 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=18 tid=27 entry=0x400000 rsp=0x7fffefffd0
+m17: starting filesystem-view workload
+[INFO] user: fork parent=18 child=19 tid=28
+[INFO] user: resuming pid=19 tid=28 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: pid=19 tid=28 exited status=0
+m17: private rootfs verified
+m17: rooted path operations verified
+[INFO] user: fork parent=18 child=20 tid=28
+[INFO] user: resuming pid=20 tid=28 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: pid=20 tid=28 exited status=0
+m17: chroot inheritance verified
+m17: PASS
+[INFO] user: pid=18 tid=27 exited status=0
+[INFO] m17: ring-3 filesystem-view workload pid=18 exit=0 chroots=9 rootfs=3 denials=6
+[TEST] user.m17_program ... PASS
+[INFO] selftest: starting M18 virtualization tests
+[TEST] vmx.detect ... PASS
+[TEST] vmx.enable ... PASS
+[TEST] vmx.guest_hlt ... PASS
+[TEST] vmx.guest_ept ... PASS
+[TEST] vmx.guest_vmcall ... PASS
+[TEST] vmx.guest_errors ... PASS
+[TEST] vmx.guest_reclaim ... PASS
+[INFO] selftest: starting M19 live-patching and hardening tests
+[TEST] livepatch.register ... PASS
+[TEST] livepatch.activate ... PASS
+[TEST] livepatch.quiesce ... PASS
+[TEST] livepatch.safety ... PASS
+[TEST] audit.ring ... PASS
+[TEST] lockdown.transitions ... PASS
+[TEST] lockdown.module_gate ... PASS
+[TEST] lockdown.livepatch_gate ... PASS
+[EXC] probe vector=14 (page fault) error=0x3 rip=0xffffffffb453652e cs=0x8 rflags=0x10086
+[EXC] state rsp=0xffffffffb5159e90 ss=0x10 cr2=0xffffffffb4404000 cr3=0x2000
+[EXC] registers rax=0x0 rbx=0x20 rcx=0x0 rdx=0xffffffffb47152a0 rsi=0xa3fe9006a006a rdi=0xffffffffb4404000 rbp=0xffffffffb5159f80 r15=0xffffffffb459d040
+[EXC] page-fault flags=present=1 write=1 user=0 reserved=0 instruction=0 pk=0 shadow_stack=0 sgx=0
+[EXC] probe vector=14 (page fault) error=0x11 rip=0xffffffffb4537000 cs=0x8 rflags=0x10086
+[EXC] state rsp=0xffffffffb5159e90 ss=0x10 cr2=0xffffffffb4537000 cr3=0x2000
+[EXC] registers rax=0x0 rbx=0xa3fe9006a006a rcx=0x0 rdx=0xffffffffb47152a0 rsi=0xffffffffb44db1e2 rdi=0xffffffffb4537000 rbp=0xffffffffb5159f80 r15=0xffffffffb459d040
+[EXC] page-fault flags=present=1 write=0 user=0 reserved=0 instruction=1 pk=0 shadow_stack=0 sgx=0
+[TEST] hardening.image_policy ... PASS
+[INFO] selftest: starting M20 user-visible audit/lockdown tests
+[TEST] audit.snapshot ... PASS
+[TEST] audit.read ... PASS
+[TEST] lockdown.api ... PASS
+[TEST] syscall.m20_table ... PASS
+[INFO] user: pid=21 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=21 tid=27 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: fork parent=21 child=22 tid=28
+[INFO] user: resuming pid=22 tid=28 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: pid=22 tid=28 exited status=0
+[INFO] user: fork parent=21 child=23 tid=28
+[INFO] user: resuming pid=23 tid=28 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: pid=23 tid=28 exited status=90
+m20: ring-3 audit/lockdown checks passed
+m20: user stack canary check passed
+[INFO] user: pid=21 tid=27 exited status=0
+[INFO] m20: ring-3 audit/lockdown workload pid=21 exit=0 infos=8 reads=46 denials=1
+[TEST] user.m20_program ... PASS
+[INFO] selftest: starting M21 boot-lockdown and audit-persistence tests
+[WARN] lockdown: ignoring an invalid boot parameter
+[WARN] lockdown: boot policy request rejected (-1)
+[INFO] m21: boot lockdown policy parser verified level=confidentiality boot=confidentiality transitions=2 denials=5
+[TEST] lockdown.boot_policy ... PASS
+[INFO] m21: persistent audit log boot=1 records=34 syncs=4 errors=1 dropped=58 last=92
+[TEST] audit.persist ... PASS
+[INFO] m21: syscall audit_sync validated call=70 records=32 sequence=93
+[TEST] syscall.m21_table ... PASS
+[INFO] user: pid=24 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=24 tid=27 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: fork parent=24 child=25 tid=28
+[INFO] user: resuming pid=25 tid=28 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: pid=25 tid=28 exited status=0
+[INFO] user: fork parent=24 child=26 tid=28
+[INFO] user: resuming pid=26 tid=28 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: pid=26 tid=28 exited status=90
+m20: ring-3 audit/lockdown checks passed
+m20: user stack canary check passed
+[INFO] user: pid=24 tid=27 exited status=0
+[INFO] m21: ring-3 audit-sync privilege probe pid=24 exit=0 syncs=3 denials=8
+[TEST] user.m21_program ... PASS
+[INFO] selftest: starting M22 audit-rotation and streaming tests
+[INFO] m22: audit log rotation verified rotations=4 retired=320 boot=2 files=4 syncs=40
+[TEST] audit.rotation ... PASS
+[INFO] m22: audit stream verified records=32 boot=2 rotations=1 files=2 syncs=9
+[TEST] audit.stream ... PASS
+[INFO] m22: syscall audit_stream validated call=71 records=32 sequence=1707
+[TEST] syscall.m22_table ... PASS
+[INFO] user: pid=27 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=27 tid=27 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: fork parent=27 child=28 tid=28
+[INFO] user: resuming pid=28 tid=28 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: pid=28 tid=28 exited status=0
+[INFO] user: fork parent=27 child=29 tid=28
+[INFO] user: resuming pid=29 tid=28 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: pid=29 tid=28 exited status=90
+m20: ring-3 audit/lockdown checks passed
+m20: user stack canary check passed
+[INFO] user: pid=27 tid=27 exited status=0
+[INFO] m22: ring-3 audit-stream privilege probe pid=27 exit=0 streams=13 denials=12
+[TEST] user.m22_program ... PASS
+[INFO] selftest: starting M23 compiler stack-canary tests
+[INFO] m23: stack canary verified guard=armed low-byte=0 source=rdrand probe=ok
+[TEST] stack.canary ... PASS
+[INFO] m23: stack canary instrumentation verified probe=0xffffffffb44e5500 fail=0xffffffffb4536540
+[TEST] stack.instrumentation ... PASS
+[INFO] selftest: starting M24 per-CPU/per-task/user stack-canary tests
+[INFO] m24: per-CPU stack guards verified cpus=4 bsp=0 legacy-guard=matches
+[TEST] stack.percpu ... PASS
+[INFO] m24: per-task stack canaries verified distinct=1 bound=1 active=0xcbeb19165d35b300
+[TEST] stack.task ... PASS
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=83 exports=10
+[INFO] kmod: m12 sample exit
+[INFO] m24: module stack guard verified module=m12sample match=1 fs-instrumented=1
+[TEST] stack.module ... PASS
+[INFO] m24: syscall table unchanged count=76 abi=76
+[TEST] syscall.m24_table ... PASS
+[INFO] user: pid=30 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=30 tid=27 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: fork parent=30 child=31 tid=28
+[INFO] user: resuming pid=31 tid=28 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: pid=31 tid=28 exited status=0
+[INFO] user: fork parent=30 child=32 tid=28
+[INFO] user: resuming pid=32 tid=28 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: pid=32 tid=28 exited status=90
+m20: ring-3 audit/lockdown checks passed
+m20: user stack canary check passed
+[INFO] user: pid=30 tid=27 exited status=0
+[INFO] m24: ring-3 stack canary probe pid=30 exit=0 guard=seeded forks=2 exits=3
+[TEST] user.m24_program ... PASS
+[INFO] selftest: starting M25 module-signature tests
+[INFO] m25: SHA-256 vectors verified empty=1 abc=1 long=1 million-a=1 streaming=1
+[TEST] crypto.sha256 ... PASS
+[INFO] m25: RSA-2048 PKCS#1 v1.5 SHA-256 known-answer verified key=1
+[TEST] crypto.rsa ... PASS
+[INFO] m25: signature trailer verified modules=5 key=1 trailer=320
+[TEST] module.signature ... PASS
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=83 exports=10
+[INFO] kmod: m12 sample exit
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=83 exports=10
+[INFO] kmod: m12 sample exit
+[INFO] m25: signature enforcement verified unsigned=denied tampered=denied malformed=denied verified=15 rejected=4
+[TEST] module.enforce ... PASS
+[INFO] m25: syscall table unchanged count=76 abi=76 signatures=mandatory
+[TEST] syscall.m25_table ... PASS
+[INFO] selftest: starting M26 KASLR tests
+[INFO] m26: kernel ASLR base verified virtual=0xffffffffb4403000 physical=0x1797a000 size=14524432 entry_off=0x133320
+[TEST] kaslr.base ... PASS
+[INFO] m26: RELATIVE relocations applied entries=256 first=0xffffffffb4404000 last=0xffffffffb4404a3f
+[TEST] kaslr.relocation ... PASS
+[INFO] m26: symbol table rebased symbols=4123 base=0xffffffffb4403000 kmain=0xffffffffb4452b00
+[TEST] kaslr.symbols ... PASS
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=83 exports=10
+[INFO] kmod: m12 sample exit
+[INFO] m26: module arena region=0xffffffffd4403000 base=0xffffffffd4404000 kernel=0xffffffffb4403000 delta=0x20001000 pages=6
+[TEST] kaslr.module_region ... PASS
+[INFO] m26: HHDM fixed offset=0xffff9a11c0000000 kernel_physical=0x1797a000 mirror=1
+[TEST] kaslr.hhdm ... PASS
+[INFO] m26: syscall table unchanged count=76 abi=76 kaslr=1
+[TEST] syscall.m26_table ... PASS
+[INFO] selftest: starting M27 kernel page-table isolation tests
+[INFO] m27: KPTI entry layout entry_text=0xffffffffb4404000-0xffffffffb4405000 pages=1 idt=0xffffffffb459f000 handlers=256 kernel_cr3=0x2000
+[TEST] kpti.layout ... PASS
+[INFO] m27: user root=0x954000 supervisor_pages=234 user_pages=0 private_tables=1
+[TEST] kpti.user_root ... PASS
+[INFO] m27: user/kernel isolation kernel_text=absent rodata=absent data=absent hhdm=absent us=supervisor
+[TEST] kpti.isolation ... PASS
+[INFO] user: pid=33 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=33 tid=27 entry=0x400000 rsp=0x7fffefffe0
+m6test: ring 3 VM checks starting
+[INFO] user: fork parent=33 child=34 tid=28
+[INFO] user: resuming pid=34 tid=28 entry=0x400000 rsp=0x7fffefffe0
+[INFO] user: pid=34 tid=28 exited status=0
+[INFO] user: fork parent=33 child=35 tid=28
+[INFO] user: resuming pid=35 tid=28 entry=0x400000 rsp=0x7fffefffe0
+[INFO] user: pid=35 tid=28 exited status=0
+m6test: all ring 3 VM checks passed
+[INFO] user: pid=33 tid=27 exited status=0
+[INFO] m27: user transitions entries=97 returns=97 roots_created=3 roots_destroyed=3
+[TEST] kpti.transitions ... PASS
+[INFO] m27: HHDM mappings non-global entries=3 offset=0xffff9a11c0000000 user_root_absent=1
+[TEST] kpti.hhdm ... PASS
+[INFO] m27: syscall table unchanged count=76 abi=76 kpti=1
+[TEST] syscall.m27_table ... PASS
+[INFO] selftest: starting M28 PCID tests
+[INFO] m28: PCID feature gating pcid=no invpcid=no supported=no enabled=no cr4_pcide=no kernel_pcid=0 cpus=4
+[TEST] pcid.feature ... PASS
+[INFO] m28: PCID allocation fallback supported=no alloc=0 active=0
+[TEST] pcid.alloc ... PASS
+[INFO] m28: PCID CR3 root=0x123456000 pcid=291 user_cr3=0x123456123 supported=no tagged=no
+[TEST] pcid.cr3 ... PASS
+[INFO] user: pid=36 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=36 tid=27 entry=0x400000 rsp=0x7fffefffe0
+m6test: ring 3 VM checks starting
+[INFO] user: fork parent=36 child=37 tid=28
+[INFO] user: resuming pid=37 tid=28 entry=0x400000 rsp=0x7fffefffe0
+[INFO] user: pid=37 tid=28 exited status=0
+[INFO] user: fork parent=36 child=38 tid=28
+[INFO] user: resuming pid=38 tid=28 entry=0x400000 rsp=0x7fffefffe0
+[INFO] user: pid=38 tid=28 exited status=0
+m6test: all ring 3 VM checks passed
+[INFO] user: pid=36 tid=27 exited status=0
+[INFO] m28: PCID transitions pcid=0 user_cr3=0x954000 entries=93 returns=93 allocations=0 releases=0 invalidations=0
+[TEST] pcid.transitions ... PASS
+[INFO] m28: PCID invalidation supported=no single_context=fallback stale_flush=yes active=0 invalidations=0
+[TEST] pcid.invalidate ... PASS
+[INFO] m28: syscall table unchanged count=76 abi=76 pcid=0
+[TEST] syscall.m28_table ... PASS
+[INFO] selftest: starting M29 CET/shadow-stack tests
+[INFO] m29: CET CPUID ss=no ibt=no
+[TEST] cet.cpuid ... PASS
+[INFO] m29: CET controls cr4=0x3000a0 cet=no ibt=no shstk=no kernel_shstk=disabled wrss=disabled
+[TEST] cet.controls ... PASS
+[INFO] m29: #CP decode near-ret/far-iret/endbr/rstorssp/setssbsy accounted
+[TEST] cet.decode ... PASS
+[INFO] m29: loaded process has no shadow stack (SHSTK unavailable)
+[INFO] m29: shadow-stack mapping primitive base=0x7000000000 pages=4 write=0 dirty=1 nx=1
+[TEST] shadow_stack.map ... PASS
+[INFO] m29: shadow stack fork deep-copied pages=4 parent_cow=0 child_cow=0 contents=equal
+[TEST] shadow_stack.fork_copy ... PASS
+[INFO] user: pid=39 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=39 tid=27 entry=0x400000 rsp=0x7fffefffd0
+[ERROR] cet: user #CP reason=unknown error=0x0 rip=0x400246 ssp=0x0
+[ERROR] user: pid=39 terminated vector=21 (control protection) error=0x0 rip=0x400246 cr2=0x7fffeffd68
+[INFO] m29: software vector 21 terminated status=149 user_cp_delta=1
+[TEST] cet.user_vector21 ... PASS
+[INFO] user: pid=40 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=40 tid=27 entry=0x400000 rsp=0x7fffefffe0
+[INFO] user: fork parent=40 child=41 tid=28
+[INFO] user: resuming pid=41 tid=28 entry=0x400000 rsp=0x7fffefffe0
+[INFO] user: pid=41 tid=28 exited status=0
+[INFO] user: pid=40 tid=27 exited status=42
+[INFO] m29: user shadow-stack workload active=no status=42 fork_ok=yes cp=0
+[TEST] shadow_stack.user ... PASS
+[INFO] m29: IBT unavailable; indirect target executed unmarked
+[TEST] cet.ibt ... PASS
+[INFO] m29: syscall table unchanged count=76 abi=76 shadow_stack_top=0x7000004000
+[TEST] syscall.m29_table ... PASS
+[INFO] selftest: starting M30 canary-rotation tests
+[INFO] m30: safe rotation probe changed=1 bound=1 restored=1 low-byte=0
+[TEST] canary.rotate ... PASS
+[INFO] user: pid=42 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=42 tid=27 entry=0x400000 rsp=0x7fffefffe0
+[INFO] user: pid=42 tid=27 exited status=0
+[INFO] m30: ring-3 syscall rotation entries=9 exits=8 initial=1 status=0
+[TEST] canary.user_syscalls ... PASS
+[INFO] user: pid=43 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=43 tid=27 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: pid=43 tid=27 exited status=0
+[INFO] m30: ring-3 IRQ rotation entries=30 exits=30 status=0
+[TEST] canary.user_irq ... PASS
+[INFO] m30: thread canary lifecycle seeds=2 retires=2 distinct=1
+[TEST] canary.thread_lifecycle ... PASS
+[INFO] m30: syscall table unchanged count=76 abi=76 rotation_reasons=7
+[TEST] syscall.m30_table ... PASS
+[INFO] selftest: starting M31 module-key lifecycle tests
+[INFO] m31: key provisioning trusted=2 revoked=0 duplicates=2 invalid=3
+[TEST] module_key.provision ... PASS
+[INFO] kmod: m31 sample init
+[INFO] kmod: loaded "m31sample" version=1.0 source=/bin/m31module pages=4 relocations=25 exports=2
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=83 exports=10
+[INFO] kmod: m12 sample exit
+[INFO] m31: multi-key verification key1=1 key2=2 unknown=denied verified=27
+[TEST] module_key.multi ... PASS
+[INFO] m31: tampered key-2 module denied payload=1 signature=1
+[TEST] module_key.tamper ... PASS
+[INFO] kmod: m31 sample init
+[INFO] kmod: loaded "m31sample" version=1.0 source=/bin/m31module pages=4 relocations=25 exports=2
+[INFO] m31: key rotation current=1 next=2 trusted=1 revoked=1 old=denied
+[TEST] module_key.rotation ... PASS
+[INFO] m31: key revocation trusted=0 revoked=2 reuse=denied
+[TEST] module_key.revoke ... PASS
+[INFO] m31: syscall table unchanged count=76 abi=76 keyring=8
+[TEST] syscall.m31_table ... PASS
+[INFO] selftest: starting M32 speculation tests
+[INFO] m32: detection ibrs_ibpb=no stibp=no ssbd=no md_clear=no l1d_flush=no arch_caps=no tsx_ctrl=no mds=vulnerable taa=not-affected l1tf=vulnerable ssb=vulnerable
+[TEST] spec.detection ... PASS
+[INFO] m32: retpoline thunks=15 call_sites=45 indirect=1
+[TEST] spec.retpoline ... PASS
+[INFO] m32: controls ibrs=no stibp=no ssbd=no probes=0 writable=0 hardwired=0 tsx=no
+[TEST] spec.controls ... PASS
+[INFO] user: pid=44 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=44 tid=27 entry=0x400000 rsp=0x7fffefffe0
+[INFO] user: pid=44 tid=27 exited status=0
+[INFO] m32: ibpb supported=no requests=0 context=0 status=0
+[TEST] spec.ibpb ... PASS
+[INFO] user: pid=45 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=45 tid=27 entry=0x400000 rsp=0x7fffefffe0
+[INFO] user: pid=45 tid=27 exited status=0
+[INFO] m32: buffers verw=no user_exits=9 flushed=0 skipped=9 l1tf=vulnerable l1d=no
+[TEST] spec.buffer_clear ... PASS
+[INFO] m32: syscall table unchanged count=76 abi=76 retpoline=1
+[TEST] syscall.m32_table ... PASS
+[INFO] selftest: starting M33 control-flow-integrity tests
+[INFO] m33: typed targets valid=1 type-denials=2 unregistered=1 range=1 endbr-registration-denied=1
+[TEST] cfi.targets ... PASS
+[INFO] m33: syscall targets typed=76 wrong-type-denied=76
+[TEST] cfi.syscalls ... PASS
+[INFO] m33: livepatch replacements typed=2
+[TEST] cfi.livepatch ... PASS
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12sample" version=1.0 source=m33-cfi pages=6 relocations=83 exports=10
+[INFO] kmod: m12 sample exit
+[INFO] m33: module targets typed=12 exports=10 unload-unregistered=1
+[TEST] cfi.module ... PASS
+[INFO] m33: syscall table unchanged count=76 abi=76 cfi-denials=0
+[TEST] syscall.m33_table ... PASS
+[INFO] selftest: starting M34 secure-boot tests
+[INFO] m34: policy tokens off/detect/require parsed, malformed rejected
+[TEST] secureboot.parse ... PASS
+[INFO] m34: policy matrix evaluations=15 required-denials=4
+[TEST] secureboot.evaluate ... PASS
+[INFO] m34: firmware=UEFI64 state=inactive variables=1 policy=detect
+[TEST] secureboot.state ... PASS
+[ERROR] secureboot: invalid boot policy token
+[ERROR] secureboot: denied policy=require state=inactive active=0 setup=0 variable_access=1 anchor=unknown kind=test
+[INFO] m34: secureboot state audited; require fail-closed path exercised
+[TEST] secureboot.audit ... PASS
+[INFO] m34: Secure Boot not active; no integrity lockdown asserted
+[TEST] secureboot.lockdown ... PASS
+[INFO] m34: syscall table unchanged count=76 abi=76 cfi-denials=0
+[TEST] syscall.m34_table ... PASS
+[INFO] selftest: starting M35 measured-boot tests
+[INFO] m35: acpi=0 crb=0 state=unsupported policy=auto control=0x0 method=0
+[TEST] tpm.acpi ... PASS
+[INFO] m35: startup state=unsupported started=0 selftest=0 commands=0 failures=0
+[TEST] tpm.startup ... PASS
+[INFO] m35: pcr events=0 pcr8=0 pcr9=0 cmdline=0 path=0 module_path=0 pcr8_match=0 pcr9_match=0
+[TEST] tpm.pcr ... PASS
+[INFO] m35: measurements=8 modules=5 tpm=0 pcr10_match=0 final=4bbcba88
+[TEST] tpm.measure ... PASS
+[INFO] m35: extend software=deterministic-non-idempotent hardware=unavailable
+[TEST] tpm.extend ... PASS
+[INFO] m35: policy parse=4-cases matrix=9 fallback=tested denials=3
+[TEST] tpm.policy ... PASS
+[INFO] m35: syscall table unchanged count=76 abi=76 cfi-denials=0
+[TEST] syscall.m35_table ... PASS
+[INFO] selftest: starting M36 key persistence tests
+[INFO] m36: certificate import subject=2 depth=1 certificates=1 denied=14
+[TEST] keyring.certificate ... PASS
+[INFO] kmod: m36 sample init
+[INFO] kmod: loaded "m36sample" version=1.0 source=m36-leaf pages=4 relocations=25 exports=2
+[INFO] m36: certificate chain intermediate=2 leaf=3 short=4 depth=2 grandchild=denied module=loaded
+[TEST] keyring.chain ... PASS
+[INFO] m36: key expiry window=[1000,2000) now=2000 expired=1 terminal=yes
+[TEST] keyring.expiry ... PASS
+[INFO] m36: key store persist records=4 trusted=2 revoked=1 expired=1 saves=1 loads=2 tombstones=preserved
+[TEST] keyring.persist ... PASS
+[INFO] m36: keyring final trusted=2 revoked=1 expired=1 certificates=3 chain_depth=2 store_saves=2
+[INFO] m36: key store validation rejects checksum size header duplicate linkage window conflict good=loaded errors=7
+[TEST] keyring.store ... PASS
+[INFO] m36: syscall table unchanged count=76 abi=76 certificate=608 store=352
+[TEST] syscall.m36_table ... PASS
+[INFO] selftest: starting M37 instrumentation tests
+[INFO] m37: leaf canaries leaf=1 strlen=1 bootstrap-exception=1
+[TEST] coverage.leaf_canaries ... PASS
+[INFO] m37: coverage growth functions=3408 covered=2435 delta=2 repeat=0
+[TEST] coverage.growth ... PASS
+[INFO] m37: key subsystem covered=4/4 total=2437/3408 ratio=71%
+[TEST] coverage.key_subsystem ... PASS
+[INFO] m37: recursion cpu=0 suppressed=158372 nested-delta=1 entries=227149780
+[TEST] coverage.recursion ... PASS
+[INFO] m37: per-cpu cpus=4 current=0 covered=2398 entries=231579453 exits=231737589
+[TEST] coverage.per_cpu ... PASS
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=83 exports=10
+[INFO] kmod: m12 sample exit
+[INFO] m37: module coverage name=m12sample entries=2 covered=1 unregister=1
+[TEST] coverage.module ... PASS
+[INFO] m37: syscall table unchanged count=76 abi=76 functions=3408
+[INFO] instrumentation: functions=3408 covered=2446 modules=0 cpus=4 entries=465226978
+[TEST] syscall.m37_table ... PASS
+[INFO] selftest: starting M38 side-channel regression tests
+[INFO] m38: map isolation kernel=0xffffffffb4403000 entry=0xffffffffb4404000 text/rodata/data/bss=absent
+[TEST] sidechannel.map_isolation ... PASS
+[INFO] user: pid=46 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=46 tid=27 entry=0x400000 rsp=0x7fffefffe0
+[INFO] user: pid=46 tid=27 exited status=0
+[INFO] m38: transitions entries=9 returns=9 syscall_rot=9 ibpb=0 verw=0 l1d=skip pcid=fallback
+[TEST] sidechannel.transitions ... PASS
+[INFO] m38: retpoline thunks=15 call_sites=45 mode=retpoline
+[TEST] sidechannel.retpoline ... PASS
+[INFO] m38: nospec masks cases=8943 allowed_mask=0xffffffffffffffff denied_mask=0x0
+[TEST] nospec.mask ... PASS
+[INFO] kmod: m12 sample init
+[INFO] kmod: loaded "m12sample" version=1.0 source=/boot/m12sample.elf pages=6 relocations=83 exports=10
+[INFO] kmod: m12 sample exit
+[INFO] m38: nospec dispatch invalid=8 masks=8 module_masks=10
+[TEST] nospec.dispatch ... PASS
+[INFO] user: pid=47 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=47 tid=27 entry=0x400000 rsp=0x7fffefffd0
+m38test: probing supervisor address
+[ERROR] user: pid=47 terminated vector=14 (page fault) error=0x4 rip=0x40004b cr2=0xffffffff80000000
+[INFO] m38: user probe kernel-read faulted status=142 vector=14 faults=1
+[TEST] sidechannel.user_probe ... PASS
+[INFO] m38: cache timing samples=64 cold_median=769 warm_median=771 clflush=yes distinguishable=no
+[TEST] sidechannel.cache_timing ... PASS
+[INFO] selftest: starting M39 microcode tests
+[INFO] m39: microcode discovery vendor="AuthenticAMD" family=6 model=6 stepping=3 revision=0x0 supported=no known=no status=unsupported cpus=4
+[TEST] microcode.discovery ... PASS
+[INFO] m39: microcode policy tokens off/warn/require parsed, malformed rejected
+[TEST] microcode.policy ... PASS
+[INFO] m39: microcode minimum below=no floor=no override=restored
+[TEST] microcode.minimum ... PASS
+[INFO] microcode: vendor="AuthenticAMD" family=6 model=6 stepping=3 revision=0x0 minimum=0x0
+[INFO] microcode: supported=no model_known=no status=unsupported policy=warn cpus=4 below=0 unknown=0 mismatches=0 override=no
+[INFO] microcode: vendor="AuthenticAMD" family=6 model=6 stepping=3 revision=0x0 minimum=0x0
+[INFO] microcode: supported=no model_known=no status=unsupported policy=warn cpus=4 below=0 unknown=0 mismatches=0 override=no
+[INFO] m39: microcode report revision=0x0 status=unsupported policy=warn cpus=4 audit=1894
+[TEST] microcode.report ... PASS
+[INFO] m39: syscall table unchanged count=76 abi=76
+[TEST] syscall.m39_table ... PASS
+[INFO] selftest: starting M40 RSB/BHI tests
+[INFO] m40: rsb shape length=27 mov-call-pause-lfence-adjust-ret=yes
+[TEST] spec.rsb_shape ... PASS
+[INFO] m40: rsb accounting fills=3304 skips=0 context=653 user_exit=2649 vm_entry=2 policy=fill
+[TEST] spec.rsb_accounting ... PASS
+[INFO] m40: bhi decode no=no ctrl=no vulnerable=no
+[TEST] spec.bhi_decode ... PASS
+[INFO] m40: bhi controls state=not-affected attempt=no writes=0 failures=0 skips=4
+[TEST] spec.bhi_controls ... PASS
+[INFO] m40: syscall table unchanged count=76 abi=76
+[TEST] syscall.m40_table ... PASS
+[INFO] selftest: starting M41 exploit-regression probes
+[INFO] user: pid=48 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=48 tid=27 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: pid=48 tid=27 exited status=0
+[INFO] m41: harness control verdict=leak vendor=tcg timing=tsc hit=66 miss=940 threshold=503 hits=31/32
+[TEST] exploit.harness ... PASS
+[INFO] user: pid=49 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=49 tid=27 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: pid=49 tid=27 exited status=0
+[INFO] m41: spectre v1 verdict=inconclusive vendor=tcg reason=no-speculation hit=64 miss=866 threshold=465 model=2048/0 hits=0/0 masked=0/0 recovered=4294967295 target=0x40e000+0x100000
+[TEST] exploit.spectre_v1 ... PASS
+[INFO] user: pid=50 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=50 tid=27 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: pid=50 tid=27 exited status=0
+[INFO] m41: spectre v2 verdict=inconclusive vendor=tcg hits=0/0 retpoline=yes spectre_v2=retpoline ibrs=off user_exits=5 rsb_user_exit_fills=5
+[TEST] exploit.spectre_v2 ... PASS
+[INFO] user: pid=51 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=51 tid=27 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: pid=51 tid=27 exited status=0
+[INFO] user: pid=52 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=52 tid=27 entry=0x400000 rsp=0x7fffefffc0
+[INFO] user: pid=52 tid=27 exited status=0
+[INFO] user: pid=53 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=53 tid=27 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: pid=53 tid=27 exited status=0
+[INFO] user: pid=54 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=54 tid=27 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: pid=54 tid=27 exited status=64
+[INFO] user: pid=55 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=55 tid=27 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: pid=55 tid=27 exited status=64
+[INFO] m41: contract default=256 over=999999/4096 zero=0/1 usage=64 verdict=leak reason=ok abi=71
+[TEST] exploit.contract ... PASS
+[INFO] selftest: starting M42 speculation status/control tests
+[INFO] user: pid=56 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=56 tid=27 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: fork parent=56 child=57 tid=28
+[INFO] user: resuming pid=57 tid=28 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: pid=57 tid=28 exited status=0
+[INFO] user: fork parent=56 child=58 tid=28
+[INFO] user: resuming pid=58 tid=28 entry=0x400000 rsp=0x7fffefffd0
+[INFO] user: pid=58 tid=28 exited status=0
+[INFO] user: pid=56 tid=27 exited status=0
+[INFO] m42: spec probe status=0
+[INFO] m42: spec probe checks=10 verdict=4 reason=0
+[INFO] m42: info version=1 size=192 abi=76 features=0x200 vuln=0xd controls=0x280 ring3=5 checks=10
+[TEST] spec.info ... PASS
+[INFO] m42: control uid0=set/off uid1000=off-denied lockdown=denied invalid=denied sets=8 denials=6 policy=auto
+[TEST] spec.control ... PASS
+[INFO] m42: switch ssbd=no default=off skips=4
+[TEST] spec.switch ... PASS
+[INFO] spec: features ibrs_ibpb=no stibp=no ssbd=no md_clear=no l1d_flush=no rtm=no arch_caps=no
+[INFO] spec: rsb policy=fill fills=3413 skips=0 context=697 user_exit=2714 vm_entry=2
+[INFO] spec: bhi state=not-affected bhi_no=no ctrl=no vulnerable=no writes=0 failures=0 skips=4
+[INFO] spec: caps arch=0x0 rdcl_no=no ibrs_all=no ssb_no=no mds_no=no taa_no=no tsx_ctrl=no
+[INFO] spec: policy spectre_v2=retpoline mds=unmitigated taa=not-affected l1tf=unmitigated ssb=unmitigated
+[INFO] spec: controls ibrs=no stibp=no ssbd=no ibpb=no tsx_disable=no verw=no l1d_flush=no cpus=4
+[INFO] spec: stats spec_ctrl_writes=0 ibrs_writes=0 stibp_writes=0 ssbd_writes=0 ibpb_requests=0 context_ibpb=0 l1d_flushes=0 l1d_skips=3 exits=2714 verw=1 skips=2714 tsx_writes=0
+[INFO] spec: ssbd policy=auto switches=697 writes=0 applies=0 releases=0 restores=0 noops=0 skips=705 denials=6
+[INFO] spec: features ibrs_ibpb=no stibp=no ssbd=no md_clear=no l1d_flush=no rtm=no arch_caps=no
+[INFO] spec: rsb policy=fill fills=3413 skips=0 context=697 user_exit=2714 vm_entry=2
+[INFO] spec: bhi state=not-affected bhi_no=no ctrl=no vulnerable=no writes=0 failures=0 skips=4
+[INFO] spec: caps arch=0x0 rdcl_no=no ibrs_all=no ssb_no=no mds_no=no taa_no=no tsx_ctrl=no
+[INFO] spec: policy spectre_v2=retpoline mds=unmitigated taa=not-affected l1tf=unmitigated ssb=unmitigated
+[INFO] spec: controls ibrs=no stibp=no ssbd=no ibpb=no tsx_disable=no verw=no l1d_flush=no cpus=4
+[INFO] spec: stats spec_ctrl_writes=0 ibrs_writes=0 stibp_writes=0 ssbd_writes=0 ibpb_requests=0 context_ibpb=0 l1d_flushes=0 l1d_skips=3 exits=2714 verw=1 skips=2714 tsx_writes=0
+[INFO] spec: ssbd policy=auto switches=697 writes=0 applies=0 releases=0 restores=0 noops=0 skips=705 denials=6
+[INFO] m42: report audit=1908 ssbd=no policy=auto cpus=4 counters=stable
+[TEST] spec.report ... PASS
+[INFO] m42: syscall table count=76 abi=76 frozen=71 names=spec_info,spec_control infos=7 controls=9
+[TEST] syscall.m42_table ... PASS
+[INFO] selftest: starting M43 TPM-sealed key-store tests
+[INFO] m43: keyseal roundtrip aes_vectors=2 records=4 trusted=2 revoked=1 expired=1 generation=7 plaintext_bytes=1464 sealed_bytes=1592 tpm=simulated
+[TEST] keyseal.roundtrip ... PASS
+[INFO] m43: keyseal policy modes=3 policies=2 strictest=require defaults=auto/pcr7_10 matrix=ok
+[TEST] keyseal.policy ... PASS
+[INFO] m43: keyseal tamper header=rejected sealed=rejected ciphertext=rejected tag=rejected nonce=rejected generation=rejected policy_mismatch=denied
+[TEST] keyseal.tamper ... PASS
+[INFO] m43: keyseal pcr_mismatch denied=1 live_keyring=unchanged auto=unsealed require=denied recovery=ok
+[TEST] keyseal.pcr_mismatch ... PASS
+[ERROR] keyseal: denied mode=require policy=pcr7_10 state=denied tpm=unavailable
+[ERROR] keyseal: denied mode=require policy=pcr7_10 state=denied tpm=unavailable
+[INFO] m43: keyseal require tpm=0 auto=unsealed off=disabled state_events=2 denied_events=2 live_keyring=unchanged
+[TEST] keyseal.require ... PASS
+[INFO] m43: syscall table count=76 abi=76 frozen=71 modules=16 sealing_constants=ok
+[TEST] syscall.m43_table ... PASS
+[INFO] selftest: starting M44 remote-attestation tests
+[INFO] m44: quote backend=test flags=0x2 bytes=527 pcr_count=3 ak=88 quote=95 sig=72
+[TEST] attest.quote_shape ... PASS
+[INFO] m44: pcr binding changed=1 replay_stable=1 tpm=0
+[TEST] attest.pcr_binding ... PASS
+[INFO] m44: nonce sizes=1..64 replay_rejected=1 truncation_rejected=1
+[TEST] attest.nonce ... PASS
+[INFO] m44: log entries=8 modules=5 kernel_bytes=2080 tcg2_bytes=0 replay=ok
+[TEST] attest.log_replay ... PASS
+[INFO] m44: denial no_tpm=1 injected=2 syscall=6 audited=8
+[TEST] attest.denial ... PASS
+[INFO] m44: syscall table count=76 abi=76 frozen=71 attest=74/75 audit=50/51
+[TEST] syscall.m44_table ... PASS
+[INFO] m45: import serial=2 revoked=2 applies=2
+[TEST] revocation.import ... PASS
+[INFO] m45: replay serial=2 stale_denials=3
+[TEST] revocation.replay ... PASS
+[INFO] m45: signature denials=11 tampered=1 truncated=1 serial=1
+[TEST] revocation.signature ... PASS
+[INFO] kmod: loaded "m45sample" version=1.0 source=m45sample pages=3 relocations=18 exports=1
+[INFO] user: pid=59 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=59 tid=27 entry=0x400000 rsp=0x7fffefffc0
+revocationctl status serial=1 applied=1 denied=0 entries=1 version=1 key_sha256=8a171b6ee32e2ed0e83747027d4b899efdd3d4f4c114bb0ec4595d6a46d7ccee
+[INFO] user: pid=59 tid=27 exited status=0
+[INFO] m45: revocationctl command="apply /m45/revocations.bundle" status=0
+[INFO] m45: revoked module load status=-13 error=module signing key is revoked
+[INFO] user: pid=60 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=60 tid=27 entry=0x400000 rsp=0x7fffefffe0
+revocationctl status serial=1 applied=0 denied=0 entries=0 version=1 key_sha256=8a171b6ee32e2ed0e83747027d4b899efdd3d4f4c114bb0ec4595d6a46d7ccee
+[INFO] user: pid=60 tid=27 exited status=0
+[INFO] m45: revocationctl command="status" status=0
+[INFO] user: pid=61 scheduled as thread=26 on cpu[0]
+[INFO] user: entering pid=61 tid=27 entry=0x400000 rsp=0x7fffefffc0
+revocationctl status serial=2 applied=1 denied=0 entries=1 version=1 key_sha256=8a171b6ee32e2ed0e83747027d4b899efdd3d4f4c114bb0ec4595d6a46d7ccee
+[INFO] user: pid=61 tid=27 exited status=0
+[INFO] m45: revocationctl command="apply /m45/revocations.bundle" status=0
+[INFO] m45: revoked module load status=-13 error=module signing key is revoked
+[INFO] m45: persist serial=2 tombstones=2 plaintext=1 reboot=ok
+[TEST] revocation.persist ... PASS
+[INFO] m45: syscall table count=76 abi=76 frozen=71 revocation=76 audit=52/53
+[TEST] syscall.m45_table ... PASS
+[INFO] selftest: starting M46 production Secure Boot tests
+[INFO] m46: prod anchor observed=unknown kind=test fingerprint=07a1928c6e25d7ad8bdc5efdeca0250e3178abae84ccc8be7fdd2bfc0ca9c0a8 db=0 entries=0
+[TEST] secureboot.prod_anchor ... PASS
+[ERROR] secureboot: denied policy=production state=inactive active=0 setup=0 variable_access=1 anchor=unknown kind=test
+[INFO] m46: test reject production-policy denials=9 anchor=unknown
+[TEST] secureboot.test_reject ... PASS
+[INFO] m46: rotation anchor=unknown next-anchor=test fingerprint=07a1928c6e25d7ad8bdc5efdeca0250e3178abae84ccc8be7fdd2bfc0ca9c0a8
+[TEST] secureboot.rotation ... PASS
+[INFO] m46: key policy anchor=test production=0 fingerprint=07a1928c6e25d7ad8bdc5efdeca0250e3178abae84ccc8be7fdd2bfc0ca9c0a8 private_path=0
+[TEST] secureboot.key_policy ... PASS
+[INFO] m46: syscall table count=76 abi=76 frozen=71 modules=0 revocation=1
+[TEST] syscall.m46_table ... PASS
+[INFO] kpti: roots created=84 destroyed=84 supervisor_pages=19656 user_pages=700 user_entries=2723 user_returns=2723
+[INFO] pcid: supported=no enabled=no kernel_pcid=0 active=0 allocations=0 releases=0 invalidations=0
+[INFO] cet: ss=no ibt=no cr4_cet=no kernel_ibt=no user_shstk=no
+[INFO] cet: maps=3 pages=11 forks=1 ss_faults=1 user_cp=6 ret=1 iret=1 endbr=1 other=3
+[INFO] cfi: targets=78 ranges=1 checks=2646 allowed=2549 denied=97 unregistered=1 type=92 range=2 endbr=0
+[INFO] stack: canary rotations=5449 seeds=126 retires=65 syscall_entry=2348 syscall_exit=2290 irq_entry=375 irq_exit=372 initial=61 test=3 failures=0
+[INFO] module-key: keyring capacity=8 trusted=2 revoked=1 provisions=3 rotations=0 revocations=1 verifications=0 failures=0 certificates=0 expired=0 chain_depth=0 store_saves=0 store_loads=0 store_errors=0 revocation_serial=1 revocation_applies=1
+[INFO] module-key: [0] id=1 state=trusted depth=0 not-before=0 not-after=18446744073709551615 fingerprint=f79e1d4f438de3644c8631c582b3b3ae3496f309b1de5db5b46e103257aa81f5
+[INFO] module-key: [1] id=6 state=revoked depth=0 not-before=0 not-after=18446744073709551615 fingerprint=cf8ef3aa81b02e599eaa3f4a01ef5200c07fbb092318530fd65582c8242c6312
+[INFO] module-key: [2] id=7 state=trusted depth=0 not-before=0 not-after=18446744073709551615 fingerprint=d93ab3e09bde1461c07a464a398f9777aefd4de5dea0d372bc6183b4d74e7ae6
+[INFO] trace: events=108 overwritten=32 reads=140 clears=10 enabled=0 cpus=4 capacity=64 tsc_frequency=2727717600
+[INFO] trace: categories boot=0 sched=86 irq=12 syscall=7 kmod=0 user=3
+[TEST] summary: 350 passed, 0 failed
+[TEST] exit: PASS

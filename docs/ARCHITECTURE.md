@@ -1,4 +1,4 @@
-# Architecture — M45 and Stage 13 In Progress
+# Architecture — M46 and Stage 13 In Progress
 
 ## Scope
 
@@ -1136,7 +1136,56 @@ module count at 16 and `VFS_MAX_MOUNTS` at 32; the initramfs gains
 `/bin/revocationctl`, `/bin/m45module`, and `/etc/revocations.bundle`. Five
 tests (341–345) cover import, replay, signature, persistence, and the ABI.
 
-M19–M45 cover Stage 11, Stage 12, and M43–M45 of Stage 13 for the recorded
+M46 adds production Secure Boot key handling to the M34 probe without changing
+the syscall ABI or module count. `tools/make-secureboot-anchor.py` generates
+`secureboot_anchor.h` from exactly one release certificate: the compiled public
+subject, the anchor kind (`production` or `test`), and the DER SHA-256
+fingerprint as a 32-byte array and a 64-hex string. `PROD_SB=1` requires
+`SECUREBOOT_KEY_DIR/{root,intermediate,release}.crt` and matching private keys,
+verifies the release certificate against the intermediate and the intermediate
+against the offline root, rejects production subjects containing `test`, and
+fails the build before an ISO is emitted when material is missing or
+mislabeled. Test builds generate a per-build self-signed anchor and compile
+`SECUREBOOT_ANCHOR_IS_PRODUCTION=0`.
+
+At boot, after the M34 state probe, `secureboot_read_db()` reads the UEFI
+`db` variable under the image security database GUID into a 32-KiB buffer. The
+parser walks concatenated `EFI_SIGNATURE_LIST` records, validates list and
+header sizes, and for each `EFI_CERT_X509_GUID` entry hashes the DER payload
+after skipping the 16-byte `EFI_SIGNATURE_DATA` owner. A malformed, truncated,
+or over-capacity variable stops the scan without matching. The observed anchor
+is `production` or `test` only when the variable is accessible, an X.509 entry
+matches the compiled fingerprint, and the compiled kind agrees; otherwise it
+is `unknown`. The M34 report gains `anchor=`, `kind=`, `fingerprint=`, `db=1`,
+and `entries=N`, and the audit state carries the observed anchor and compiled
+kind in bits 32 and 36.
+
+`secureboot_apply_boot()` adds `secureboot=production` to
+`off|detect|require`. Production policy requires active Secure Boot, a
+production build, and an observed production anchor; `off`, `detect`, and
+`require` retain their M34 behavior, and `require` still accepts a test anchor.
+A denial emits the M34 audit record and panics through
+`secureboot_denial_reason()` before self-tests or module loading. UEFI
+enrollment is an operator step: `tools/make-prod-key-hierarchy.sh` creates a
+throwaway offline root, intermediate, release signer, and old release signer
+under an ignored directory; `tools/sign-boot-chain.sh` verifies the hierarchy
+and key matches, PE-signs Limine and the enrollment bootstrap with the release
+key, signs independent KMODSIG1 module copies, records the image and signer
+fingerprints in a signed chain manifest, and emits authenticated PK/KEK/db
+payloads. The rotation image enrolls both old and new release certificates in
+`db` while signing with the new key; the old-key image is rejected by firmware
+once `db` contains only the new certificate. `make-secureboot-image.sh`
+pre-signs the FAT module payloads with the same KMODSIG1 key the kernel
+enforces and compares the chain copies byte-for-byte before building the ISO.
+
+Five tests (346–350) cover the compiled production anchor and `db`
+observation, the production-policy matrix and test-anchor denial, rotation
+classification and fingerprint stability, the public-key policy and absence of
+a private-key path, and the unchanged 76-call ABI with unchanged module and
+revocation counts. M46 adds no syscall, Limine module, user program, or
+initramfs entry.
+
+M19–M46 cover Stage 11, Stage 12, and M43–M46 of Stage 13 for the recorded
 scope; they do not claim the following. Hardware-verified CET execution is
 absent on the recording host.
 Speculation coverage beyond retpoline, the enumerated MSR policy, RSB filling,
@@ -1171,7 +1220,13 @@ to a caller nonce with an AK that has
 no vendor certificate chain; there is no attestation service, DAA/ECDAA,
 privacy-preserving quoting, appraisal policy engine, userspace attestation, or
 resistance to a compromised kernel, and the recorded cells use swtpm rather
-than a physical TPM.
+than a physical TPM. M46 matches one compiled release-certificate fingerprint
+against the firmware `db`; it does not appraise the full chain, the signed
+chain manifest, or module signatures, and it provides no HSM integration,
+automated key ceremony, kernel firmware-key write path, UEFI revocation, or
+protection from a compromised build host or release signer. The production
+cells use a throwaway hierarchy under `build/` with OVMF and QEMU, not a
+physical HSM or vendor firmware.
 KPTI uses one global kernel root. M28 tags user roots when PCID and INVPCID
 are both present, but there is no targeted remote PCID shootdown, no ASID
 support beyond x86 PCID, no per-process kernel-half randomization or
@@ -1357,11 +1412,12 @@ scope. M37 makes instrumentation exhaustive, M38 provides the consolidated
 side-channel regression suite, M39 adds microcode policy, M40 adds RSB filling
 and a gated BHI policy, M41 adds the userspace Spectre-v1/v2 probe harness,
 M42 adds the status/control ABI with a per-process SSBD policy, M43 adds
-the TPM-sealed key store, M44 adds nonce-bound remote attestation, and M45
-adds signed revocation bundles with persistent tombstones, so Stage
+the TPM-sealed key store, M44 adds nonce-bound remote attestation, M45
+adds signed revocation bundles with persistent tombstones, and M46 adds
+production Secure Boot key handling, so Stage
 11 is **COMPLETE**
 for its recorded scope and Stage 12 is **COMPLETE** for its recorded scope,
-and Stage 13 is **IN PROGRESS** with M43, M44, and M45 complete.
+and Stage 13 is **IN PROGRESS** with M43, M44, M45, and M46 complete.
 The kernel and system are still not general-purpose or Linux-compatible.
 
 ## Boot path
@@ -4064,7 +4120,7 @@ cannot mistake the CPU for a nested exception.
 `user_process_wait()` spins with interrupts enabled until the thread is
 finished and the process completed, with a TSC deadline. The release path
 waits up to 30 seconds and panics unless init exits with status 0, prints
-`M45 boot complete; KASLR-relocated PIE kernel active; TPM-sealed key store
+`M46 boot complete; KASLR-relocated PIE kernel active; TPM-sealed key store
 with AES-256-GCM and PCR 7/10 policy active; signed revocation bundles with
 monotonic serials and persistent tombstones active; remote attestation with
 nonce-bound TPM 2.0 quotes and event-log retrieval active; microcode revision
@@ -4073,7 +4129,8 @@ exploit-regression probes with positive controls and explicit TCG
 no-speculation reporting active; speculation status/control ABI 76 with
 per-process SSBD policy and scheduler apply/restore active; measured boot with TPM
 2.0 CRB PCR read/extend and Limine TCG2 event-log replay active; UEFI Secure
-Boot detection and fail-closed require policy active; typed forward-edge CFI
+Boot detection, production-anchor verification, key rotation, and fail-closed
+require/production policy active; typed forward-edge CFI
 active; kernel page-table
 isolation active; PCID/INVPCID tagging active where supported; supervisor
 CET-IBT and user CET shadow stacks active where supported; ring-3 init
@@ -4330,7 +4387,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/lib/string.c` | Freestanding memory/string routines |
 | `kernel/lib/printf.c` | Formatter |
 | `kernel/tests/ktest.c` | Test registration, reporting, exit |
-| `kernel/tests/selftests.c` | M0–M45 test order and panic injection hook |
+| `kernel/tests/selftests.c` | M0–M46 test order and panic injection hook |
 | `kernel/tests/m0_tests.c` | Thirteen M0 boot/library tests |
 | `kernel/tests/m1_tests.c` | Fifteen M1 CPU/exception/diagnostic tests |
 | `kernel/tests/m2_tests.c` | Nineteen PMM/paging/heap/slab tests |
@@ -4377,10 +4434,13 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/tests/m43_tests.c` | Six AES-GCM/roundtrip, policy, tamper, PCR-mismatch, require, and ABI tests plus the M43 markers |
 | `kernel/tests/m44_tests.c` | Six quote-shape, PCR-binding, nonce, log-replay, denial, and ABI tests plus the M44 markers; runs `/bin/attestprobe` and validates its KFS bundle on a ready TPM |
 | `kernel/tests/m45_tests.c` | Five import, replay, signature, persistence, and ABI tests plus the M45 markers; runs `/bin/revocationctl` and `/bin/m45module` from a mounted KFS image |
+| `kernel/tests/m46_tests.c` | Five production-anchor, test-chain-rejection, rotation, key-policy, and ABI tests plus the M46 markers |
 | `kernel/aes_gcm.c` | AES-256-GCM key expansion, GHASH, AAD encryption/decryption, and constant-time tag comparison |
 | `kernel/keyseal.c` | Key-store envelope create/open, boot-policy parsing, TPM seal/unseal orchestration, persistence, audit, and statistics |
 | `kernel/attest.c` | Nonce-bound quote-header/payload assembly, PCR selection and digest, TPM/test backend dispatch, serialized generation, log chunking, audit, and statistics |
 | `kernel/revocation.c` | `KREVB001` bundle parse/validation, RSA-2048/SHA-256 signature verification, atomic keyring apply, boot seed/apply, status/report, audit, and statistics |
+| `kernel/secureboot.c` | UEFI Secure Boot state/audit probe, bounded `db` read and X.509 fingerprint match, observed-anchor classification, production policy, report, and denial reason |
+| `include/kernel/secureboot.h` | Secure Boot state/policy/anchor enums, probe/apply/report/anchor APIs, statistics, and the compiled anchor-header contract |
 | `include/kernel/aes_gcm.h` | AES-256-GCM context, nonce/tag sizes, and encrypt/decrypt API |
 | `include/kernel/keyseal.h` | Envelope layout, policy/state constants, boot application, persistence, and report API |
 | `include/kernel/attest.h` | Quote/log limits, backend enum, PCR selection helpers, TPM hook API, test hooks, and report structures |
@@ -4398,7 +4458,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/container.c` | Container pool, namespace composition, private tmpfs root, rootfs seeding, accounting, capabilities, seccomp |
 | `kernel/net/` | Packet buffers, checksums, Ethernet/ARP, IPv4/IPv6, ICMP/ICMPv6, UDP, TCP, sockets, DHCP, DNS, and the device/route core |
 | `kernel/drivers/e1000.c` | Polled Intel 82540EM e1000 network driver |
-| `kernel/main.c` | Boot orchestration, first-statement stack-guard initialization and later BSP rebind, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, virtualization initialization, audit/lockdown/live-patch initialization, boot lockdown application, microcode initialization/policy/verification/report, persistent audit sync/rotation/streaming, loadable-module and keyring initialization, keyseal policy application and release boot integration, revocation boot apply/reporting, attestation initialization/reporting, speculation initialization and reporting, CET user-shadow-stack enablement, rotation report, instrumentation initialization, and M39/M40/M41/M42/M43/M44/M45 ordering |
+| `kernel/main.c` | Boot orchestration, first-statement stack-guard initialization and later BSP rebind, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, virtualization initialization, audit/lockdown/live-patch initialization, boot lockdown application, microcode initialization/policy/verification/report, persistent audit sync/rotation/streaming, loadable-module and keyring initialization, keyseal policy application and release boot integration, revocation boot apply/reporting, attestation initialization/reporting, speculation initialization and reporting, CET user-shadow-stack enablement, rotation report, instrumentation initialization, and M39/M40/M41/M42/M43/M44/M45/M46 ordering |
 | `kernel/linker.lds` | Base-0 PIE layout, page-aligned `.entry.text`, `PT_DYNAMIC`, `.dynamic` before `.data`, `.got` inputs in `.data`, `__ksymtab` and fixed-size `.kfncov` reservations |
 | `tools/gen-symbols.py` | Two-pass link-time runtime symbol table generator |
 | `tools/gen-functions.py` | Sorted `.kfncov` function-address table generator for the second link |
@@ -4417,8 +4477,11 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `tools/check-kaslr-logs.py` | Multi-log distinct-base and plus-or-minus module-arena gate |
 | `tools/verify-quote.py` | Dependency-free M44 attestation bundle parser and ECDSA/nonce/PCR/log-replay verifier |
 | `tools/make-revocation-fixtures.py` | Per-build M45 revocation/module/alternate RSA keys and signed `KREVB001` bundle fixture generator with an OpenSSL fallback |
+| `tools/make-prod-key-hierarchy.sh` | Throwaway M46 offline root/intermediate/release/old hierarchy generator and chain verifier under an ignored directory |
+| `tools/make-secureboot-anchor.py` | M46 compiled anchor-header generator that accepts one public certificate, records its SHA-256 and subject, and rejects test-labelled production subjects |
+| `tools/sign-boot-chain.sh` | M46 hierarchy/key-match check, PE signing, KMODSIG1 module signing, signed chain manifest, and PK/KEK/db enrollment-payload generator with rotation support |
 | `tools/m11-peer.py` | Host TCP/UDP echo and DNS peer for the M11 live tests |
-| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M45 module paths, KASLR ELF/log gates, instrumentation/coverage markers, KPTI entry/transition, PCID, CET, rotation, keyring/certificate/store, speculation, M38 side-channel/nospec/probe/timing markers, M39 microcode markers and require/require-ok/denial gates, M40 RSB/BHI markers, M41 probe markers, M42 status/control markers, M43 keyseal seal/unseal/fallback/require/tamper/PCR markers, M44 attestation swtpm/bundle/verifier markers, M45 revocation seed/unseal/no-bundle markers and variant-ISO selection, `QEMU_CPU` override, VMX capability checks, audit/lockdown/livepatch/TLS-canary/signature release markers, persistent-audit, rotation/streaming, canary, module-canary, boot-lockdown, key-lifecycle, key-store, keyseal, attestation, revocation, speculation-policy, and unsigned/tampered signature gates, input/hotplug/AER monitor injection, result-marker validation |
+| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M46 module paths, KASLR ELF/log gates, instrumentation/coverage markers, KPTI entry/transition, PCID, CET, rotation, keyring/certificate/store, speculation, M38 side-channel/nospec/probe/timing markers, M39 microcode markers and require/require-ok/denial gates, M40 RSB/BHI markers, M41 probe markers, M42 status/control markers, M43 keyseal seal/unseal/fallback/require/tamper/PCR markers, M44 attestation swtpm/bundle/verifier markers, M45 revocation seed/unseal/no-bundle markers and variant-ISO selection, M46 production-anchor/test-rejection/rotation/old-key markers and variant-ISO selection, `QEMU_CPU` override, VMX capability checks, audit/lockdown/livepatch/TLS-canary/signature release markers, persistent-audit, rotation/streaming, canary, module-canary, boot-lockdown, key-lifecycle, key-store, keyseal, attestation, revocation, secureboot-anchor, speculation-policy, and unsigned/tampered signature gates, input/hotplug/AER monitor injection, result-marker validation |
 | `include/` | Kernel headers and freestanding C headers |
 | `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland; 76 calls with `spec_info`/`spec_control`, `attest_quote`/`attest_log`, and `revocation_apply`, frozen M24–M41 bounds at 71, pinned M42/M43 bounds at 73, and the M44 bound at 75 |
 | `uapi/trace.h` | Shared tracing record/category/statistics/control ABI |
@@ -4454,7 +4517,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `third_party/limine/limine.h` | Pinned 0BSD Limine protocol header |
 | `third_party/fonts/font8x8_basic.h` | Pinned public-domain 8×8 font |
 
-## Ownership boundary after M45
+## Ownership boundary after M46
 
 The kernel owns:
 
@@ -4507,6 +4570,12 @@ The kernel owns:
   syscall privilege gate, and the type-52/53 audit records; the persisted
   serial and tombstones live in the M36 key store and its authenticated
   trailer, and the `revocation=seed` copy runs only in the variant ISO;
+- the M46 compiled production-anchor subject, kind, and certificate SHA-256
+  fingerprint, the bounded UEFI `db` read buffer and parsed X.509 entry count,
+  the observed-anchor classification, the `secureboot=production` policy
+  decision and denial reason, and the anchor/kind audit flags; the release
+  private keys, enrollment payloads, and chain manifests remain host-side
+  operator material and are never mapped or reachable from the kernel;
 - the VMX capability snapshot, the VMXON frame and CR4.VMXE state, each run's
   16-entry frame tracker with its VMCS/EPT/guest frames, the VMX exit
   statistics, and the CR0/CR4 restoration rules, including leaving VMX enabled
@@ -4615,10 +4684,10 @@ user execution, ACPI PCI hotplug, dynamic resource rebalancing, per-bridge
 `_PRT`, GSI sharing, interrupt affinity, streaming DMA/scatter-gather,
 bind mounts, overlays, `pivot_root`, and complete container isolation are later
 work. Stage 13 plans to close the execution, mount, and IRQ portions in
-M47–M51, the remaining production-key portion in M46, and the assurance
-portions in M52–M54; M43 landed the sealed key store, M44 added nonce-bound
-remote attestation, M45 added signed revocation distribution, and the rest of
-that work does not exist yet. The M19–M45 security controls are
+M47–M51 and the assurance portions in M52–M54; M43 landed the sealed key store,
+M44 added nonce-bound remote attestation, M45 added signed revocation
+distribution, M46 added production Secure Boot key handling, and the rest of
+that work does not exist yet. The M19–M46 security controls are
 likewise scoped: hardware-verified
 CET execution on this host, CFI beyond ENDBR, targeted remote PCID shootdowns,
 per-process kernel-half randomization,
@@ -4686,11 +4755,13 @@ M42 adds the ABI 73 status/control surface with per-process SSBD
 policy, scheduler apply/restore, and probe mode 5, M43 adds the
 TPM-sealed key store with AES-256-GCM, PCR 7/10 policy, and fail-closed
 `keyseal=require`, M44 adds the ABI 75 nonce-bound attestation quote and
-event-log ABI with a host verifier, and M45 adds the ABI 76 signed revocation
-bundle, boot apply, persistent tombstones, and syscall; Stage 11 is
+event-log ABI with a host verifier, M45 adds the ABI 76 signed revocation
+bundle, boot apply, persistent tombstones, and syscall, and M46 adds
+production Secure Boot anchor verification, a production-only policy, and
+rotation/enrollment tooling; Stage 11 is
 **COMPLETE** for
 its recorded scope and Stage 12 is **COMPLETE** for its recorded scope, and
-Stage 13 is **IN PROGRESS** with M43, M44, and M45 complete.
+Stage 13 is **IN PROGRESS** with M43, M44, M45, and M46 complete.
 Modules
 execute in ring 0 and
 the guarded fault path is recovery, not isolation.
@@ -4700,12 +4771,14 @@ the guarded fault path is recovery, not isolation.
 Stage 13 is **IN PROGRESS**. M43 adds the sealed key-store envelope and
 AES-GCM data key plus the TPM PCR policy and unseal state; M44 adds the
 attestation key, quote serialization, and log retrieval; M45 adds the
-revocation bundle/serial/tombstone state and offline revocation-key anchor.
+revocation bundle/serial/tombstone state and offline revocation-key anchor;
+M46 adds the compiled production-anchor fingerprint, the bounded `db` parse
+state, the observed-anchor classification, and the production policy decision.
 The other additions below remain planned until their milestones land:
 
 | Workstream | Milestones | New state the kernel owns or would own |
 | --- | --- | --- |
-| A — Key management and attestation | M43–M46 | **M43 complete:** the sealed key-store envelope and AES-GCM data key, TPM PCR policy and unseal state. **M44 complete:** the endorsement-hierarchy attestation key and public area, quote serialization/scratch state, and TCG2/kernel log chunk cursors. **M45 complete:** the revoking serial and per-slot tombstones in the authenticated store trailer, the compiled-in offline revocation-key fingerprint, bundle parse/apply scratch state, and the boot/syscall apply paths. Planned: production Secure Boot anchor/rotation state |
+| A — Key management and attestation | M43–M46 | **M43 complete:** the sealed key-store envelope and AES-GCM data key, TPM PCR policy and unseal state. **M44 complete:** the endorsement-hierarchy attestation key and public area, quote serialization/scratch state, and TCG2/kernel log chunk cursors. **M45 complete:** the revoking serial and per-slot tombstones in the authenticated store trailer, the compiled-in offline revocation-key fingerprint, bundle parse/apply scratch state, and the boot/syscall apply paths. **M46 complete:** the compiled production-anchor subject/fingerprint, bounded UEFI `db` read/parse state, observed-anchor classification, and the production policy/denial decision |
 | B — General-purpose kernel | M47–M51 | Replaceable user images and exec argument stacks, signal dispositions/masks/pending sets and user signal frames, thread-group/per-thread state with futex waiters and multi-CPU user scheduling, bind-mount references and overlay upper/lower/whiteout state, and per-GSI bridge-route/affinity records |
 | C — Assurance and automation | M52–M54 | Coverage instrumentation tables and serialized dumps, fuzz corpus/coverage feedback and watchdog state in FUZZ builds only, and performance-budget records; CI artifacts remain host-side |
 

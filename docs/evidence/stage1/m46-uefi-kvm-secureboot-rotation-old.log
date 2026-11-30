@@ -1,0 +1,17 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0002 "UEFI QEMU DVD-ROM QM00005 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x2,0xFFFF,0x0)
+BdsDxe: starting Boot0002 "UEFI QEMU DVD-ROM QM00005 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x2,0xFFFF,0x0)
+bootstrap: M34 enroll/chainload
+bootstrap: enrolling test PK/KEK/db
+bootstrap: SetupMode=0x0000000000000000 SecureBoot=0x0000000000000001
+bootstrap: limine bytes=0x0000000000063558
+bootstrap: LoadImage limine: 0x800000000000000f
+BdsDxe: failed to start Boot0002 "UEFI QEMU DVD-ROM QM00005 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x2,0xFFFF,0x0): Access Denied
+BdsDxe: failed to load Boot0003 "UEFI QEMU HARDDISK QM00013 " from PciRoot(0x0)/Pci(0x2,0x0)/Ata(Primary,Master,0x0): Not Found
+BdsDxe: failed to load Boot0004 "UEFI QEMU HARDDISK QM00014 " from PciRoot(0x0)/Pci(0x2,0x0)/Ata(Primary,Slave,0x0): Not Found
+BdsDxe: failed to load Boot0005 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x3,0x0): Not Found
+
+>>Start PXE over IPv4.
+  PXE-E16: No valid offer received.
+BdsDxe: failed to load Boot0006 "UEFI PXEv4 (MAC:525400123457)" from PciRoot(0x0)/Pci(0x4,0x0)/Pci(0x1,0x0)/MAC(525400123457,0x1)/IPv4(0.0.0.0,0x0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0): Not Found
+
+>>Start PXE over IPv6.qemu-system-x86_64: terminating on signal 15 from pid 42521 (timeout)

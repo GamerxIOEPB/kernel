@@ -1,0 +1,33 @@
+M46 production build-gate failures
+==================================
+
+1. Missing production material
+------------------------------
+Command:
+  make BUILD_DIR=build/m46-missing-keys SELFTEST=1 PROD_SB=1 \
+       SECUREBOOT_KEY_DIR=build/m46-missing-keydir prod-secureboot-iso
+Result: exit 2; no kernel ISO was emitted.
+
+185:error: PROD_SB=1 requires a production certificate at build/m46-missing-keydir/release.crt
+186:error: run tools/make-prod-key-hierarchy.sh build/m46-missing-keydir
+187:make: *** [Makefile:371: build/m46-missing-keys/generated/secureboot_anchor.h] Error 1
+188:make: *** Waiting for unfinished jobs....
+
+2. Test certificate offered as the production anchor
+-----------------------------------------------------
+Command:
+  make BUILD_DIR=build/m46-test-anchor-gate SELFTEST=1 PROD_SB=1 \
+       SECUREBOOT_KEY_DIR=build/m46-test-anchor-keys prod-secureboot-iso
+Result: exit 2; no kernel ISO was emitted.
+
+183:make-secureboot-anchor: refusing to compile a test certificate as the production anchor
+184:make: *** [Makefile:372: build/m46-test-anchor-gate/generated/secureboot_anchor.h] Error 1
+185:make: *** Waiting for unfinished jobs....
+
+3. Emitted images
+-----------------
+build/m46-missing-keys ISO files: (none)
+build/m46-test-anchor-gate ISO files: (none)
+
+Both gates failed at generated/secureboot_anchor.h, before the kernel link
+and before tools/make-secureboot-image.sh could create an image.

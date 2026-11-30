@@ -282,6 +282,53 @@ def split_der_sequence(encoded: bytes) -> bytes:
     return encoded[header:]
 
 
+def read_der_tlv(data: bytes, offset: int) -> tuple[int, int, int]:
+    """Return (tag, content_start, content_end) for one DER value."""
+    if offset < 0 or offset + 2 > len(data):
+        raise SignError("truncated DER value")
+    tag = data[offset]
+    first = data[offset + 1]
+    if first < 0x80:
+        header = 2
+        length = first
+    else:
+        count = first & 0x7F
+        if count == 0 or count > 4 or offset + 2 + count > len(data):
+            raise SignError("unsupported DER length")
+        length = int.from_bytes(data[offset + 2:offset + 2 + count], "big")
+        header = 2 + count
+    start = offset + header
+    end = start + length
+    if end > len(data):
+        raise SignError("DER value extends past end of input")
+    return tag, start, end
+
+
+def x509_issuer_and_serial(cert_der: bytes) -> tuple[bytes, bytes]:
+    """Extract the issuer Name and serial INTEGER content from a certificate."""
+    tag, start, _ = read_der_tlv(cert_der, 0)
+    if tag != 0x30:
+        raise SignError("certificate is not a DER SEQUENCE")
+    tag, start, _ = read_der_tlv(cert_der, start)
+    if tag != 0x30:
+        raise SignError("certificate tbsCertificate is malformed")
+    if cert_der[start] == 0xA0:  # explicit [0] version
+        tag, _, end = read_der_tlv(cert_der, start)
+        start = end
+    tag, serial_start, serial_end = read_der_tlv(cert_der, start)
+    if tag != 0x02:
+        raise SignError("certificate serial number is malformed")
+    tag, _, end = read_der_tlv(cert_der, serial_end)  # signature algorithm
+    if tag != 0x30:
+        raise SignError("certificate signature algorithm is malformed")
+    issuer_start = end
+    tag, _, issuer_end = read_der_tlv(cert_der, issuer_start)
+    if tag != 0x30:
+        raise SignError("certificate issuer name is malformed")
+    return (cert_der[serial_start:serial_end],
+            cert_der[issuer_start:issuer_end])
+
+
 def make_signature(key_path: Path, cert_path: Path, spc: bytes) -> bytes:
     """Build a test-only Authenticode PKCS#7 SignedData structure.
 
@@ -289,22 +336,34 @@ def make_signature(key_path: Path, cert_path: Path, spc: bytes) -> bytes:
     SEQUENCE, but Pkcs7Verify() signs the *contents* of that SEQUENCE (the
     bytes after its tag and length).  This "dual content" layout is what
     Authenticode tools emit; OpenSSL's `cms -sign` CLI cannot express it, so
-    the structure is assembled directly.
+    the structure is assembled directly.  The private-key operation itself is
+    delegated to `openssl dgst`, which keeps this tool usable on hosts without
+    the Python cryptography package.
     """
     try:
-        from cryptography import x509
-        from cryptography.hazmat.primitives import hashes, serialization
-        from cryptography.hazmat.primitives.asymmetric import padding
-    except ImportError as error:  # pragma: no cover - environment dependent
-        raise SignError(f"python cryptography is required: {error}")
-
-    key = serialization.load_pem_private_key(key_path.read_bytes(), None)
-    cert = x509.load_pem_x509_certificate(cert_path.read_bytes())
-    cert_der = cert.public_bytes(serialization.Encoding.DER)
-    issuer_der = cert.issuer.public_bytes()
+        cert_der = subprocess.run(
+            ["openssl", "x509", "-in", str(cert_path), "-outform", "DER"],
+            check=True, capture_output=True).stdout
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise SignError(f"could not read certificate with openssl: {error}")
+    serial_content, issuer_der = x509_issuer_and_serial(cert_der)
 
     inner = split_der_sequence(spc)
-    signature = key.sign(inner, padding.PKCS1v15(), hashes.SHA256())
+    with tempfile.TemporaryDirectory(prefix="sign-pe-") as work:
+        content_path = Path(work) / "content.bin"
+        signature_path = Path(work) / "signature.bin"
+        content_path.write_bytes(inner)
+        try:
+            subprocess.run(
+                ["openssl", "dgst", "-sha256", "-sign", str(key_path),
+                 "-out", str(signature_path), str(content_path)],
+                check=True, capture_output=True)
+        except (OSError, subprocess.CalledProcessError) as error:
+            raise SignError(f"openssl signing failed: {error}")
+        signature = signature_path.read_bytes()
+    if len(signature) != 256:
+        raise SignError(
+            f"expected a 256-byte RSA-2048 signature, got {len(signature)}")
 
     sha256_oid = der_oid(SHA256_OID)
     sha256_alg = der(0x30, sha256_oid + b"\x05\x00")
@@ -319,7 +378,7 @@ def make_signature(key_path: Path, cert_path: Path, spc: bytes) -> bytes:
         der_oid(SPC_INDIRECT_DATA_OID) + der(0xA0, der(0x04, spc)),
     )
     certificates = der(0xA0, cert_der)
-    issuer_and_serial = der(0x30, issuer_der + der_integer(cert.serial_number))
+    issuer_and_serial = der(0x30, issuer_der + der(0x02, serial_content))
     signer_info = der(
         0x30,
         der_integer(1) +

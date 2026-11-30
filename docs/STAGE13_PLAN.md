@@ -1,7 +1,7 @@
 # Stage 13 Plan — Attestation, General-Purpose Kernel, and Assurance (M43–M54)
 
-Stage 13 is **IN PROGRESS**. M43, M44, and M45 are complete and evidenced in
-separate commits; M46–M54 remain planned. M42 closed Stage 12 at commit
+Stage 13 is **IN PROGRESS**. M43, M44, M45, and M46 are complete and evidenced
+in separate commits; M47–M54 remain planned. M42 closed Stage 12 at commit
 `ffb2cd4` with 328 passing self-tests, the terminal Stage 12 syscall ABI at 73
 calls, 16 Limine modules, a 32-mount VFS limit, and frozen `m42-*` evidence.
 M0–M42 evidence and every `m32-final-*` artifact remain byte-for-byte
@@ -42,8 +42,8 @@ below already exists.
 | M54 | C | Performance budgets and CI | Budgets are recorded and enforced; required CI checks build, boot, cover, and fuzz the tree |
 
 Stage 13 ends at a planned 403 in-kernel tests: the retained 328 plus 75 new
-tests. M43–M45 deliver 17 of the new tests, so the suite currently stands at
-345. Each milestone is committed separately after its implementation, tests,
+tests. M43–M46 deliver 22 of the new tests, so the suite currently stands at
+350. Each milestone is committed separately after its implementation, tests,
 evidence, and documentation pass.
 
 ## Invariants
@@ -229,11 +229,15 @@ serial, not by time.
 
 ### M46 — Production Secure Boot key handling
 
+**Status:** COMPLETE (evidence `m46-*`, tests 346–350; committed separately
+after the M46 documentation pass).
+
 **Scope**
 
 - Replace the per-build test enrollment as the only path with an external
   production key hierarchy: an offline root, an intermediate signing key, and
-  a release signing key used for Limine, the kernel image, and modules.
+  a release signing key used for the Limine image, the enrollment bootstrap,
+  the signed chain manifest, and the independent KMODSIG1 module copies.
   Private keys are read from an ignored directory such as
   `build/prod-keys/` or `SECUREBOOT_KEY_DIR`; no private key, enrollment
   payload, or generated `.auth` file is tracked.
@@ -243,21 +247,25 @@ serial, not by time.
   builds report `anchor=test`.
 - Add `tools/make-prod-key-hierarchy.sh` to generate a throwaway hierarchy
   under `build/` for CI and `tools/sign-boot-chain.sh` to sign Limine, the
-  kernel, and all module fixtures and emit operator enrollment payloads.
-  Document the operator ceremony and key rotation: enroll the new db entry,
-  boot and verify, then remove the old entry.
+  enrollment bootstrap, the chain manifest, and all module copies and emit
+  operator enrollment payloads. Document the operator ceremony and key
+  rotation: enroll the new db entry, boot and verify, then remove the old
+  entry.
 - Extend the Secure Boot policy with a production-only mode that rejects a
   test-signed chain; keep `off`, `detect`, and `require` behavior compatible.
   Module signatures remain mandatory and independent of the UEFI anchor.
 
 **Tests (346–350)**
 
-- `secureboot.prod_anchor` — a production-signed chain reports the production
-  anchor and reaches the idle banner.
+- `secureboot.prod_anchor` — production-anchored self-test boots report
+  `anchor=production kind=production`, observe the enrolled certificate in
+  `db`, and run all 350 tests; a test build reports `anchor=test` and an
+  ordinary platform reports `anchor=unknown`.
 - `secureboot.test_reject` — a production-only build rejects the test-signed
   chain before self-tests.
-- `secureboot.rotation` — an image signed by the new key boots while the old
-  db entry is still present; the old-key image is rejected after removal.
+- `secureboot.rotation` — an image signed by the new key boots with the old
+  and new release certificates in `db`; the old-key image is rejected by
+  firmware after the old entry is removed.
 - `secureboot.key_policy` — the production build reports the production anchor
   and expected public fingerprint, a test build reports the test anchor, and
   no private-key path is compiled into the kernel. The host build gate that
