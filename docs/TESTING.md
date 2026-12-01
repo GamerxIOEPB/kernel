@@ -1,4 +1,4 @@
-# Testing — M46 and Stage 13
+# Testing — M47 and Stage 13
 
 ## Tested environment
 
@@ -99,6 +99,12 @@ policy design, enrollment/rotation procedure, and non-proof limitations are in
 its per-cell markers, public certificate fingerprints, chain manifests,
 build-failure logs, artifact hashes, and evidence hashes are in
 [`evidence/stage1/m46-manifest.txt`](evidence/stage1/m46-manifest.txt).
+The M47 build, atomic exec staging/rollback design, bounded argv/env and
+descriptor rules, immutable-image test, and non-claims are in
+[`evidence/stage1/m47-environment.txt`](evidence/stage1/m47-environment.txt);
+its per-cell markers, fixture hashes, leak-counter deltas, artifact hashes, and
+evidence hashes are in
+[`evidence/stage1/m47-manifest.txt`](evidence/stage1/m47-manifest.txt).
 The M31 record remains at
 [`evidence/stage1/m31-environment.txt`](evidence/stage1/m31-environment.txt).
 The M30 record remains at
@@ -183,8 +189,8 @@ make BUILD_DIR=build/m32-release SELFTEST=0 iso
 The build is strict: all warnings are errors. Self-test, panic-test,
 canary-test, module-canary-test, and release builds use separate object
 directories and ISO paths, so switching modes cannot reuse a stale image. The
-M46 self-test suite is 350 tests (345 retained plus 5 new production
-anchor, test-chain rejection, rotation, key-policy, and ABI checks). The kernel is
+M47 self-test suite is 356 tests (350 retained plus 6 new exec, argv/env,
+close-on-exec, atomic-failure, permission, and ABI checks). The kernel is
 a static ET_DYN/PIE executable linked at virtual address 0 and relocated by
 Limine through PT_DYNAMIC and the `.rela.dyn` R_X86_64_RELATIVE table; with
 `kaslr: yes` Limine chooses its base in the topmost 2 GiB. Kernel and module
@@ -314,6 +320,17 @@ the release image adds the measured `secureboot=production` token.
 `tools/make-prod-key-hierarchy.sh` and `tools/sign-boot-chain.sh` generate and
 sign a throwaway hierarchy under `build/`; module signatures remain the
 independent KMODSIG1 path.
+
+M47 raises the ABI to 77 with `execve` (77), keeps the ISO at sixteen Limine
+module paths, and adds no Limine module. `tools/make-exec-fixtures.py` builds
+the initramfs-only `/bin/exectest`, `/bin/exectarget`, `/bin/execmutable`,
+`/bin/execnoexec`, `/bin/execbad`, `/bin/execwx`, and `/mnt/exectarget` from
+one user ELF; one fixture gets a W|X `PT_LOAD` patch for the bad-image case.
+The plain `m4` command line, `kaslr: yes`, and `measured_boot: yes` are
+unchanged. The kernel adds `user_exec_current()`, bounded exec-vector copies,
+`O_CLOEXEC` descriptor handling, `sched_update_user_thread()`, and explicit
+rejection of `PT_INTERP`, non-`ET_EXEC`, W|X, non-regular, and non-executable
+files.
 
 The top-level Makefile also compiles every `modules/*.c` with the kernel flags
 plus `-g0` and links it with `ld -r` into a standalone `ET_REL` ELF under
@@ -525,7 +542,9 @@ requires the five `m46:`/`secureboot.*` PASS lines, reporting
 `anchor=test kind=test db=1 entries=1`. `secureboot-require` uses ordinary
 OVMF, requires QEMU exit 35, the `[ERROR] secureboot: denied policy=require
 state=inactive` line, the panic banner, and the exact reason, and rejects any
-`[TEST] exit: PASS` marker.
+`[TEST] exit: PASS` marker. The M47 cells run the full 356-test suite; the
+Secure Boot cell additionally requires the six `exec.*`/`syscall.m47_table`
+PASS lines and the `m47: leak check` marker.
 
 The M46 production cells use the same split-firmware setup with a fresh
 `VARS` copy. `secureboot-prod` enrolls the production PK/KEK/db chain and
@@ -566,8 +585,8 @@ marker. Ordinary UEFI/BIOS runs without swtpm prove the `auto` software
 fallback and must still report eight measurements and five modules.
 
 Each run is killed after 180 seconds by default (`TIMEOUT` overrides this).
-The M46 self-test matrix uses `TIMEOUT=600` (KVM) or `TIMEOUT=900` (TCG); the
-full 350-test boot fits within that on the recording host. The production
+The M47 self-test matrix uses `TIMEOUT=600` (KVM) or `TIMEOUT=900` (TCG); the
+full 356-test boot fits within that on the recording host. The M46 production
 anchor and rotation cells use 600 seconds, the test-chain rejection cell uses
 300 seconds, the old-key firmware rejection uses 90 seconds, and the
 production release idle uses 240 seconds. Release idles use 120 seconds (KVM)
@@ -576,7 +595,7 @@ the no-bundle cell uses 180 seconds, and the short keyseal denial cells use
 45–90 seconds.
 Serial output is captured under
 `build/<kind>/logs/<firmware>-<accel>[-panic|-canary|-canary-module|-release|-lockdown|-attest|-revocation-{seed|unseal|nobundle}|secureboot-{prod|prod-release|prod-reject|rotation|rotation-old}].log`.
-Release mode expects exit 124 after the M46 idle banner and requires the
+Release mode expects exit 124 after the M47 idle banner and requires the
 `boot: relocatable PIE link_base=0x0`, `kpti: kernel CR3=`,
 `kfs: persistent counter=`, `pci: devices=`, `pci: bridge`, `driver: registered=`,
 `display: devices=`, `iommu: DMA translation=`, `m10: hotplug port`,
@@ -587,13 +606,13 @@ device=vda`, `kmod: signature policy=enforce`, `kmod: loaded "m12sample"`,
 `audit: capacity=`, `audit: persist path=/mnt/audit.log boot=`,
 `lockdown: level=none`, `stack: canary armed source=`,
 `stack: guards tls=fs:0x28`, `stack: canary rotations=`, `livepatch: sites=0`,
-`syscall: ABI=1..76 count=76`, `spec: features `,
+`syscall: ABI=1..77 count=77`, `spec: features `,
 `spec: policy spectre_v2=retpoline`, `spec: controls `, `spec: rsb `,
 `spec: bhi `, `spec: ssbd `, the `cet: ss=` line,
 `m36: keyring final `, `keyseal: mode=`, `keyseal: stats `,
 `revocation: serial=`, `instrumentation: functions=`, `tpm: state=`,
 `microcode: vendor=`, and
-`M46 boot complete` markers. The production release cell requires the same
+`M47 boot complete` markers. The production release cell requires the same
 idle markers, `policy=production`, `anchor=production`, and
 `lockdown: level=integrity`, and rejects any `[TEST]` marker.
 Lockdown mode
@@ -11093,6 +11112,88 @@ digest.
 | Host audit | **PASS** | [`evidence/stage1/m44-instrumentation-audit.txt`](evidence/stage1/m44-instrumentation-audit.txt); 3,020/3,020 self-test ENDBR64 with 3,006 canaries and 14 exceptions; 2,290/2,290 release ENDBR64 with 2,277 canaries and 13 exceptions. |
 | Remote service / hardware TPM | **NOT CLAIMED** | swtpm only; no attestation service, vendor AK chain, TPM provisioning/NV, DAA/ECDAA, privacy-preserving quoting, freshness beyond the caller nonce, userspace attestation, or resistance to a compromised kernel. |
 
+## M47 test cases
+
+M47 adds tests 351–356. Tests 1–350 and their assertions are unchanged at the
+behavior level, with retained live-ABI bound checks updated to the 77-call
+table; the frozen M45 and M46 bounds remain pinned at 76, M44 at 75, M42/M43
+at 73, and M24–M41 at 71. The six M47 tests run in all four ordinary cells and
+the Secure Boot self-test cell. M47 raises the ABI from 76 to 77, adds no
+Limine module (16), no module path, and no kernel-linked user bytes, and keeps
+`VFS_MAX_MOUNTS` at 32. The seven exec fixtures are initramfs-only.
+
+| # | Test | Coverage |
+| --- | --- | --- |
+| 351 | `exec.basic` | Loads `/bin/exectest` with argv[0]=`m47-basic`; the image calls `execve("/bin/exectarget", {"exectarget","basic"}, {"M47=basic","SPACE=two words","M47_PID=<pid>",NULL})`. The target verifies argc, argv[1], embedded spaces, a NULL env terminator, and that its PID equals the pid recorded by the old image. The kernel test asserts exit 0 and exactly one successful-exec increment. |
+| 352 | `exec.argv_env` | Runs three images: a 16-argument/16-environment vector with empty strings, embedded spaces, `a=b=c`, and 127-character strings; over-limit argv/env counts and a 128-character string that must return `-E2BIG`; and `execve(path, NULL, NULL)`, which reaches `_start` as argc=0. All successes return 0 and all rejected vectors leave the old image running. |
+| 353 | `exec.fd_cloexec` | Opens `/etc/motd` twice, once with `UAPI_O_CLOEXEC`; after a successful exec the plain descriptor is readable while the close-on-exec descriptor returns `-EBADF`. A failed exec on `/bin/execbad` leaves an open `O_CLOEXEC` descriptor readable and closable, proving close-on-exec happens only at commit. |
+| 354 | `exec.failure_atomic` | Exercises `ENOENT` (missing image), `ENOEXEC` (non-ELF and W\|X `PT_LOAD`), `EFAULT` (bad path, argv, and envp pointers), and then a successful exec of the same pid. The old image continues to own its stack, descriptor table, and address space after every failure; each failure returns its specific error. |
+| 355 | `exec.permissions` | Denies `EACCES` for a mode with no execute bit even to uid 0, denies a directory, proves the chroot/namespace root is resolved for the new image by executing `/exectarget` after `chroot("/mnt")`, and proves the immutable-image rule: the target truncates `/bin/execmutable` to zero bytes after exec and continues running from its private copy. |
+| 356 | `syscall.m47_table` | Pins `UAPI_SYS_EXECVE == 77`, `UAPI_SYSCALL_M47_MAX == 77`, the live table at 77, `UAPI_O_CLOEXEC == 0x80000`, argv/env limits 16/16 and the 128-byte string slot, the handler/name/validity, and `-UAPI_EPERM` for a kernel-context invocation. Reports the before/after mapped/unmapped page, page-allocation/free, and VFS open/close deltas and requires each pair to balance. |
+
+The M47 section prints:
+
+```text
+[INFO] m47: basic pid-preserving exec ok execs=1
+[INFO] m47: argv/env max=16/16 string=128 empty-and-over-limit ok
+[INFO] m47: descriptor keep/close-on-exec and failed-exec retention ok
+[INFO] m47: missing/malformed/W^X/bad-pointer failures atomic
+[INFO] m47: execute/root/namespace checks and immutable image ok
+[INFO] m47: leak check pages_before=... pages_after=... alloc_before=... free_before=... alloc_after=... free_after=... opens_before=... closes_before=... opens_after=... closes_after=...
+[INFO] m47: syscall table count=77 abi=77 frozen=71 user_execs=7 pages=... heap_used=... vfs_opens=... closes=...
+```
+
+The leak line is a delta check, not a claim that the absolute counters are
+unchanged: M47 maps and unmaps one complete address space per exec, so
+`mapped-after - mapped-before` must equal `unmapped-after - unmapped-before`,
+`alloc-after - alloc-before` must equal `free-after - free-before`, and
+`opens-after - opens-before` must equal `closes-after - closes-before`. The
+values are recorded in [`evidence/stage1/m47-manifest.txt`](evidence/stage1/m47-manifest.txt).
+
+The four ordinary cells and the Secure Boot cell use one frozen self-test
+build:
+
+```bash
+make -j4 BUILD_DIR=build/m47-final-selftest SELFTEST=1 all iso secureboot-iso
+BUILD_DIR=build/m47-final-selftest TIMEOUT=900 \
+    tools/test-qemu.sh bios tcg normal
+BUILD_DIR=build/m47-final-selftest TIMEOUT=600 \
+    tools/test-qemu.sh bios kvm normal
+BUILD_DIR=build/m47-final-selftest TIMEOUT=900 \
+    tools/test-qemu.sh uefi tcg normal
+BUILD_DIR=build/m47-final-selftest TIMEOUT=600 \
+    tools/test-qemu.sh uefi kvm normal
+BUILD_DIR=build/m47-final-selftest TIMEOUT=600 \
+    ISO=build/m47-final-selftest/kernel-secureboot.iso \
+    tools/test-qemu.sh uefi kvm secureboot
+```
+
+Every 356-test cell must report `[TEST] summary: 356 passed, 0 failed`,
+`[TEST] exit: PASS`, all six M47 PASS lines, and no FAIL. The release tree is
+separate:
+
+```bash
+make -j4 BUILD_DIR=build/m47-final-release SELFTEST=0 all iso
+BUILD_DIR=build/m47-final-release TIMEOUT=240 \
+    tools/test-qemu.sh bios tcg release
+BUILD_DIR=build/m47-final-release TIMEOUT=120 \
+    tools/test-qemu.sh uefi kvm release
+```
+
+The release cells must reach the M47 banner with `ABI=1..77 count=77`, the
+atomic-exec marker, and no `[TEST]` marker.
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Atomic replacement | **PASS** | `exec.basic` and `exec.failure_atomic`; pid is preserved, exactly one exec is counted, and missing, malformed, W\|X, and bad-pointer failures return the specific `UAPI_E*` while the old image continues. |
+| Bounded vectors | **PASS** | `exec.argv_env`; 16/16 maximum vectors, empty strings, spaces, 127-byte strings, `E2BIG` for over-limit counts and strings, and argc=0 from `execve(path, NULL, NULL)`. |
+| Descriptor rule | **PASS** | `exec.fd_cloexec`; plain descriptors survive, `O_CLOEXEC` descriptors close only on success, and a failed exec retains them. |
+| Permissions and immutable image | **PASS** | `exec.permissions`; zero execute bits are denied even to uid 0, directories are denied, chroot resolution works, and the running image survives truncation of its backing file. |
+| Leak accounting | **PASS** | `syscall.m47_table`; mapped/unmapped, allocation/free, and open/close deltas balance across the whole section; values in the manifest. |
+| ABI and configuration | **PASS** | `syscall.m47_table`; 77 calls, frozen M24–M46 bounds, 16 Limine modules, 32 mounts, `cmdline: m4`, `kaslr: yes`, and `measured_boot: yes`. |
+| Full matrix | **PASS** | 356/356 in four ordinary cells and the Secure Boot cell; two release cells idle at the M47 banner with ABI 77; artifacts and hashes in [`evidence/stage1/m47-manifest.txt`](evidence/stage1/m47-manifest.txt). |
+| Unsupported exec features | **NOT CLAIMED** | No shebang, dynamic linking/interpreter, `execveat`, `fexecve`, setuid transition, POSIX `ARG_MAX`, or exec from a multi-threaded process. |
+
 ## M46 test cases
 
 M46 adds tests 346–350. Tests 1–345 and their assertions are unchanged at the
@@ -11786,9 +11887,10 @@ sections.
 ## Stage 13 test program
 
 Stage 13 is **IN PROGRESS**. M43 (tests 329–334), M44 (tests 335–340), M45
-(tests 341–345), and M46 (tests 346–350) are delivered and evidenced; M47–M54
-remain planned. The authoritative milestone scope, gates, and non-claims are
-in [`STAGE13_PLAN.md`](STAGE13_PLAN.md); this section is the test-index summary.
+(tests 341–345), M46 (tests 346–350), and M47 (tests 351–356) are delivered and
+evidenced; M48–M54 remain planned. The authoritative milestone scope, gates,
+and non-claims are in [`STAGE13_PLAN.md`](STAGE13_PLAN.md); this section is the
+test-index summary.
 
 | Range | Milestone | Focus |
 | --- | --- | --- |
@@ -11796,7 +11898,7 @@ in [`STAGE13_PLAN.md`](STAGE13_PLAN.md); this section is the test-index summary.
 | 335–340 | M44 | Remote attestation: quote shape, PCR binding, nonce, log replay, denial, ABI — **COMPLETE** |
 | 341–345 | M45 | Revocation: import, replay, signature, persistence, ABI — **COMPLETE** |
 | 346–350 | M46 | Production Secure Boot: anchor, test rejection, rotation, key policy, ABI — **COMPLETE** |
-| 351–356 | M47 | `exec`: basic, argv/env, close-on-exec, atomic failure, permissions, ABI |
+| 351–356 | M47 | `exec`: basic, argv/env, close-on-exec, atomic failure, permissions, ABI — **COMPLETE** |
 | 357–363 | M48 | Signals: delivery, mask, default, `kill`, faults, exec reset, ABI |
 | 364–370 | M49 | Threads/SMP: clone, shared VM, futex, exit, multi-CPU run, TLB, ABI |
 | 371–377 | M50 | Mounts: bind dir/file/namespace, overlay read/copy-up/whiteout, ABI |
@@ -11810,5 +11912,6 @@ to the live inventory, run the ordinary BIOS/UEFI × TCG/KVM matrix, and add the
 TPM, Secure Boot, coverage, fuzz, or performance cells named in the plan.
 Historical M0–M43 tests and evidence remain unchanged; the delivered M44 tests
 and `m44-*` evidence are frozen at 340/340, the delivered M45 tests and
-`m45-*` evidence are frozen at 345/345, and the delivered M46 tests and
-`m46-*` evidence are frozen at 350/350.
+`m45-*` evidence are frozen at 345/345, the delivered M46 tests and `m46-*`
+evidence are frozen at 350/350, and the delivered M47 tests and `m47-*`
+evidence are frozen at 356/356.

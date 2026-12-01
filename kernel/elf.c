@@ -21,6 +21,7 @@
 #define ELF_ET_EXEC 2u
 #define ELF_EM_X86_64 62u
 #define ELF_PT_LOAD 1u
+#define ELF_PT_INTERP 3u
 #define ELF_HEADER_SIZE 64u
 #define ELF_PROGRAM_HEADER_SIZE 56u
 #define ELF_MAX_PROGRAM_HEADERS 64u
@@ -155,6 +156,15 @@ bool elf_validate(const void *data, size_t size, struct elf_image *image,
         uint64_t page_start;
         uint64_t page_end;
 
+        /*
+         * M47 is a static ET_EXEC-only exec. A PT_INTERP request would recurse
+         * through a dynamic linker we do not provide, so reject it explicitly
+         * instead of silently ignoring the segment.
+         */
+        if (program->type == ELF_PT_INTERP) {
+            return elf_fail(error,
+                            "dynamic interpreters are not supported");
+        }
         if (program->type != ELF_PT_LOAD) {
             continue;
         }

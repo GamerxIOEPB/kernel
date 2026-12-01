@@ -491,7 +491,7 @@ void m32_test_syscall_table(void)
     const struct speculation_info *info = speculation_get_info();
 
     KTEST_ASSERT(UAPI_SYSCALL_M32_MAX == 71u);
-    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M45_MAX);
+    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M47_MAX);
     KTEST_ASSERT(syscall_count() == UAPI_SYSCALL_MAX);
     for (uint64_t number = 1u; number <= UAPI_SYSCALL_MAX; number++) {
         KTEST_ASSERT(syscall_is_valid(number));

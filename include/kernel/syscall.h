@@ -47,6 +47,7 @@ struct syscall_stats {
     uint64_t munmaps;
     uint64_t mprotects;
     uint64_t forks;
+    uint64_t execs;
     uint64_t waits;
     uint64_t memfds;
     uint64_t reads;
@@ -119,6 +120,8 @@ struct syscall_stats {
 bool syscall_init(void);
 void syscall_report(void);
 void syscall_dispatch(struct syscall_frame *frame);
+/* Frame of the syscall currently executing on this CPU, or NULL. */
+struct syscall_frame *syscall_active_frame(void);
 uint64_t syscall_nospec_masks(void);
 
 uint32_t syscall_count(void);

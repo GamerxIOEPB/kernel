@@ -2691,6 +2691,209 @@ static long syscall_revocation_apply(uint64_t path_address,
     return 0;
 }
 
+/*
+ * Copy one exec string and require its terminator inside the slot. Unlike
+ * syscall_copy_string(), truncation is an error: exec must not silently
+ * change an argv/env value.
+ */
+static long syscall_copy_exec_string(char *destination, size_t size,
+                                     uint64_t source)
+{
+    for (size_t i = 0; i < size; i++) {
+        char byte;
+
+        if (!copy_from_user(&byte, (const void *)(uintptr_t)(source + i), 1)) {
+            return -UAPI_EFAULT;
+        }
+        destination[i] = byte;
+        if (byte == '\0') {
+            return 0;
+        }
+    }
+    return -UAPI_E2BIG;
+}
+
+/*
+ * Copy one bounded exec vector (argv or envp). The storage is a contiguous
+ * kernel buffer with one UAPI_EXEC_MAX_STRING-byte slot per entry. A NULL
+ * vector means an empty vector. An over-limit vector is reported as E2BIG
+ * before any image state changes.
+ */
+static long syscall_copy_exec_vector(uint64_t vector, char *storage,
+                                     size_t max_count,
+                                     const char **result, size_t *count)
+{
+    size_t index;
+
+    if (count == NULL || result == NULL) {
+        return -UAPI_EINVAL;
+    }
+    *count = 0;
+    if (vector == 0) {
+        return 0;
+    }
+
+    for (index = 0; index < max_count; index++) {
+        uint64_t item = 0;
+
+        if (!copy_from_user(&item,
+                            (const void *)(uintptr_t)(vector + index * 8u),
+                            sizeof(item))) {
+            return -UAPI_EFAULT;
+        }
+        if (item == 0) {
+            *count = index;
+            return 0;
+        }
+        {
+            long status = syscall_copy_exec_string(
+                storage + index * UAPI_EXEC_MAX_STRING, UAPI_EXEC_MAX_STRING,
+                item);
+
+            if (status != 0) {
+                return status;
+            }
+        }
+        result[index] = storage + index * UAPI_EXEC_MAX_STRING;
+    }
+
+    {
+        uint64_t terminator = 0;
+
+        if (!copy_from_user(&terminator,
+                            (const void *)(uintptr_t)(vector +
+                                                      max_count * 8u),
+                            sizeof(terminator))) {
+            return -UAPI_EFAULT;
+        }
+        if (terminator != 0) {
+            return -UAPI_E2BIG;
+        }
+    }
+    *count = max_count;
+    return 0;
+}
+
+static long syscall_execve(uint64_t path, uint64_t argv, uint64_t envp,
+                           uint64_t arg4, uint64_t arg5, uint64_t arg6)
+{
+    struct user_process *process = user_current_process();
+    struct syscall_frame *frame = syscall_active_frame();
+    struct vfs_root root;
+    struct vfs_file *file = NULL;
+    struct uapi_stat status;
+    struct vfs_cred cred;
+    const char *arguments[UAPI_EXEC_MAX_ARGS];
+    const char *environment[UAPI_EXEC_MAX_ENV];
+    char *vector_storage = NULL;
+    uint8_t *image = NULL;
+    char kernel_path[VFS_MAX_PATH];
+    size_t argument_count = 0;
+    size_t environment_count = 0;
+    long result;
+
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    statistics.execs++;
+
+    if (process == NULL) {
+        return -UAPI_EPERM;
+    }
+    if (frame == NULL || path == 0) {
+        return -UAPI_EFAULT;
+    }
+    if (!syscall_copy_path(kernel_path, path)) {
+        return -UAPI_EFAULT;
+    }
+
+    vector_storage = heap_alloc(2u * UAPI_EXEC_MAX_ARGS *
+                                UAPI_EXEC_MAX_STRING);
+    if (vector_storage == NULL) {
+        return -UAPI_ENOMEM;
+    }
+    result = syscall_copy_exec_vector(argv, vector_storage,
+                                      UAPI_EXEC_MAX_ARGS, arguments,
+                                      &argument_count);
+    if (result == 0) {
+        result = syscall_copy_exec_vector(
+            envp, vector_storage +
+                      UAPI_EXEC_MAX_ARGS * UAPI_EXEC_MAX_STRING,
+            UAPI_EXEC_MAX_ENV, environment, &environment_count);
+    }
+    if (result != 0) {
+        heap_free(vector_storage);
+        return result;
+    }
+
+    syscall_root(process, &root);
+    cred = syscall_cred(process);
+    result = vfs_open_at(kernel_path, UAPI_O_RDONLY, 0u, cred, &root, &file);
+    if (result != 0) {
+        heap_free(vector_storage);
+        return result;
+    }
+    result = vfs_fstat(file, &status);
+    if (result != 0) {
+        goto fail;
+    }
+
+    /*
+     * M47 executes regular files only. Every execute-bit check is explicit:
+     * a mode with no x bit is denied even to the initial uid 0, and a caller
+     * without namespace-mapped execute permission is denied by the VFS
+     * helper. Directories and special files are rejected as EACCES.
+     */
+    if ((status.mode & UAPI_S_IFMT) != UAPI_S_IFREG ||
+        (status.mode & 0111u) == 0u ||
+        !vfs_permission_mode(status.mode, status.uid, status.gid,
+                             VFS_MAY_EXEC, cred)) {
+        result = -UAPI_EACCES;
+        goto fail;
+    }
+    if (status.size == 0u) {
+        result = -UAPI_ENOEXEC;
+        goto fail;
+    }
+    if (status.size > UAPI_EXEC_MAX_IMAGE) {
+        result = -UAPI_E2BIG;
+        goto fail;
+    }
+
+    image = heap_alloc((size_t)status.size);
+    if (image == NULL) {
+        result = -UAPI_ENOMEM;
+        goto fail;
+    }
+    result = vfs_read(file, 0, image, (size_t)status.size);
+    if (result != (long)status.size) {
+        result = result < 0 ? result : -UAPI_EIO;
+        goto fail;
+    }
+
+    result = user_exec_current(frame, image, (size_t)status.size, arguments,
+                               argument_count, environment,
+                               environment_count);
+    if (result != 0) {
+        goto fail;
+    }
+
+    /*
+     * Success never returns to this image, but the syscall must still drop
+     * its temporary references before the rewritten frame is resumed.
+     */
+    heap_free(image);
+    vfs_file_put(file);
+    heap_free(vector_storage);
+    return 0;
+
+fail:
+    heap_free(image);
+    vfs_file_put(file);
+    heap_free(vector_storage);
+    return result;
+}
+
 static const struct syscall_entry syscall_table[UAPI_SYSCALL_MAX + 1u] = {
     [UAPI_SYS_WRITE] = {"write", syscall_write},
     [UAPI_SYS_EXIT] = {"exit", syscall_exit},
@@ -2773,6 +2976,7 @@ static const struct syscall_entry syscall_table[UAPI_SYSCALL_MAX + 1u] = {
     [UAPI_SYS_ATTEST_LOG] = {"attest_log", syscall_attest_log},
     [UAPI_SYS_REVOCATION_APPLY] = {"revocation_apply",
                                    syscall_revocation_apply},
+    [UAPI_SYS_EXECVE] = {"execve", syscall_execve},
 };
 
 static syscall_handler_t syscall_handler(uint64_t number)
@@ -2834,6 +3038,16 @@ long syscall_invoke(uint64_t number, uint64_t arg1, uint64_t arg2,
 {
     return syscall_invoke_counted(number, arg1, arg2, arg3, arg4, arg5,
                                   arg6);
+}
+
+struct syscall_frame *syscall_active_frame(void)
+{
+    uint32_t cpu = percpu_index();
+
+    if (cpu >= KERNEL_MAX_CPUS) {
+        return NULL;
+    }
+    return active_frames[cpu];
 }
 
 void syscall_dispatch(struct syscall_frame *frame)

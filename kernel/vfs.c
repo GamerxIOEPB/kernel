@@ -437,25 +437,22 @@ static void vfs_dentry_detach_locked(struct vfs_dentry *dentry)
     dentry->dead = true;
 }
 
-bool vfs_permission(const struct vfs_inode *inode, uint32_t mask,
-                    struct vfs_cred cred)
+bool vfs_permission_mode(uint32_t mode, uint32_t owner, uint32_t group,
+                         uint32_t mask, struct vfs_cred cred)
 {
     uint32_t bits;
     uint32_t needed = 0;
     bool allowed;
 
-    if (inode == NULL) {
-        return false;
-    }
     if (cred.uid == 0) {
         return true;
     }
-    if (cred.uid == inode->uid) {
-        bits = (inode->mode >> 6) & 7u;
-    } else if (cred.gid == inode->gid) {
-        bits = (inode->mode >> 3) & 7u;
+    if (cred.uid == owner) {
+        bits = (mode >> 6) & 7u;
+    } else if (cred.gid == group) {
+        bits = (mode >> 3) & 7u;
     } else {
-        bits = inode->mode & 7u;
+        bits = mode & 7u;
     }
     if ((mask & VFS_MAY_READ) != 0) {
         needed |= 4u;
@@ -471,6 +468,16 @@ bool vfs_permission(const struct vfs_inode *inode, uint32_t mask,
         statistics.permission_denials++;
     }
     return allowed;
+}
+
+bool vfs_permission(const struct vfs_inode *inode, uint32_t mask,
+                    struct vfs_cred cred)
+{
+    if (inode == NULL) {
+        return false;
+    }
+    return vfs_permission_mode(inode->mode, inode->uid, inode->gid, mask,
+                               cred);
 }
 
 static int vfs_lookup_child_locked(struct vfs_dentry *parent,

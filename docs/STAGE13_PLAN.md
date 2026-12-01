@@ -1,7 +1,7 @@
 # Stage 13 Plan — Attestation, General-Purpose Kernel, and Assurance (M43–M54)
 
-Stage 13 is **IN PROGRESS**. M43, M44, M45, and M46 are complete and evidenced
-in separate commits; M47–M54 remain planned. M42 closed Stage 12 at commit
+Stage 13 is **IN PROGRESS**. M43, M44, M45, M46, and M47 are complete and
+evidenced in separate commits; M48–M54 remain planned. M42 closed Stage 12 at commit
 `ffb2cd4` with 328 passing self-tests, the terminal Stage 12 syscall ABI at 73
 calls, 16 Limine modules, a 32-mount VFS limit, and frozen `m42-*` evidence.
 M0–M42 evidence and every `m32-final-*` artifact remain byte-for-byte
@@ -42,8 +42,8 @@ below already exists.
 | M54 | C | Performance budgets and CI | Budgets are recorded and enforced; required CI checks build, boot, cover, and fuzz the tree |
 
 Stage 13 ends at a planned 403 in-kernel tests: the retained 328 plus 75 new
-tests. M43–M46 deliver 22 of the new tests, so the suite currently stands at
-350. Each milestone is committed separately after its implementation, tests,
+tests. M43–M47 deliver 28 of the new tests, so the suite currently stands at
+356. Each milestone is committed separately after its implementation, tests,
 evidence, and documentation pass.
 
 ## Invariants
@@ -290,6 +290,9 @@ The kernel verifies the chain it is given; it does not provision the platform.
 ## Workstream B — General-purpose kernel
 
 ### M47 — `exec`
+
+**Status:** COMPLETE (evidence `m47-*`, tests 351–356; committed separately
+after M46).
 
 **Scope**
 

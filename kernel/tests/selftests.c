@@ -48,6 +48,7 @@
 #include <kernel/m44_tests.h>
 #include <kernel/m45_tests.h>
 #include <kernel/m46_tests.h>
+#include <kernel/m47_tests.h>
 #include <kernel/cet.h>
 #include <kernel/cfi.h>
 #include <kernel/module_keyring.h>
@@ -500,6 +501,14 @@ void kernel_selftests_run(void)
     ktest_run("secureboot.rotation", m46_test_rotation);
     ktest_run("secureboot.key_policy", m46_test_key_policy);
     ktest_run("syscall.m46_table", m46_test_syscall_table);
+
+    pr_info("selftest: starting M47 exec tests");
+    ktest_run("exec.basic", m47_test_basic);
+    ktest_run("exec.argv_env", m47_test_argv_env);
+    ktest_run("exec.fd_cloexec", m47_test_fd_cloexec);
+    ktest_run("exec.failure_atomic", m47_test_failure_atomic);
+    ktest_run("exec.permissions", m47_test_permissions);
+    ktest_run("syscall.m47_table", m47_test_syscall_table);
 
     paging_report_kpti();
     paging_report_pcid();

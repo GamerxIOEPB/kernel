@@ -71,6 +71,8 @@ int sched_create_user(const char *name, void (*entry)(void *), void *argument,
 void sched_release_thread(int id);
 bool sched_thread_finished(int id);
 bool sched_thread_started(int id);
+/* Publish a new user CR3/shadow-stack top for an existing user thread. */
+bool sched_update_user_thread(int id, uint64_t cr3, uint64_t user_ssp);
 uint64_t sched_stack_guard(uint32_t index);
 uint64_t sched_stack_bottom(uint32_t index);
 uint64_t sched_stack_top(uint32_t index);

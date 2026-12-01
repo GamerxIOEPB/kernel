@@ -120,7 +120,10 @@
 /* M45 signed revocation distribution: apply a bundle or query status. */
 #define UAPI_SYS_REVOCATION_APPLY  76u
 
-#define UAPI_SYSCALL_MAX UAPI_SYS_REVOCATION_APPLY
+/* M47 replaces the current image: execve(path, argv, envp). */
+#define UAPI_SYS_EXECVE            77u
+
+#define UAPI_SYSCALL_MAX UAPI_SYS_EXECVE
 
 /*
  * M24 userland stack protection. The user image is linked with a global
@@ -185,10 +188,13 @@
 #define UAPI_SYSCALL_M44_MAX UAPI_SYS_ATTEST_LOG
 
 /* M45 adds 76 revocation_apply. */
-#define UAPI_SYSCALL_M45_MAX UAPI_SYSCALL_MAX
+#define UAPI_SYSCALL_M45_MAX UAPI_SYS_REVOCATION_APPLY
 
 /* M46 keeps the M45 ABI: production Secure Boot adds policy, not a syscall. */
 #define UAPI_SYSCALL_M46_MAX UAPI_SYSCALL_M45_MAX
+
+/* M47 adds 77 execve. */
+#define UAPI_SYSCALL_M47_MAX UAPI_SYS_EXECVE
 
 /* M16 container ABI. Zero limits mean unlimited. */
 #define UAPI_CONTAINER_NAME_MAX 32u
@@ -403,6 +409,7 @@ struct uapi_msqid_ds {
 #define UAPI_EIO          5
 #define UAPI_ENXIO        6
 #define UAPI_E2BIG        7
+#define UAPI_ENOEXEC      8
 #define UAPI_EBADF        9
 #define UAPI_ECHILD       10
 #define UAPI_EAGAIN       11
@@ -471,6 +478,17 @@ struct uapi_msqid_ds {
 #define UAPI_O_TRUNC     0x0200u
 #define UAPI_O_APPEND    0x0400u
 #define UAPI_O_DIRECTORY 0x10000u
+#define UAPI_O_CLOEXEC   0x80000u
+
+/*
+ * M47 execve limits. The kernel copies the argv/envp vectors into a bounded
+ * kernel buffer before loading anything, so an over-limit request fails with
+ * E2BIG without touching the old image.
+ */
+#define UAPI_EXEC_MAX_ARGS   16u
+#define UAPI_EXEC_MAX_ENV    16u
+#define UAPI_EXEC_MAX_STRING 128u
+#define UAPI_EXEC_MAX_IMAGE  (1024u * 1024u)
 
 /* File mode bits and directory-entry types. */
 #define UAPI_S_IFMT  0170000u

@@ -805,6 +805,26 @@ int sched_create_user(const char *name, void (*entry)(void *), void *argument,
                                  cr3, user_ssp);
 }
 
+bool sched_update_user_thread(int id, uint64_t cr3, uint64_t user_ssp)
+{
+    uint64_t flags;
+    bool updated = false;
+
+    if (id < 0 || id >= (int)SCHED_MAX_THREADS || cr3 == 0 ||
+        !sched_initialized) {
+        return false;
+    }
+    flags = spinlock_lock_irqsave(&sched_lock);
+    if (sched_thread_state(&threads[id]) != THREAD_UNUSED &&
+        sched_thread_state(&threads[id]) != THREAD_FINISHED) {
+        threads[id].cr3 = cr3;
+        threads[id].user_ssp = user_ssp;
+        updated = true;
+    }
+    spinlock_unlock_irqrestore(&sched_lock, flags);
+    return updated;
+}
+
 void sched_release_thread(int id)
 {
     uint64_t flags;

@@ -237,6 +237,13 @@ int vfs_chmod(const char *path, uint32_t mode, struct vfs_cred cred);
 
 bool vfs_permission(const struct vfs_inode *inode, uint32_t mask,
                     struct vfs_cred cred);
+/*
+ * Mode-only permission check for callers that already hold a stat result
+ * rather than an inode reference (M47 execve uses it to enforce the execute
+ * bit before reading an image).
+ */
+bool vfs_permission_mode(uint32_t mode, uint32_t owner, uint32_t group,
+                         uint32_t mask, struct vfs_cred cred);
 
 /* FS implementations run under the VFS lock and use these helpers. */
 uint64_t vfs_lock_irqsave(void);

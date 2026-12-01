@@ -9,6 +9,9 @@
 #include <uapi/syscall.h>
 #include <uapi/trace.h>
 
+/* envp from the SysV process stack, published by start.c. */
+extern char **user_envp;
+
 static inline long user_syscall6(long number, long arg1, long arg2, long arg3,
                                  long arg4, long arg5, long arg6)
 {
@@ -138,6 +141,14 @@ static inline long user_waitpid(long pid, int *status, int options)
 {
     return user_syscall6(UAPI_SYS_WAITPID, pid, (long)(uintptr_t)status,
                          options, 0, 0, 0);
+}
+
+static inline long user_execve(const char *path, const char *const argv[],
+                               const char *const envp[])
+{
+    return user_syscall6(UAPI_SYS_EXECVE, (long)(uintptr_t)path,
+                         (long)(uintptr_t)argv, (long)(uintptr_t)envp, 0, 0,
+                         0);
 }
 
 static inline long user_memfd_create(const char *name, size_t size)

@@ -1,0 +1,126 @@
+M47 atomic execve environment and procedure
+============================================
+
+Recorded: 2026-12-01T08:06:00Z
+
+Host
+----
+Model name:                              Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+Model:                                   142
+Stepping:                                9
+Microcode version:                       0xf6
+Vulnerability Gather data sampling:      Mitigation; Microcode
+Vulnerability Srbds:                     Mitigation; Microcode
+Linux 7.3.6-3-cachyos x86_64
+
+Toolchain
+---------
+QEMU emulator version 11.1.3
+gcc (GCC) 16.2.1 20261122
+GNU ld (GNU Binutils) 2.47
+NASM version 3.02 compiled on Jun 30 2026
+Python 3.14.10
+OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026)
+xorriso 1.5.8.pl02 : RockRidge filesystem manipulator, libburnia project.
+Limine 12.11.1
+
+Firmware
+--------
+2a489a243844bc210f46c6d2093766830a97763ee1456ef83f8b3ae033f41f4c  /home/abhinav/.local/m43-tools/usr/share/edk2/x64/OVMF.4m.fd
+cc150d941d4f1d39e596dedc545384a66ccfb3c9ba5cf9bc3a54d8d427d4d88f  /usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd
+5d2ac383371b408398accee7ec27c8c09ea5b74a0de0ceea6513388b15be5d1e  /usr/share/edk2/x64/OVMF_VARS.4m.fd
+
+Builds
+------
+KERNEL_BUILD_ID: m47-dev
+Self-test tree: build/m47-final-selftest (SELFTEST=1, 2026-12-01T07:55:25Z)
+Release tree: build/m47-final-release (SELFTEST=0, 2026-12-01T08:05:35Z)
+
+Frozen configuration
+--------------------
+limine.conf module_path count (self-test): 16
+limine.conf module_path count (release): 16
+Self-test:
+    measured_boot: yes
+    cmdline: m4
+    kaslr: yes
+Release:
+    measured_boot: yes
+    cmdline: m4
+    kaslr: yes
+#define VFS_MAX_MOUNTS     32u
+Live syscall count: #define UAPI_SYSCALL_MAX UAPI_SYS_EXECVE
+M45/M46 bound: #define UAPI_SYSCALL_M45_MAX UAPI_SYS_REVOCATION_APPLY
+M46 bound: #define UAPI_SYSCALL_M46_MAX UAPI_SYSCALL_M45_MAX
+M47 bound: #define UAPI_SYSCALL_M47_MAX UAPI_SYS_EXECVE
+
+Exec fixtures
+-------------
+All fixtures are generated into the initramfs staging tree by
+tools/make-exec-fixtures.py; none is a Limine module. The four good images are
+byte-identical copies of /bin/exectest and differ only by path or mode.
+
+path                 mode  bytes  SHA-256
+/bin/exectest        0755  56824  af12550994dd9db58d8bde409ea3ef786b57db4c6f854aa501f3d3c72ed69bd2
+/bin/exectarget      0755  56824  af12550994dd9db58d8bde409ea3ef786b57db4c6f854aa501f3d3c72ed69bd2
+/mnt/exectarget      0755  56824  af12550994dd9db58d8bde409ea3ef786b57db4c6f854aa501f3d3c72ed69bd2
+/bin/execmutable     0755  56824  af12550994dd9db58d8bde409ea3ef786b57db4c6f854aa501f3d3c72ed69bd2
+/bin/execnoexec      0644  56824  af12550994dd9db58d8bde409ea3ef786b57db4c6f854aa501f3d3c72ed69bd2
+/bin/execbad         0755     27  76c10b5e0cf0767de86f4d20eb1ac097ede34447adbc467666ed9282364ebba8
+/bin/execwx          0755  56824  cf3d32a274f494f1f7dc6dcb8a6a96236ea8065bb0b6019936dbaef7b7555dc0
+
+/bin/execbad is deliberately not an ELF. /bin/execwx starts from the same
+image and patches one PT_LOAD to W|X so elf_validate() rejects it. The
+non-executable fixture is installed with mode 0644 and no execute bit.
+
+Cells
+-----
+Self-test: bios/kvm, bios/tcg, uefi/kvm, uefi/tcg, uefi/kvm/secureboot (test
+  anchor)
+Release: bios/tcg, uefi/kvm
+
+Commands
+--------
+make -j BUILD_DIR=build/m47-final-selftest SELFTEST=1 \
+    all iso secureboot-iso
+BUILD_DIR=build/m47-final-selftest TIMEOUT=600 tools/test-qemu.sh bios kvm normal
+BUILD_DIR=build/m47-final-selftest TIMEOUT=900 tools/test-qemu.sh bios tcg normal
+BUILD_DIR=build/m47-final-selftest TIMEOUT=600 tools/test-qemu.sh uefi kvm normal
+BUILD_DIR=build/m47-final-selftest TIMEOUT=900 tools/test-qemu.sh uefi tcg normal
+BUILD_DIR=build/m47-final-selftest TIMEOUT=600 \
+    ISO=build/m47-final-selftest/kernel-secureboot.iso \
+    tools/test-qemu.sh uefi kvm secureboot
+
+make -j BUILD_DIR=build/m47-final-release SELFTEST=0 all iso
+BUILD_DIR=build/m47-final-release TIMEOUT=240 \
+    tools/test-qemu.sh bios tcg release
+BUILD_DIR=build/m47-final-release TIMEOUT=120 \
+    tools/test-qemu.sh uefi kvm release
+
+Procedure notes
+---------------
+- The self-test matrix uses one frozen tree; no make invocation runs between
+  the five cells. The release tree is built separately after the self-test
+  cells finish.
+- The Secure Boot cell uses the split OVMF code/variables pair, a fresh
+  writable VARS copy, SMM-enabled q35, and the test-signed kernel-secureboot
+  ISO. It must observe anchor=test kind=test db=1 entries=1.
+- The ordinary and Secure Boot self-test cells must report 356/356, all six
+  M47 PASS lines, and a balanced leak-check delta. Release cells must idle at
+  the M47 banner and report syscall ABI=1..77 count=77.
+- The seven exec fixtures are initramfs-only. The ISO stays at sixteen
+  Limine module_path entries and keeps cmdline: m4, kaslr: yes, and
+  measured_boot: yes.
+
+Limitations
+-----------
+M47 implements single-threaded execve over regular ET_EXEC images. It does
+not claim shebang scripts, dynamic linking or PT_INTERP interpreters,
+execveat, fexecve, setuid/setgid transitions, POSIX ARG_MAX, or exec from a
+multi-threaded process. The 16/16-vector and 128-byte-string limits are
+kernel-defined, not POSIX. "Immutable image" means exec copies the file into
+private pages so later backing-file writes cannot alter the running image; it
+is not a file-signature or general integrity service. The permission test
+covers zero execute bits, a directory, and a chroot-relative lookup, not every
+mount/namespace/credential combination. The recorded cells use QEMU and
+emulated hardware, not physical machines.

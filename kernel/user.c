@@ -465,21 +465,56 @@ static bool user_load_segment(struct user_process *process,
     return true;
 }
 
-static bool user_build_stack(struct user_process *process, const char *argument0)
+static bool user_build_stack_vectors(struct user_process *process,
+                                     const char *const *argv, size_t argc,
+                                     size_t max_args,
+                                     const char *const *envp, size_t envc,
+                                     size_t max_env, size_t max_string)
 {
     uint64_t stack_bottom = USER_STACK_TOP - USER_STACK_SIZE;
-    uint64_t stack_pointer;
-    uint64_t argc = 1;
-    uint64_t argv0;
-    uint64_t null_argument = 0;
-    size_t length;
+    uint64_t stack_pointer = USER_STACK_TOP;
+    uint64_t argv_addresses[UAPI_EXEC_MAX_ARGS];
+    uint64_t envp_addresses[UAPI_EXEC_MAX_ENV];
+    uint64_t string_bytes = 0;
+    uint64_t vector_bytes;
+    uint64_t argument_count = (uint64_t)argc;
+    uint64_t null_word = 0;
+    uint64_t cursor;
+    size_t i;
 
-    if (argument0 == NULL) {
-        argument0 = "";
+    if (argc > max_args || argc > UAPI_EXEC_MAX_ARGS ||
+        envc > max_env || envc > UAPI_EXEC_MAX_ENV ||
+        (argc != 0u && argv == NULL) || (envc != 0u && envp == NULL)) {
+        return false;
     }
-    length = strnlen(argument0, USER_ARG_MAX);
-    if (length >= USER_ARG_MAX) {
-        pr_error("user: argv[0] is too long");
+
+    for (i = 0; i < argc; i++) {
+        size_t length;
+
+        if (argv[i] == NULL) {
+            return false;
+        }
+        length = strnlen(argv[i], max_string);
+        if (length >= max_string) {
+            return false;
+        }
+        string_bytes += (uint64_t)length + 1u;
+    }
+    for (i = 0; i < envc; i++) {
+        size_t length;
+
+        if (envp[i] == NULL) {
+            return false;
+        }
+        length = strnlen(envp[i], max_string);
+        if (length >= max_string) {
+            return false;
+        }
+        string_bytes += (uint64_t)length + 1u;
+    }
+
+    vector_bytes = ((uint64_t)argc + (uint64_t)envc + 3u) * 8u;
+    if (string_bytes + vector_bytes + 16u > USER_STACK_SIZE) {
         return false;
     }
 
@@ -489,23 +524,64 @@ static bool user_build_stack(struct user_process *process, const char *argument0
         return false;
     }
 
-    stack_pointer = USER_STACK_TOP - (length + 1u);
-    if (!vm_copy_to_process(process, stack_pointer, argument0,
-                            length + 1u)) {
+    /*
+     * Copy strings from the top of the stack downward, then place the vector
+     * words below them. The final RSP is 16-byte aligned so the user _start
+     * stub can call C code with the SysV stack discipline.
+     */
+    for (i = 0; i < argc; i++) {
+        size_t length = strlen(argv[i]);
+
+        stack_pointer -= (uint64_t)length + 1u;
+        if (!vm_copy_to_process(process, stack_pointer, argv[i],
+                                length + 1u)) {
+            return false;
+        }
+        argv_addresses[i] = stack_pointer;
+    }
+    for (i = 0; i < envc; i++) {
+        size_t length = strlen(envp[i]);
+
+        stack_pointer -= (uint64_t)length + 1u;
+        if (!vm_copy_to_process(process, stack_pointer, envp[i],
+                                length + 1u)) {
+            return false;
+        }
+        envp_addresses[i] = stack_pointer;
+    }
+
+    cursor = (stack_pointer - vector_bytes) & ~0xFull;
+    if (cursor < stack_bottom) {
         return false;
     }
-    argv0 = stack_pointer;
-
-    stack_pointer = (stack_pointer - 24u) & ~0xFull;
-    if (!vm_copy_to_process(process, stack_pointer, &argc, sizeof(argc)) ||
-        !vm_copy_to_process(process, stack_pointer + 8, &argv0,
-                            sizeof(argv0)) ||
-        !vm_copy_to_process(process, stack_pointer + 16, &null_argument,
-                            sizeof(null_argument))) {
+    if (!vm_copy_to_process(process, cursor, &argument_count,
+                            sizeof(argument_count))) {
+        return false;
+    }
+    cursor += 8u;
+    for (i = 0; i < argc; i++) {
+        if (!vm_copy_to_process(process, cursor, &argv_addresses[i],
+                                sizeof(argv_addresses[i]))) {
+            return false;
+        }
+        cursor += 8u;
+    }
+    if (!vm_copy_to_process(process, cursor, &null_word, sizeof(null_word))) {
+        return false;
+    }
+    cursor += 8u;
+    for (i = 0; i < envc; i++) {
+        if (!vm_copy_to_process(process, cursor, &envp_addresses[i],
+                                sizeof(envp_addresses[i]))) {
+            return false;
+        }
+        cursor += 8u;
+    }
+    if (!vm_copy_to_process(process, cursor, &null_word, sizeof(null_word))) {
         return false;
     }
 
-    process->initial_rsp = stack_pointer;
+    process->initial_rsp = (stack_pointer - vector_bytes) & ~0xFull;
     process->stack_bottom = stack_bottom;
     return true;
 }
@@ -557,10 +633,107 @@ static bool user_build_shadow_stack(struct user_process *process)
     return true;
 }
 
+static bool user_load_elf_into(struct user_process *process, const void *elf,
+                               size_t size, const char *const *argv,
+                               size_t argc, size_t max_args,
+                               const char *const *envp, size_t envc,
+                               size_t max_env, size_t max_string,
+                               const char **error, bool *invalid_image)
+{
+    struct elf_image image;
+    uint64_t guard_start = UAPI_USER_STACK_GUARD_ADDRESS;
+    uint64_t guard_end = guard_start + KERNEL_PAGE_SIZE;
+
+    if (invalid_image != NULL) {
+        *invalid_image = false;
+    }
+    if (!elf_validate(elf, size, &image, error)) {
+        if (invalid_image != NULL) {
+            *invalid_image = true;
+        }
+        return false;
+    }
+
+    if (image.entry < USER_IMAGE_BASE ||
+        image.entry >= USER_STACK_TOP - USER_STACK_SIZE) {
+        if (error != NULL) {
+            *error = "entry point is outside the user image window";
+        }
+        if (invalid_image != NULL) {
+            *invalid_image = true;
+        }
+        return false;
+    }
+    if (image.entry >= guard_start && image.entry < guard_end) {
+        if (error != NULL) {
+            *error = "entry point overlaps the user stack guard page";
+        }
+        if (invalid_image != NULL) {
+            *invalid_image = true;
+        }
+        return false;
+    }
+
+    for (uint32_t i = 0; i < image.segment_count; i++) {
+        const struct elf_segment *segment = &image.segments[i];
+        uint64_t end = segment->virtual_address + segment->memory_size;
+
+        if (segment->virtual_address < USER_IMAGE_BASE ||
+            end > USER_STACK_TOP - USER_STACK_SIZE) {
+            if (error != NULL) {
+                *error = "segment is outside the user image window";
+            }
+            if (invalid_image != NULL) {
+                *invalid_image = true;
+            }
+            return false;
+        }
+        if (segment->virtual_address < guard_end && end > guard_start) {
+            if (error != NULL) {
+                *error = "segment overlaps the user stack guard page";
+            }
+            if (invalid_image != NULL) {
+                *invalid_image = true;
+            }
+            return false;
+        }
+        if (!user_load_segment(process, segment, elf)) {
+            if (error != NULL) {
+                *error = "failed to map an ELF segment";
+            }
+            return false;
+        }
+    }
+
+    if (!user_build_stack_vectors(process, argv, argc, max_args, envp, envc,
+                                  max_env, max_string)) {
+        if (error != NULL) {
+            *error = "failed to build the user stack";
+        }
+        return false;
+    }
+    if (!user_build_stack_guard(process)) {
+        if (error != NULL) {
+            *error = "failed to seed the user stack guard";
+        }
+        return false;
+    }
+    if (!user_build_shadow_stack(process)) {
+        if (error != NULL) {
+            *error = "failed to create the user shadow stack";
+        }
+        return false;
+    }
+
+    process->entry = image.entry;
+    process->loaded = true;
+    return true;
+}
+
 bool user_process_load(struct user_process *process, const void *elf,
                        size_t size, const char *argument0, const char **error)
 {
-    struct elf_image image;
+    const char *argv[1];
 
     if (error != NULL) {
         *error = NULL;
@@ -610,81 +783,15 @@ bool user_process_load(struct user_process *process, const void *elf,
      */
     process->loaded = true;
 
-    if (!elf_validate(elf, size, &image, error)) {
-        goto fail;
+    argv[0] = argument0 != NULL ? argument0 : "";
+    if (!user_load_elf_into(process, elf, size, argv, 1u, 1u, NULL, 0u, 0u,
+                            USER_ARG_MAX, error, NULL)) {
+        user_process_destroy(process);
+        return false;
     }
 
-    if (image.entry < USER_IMAGE_BASE ||
-        image.entry >= USER_STACK_TOP - USER_STACK_SIZE) {
-        if (error != NULL) {
-            *error = "entry point is outside the user image window";
-        }
-        goto fail;
-    }
-
-    uint64_t guard_start = UAPI_USER_STACK_GUARD_ADDRESS;
-    uint64_t guard_end = guard_start + KERNEL_PAGE_SIZE;
-    if (image.entry >= guard_start && image.entry < guard_end) {
-        if (error != NULL) {
-            *error = "entry point overlaps the user stack guard page";
-        }
-        goto fail;
-    }
-
-    for (uint32_t i = 0; i < image.segment_count; i++) {
-        const struct elf_segment *segment = &image.segments[i];
-        uint64_t end = segment->virtual_address + segment->memory_size;
-
-        if (segment->virtual_address < USER_IMAGE_BASE ||
-            end > USER_STACK_TOP - USER_STACK_SIZE) {
-            if (error != NULL) {
-                *error = "segment is outside the user image window";
-            }
-            goto fail;
-        }
-        if (segment->virtual_address < guard_end && end > guard_start) {
-            if (error != NULL) {
-                *error = "segment overlaps the user stack guard page";
-            }
-            goto fail;
-        }
-        if (!user_load_segment(process, segment, elf)) {
-            if (error != NULL) {
-                *error = "failed to map an ELF segment";
-            }
-            goto fail;
-        }
-    }
-
-    if (!user_build_stack(process, argument0)) {
-        if (error != NULL) {
-            *error = "failed to build the user stack";
-        }
-        goto fail;
-    }
-
-    if (!user_build_stack_guard(process)) {
-        if (error != NULL) {
-            *error = "failed to seed the user stack guard";
-        }
-        goto fail;
-    }
-
-    if (!user_build_shadow_stack(process)) {
-        if (error != NULL) {
-            *error = "failed to create the user shadow stack";
-        }
-        goto fail;
-    }
-
-    process->entry = image.entry;
-    process->loaded = true;
     statistics.loaded++;
     return true;
-
-fail:
-    user_process_destroy(process);
-    return false;
 }
 
 bool user_process_load_module_index(struct user_process *process,
@@ -1023,6 +1130,192 @@ long user_fork_current(struct syscall_frame *frame)
 
         return visible != 0 ? (long)visible : (long)child->pid;
     }
+}
+
+struct user_exec_snapshot {
+    uint64_t root;
+    uint64_t user_cr3;
+    uint16_t pcid;
+    uint32_t vma_count;
+    uint32_t page_count;
+    bool loaded;
+    uint64_t entry;
+    uint64_t initial_rsp;
+    uint64_t stack_bottom;
+    uint64_t canary;
+    uint64_t shadow_stack_base;
+    uint64_t shadow_stack_top;
+    struct vm_area vmas[VM_MAX_AREAS];
+};
+
+static void user_exec_snapshot_save(struct user_exec_snapshot *snapshot,
+                                    const struct user_process *process)
+{
+    snapshot->root = process->root;
+    snapshot->user_cr3 = process->user_cr3;
+    snapshot->pcid = process->pcid;
+    snapshot->vma_count = process->vma_count;
+    snapshot->page_count = process->page_count;
+    snapshot->loaded = process->loaded;
+    snapshot->entry = process->entry;
+    snapshot->initial_rsp = process->initial_rsp;
+    snapshot->stack_bottom = process->stack_bottom;
+    snapshot->canary = process->canary;
+    snapshot->shadow_stack_base = process->shadow_stack_base;
+    snapshot->shadow_stack_top = process->shadow_stack_top;
+    memcpy(snapshot->vmas, process->vmas, sizeof(snapshot->vmas));
+}
+
+static void user_exec_snapshot_restore(const struct user_exec_snapshot *snapshot,
+                                       struct user_process *process)
+{
+    process->root = snapshot->root;
+    process->user_cr3 = snapshot->user_cr3;
+    process->pcid = snapshot->pcid;
+    process->vma_count = snapshot->vma_count;
+    process->page_count = snapshot->page_count;
+    process->loaded = snapshot->loaded;
+    process->entry = snapshot->entry;
+    process->initial_rsp = snapshot->initial_rsp;
+    process->stack_bottom = snapshot->stack_bottom;
+    process->canary = snapshot->canary;
+    process->shadow_stack_base = snapshot->shadow_stack_base;
+    process->shadow_stack_top = snapshot->shadow_stack_top;
+    memcpy(process->vmas, snapshot->vmas, sizeof(process->vmas));
+}
+
+static void user_exec_clear_frame(struct syscall_frame *frame, uint64_t entry,
+                                  uint64_t stack_pointer)
+{
+    memset(frame, 0, sizeof(*frame));
+    frame->cs = 0x23u;      /* GDT user code selector, RPL 3 */
+    frame->ss = 0x1Bu;      /* GDT user data selector, RPL 3 */
+    frame->rflags = 0x202u; /* IF=1 plus the architectural reserved bit */
+    frame->rip = entry;
+    frame->rsp = stack_pointer;
+}
+
+long user_exec_current(struct syscall_frame *frame, const void *elf,
+                       size_t size, const char *const *argv, size_t argc,
+                       const char *const *envp, size_t envc)
+{
+    struct user_process *process = user_current_process();
+    struct user_exec_snapshot old;
+    struct user_exec_snapshot staged;
+    const char *error = NULL;
+    bool invalid_image = false;
+    bool interrupts_were_enabled;
+    long status = 0;
+
+    if (frame == NULL || elf == NULL || size == 0) {
+        return -UAPI_EINVAL;
+    }
+    if (process == NULL || !process->loaded || process->root == 0 ||
+        process->thread_id < 0) {
+        return -UAPI_EPERM;
+    }
+    if (argc > UAPI_EXEC_MAX_ARGS || envc > UAPI_EXEC_MAX_ENV ||
+        (argc != 0u && argv == NULL) || (envc != 0u && envp == NULL)) {
+        return -UAPI_E2BIG;
+    }
+
+    interrupts_were_enabled = user_interrupts_enabled();
+    interrupts_disable();
+
+    user_exec_snapshot_save(&old, process);
+
+    /*
+     * Stage a complete replacement address space in the live process slot.
+     * The identity, namespaces, root, descriptors, and accounting stay put;
+     * only the VM fields are reset while the new image is built. No failure
+     * below publishes any of the staged state.
+     */
+    process->root = 0;
+    process->user_cr3 = 0;
+    process->pcid = 0;
+    process->vma_count = 0;
+    process->page_count = 0;
+    process->entry = 0;
+    process->initial_rsp = 0;
+    process->stack_bottom = 0;
+    process->canary = 0;
+    process->shadow_stack_base = 0;
+    process->shadow_stack_top = 0;
+    process->loaded = true;
+
+    if (!user_process_address_space_create(process)) {
+        status = -UAPI_ENOMEM;
+        goto fail_restore;
+    }
+    if (!user_load_elf_into(process, elf, size, argv, argc,
+                            UAPI_EXEC_MAX_ARGS, envp, envc,
+                            UAPI_EXEC_MAX_ENV, UAPI_EXEC_MAX_STRING, &error,
+                            &invalid_image)) {
+        pr_warn("exec: image load failed: %s",
+                error != NULL ? error : "unknown error");
+        status = invalid_image ? -UAPI_ENOEXEC : -UAPI_ENOMEM;
+        goto fail_destroy_staged;
+    }
+
+    user_exec_snapshot_save(&staged, process);
+
+    /*
+     * Publish the new root to the scheduler before any old resource is
+     * released. The running thread is the only user of this process, so a
+     * successful update here is the commit point.
+     */
+    if (!sched_update_user_thread(process->thread_id, staged.user_cr3,
+                                  staged.shadow_stack_top)) {
+        status = -UAPI_EINVAL;
+        goto fail_destroy_staged;
+    }
+
+    /*
+     * Close-on-exec descriptors are released only after the new image has
+     * been fully built. A failed exec therefore leaves the descriptor table
+     * exactly as it was.
+     */
+    for (int fd = 3; fd < (int)USER_MAX_FDS; fd++) {
+        if (process->fds[fd].used &&
+            (process->fds[fd].flags & UAPI_O_CLOEXEC) != 0) {
+            user_fd_close(process, fd);
+        }
+    }
+
+    /*
+     * Tear down the old address space with the saved VM state installed, then
+     * publish the staged state. vm_process_destroy() releases the old pages
+     * and file references and returns their container charge.
+     */
+    user_exec_snapshot_restore(&old, process);
+    vm_process_destroy(process);
+    user_process_address_space_destroy(process);
+    user_exec_snapshot_restore(&staged, process);
+
+    /*
+     * The syscall return path restores CR3 from the per-CPU slot. Publish the
+     * new root and shadow-stack top with interrupts still disabled so no
+     * interrupt or scheduling path can observe a half-committed process.
+     */
+    percpu_current()->user_cr3 = staged.user_cr3 != 0
+                                     ? staged.user_cr3
+                                     : staged.root;
+    if (cpu_get_controls()->user_shstk_enabled) {
+        cpu_write_msr(MSR_IA32_PL3_SSP, staged.shadow_stack_top);
+    }
+
+    user_exec_clear_frame(frame, staged.entry, staged.initial_rsp);
+    statistics.execs++;
+    user_restore_interrupts(interrupts_were_enabled);
+    return 0;
+
+fail_destroy_staged:
+    vm_process_destroy(process);
+    user_process_address_space_destroy(process);
+fail_restore:
+    user_exec_snapshot_restore(&old, process);
+    user_restore_interrupts(interrupts_were_enabled);
+    return status;
 }
 
 long user_waitpid_current(int pid, int *status, int options)

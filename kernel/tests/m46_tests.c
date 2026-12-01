@@ -267,13 +267,13 @@ void m46_test_syscall_table(void)
     uint32_t modules = kmod_loaded_count();
     uint64_t serial = module_keyring_revocation_serial();
 
-    KTEST_ASSERT(UAPI_SYSCALL_MAX == 76u);
+    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M47_MAX);
     KTEST_ASSERT(UAPI_SYSCALL_M46_MAX == 76u);
     KTEST_ASSERT(UAPI_SYSCALL_M45_MAX == 76u);
     KTEST_ASSERT(UAPI_SYSCALL_M44_MAX == 75u);
     KTEST_ASSERT(UAPI_SYSCALL_M41_MAX == 71u);
     KTEST_ASSERT(UAPI_SYSCALL_M24_MAX == 71u);
-    KTEST_ASSERT(syscall_count() == 76u);
+    KTEST_ASSERT(syscall_count() == UAPI_SYSCALL_MAX);
     KTEST_ASSERT(syscall_is_valid(UAPI_SYS_REVOCATION_APPLY));
     KTEST_ASSERT(!syscall_is_valid(UAPI_SYSCALL_MAX + 1u));
     KTEST_ASSERT(syscall_handler_address(UAPI_SYS_REVOCATION_APPLY) != 0u);

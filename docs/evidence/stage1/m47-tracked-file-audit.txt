@@ -1,0 +1,124 @@
+M47 tracked-file and private-material audit
+===========================================
+
+Audit date: 2026-12-01T08:12:31Z
+Command set: git ls-files, git grep, git check-ignore
+
+1. Tracked private-key or enrollment artifacts (expected: none)
+---------------------------------------------------------------
+none
+
+2. Tracked PEM/OpenSSH private-key markers (expected: none)
+------------------------------------------------------------
+none
+
+3. Committed certificate/key fixtures (test-only, unchanged M25/M31)
+---------------------------------------------------------------------
+certs/README.md
+certs/m25-test-key.json
+certs/m31-test-key.json
+
+The committed JSON keys are deliberate reproducible test fixtures. M47 adds
+no production key hierarchy and no new committed key material.
+
+4. M47-generated material is under the ignored build tree
+---------------------------------------------------------
+build/m47-final-selftest/secureboot/keys/key.pem: ignored
+build/m47-final-selftest/secureboot/keys/cert.pem: ignored
+build/m47-final-selftest/secureboot/work/auth/PK.auth: ignored
+build/m47-final-selftest/secureboot/work/auth/KEK.auth: ignored
+build/m47-final-selftest/secureboot/work/auth/db.auth: ignored
+build/m47-final-selftest/secureboot/work/db.esl: ignored
+build/m47-final-selftest/secureboot/efi.img: ignored
+build/m47-final-selftest/secureboot/iso_root/EFI/efi.img: ignored
+build/m47-final-selftest/secureboot/work/xorriso.log: ignored
+build/m47-final-release/secureboot/keys/key.pem: ignored
+build/m47-final-release/secureboot/keys/cert.pem: ignored
+build/m47-final-release/vars-sec.fd: absent
+build/m47-final-selftest/vars-sec.fd: absent
+build/m47-final-selftest/logs/*.sock: ignored
+
+These are per-build self-test Secure Boot artifacts generated from the
+throwaway test certificate under the ignored build tree. The M47 exec
+fixtures are initramfs-staging files under build/m47-final-*/initramfs-stage
+and are not tracked.
+
+5. Prohibited tracked paths (expected: none)
+--------------------------------------------
+none
+
+6. M47 evidence files added by this commit
+------------------------------------------
+docs/evidence/stage1/m47-bios-kvm.log
+docs/evidence/stage1/m47-bios-tcg.log
+docs/evidence/stage1/m47-environment.txt
+docs/evidence/stage1/m47-instrumentation-audit.txt
+docs/evidence/stage1/m47-manifest.txt
+docs/evidence/stage1/m47-release-bios-tcg.log
+docs/evidence/stage1/m47-release-uefi-kvm.log
+docs/evidence/stage1/m47-uefi-kvm-secureboot.log
+docs/evidence/stage1/m47-uefi-kvm.log
+docs/evidence/stage1/m47-uefi-tcg.log
+
+7. M47 source and documentation changes
+----------------------------------------
+M KERNEL_STATUS.md
+ M Makefile
+ M README.md
+ M docs/ARCHITECTURE.md
+ M docs/STAGE13_PLAN.md
+ M docs/TESTING.md
+ M include/kernel/config.h
+ M include/kernel/sched.h
+ M include/kernel/syscall.h
+ M include/kernel/user.h
+ M include/kernel/vfs.h
+ M kernel/elf.c
+ M kernel/main.c
+ M kernel/sched.c
+ M kernel/syscall.c
+ M kernel/tests/m22_tests.c
+ M kernel/tests/m24_tests.c
+ M kernel/tests/m25_tests.c
+ M kernel/tests/m26_tests.c
+ M kernel/tests/m27_tests.c
+ M kernel/tests/m28_tests.c
+ M kernel/tests/m29_tests.c
+ M kernel/tests/m30_tests.c
+ M kernel/tests/m31_tests.c
+ M kernel/tests/m32_tests.c
+ M kernel/tests/m33_tests.c
+ M kernel/tests/m34_tests.c
+ M kernel/tests/m35_tests.c
+ M kernel/tests/m36_tests.c
+ M kernel/tests/m37_tests.c
+ M kernel/tests/m39_tests.c
+ M kernel/tests/m40_tests.c
+ M kernel/tests/m41_tests.c
+ M kernel/tests/m42_tests.c
+ M kernel/tests/m43_tests.c
+ M kernel/tests/m44_tests.c
+ M kernel/tests/m45_tests.c
+ M kernel/tests/m46_tests.c
+ M kernel/tests/selftests.c
+ M kernel/user.c
+ M kernel/vfs.c
+ M tools/test-qemu.sh
+ M uapi/syscall.h
+ M user/Makefile
+ M user/include/userlib.h
+ M user/start.c
+?? docs/evidence/stage1/m47-bios-kvm.log
+?? docs/evidence/stage1/m47-bios-tcg.log
+?? docs/evidence/stage1/m47-environment.txt
+?? docs/evidence/stage1/m47-instrumentation-audit.txt
+?? docs/evidence/stage1/m47-manifest.txt
+?? docs/evidence/stage1/m47-release-bios-tcg.log
+?? docs/evidence/stage1/m47-release-uefi-kvm.log
+?? docs/evidence/stage1/m47-uefi-kvm-secureboot.log
+?? docs/evidence/stage1/m47-uefi-kvm.log
+?? docs/evidence/stage1/m47-uefi-tcg.log
+?? include/kernel/m47_tests.h
+?? kernel/tests/m47_tests.c
+?? tools/make-exec-fixtures.py
+?? user/exectest.c

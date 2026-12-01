@@ -1,4 +1,4 @@
-# Architecture — M46 and Stage 13 In Progress
+# Architecture — M47 and Stage 13 In Progress
 
 ## Scope
 
@@ -1185,7 +1185,20 @@ a private-key path, and the unchanged 76-call ABI with unchanged module and
 revocation counts. M46 adds no syscall, Limine module, user program, or
 initramfs entry.
 
-M19–M46 cover Stage 11, Stage 12, and M43–M46 of Stage 13 for the recorded
+M47 raises the ABI to 77 with `execve` and keeps the ISO at 16 Limine modules.
+`tools/make-exec-fixtures.py` generates the initramfs-only `/bin/exectest`,
+`/bin/exectarget`, `/bin/execmutable`, `/bin/execnoexec`, `/bin/execbad`,
+`/bin/execwx`, and `/mnt/exectarget`; one image receives a W|X `PT_LOAD` patch
+for the rejection case and `execnoexec` is installed with mode 0644. Six tests
+(351–356) cover pid-preserving replacement, the 16/16/128-byte vector bounds,
+`O_CLOEXEC` keep/close behavior, atomic failure on missing/malformed/W^X/bad
+pointers, execute-bit/directory/chroot/immutable-image rules, and the ABI plus
+leak accounting. The section requires mapped/unmapped, page-allocation/free,
+and VFS open/close deltas to balance. M47 adds no Limine module and does not
+claim shebang, dynamic linking, `execveat`, `fexecve`, setuid transition, POSIX
+`ARG_MAX`, or exec from a multi-threaded process.
+
+M19–M47 cover Stage 11, Stage 12, and M43–M47 of Stage 13 for the recorded
 scope; they do not claim the following. Hardware-verified CET execution is
 absent on the recording host.
 Speculation coverage beyond retpoline, the enumerated MSR policy, RSB filling,
@@ -1413,11 +1426,11 @@ side-channel regression suite, M39 adds microcode policy, M40 adds RSB filling
 and a gated BHI policy, M41 adds the userspace Spectre-v1/v2 probe harness,
 M42 adds the status/control ABI with a per-process SSBD policy, M43 adds
 the TPM-sealed key store, M44 adds nonce-bound remote attestation, M45
-adds signed revocation bundles with persistent tombstones, and M46 adds
-production Secure Boot key handling, so Stage
-11 is **COMPLETE**
+adds signed revocation bundles with persistent tombstones, M46 adds
+production Secure Boot key handling, and M47 adds atomic ELF64 `execve`, so
+Stage 11 is **COMPLETE**
 for its recorded scope and Stage 12 is **COMPLETE** for its recorded scope,
-and Stage 13 is **IN PROGRESS** with M43, M44, M45, and M46 complete.
+and Stage 13 is **IN PROGRESS** with M43, M44, M45, M46, and M47 complete.
 The kernel and system are still not general-purpose or Linux-compatible.
 
 ## Boot path
@@ -3050,10 +3063,17 @@ M45 extends the table to 76 entries:
 76 revocation_apply
 ```
 
-`syscall_count()` returns `UAPI_SYSCALL_MAX` (76), and
-`UAPI_SYSCALL_M45_MAX` equals it. `UAPI_SYSCALL_M44_MAX` stays pinned at 75,
-and `UAPI_SYSCALL_M42_MAX` and
-`UAPI_SYSCALL_M43_MAX` stay pinned at 73. Every number 1..76 is valid. The
+M46 adds no syscall. M47 extends the table to 77 entries:
+
+```text
+77 execve
+```
+
+`syscall_count()` returns `UAPI_SYSCALL_MAX` (77), and
+`UAPI_SYSCALL_M47_MAX` equals it. `UAPI_SYSCALL_M45_MAX` and
+`UAPI_SYSCALL_M46_MAX` stay pinned at 76, `UAPI_SYSCALL_M44_MAX` at 75, and
+`UAPI_SYSCALL_M42_MAX`/`UAPI_SYSCALL_M43_MAX` at 73. Every number 1..77 is
+valid. The
 M24–M41
 historical maximums stay pinned to `UAPI_SYSCALL_M22_MAX` (71) so the retained
 prefix tests keep checking the frozen contract, and the M13, M14, M15, M16,
@@ -4009,12 +4029,39 @@ the frozen M5 `elf.load` and `user.init` semantics valid while the stack and
 ordinary `mmap` regions use demand paging.
 
 The stack is a 16 KiB anonymous VMA ending at `0x7ffff00000`, writable/NX and
-demand-paged on first touch. The loader writes `argc`, `argv[0]`, and a NULL
-terminator near the top and copies `argv[0]` from the module path (or `/init`
-for direct loads). The returned RSP is aligned for the SysV ABI. Teardown
-walks the process VMAs, unmaps every present page through the process root,
-drops managed-page references, frees the page-table hierarchy, closes
+demand-paged on first touch. `user_build_stack_vectors()` writes `argc`, the
+`argv` and `envp` pointer arrays, the strings, and the NULL terminators near
+the top; the init load uses `argv[0]` from the module path (or `/init` for
+direct loads) and no environment. The returned RSP is aligned for the SysV
+ABI. `user/start.c` publishes the environment pointer as `char **user_envp`
+without changing the existing `user_main(argc, argv)` entry signatures.
+Teardown walks the process VMAs, unmaps every present page through the process
+root, drops managed-page references, frees the page-table hierarchy, closes
 descriptors, and unregisters the process.
+
+M47 adds `user_exec_current()` for atomic image replacement. It validates the
+new ELF, reads the file into a heap buffer, and stages a complete new root,
+VMA set, image pages, stack vectors, and shadow stack in the live process
+slot. `user_exec_snapshot()`/`user_exec_restore()` preserve the old VM state
+until every allocation and copy succeeds; a failed exec returns its specific
+error and leaves the old stack, descriptors, and address space untouched. On
+commit the new thread is published first with `sched_update_user_thread()`,
+`O_CLOEXEC` descriptors are closed, the old address space is destroyed, the
+per-CPU `user_cr3` and `IA32_PL3_SSP` are updated, and the saved syscall frame
+is rewritten to the new entry and RSP. Image bytes are copied into private
+pages, so truncating or rewriting the backing file after exec cannot change
+the running image.
+
+`execve` accepts only regular `ET_EXEC` files. Directories and special files
+return `-EACCES`, a mode with no execute bit is denied even for uid 0,
+malformed ELF/W^X/`PT_INTERP`/non-`ET_EXEC` images return `-ENOEXEC`, missing
+files return `-ENOENT`, and images beyond the loader's capacity return
+`-E2BIG`. `kernel/elf.c` rejects `PT_INTERP` explicitly. The syscall copies at
+most 16 argv and 16 env pointers, each string at most 128 bytes including the
+NUL; over-limit counts or strings return `-E2BIG`, and bad user pointers
+return `-EFAULT`. `execve(path, NULL, NULL)` reaches `_start` with argc=0.
+`vfs_permission_mode()` supplies the one-execute-bit check without changing
+ordinary uid-0 access.
 
 `paging_create_address_space()` and the lower-level table allocation propagate
 `PAGE_USER` through every newly created or shared intermediate table, so U/S is
@@ -4120,17 +4167,19 @@ cannot mistake the CPU for a nested exception.
 `user_process_wait()` spins with interrupts enabled until the thread is
 finished and the process completed, with a TSC deadline. The release path
 waits up to 30 seconds and panics unless init exits with status 0, prints
-`M46 boot complete; KASLR-relocated PIE kernel active; TPM-sealed key store
+`M47 boot complete; KASLR-relocated PIE kernel active; TPM-sealed key store
 with AES-256-GCM and PCR 7/10 policy active; signed revocation bundles with
 monotonic serials and persistent tombstones active; remote attestation with
 nonce-bound TPM 2.0 quotes and event-log retrieval active; microcode revision
 policy validated; RSB filling and BHI policy active; user-space Spectre-v1/v2
 exploit-regression probes with positive controls and explicit TCG
-no-speculation reporting active; speculation status/control ABI 76 with
+no-speculation reporting active; speculation status/control ABI 77 with
 per-process SSBD policy and scheduler apply/restore active; measured boot with TPM
 2.0 CRB PCR read/extend and Limine TCG2 event-log replay active; UEFI Secure
 Boot detection, production-anchor verification, key rotation, and fail-closed
-require/production policy active; typed forward-edge CFI
+require/production policy active; atomic execve with bounded argv/env,
+close-on-exec descriptors, and immutable image pages active; typed forward-edge
+CFI
 active; kernel page-table
 isolation active; PCID/INVPCID tagging active where supported; supervisor
 CET-IBT and user CET shadow stacks active where supported; ring-3 init
@@ -4376,8 +4425,8 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/ns.c` | Namespace registry/proxies, initial namespaces, unshare, user UID/GID mapping, stats |
 | `kernel/ipc.c` | Namespace-scoped SysV-style message queues, control commands, stats |
 | `kernel/elf.c` | ELF64 validation and segment description |
-| `kernel/user.c` | Processes, address spaces, ELF loading, fork/waitpid, descriptors, checked copies, shadow-stack lifecycle and SSP capture, and per-process SSBD policy inheritance/teardown |
-| `kernel/syscall.c` | Syscall table (76 calls), handlers including `spec_info`/`spec_control`, `attest_quote`/`attest_log`, and `revocation_apply`, speculative-index masks, `nospec_masks` reporting, MSR setup, and statistics |
+| `kernel/user.c` | Processes, address spaces, ELF loading, atomic exec staging/rollback/commit, bounded argv/env stacks, fork/waitpid, descriptors including `O_CLOEXEC`, checked copies, shadow-stack lifecycle and SSP capture, and per-process SSBD policy inheritance/teardown |
+| `kernel/syscall.c` | Syscall table (77 calls), handlers including `spec_info`/`spec_control`, `attest_quote`/`attest_log`, `revocation_apply`, and `execve`, bounded exec-vector copies, speculative-index masks, `nospec_masks` reporting, MSR setup, and statistics |
 | `kernel/debug/console.c` | Serial-first, spinlock-serialized console multiplexer |
 | `kernel/debug/log.c` | Log-level prefixing |
 | `kernel/debug/panic.c` | Panic report and halt/exit |
@@ -4387,7 +4436,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/lib/string.c` | Freestanding memory/string routines |
 | `kernel/lib/printf.c` | Formatter |
 | `kernel/tests/ktest.c` | Test registration, reporting, exit |
-| `kernel/tests/selftests.c` | M0–M46 test order and panic injection hook |
+| `kernel/tests/selftests.c` | M0–M47 test order and panic injection hook |
 | `kernel/tests/m0_tests.c` | Thirteen M0 boot/library tests |
 | `kernel/tests/m1_tests.c` | Fifteen M1 CPU/exception/diagnostic tests |
 | `kernel/tests/m2_tests.c` | Nineteen PMM/paging/heap/slab tests |
@@ -4435,6 +4484,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/tests/m44_tests.c` | Six quote-shape, PCR-binding, nonce, log-replay, denial, and ABI tests plus the M44 markers; runs `/bin/attestprobe` and validates its KFS bundle on a ready TPM |
 | `kernel/tests/m45_tests.c` | Five import, replay, signature, persistence, and ABI tests plus the M45 markers; runs `/bin/revocationctl` and `/bin/m45module` from a mounted KFS image |
 | `kernel/tests/m46_tests.c` | Five production-anchor, test-chain-rejection, rotation, key-policy, and ABI tests plus the M46 markers |
+| `kernel/tests/m47_tests.c` | Six basic, argv/env, close-on-exec, atomic-failure, permission/immutable-image, and ABI/leak-accounting tests; loads `/bin/exectest` and validates its scenarios |
 | `kernel/aes_gcm.c` | AES-256-GCM key expansion, GHASH, AAD encryption/decryption, and constant-time tag comparison |
 | `kernel/keyseal.c` | Key-store envelope create/open, boot-policy parsing, TPM seal/unseal orchestration, persistence, audit, and statistics |
 | `kernel/attest.c` | Nonce-bound quote-header/payload assembly, PCR selection and digest, TPM/test backend dispatch, serialized generation, log chunking, audit, and statistics |
@@ -4480,10 +4530,11 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `tools/make-prod-key-hierarchy.sh` | Throwaway M46 offline root/intermediate/release/old hierarchy generator and chain verifier under an ignored directory |
 | `tools/make-secureboot-anchor.py` | M46 compiled anchor-header generator that accepts one public certificate, records its SHA-256 and subject, and rejects test-labelled production subjects |
 | `tools/sign-boot-chain.sh` | M46 hierarchy/key-match check, PE signing, KMODSIG1 module signing, signed chain manifest, and PK/KEK/db enrollment-payload generator with rotation support |
+| `tools/make-exec-fixtures.py` | M47 initramfs-only exec fixture generator: copies one user ELF into the good images, sets the `execnoexec` mode, emits a non-ELF and a W\|X `PT_LOAD` image, and seeds the chroot target |
 | `tools/m11-peer.py` | Host TCP/UDP echo and DNS peer for the M11 live tests |
-| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M46 module paths, KASLR ELF/log gates, instrumentation/coverage markers, KPTI entry/transition, PCID, CET, rotation, keyring/certificate/store, speculation, M38 side-channel/nospec/probe/timing markers, M39 microcode markers and require/require-ok/denial gates, M40 RSB/BHI markers, M41 probe markers, M42 status/control markers, M43 keyseal seal/unseal/fallback/require/tamper/PCR markers, M44 attestation swtpm/bundle/verifier markers, M45 revocation seed/unseal/no-bundle markers and variant-ISO selection, M46 production-anchor/test-rejection/rotation/old-key markers and variant-ISO selection, `QEMU_CPU` override, VMX capability checks, audit/lockdown/livepatch/TLS-canary/signature release markers, persistent-audit, rotation/streaming, canary, module-canary, boot-lockdown, key-lifecycle, key-store, keyseal, attestation, revocation, secureboot-anchor, speculation-policy, and unsigned/tampered signature gates, input/hotplug/AER monitor injection, result-marker validation |
+| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M47 module paths, KASLR ELF/log gates, instrumentation/coverage markers, KPTI entry/transition, PCID, CET, rotation, keyring/certificate/store, speculation, M38 side-channel/nospec/probe/timing markers, M39 microcode markers and require/require-ok/denial gates, M40 RSB/BHI markers, M41 probe markers, M42 status/control markers, M43 keyseal seal/unseal/fallback/require/tamper/PCR markers, M44 attestation swtpm/bundle/verifier markers, M45 revocation seed/unseal/no-bundle markers and variant-ISO selection, M46 production-anchor/test-rejection/rotation/old-key markers and variant-ISO selection, M47 exec/leak markers and initramfs fixture checks, `QEMU_CPU` override, VMX capability checks, audit/lockdown/livepatch/TLS-canary/signature release markers, persistent-audit, rotation/streaming, canary, module-canary, boot-lockdown, key-lifecycle, key-store, keyseal, attestation, revocation, secureboot-anchor, speculation-policy, and unsigned/tampered signature gates, input/hotplug/AER monitor injection, result-marker validation |
 | `include/` | Kernel headers and freestanding C headers |
-| `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland; 76 calls with `spec_info`/`spec_control`, `attest_quote`/`attest_log`, and `revocation_apply`, frozen M24–M41 bounds at 71, pinned M42/M43 bounds at 73, and the M44 bound at 75 |
+| `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland; 77 calls with `spec_info`/`spec_control`, `attest_quote`/`attest_log`, `revocation_apply`, and `execve`, frozen M24–M41 bounds at 71, pinned M42/M43 bounds at 73, the M44 bound at 75, and the M45/M46 bound at 76 |
 | `uapi/trace.h` | Shared tracing record/category/statistics/control ABI |
 | `uapi/spec.h` | Shared M42 192-byte speculation snapshot, SSBD policy, feature, vulnerability, and control ABI for `spec_info`/`spec_control` |
 | `uapi/specprobe.h` | Shared M41/M42 probe mode/verdict/reason/result-record ABI; no syscall |
@@ -4493,6 +4544,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `modules/` | Five separate ET_REL modules, the key-2-signed M31 initramfs fixture, the leaf-signed M36 initramfs fixture, the M45 revocation fixture, plus shared metadata/API headers |
 | `user/Makefile` | Separate freestanding userland build |
 | `user/entry.asm` | User `_start`, argc/argv handoff |
+| `user/exectest.c` | M47 ring-3 `execve` scenarios for success, argv/env bounds, close-on-exec, atomic failure, chroot/permission, and immutable-image truncation |
 | `user/start.c` | Calls `user_main`, exits through the ABI, and provides the userland `__stack_chk_fail` status-`0x5a` exit |
 | `user/init.c` | Ring-3 init checks, writable marker, syscall stress |
 | `user/m6test.c` | Ring-3 mmap/demand/file/COW/fork checks |
@@ -4517,7 +4569,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `third_party/limine/limine.h` | Pinned 0BSD Limine protocol header |
 | `third_party/fonts/font8x8_basic.h` | Pinned public-domain 8×8 font |
 
-## Ownership boundary after M46
+## Ownership boundary after M47
 
 The kernel owns:
 
@@ -4686,8 +4738,9 @@ bind mounts, overlays, `pivot_root`, and complete container isolation are later
 work. Stage 13 plans to close the execution, mount, and IRQ portions in
 M47–M51 and the assurance portions in M52–M54; M43 landed the sealed key store,
 M44 added nonce-bound remote attestation, M45 added signed revocation
-distribution, M46 added production Secure Boot key handling, and the rest of
-that work does not exist yet. The M19–M46 security controls are
+distribution, M46 added production Secure Boot key handling, M47 added atomic
+`execve`, and the rest of that work does not exist yet. The M19–M47 security
+controls are
 likewise scoped: hardware-verified
 CET execution on this host, CFI beyond ENDBR, targeted remote PCID shootdowns,
 per-process kernel-half randomization,
@@ -4756,12 +4809,13 @@ policy, scheduler apply/restore, and probe mode 5, M43 adds the
 TPM-sealed key store with AES-256-GCM, PCR 7/10 policy, and fail-closed
 `keyseal=require`, M44 adds the ABI 75 nonce-bound attestation quote and
 event-log ABI with a host verifier, M45 adds the ABI 76 signed revocation
-bundle, boot apply, persistent tombstones, and syscall, and M46 adds
+bundle, boot apply, persistent tombstones, and syscall, M46 adds
 production Secure Boot anchor verification, a production-only policy, and
-rotation/enrollment tooling; Stage 11 is
+rotation/enrollment tooling, and M47 adds the ABI 77 atomic `execve` path with
+bounded vectors and immutable image pages; Stage 11 is
 **COMPLETE** for
 its recorded scope and Stage 12 is **COMPLETE** for its recorded scope, and
-Stage 13 is **IN PROGRESS** with M43, M44, M45, and M46 complete.
+Stage 13 is **IN PROGRESS** with M43, M44, M45, M46, and M47 complete.
 Modules
 execute in ring 0 and
 the guarded fault path is recovery, not isolation.
@@ -4773,13 +4827,15 @@ AES-GCM data key plus the TPM PCR policy and unseal state; M44 adds the
 attestation key, quote serialization, and log retrieval; M45 adds the
 revocation bundle/serial/tombstone state and offline revocation-key anchor;
 M46 adds the compiled production-anchor fingerprint, the bounded `db` parse
-state, the observed-anchor classification, and the production policy decision.
-The other additions below remain planned until their milestones land:
+state, the observed-anchor classification, and the production policy decision;
+M47 adds the staged exec address space, bounded vector buffers, the
+close-on-exec descriptor rule, and the immutable private image pages. The
+other additions below remain planned until their milestones land:
 
 | Workstream | Milestones | New state the kernel owns or would own |
 | --- | --- | --- |
 | A — Key management and attestation | M43–M46 | **M43 complete:** the sealed key-store envelope and AES-GCM data key, TPM PCR policy and unseal state. **M44 complete:** the endorsement-hierarchy attestation key and public area, quote serialization/scratch state, and TCG2/kernel log chunk cursors. **M45 complete:** the revoking serial and per-slot tombstones in the authenticated store trailer, the compiled-in offline revocation-key fingerprint, bundle parse/apply scratch state, and the boot/syscall apply paths. **M46 complete:** the compiled production-anchor subject/fingerprint, bounded UEFI `db` read/parse state, observed-anchor classification, and the production policy/denial decision |
-| B — General-purpose kernel | M47–M51 | Replaceable user images and exec argument stacks, signal dispositions/masks/pending sets and user signal frames, thread-group/per-thread state with futex waiters and multi-CPU user scheduling, bind-mount references and overlay upper/lower/whiteout state, and per-GSI bridge-route/affinity records |
+| B — General-purpose kernel | M47–M51 | **M47 complete:** the staged exec address space, bounded argv/env vectors, close-on-exec descriptor rule, and immutable private image pages. Signals, thread-group/futex state, bind mounts/overlays, and per-GSI bridge-route/affinity records remain planned |
 | C — Assurance and automation | M52–M54 | Coverage instrumentation tables and serialized dumps, fuzz corpus/coverage feedback and watchdog state in FUZZ builds only, and performance-budget records; CI artifacts remain host-side |
 
 The detailed scope, test ranges, gates, evidence, and non-claims are in

@@ -111,6 +111,7 @@ struct user_stats {
     uint64_t forks;
     uint64_t waits;
     uint64_t reaps;
+    uint64_t execs;
 };
 
 bool user_init(void);
@@ -145,6 +146,16 @@ void user_terminate_from_exception(const struct exception_frame *frame)
 /* Fork/waitpid and descriptor-table helpers used by the syscall layer. */
 long user_fork_current(struct syscall_frame *frame);
 long user_waitpid_current(int pid, int *status, int options);
+/*
+ * Replace the current image from an already-snapshotted ELF buffer. The new
+ * address space is built and validated in full before the old one is
+ * destroyed; on failure the old image and frame are untouched. On success the
+ * syscall frame is rewritten to enter the new image with the same pid, fds
+ * (minus close-on-exec entries), namespaces, root, uid, and gid.
+ */
+long user_exec_current(struct syscall_frame *frame, const void *elf,
+                       size_t size, const char *const *argv, size_t argc,
+                       const char *const *envp, size_t envc);
 int user_fd_alloc(struct user_process *process, struct vm_file *file);
 int user_fd_alloc_vfs(struct user_process *process, struct vfs_file *file);
 int user_fd_alloc_socket(struct user_process *process,

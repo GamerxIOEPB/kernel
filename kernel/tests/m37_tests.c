@@ -264,7 +264,7 @@ void m37_test_syscall_table(void)
 {
     uint64_t functions = instrumentation_function_count();
 
-    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M45_MAX);
+    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M47_MAX);
     KTEST_ASSERT(UAPI_SYSCALL_M33_MAX == UAPI_SYSCALL_M22_MAX);
     KTEST_ASSERT(syscall_count() == UAPI_SYSCALL_MAX);
     KTEST_ASSERT(INSTRUMENTATION_MAX_FUNCTIONS == 8448u);

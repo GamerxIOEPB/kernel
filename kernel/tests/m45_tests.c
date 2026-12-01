@@ -515,8 +515,8 @@ void m45_test_syscall_table(void)
     KTEST_ASSERT(m45_provision_fixture_keys());
 
     KTEST_ASSERT(UAPI_SYS_REVOCATION_APPLY == 76u);
-    KTEST_ASSERT(UAPI_SYSCALL_MAX == 76u);
-    KTEST_ASSERT(UAPI_SYSCALL_M45_MAX == UAPI_SYSCALL_MAX);
+    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M47_MAX);
+    KTEST_ASSERT(UAPI_SYSCALL_M45_MAX == 76u);
     KTEST_ASSERT(UAPI_SYSCALL_M44_MAX == 75u);
     KTEST_ASSERT(UAPI_SYSCALL_M43_MAX == 73u);
     KTEST_ASSERT(UAPI_SYSCALL_M42_MAX == 73u);
@@ -524,7 +524,7 @@ void m45_test_syscall_table(void)
     KTEST_ASSERT(UAPI_SYSCALL_M24_MAX == 71u);
     KTEST_ASSERT(UAPI_SYSCALL_M40_MAX == 71u);
     KTEST_ASSERT(UAPI_SYSCALL_M22_MAX == UAPI_SYS_AUDIT_STREAM);
-    KTEST_ASSERT(syscall_count() == 76u);
+    KTEST_ASSERT(syscall_count() == UAPI_SYSCALL_MAX);
     KTEST_ASSERT(syscall_is_valid(UAPI_SYS_REVOCATION_APPLY));
     KTEST_ASSERT(!syscall_is_valid(UAPI_SYSCALL_MAX + 1u));
     KTEST_ASSERT(strcmp(syscall_name(UAPI_SYS_REVOCATION_APPLY),
@@ -541,7 +541,7 @@ void m45_test_syscall_table(void)
     KTEST_ASSERT(REVOCATION_BUNDLE_ENTRY_SIZE == 40u);
     KTEST_ASSERT(REVOCATION_BUNDLE_SIGNATURE_SIZE == 256u);
     KTEST_ASSERT(speculation_fill_info(&info, UAPI_SPEC_SSBD_AUTO));
-    KTEST_ASSERT(info.abi_max == UAPI_SYSCALL_M45_MAX);
+    KTEST_ASSERT(info.abi_max == UAPI_SYSCALL_M47_MAX);
 
     KTEST_ASSERT(syscall_invoke(UAPI_SYS_REVOCATION_APPLY, 0u, 0u, 0u, 0u,
                                 0u, 0u) == 0);
