@@ -49,6 +49,7 @@
 #include <kernel/m45_tests.h>
 #include <kernel/m46_tests.h>
 #include <kernel/m47_tests.h>
+#include <kernel/m48_tests.h>
 #include <kernel/cet.h>
 #include <kernel/cfi.h>
 #include <kernel/module_keyring.h>
@@ -509,6 +510,15 @@ void kernel_selftests_run(void)
     ktest_run("exec.failure_atomic", m47_test_failure_atomic);
     ktest_run("exec.permissions", m47_test_permissions);
     ktest_run("syscall.m47_table", m47_test_syscall_table);
+
+    pr_info("selftest: starting M48 signal tests");
+    ktest_run("signal.delivery", m48_test_delivery);
+    ktest_run("signal.mask", m48_test_mask);
+    ktest_run("signal.default", m48_test_default);
+    ktest_run("signal.kill", m48_test_kill);
+    ktest_run("signal.fault", m48_test_fault);
+    ktest_run("signal.exec_reset", m48_test_exec_reset);
+    ktest_run("syscall.m48_table", m48_test_syscall_table);
 
     paging_report_kpti();
     paging_report_pcid();

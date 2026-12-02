@@ -205,7 +205,8 @@ static int m16_memory_limit_test(uint32_t id)
     if (user_waitpid(child, &status, 0) != child) {
         return 7;
     }
-    if (status != 128 + 14) {
+    if (!UAPI_WAIT_STATUS_IS_SIGNALED(status) ||
+        UAPI_WAIT_STATUS_SIGNAL(status) != (uint32_t)UAPI_SIGSEGV) {
         return 8;
     }
     if (user_container_info(id, &info) != 0 ||

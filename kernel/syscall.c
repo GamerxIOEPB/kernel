@@ -30,6 +30,7 @@
 #include <kernel/percpu.h>
 #include <kernel/revocation.h>
 #include <kernel/sched.h>
+#include <kernel/signal.h>
 #include <kernel/speculation.h>
 #include <kernel/string.h>
 #include <kernel/syscall.h>
@@ -2894,6 +2895,70 @@ fail:
     return result;
 }
 
+static long syscall_sigaction(uint64_t signal, uint64_t action,
+                              uint64_t old_action, uint64_t arg4,
+                              uint64_t arg5, uint64_t arg6)
+{
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    if (signal > INT32_MAX) {
+        return -UAPI_EINVAL;
+    }
+    return user_signal_action((int)signal,
+                              (const struct uapi_sigaction *)(uintptr_t)action,
+                              (struct uapi_sigaction *)(uintptr_t)old_action);
+}
+
+static long syscall_sigprocmask(uint64_t how, uint64_t set, uint64_t old_set,
+                                uint64_t arg4, uint64_t arg5, uint64_t arg6)
+{
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    if (how > INT32_MAX) {
+        return -UAPI_EINVAL;
+    }
+    return user_signal_mask((int)how, (const uint64_t *)(uintptr_t)set,
+                            (uint64_t *)(uintptr_t)old_set);
+}
+
+static long syscall_sigpending(uint64_t set, uint64_t arg2, uint64_t arg3,
+                               uint64_t arg4, uint64_t arg5, uint64_t arg6)
+{
+    (void)arg2;
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    return user_signal_pending((uint64_t *)(uintptr_t)set);
+}
+
+static long syscall_kill(uint64_t pid, uint64_t signal, uint64_t arg3,
+                         uint64_t arg4, uint64_t arg5, uint64_t arg6)
+{
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    if (pid > INT32_MAX || signal > INT32_MAX) {
+        return -UAPI_EINVAL;
+    }
+    return user_signal_kill((int)pid, (int)signal);
+}
+
+static long syscall_sigreturn(uint64_t frame_address, uint64_t arg2,
+                              uint64_t arg3, uint64_t arg4, uint64_t arg5,
+                              uint64_t arg6)
+{
+    (void)arg2;
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    return user_signal_return(frame_address);
+}
+
 static const struct syscall_entry syscall_table[UAPI_SYSCALL_MAX + 1u] = {
     [UAPI_SYS_WRITE] = {"write", syscall_write},
     [UAPI_SYS_EXIT] = {"exit", syscall_exit},
@@ -2977,6 +3042,11 @@ static const struct syscall_entry syscall_table[UAPI_SYSCALL_MAX + 1u] = {
     [UAPI_SYS_REVOCATION_APPLY] = {"revocation_apply",
                                    syscall_revocation_apply},
     [UAPI_SYS_EXECVE] = {"execve", syscall_execve},
+    [UAPI_SYS_SIGACTION] = {"sigaction", syscall_sigaction},
+    [UAPI_SYS_SIGPROCMASK] = {"sigprocmask", syscall_sigprocmask},
+    [UAPI_SYS_SIGPENDING] = {"sigpending", syscall_sigpending},
+    [UAPI_SYS_KILL] = {"kill", syscall_kill},
+    [UAPI_SYS_SIGRETURN] = {"sigreturn", syscall_sigreturn},
 };
 
 static syscall_handler_t syscall_handler(uint64_t number)
@@ -3066,10 +3136,28 @@ void syscall_dispatch(struct syscall_frame *frame)
     }
     previous = active_frames[cpu];
     active_frames[cpu] = frame;
-    frame->rax = (uint64_t)syscall_invoke_counted(
+    uint64_t number = frame->rax;
+    long result = syscall_invoke_counted(
         frame->rax, frame->rdi, frame->rsi, frame->rdx, frame->r10, frame->r8,
         frame->r9);
+    /*
+     * sigreturn has already published the saved register set, including the
+     * interrupted rax. Preserve it on success; only an error becomes the
+     * syscall result the restorer observes.
+     */
+    if (number != UAPI_SYS_SIGRETURN || result != 0) {
+        frame->rax = (uint64_t)result;
+    }
     active_frames[cpu] = previous;
+
+    /*
+     * M48: deliver pending asynchronous signals on the way back to ring 3.
+     * sigreturn rewrites the frame itself and must not be intercepted again,
+     * otherwise a nested delivery could clobber the restored context.
+     */
+    if ((frame->cs & 0x3ull) == 0x3ull && number != UAPI_SYS_SIGRETURN) {
+        (void)user_signal_deliver_async(frame);
+    }
 }
 
 bool syscall_init(void)

@@ -1,0 +1,167 @@
+M48 bounded signals environment and procedure
+=============================================
+
+Recorded: 2026-12-02T08:15:00Z
+
+Host
+----
+Model name:                              Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+Model:                                   142
+Stepping:                                9
+Microcode version:                       0xf6
+Vulnerability Gather data sampling:      Mitigation; Microcode
+Vulnerability Srbds:                     Mitigation; Microcode
+Linux 7.3.6-3-cachyos x86_64
+
+Toolchain
+---------
+QEMU emulator version 11.1.3
+gcc (GCC) 16.2.1 20261122
+GNU ld (GNU Binutils) 2.47
+NASM version 3.02 compiled on Jun 30 2026
+Python 3.14.10
+OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026)
+xorriso 1.5.8.pl02 : RockRidge filesystem manipulator, libburnia project.
+Limine 12.11.1
+
+Firmware
+--------
+2a489a243844bc210f46c6d2093766830a97763ee1456ef83f8b3ae033f41f4c  /home/abhinav/.local/m43-tools/usr/share/edk2/x64/OVMF.4m.fd
+cc150d941d4f1d39e596dedc545384a66ccfb3c9ba5cf9bc3a54d8d427d4d88f  /usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd
+5d2ac383371b408398accee7ec27c8c09ea5b74a0de0ceea6513388b15be5d1e  /usr/share/edk2/x64/OVMF_VARS.4m.fd
+
+Builds
+------
+KERNEL_BUILD_ID: m48-dev
+Self-test tree: build/m48-final-selftest (SELFTEST=1, 2026-12-02T07:51:38Z)
+Release tree: build/m48-final-release (SELFTEST=0, 2026-12-02T08:03:48Z)
+
+Frozen configuration
+--------------------
+limine.conf module_path count (self-test): 16
+limine.conf module_path count (release): 16
+Self-test:
+    measured_boot: yes
+    cmdline: m4
+    kaslr: yes
+Release:
+    measured_boot: yes
+    cmdline: m4
+    kaslr: yes
+#define VFS_MAX_MOUNTS     32u
+Live syscall count: #define UAPI_SYSCALL_MAX UAPI_SYS_SIGRETURN
+M24-M41 frozen bound: #define UAPI_SYSCALL_M24_MAX UAPI_SYSCALL_M22_MAX (= 71)
+M42/M43 bound: #define UAPI_SYSCALL_M42_MAX UAPI_SYS_SPEC_CONTROL
+M44 bound: #define UAPI_SYSCALL_M44_MAX UAPI_SYS_ATTEST_LOG
+M45/M46 bound: #define UAPI_SYSCALL_M45_MAX UAPI_SYS_REVOCATION_APPLY
+M47 bound: #define UAPI_SYSCALL_M47_MAX UAPI_SYS_EXECVE
+M48 bound: #define UAPI_SYSCALL_M48_MAX UAPI_SYS_SIGRETURN
+
+Signal ABI
+----------
+Calls: 78 sigaction, 79 sigprocmask, 80 sigpending, 81 kill, 82 sigreturn.
+Number space: 1..31. Supported signals:
+  SIGHUP=1, SIGINT=2, SIGQUIT=3, SIGILL=4, SIGTRAP=5, SIGABRT=6,
+  SIGBUS=7, SIGFPE=8, SIGKILL=9, SIGUSR1=10, SIGSEGV=11, SIGUSR2=12,
+  SIGPIPE=13, SIGALRM=14, SIGTERM=15, SIGCHLD=17, SIGCONT=18, SIGSTOP=19.
+SIGKILL and SIGSTOP are uncatchable and unblockable; attempts to install or
+block them return -EINVAL. The other numbers in 1..31 are rejected or ignored
+as documented by the syscall layer.
+struct uapi_sigaction:        32 bytes
+struct uapi_signal_frame:    240 bytes
+Frame magic:                 0x4d34385349474652 ("M48SIGFR")
+Restorer page:               0x610000 (4 KiB, RX, one per process)
+Stack-guard page:            0x600000 (existing M23 guard)
+Shadow-stack base:           0x7000000000 (existing M29 mapping)
+Wait encoding:               0x80000000 | signum for a signalled child;
+                             exit(128 + signum) remains an ordinary exit.
+Dispositions, blocked masks, and pending sets are per process for M48. M49
+moves masks and pending sets per thread and keeps dispositions shared.
+
+Delivery design
+---------------
+Asynchronous delivery runs after a syscall handler returns and after interrupt
+return to CPL3. Synchronous SIGSEGV, SIGILL, SIGFPE, SIGBUS, and SIGTRAP are
+delivered from the CPL3 exception path before default termination. Delivery
+builds a user frame below the interrupted stack carrying the saved GPRs,
+segments, RFLAGS, RIP/RSP, previous blocked mask, previous-frame link, saved
+SSP, magic, and a per-process cookie; the frame's return address points at the
+fixed restorer trampoline. The handler sees the signal number in rdi and runs
+with the current signal blocked plus the disposition mask and the signal bit.
+The restorer invokes sigreturn (82) with the frame address in rdi. sigreturn
+requires the pointer to equal the process's one active frame, a valid magic,
+the current cookie, user CS/SS, canonical user RIP/RSP, and valid RFLAGS; it
+restores the saved context and rejects forged or stale frames. Nested delivery
+links the previous frame; the active-frame pointer prevents a stale frame from
+being replayed. SIGKILL/SIGSTOP defaults terminate/stop without core dumps;
+the other default actions terminate, ignore, stop, or continue as documented.
+exec resets caught dispositions to SIG_DFL, preserves SIG_IGN, keeps the
+blocked mask, clears pending state and the active frame, rotates the cookie,
+and rebuilds the restorer. Fork copies dispositions and the mask but clears
+pending state and the active frame. kill targets a pid with same-uid or root
+permission; pid 0 and negative pids are invalid and there are no process
+groups.
+
+Sigtest fixture
+---------------
+/bin/sigtest is initramfs-only, mode 0755, 68,488 bytes, SHA-256
+28a2f993b8f8db500963dd0de4f4de697e13dc59c6594d80a65536d9ab0418fb.
+It drives six modes: m48-delivery, m48-mask, m48-default, m48-kill, m48-fault,
+and m48-exec-reset. The kernel tests run each mode in a fresh process and check
+exit 0 plus the signal-statistic deltas.
+
+Cells
+-----
+Self-test: bios/kvm, bios/tcg, uefi/kvm, uefi/tcg, uefi/kvm/secureboot (test
+  anchor)
+Release: bios/tcg, uefi/kvm
+
+Commands
+--------
+make -j BUILD_DIR=build/m48-final-selftest SELFTEST=1 \
+    all iso secureboot-iso
+BUILD_DIR=build/m48-final-selftest TIMEOUT=600 tools/test-qemu.sh bios kvm normal
+BUILD_DIR=build/m48-final-selftest TIMEOUT=900 tools/test-qemu.sh bios tcg normal
+BUILD_DIR=build/m48-final-selftest TIMEOUT=600 tools/test-qemu.sh uefi kvm normal
+BUILD_DIR=build/m48-final-selftest TIMEOUT=900 tools/test-qemu.sh uefi tcg normal
+BUILD_DIR=build/m48-final-selftest TIMEOUT=900 \
+    ISO=build/m48-final-selftest/kernel-secureboot.iso \
+    tools/test-qemu.sh uefi kvm secureboot
+
+make -j BUILD_DIR=build/m48-final-release SELFTEST=0 all iso
+BUILD_DIR=build/m48-final-release TIMEOUT=240 \
+    tools/test-qemu.sh bios tcg release
+BUILD_DIR=build/m48-final-release TIMEOUT=120 \
+    tools/test-qemu.sh uefi kvm release
+
+Procedure notes
+---------------
+- The self-test matrix uses one frozen tree; no make invocation runs between
+  the five cells. The release tree is built separately after the self-test
+  cells finish.
+- The Secure Boot cell uses the split OVMF code/variables pair, a fresh
+  writable VARS copy, SMM-enabled q35, and the test-signed kernel-secureboot
+  ISO. It must observe anchor=test kind=test db=1 entries=1.
+- The ordinary and Secure Boot self-test cells must report 363/363, all seven
+  M48 PASS lines, and balanced leak deltas. Release cells must idle at the M48
+  banner and report syscall ABI=1..82 count=82.
+- /bin/sigtest is initramfs-only. The ISO stays at sixteen Limine module_path
+  entries and keeps cmdline: m4, kaslr: yes, and measured_boot: yes.
+- The nested-mask scenario permits asynchronous SIGUSR2 delivery before its
+  post-unblock assertion. The earlier fixture required exactly one handler
+  invocation there; TCG exposed that as a test race, so the final fixture
+  requires at least one and proves the second delivery at the following yield.
+  Kernel-only extra prints used during leak isolation were removed before the
+  frozen build; evidence logs contain only the eight concise M48 summary lines.
+
+Limitations
+-----------
+M48 implements a bounded, non-realtime signal subset over a single-threaded
+process model. It does not claim POSIX real-time signals or queuing,
+siginfo/SA_SIGINFO payloads, alternate signal stacks, ptrace, core dumps,
+process groups, terminal job control, or full Linux signal semantics. The
+signal frame is a kernel-defined structure protected by magic and a cookie,
+not a general-purpose ABI. Delivery points are syscall return, interrupt
+return, and the synchronous CPL3 exception path, not every instruction
+boundary. Unsupported signal numbers are rejected or ignored as documented.
+The recorded cells use QEMU and emulated hardware, not physical machines.

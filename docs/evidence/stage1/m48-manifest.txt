@@ -1,0 +1,191 @@
+M48 bounded signals manifest
+============================
+
+Frozen builds
+-------------
+Self-test: m48-dev (2026-12-02T07:51:38Z), SELFTEST=1
+Release:   m48-dev (2026-12-02T08:03:48Z), SELFTEST=0
+
+Self-test build
+---------------
+make -j BUILD_DIR=build/m48-final-selftest SELFTEST=1 all iso secureboot-iso
+
+build/m48-final-selftest/kernel.elf
+  19188040 bytes
+  6d7eda7a5ffbd4f8f1c61da4e5b0e4df70a8fdd0ebe7a2423ccc5b8ef20d464e
+build/m48-final-selftest/kernel.iso
+  24647680 bytes
+  ef5625f0d9edaef447b6ec3f2be7d169442e931b74c51e39a2ed8a8ab98172b2
+build/m48-final-selftest/kernel-secureboot.iso
+  125310976 bytes
+  dcfc70e5f40214b5c309e81888449fef15227e8177e9836c1357c92a7b2319d6
+build/m48-final-selftest/initramfs.cpio
+  628224 bytes
+  01a316ace58019b6da2320e9c9cf6fb1ccd7a7f51d1e2961054df0a455225192
+
+Extracted-ELF checks:
+  kernel.iso             6d7eda7a5ffbd4f8f1c61da4e5b0e4df70a8fdd0ebe7a2423ccc5b8ef20d464e
+  kernel.elf             6d7eda7a5ffbd4f8f1c61da4e5b0e4df70a8fdd0ebe7a2423ccc5b8ef20d464e
+The ISO image embeds the same kernel as kernel.elf.
+The test Secure Boot certificate is the per-build M34 test anchor;
+the Secure Boot cell reports anchor=test kind=test db=1 entries=1.
+
+Release build
+-------------
+make -j BUILD_DIR=build/m48-final-release SELFTEST=0 all iso
+
+build/m48-final-release/kernel.elf
+  15176408 bytes
+  4b6207aaa7de0945c182419cbcca79eb5e9124043d9827ec41f61532f2ac8463
+build/m48-final-release/kernel.iso
+  20635648 bytes
+  ad5747cefd2db885c344331c03fdb31478a41cbdbca8324d2a9815c4bbb2711e
+build/m48-final-release/initramfs.cpio
+  628224 bytes
+  b70ca20b8e75013adbf728c50b2d4bfca4b96a964547507bf48632766912957e
+
+Extracted kernel from kernel.iso:
+  4b6207aaa7de0945c182419cbcca79eb5e9124043d9827ec41f61532f2ac8463
+matches build/m48-final-release/kernel.elf.
+
+Signal fixture
+--------------
+/bin/sigtest is initramfs-only and generated from user/sigtest.c.
+path         mode  bytes  SHA-256
+/bin/sigtest 0755  68488  28a2f993b8f8db500963dd0de4f4de697e13dc59c6594d80a65536d9ab0418fb
+
+Signal ABI and frozen configuration
+-----------------------------------
+Live ABI: 82 calls; M48 adds sigaction (78), sigprocmask (79), sigpending (80),
+kill (81), and sigreturn (82).
+UAPI_SYSCALL_MAX = UAPI_SYSCALL_M48_MAX = UAPI_SYS_SIGRETURN = 82
+UAPI_SYSCALL_M47_MAX = UAPI_SYS_EXECVE = 77
+UAPI_SYSCALL_M45_MAX = UAPI_SYS_REVOCATION_APPLY = 76
+UAPI_SYSCALL_M46_MAX = UAPI_SYSCALL_M45_MAX = 76
+UAPI_SYSCALL_M44_MAX = 75; UAPI_SYSCALL_M43_MAX = UAPI_SYSCALL_M42_MAX = 73;
+M24-M41 bounds remain 71.
+Signal numbers: 1..31; supported set has 18 signals:
+SIGHUP(1), SIGINT(2), SIGQUIT(3), SIGILL(4), SIGTRAP(5), SIGABRT(6),
+SIGBUS(7), SIGFPE(8), SIGKILL(9), SIGUSR1(10), SIGSEGV(11), SIGUSR2(12),
+SIGPIPE(13), SIGALRM(14), SIGTERM(15), SIGCHLD(17), SIGCONT(18), SIGSTOP(19).
+SIGKILL and SIGSTOP are uncatchable and unblockable.
+struct uapi_sigaction = 32 bytes; struct uapi_signal_frame = 240 bytes.
+Frame magic = 0x4d34385349474652; restorer page = 0x610000 (4 KiB, RX).
+Wait encoding: 0x80000000 | signum for a signalled child; exit(128+signum)
+remains an ordinary exit.
+Limine modules: 16; limine.conf module_path entries: 16 (self-test and release).
+cmdline: m4; kaslr: yes; measured_boot: yes; VFS_MAX_MOUNTS = 32.
+
+Test matrix
+-----------
+Cell                         Result
+bios-tcg                     PASS 363/363, m48-pass-lines=7
+bios-kvm                     PASS 363/363, m48-pass-lines=7
+uefi-tcg                     PASS 363/363, m48-pass-lines=7
+uefi-kvm                     PASS 363/363, m48-pass-lines=7
+uefi-kvm-secureboot          PASS 363/363, anchor=test kind=test db=1 entries=1, m48-pass-lines=7
+bios-tcg-release             PASS M48 banner ABI 82, signal marker, no tests
+uefi-kvm-release             PASS M48 banner ABI 82, signal marker, no tests
+
+Self-test cell details
+----------------------
+Every ordinary and Secure Boot self-test cell reports:
+
+[TEST] signal.delivery ... PASS
+[TEST] signal.mask ... PASS
+[TEST] signal.default ... PASS
+[TEST] signal.kill ... PASS
+[TEST] signal.fault ... PASS
+[TEST] signal.exec_reset ... PASS
+[TEST] syscall.m48_table ... PASS
+[TEST] summary: 363 passed, 0 failed
+[TEST] exit: PASS
+
+bios-kvm               delivered=2 sigreturns=2 masks=7 pending=3
+                       delivered=204 stops=1 continues=1 kills=211/214
+                       faults=5 forged=3 execs=8
+bios-tcg               delivered=2 sigreturns=2 masks=7 pending=3
+                       delivered=204 stops=1 continues=1 kills=211/214
+                       faults=5 forged=3 execs=8
+uefi-kvm               delivered=2 sigreturns=2 masks=7 pending=3
+                       delivered=204 stops=1 continues=1 kills=211/214
+                       faults=5 forged=3 execs=8
+uefi-tcg               delivered=2 sigreturns=2 masks=7 pending=3
+                       delivered=204 stops=1 continues=1 kills=211/214
+                       faults=5 forged=3 execs=8
+uefi-kvm-secureboot    delivered=2 sigreturns=2 masks=7 pending=3
+                       delivered=204 stops=1 continues=1 kills=211/214
+                       faults=5 forged=3 execs=8
+
+The Secure Boot cell reports:
+anchor=test kind=test db=1 entries=1
+state=active active=1 setup=0
+
+Leak accounting
+---------------
+Each delta below is over tests 357-363 and must balance: mapped-unmapped,
+page allocation-free, and VFS open-close. M48 maps the per-process restorer
+page and frame stack and tears them down with the test process; the munmap
+file-reference ownership fix keeps the memfd page from leaking.
+
+bios-tcg               pages 186/186  mapped/unmapped 110/110  opens/closes 7/7  BALANCED
+bios-kvm               pages 186/186  mapped/unmapped 110/110  opens/closes 7/7  BALANCED
+uefi-tcg               pages 186/186  mapped/unmapped 110/110  opens/closes 7/7  BALANCED
+uefi-kvm               pages 186/186  mapped/unmapped 110/110  opens/closes 7/7  BALANCED
+uefi-kvm-secureboot    pages 186/186  mapped/unmapped 110/110  opens/closes 7/7  BALANCED
+
+Release cells
+-------------
+Both release cells print syscall: ABI=1..82 count=82, the M48 boot-complete
+marker with the signal sentence, and no [TEST] marker. They idle until the
+harness timeout (124).
+
+Cell markers
+------------
+bios-tcg-release       syscall: ABI=1..82 count=82; M48 boot complete; tests=0
+uefi-kvm-release       syscall: ABI=1..82 count=82; M48 boot complete; tests=0
+
+Instrumentation audit
+---------------------
+Self-test: 149 objects + 8 module objects, 3157 C functions, 3157 ENDBR64,
+3143 stack-canary checks, 14 documented exceptions, PASS.
+Release:   98 objects + 8 module objects, 2378 C functions, 2378 ENDBR64,
+2365 stack-canary checks, 13 documented exceptions, PASS.
+The self-test tree adds the M48 test/signal code; the release tree adds the
+signal engine without the test harness.
+
+Evidence files
+--------------
+The next section lists every m48-* evidence file except this manifest with
+its size and SHA-256. M0-M47 evidence paths are unchanged byte-for-byte.
+
+docs/evidence/stage1/m48-bios-kvm.log
+  83423 bytes
+  2456a2633703e40826747f59596a7774709391a0292302ddd97189f64e00ab02
+docs/evidence/stage1/m48-bios-tcg.log
+  83426 bytes
+  61e50ca79cde93b4d84948c3c8d3ad17355cbb6604466ec3aa85fe200843409c
+docs/evidence/stage1/m48-environment.txt
+  8068 bytes
+  a5b281b398bcda57e7f7afe790ffc6c43388fac1976e02c663b6e02e2aaabd5d
+docs/evidence/stage1/m48-instrumentation-audit.txt
+  2704 bytes
+  5834ab1cde126bbb7b39aefff485cf9a5aaafe27567ff4413c02307068105186
+docs/evidence/stage1/m48-release-bios-tcg.log
+  24820 bytes
+  3327ca06618ce6666b154786cde7c47858e66fa652fff553762e4f9f7508bc2d
+docs/evidence/stage1/m48-release-uefi-kvm.log
+  36263 bytes
+  24c17f44b2b179bd035b0394300b668fef39a75ad8aeb1336d0f51768a781cc0
+docs/evidence/stage1/m48-tracked-file-audit.txt
+  2944 bytes
+  e5f62be647c1cace546cb834f9423666f6828166027b56719965417022ec6b64
+docs/evidence/stage1/m48-uefi-kvm.log
+  95271 bytes
+  c324fe56fe128e3df29d0a92ba39b0cb08b950bbcbfc43c3cc77234a13185096
+docs/evidence/stage1/m48-uefi-kvm-secureboot.log
+  95856 bytes
+  2b8eb6f09dd89adb44fb547e04ba040c015d345a26ab9a4c5f386dffc18553b6
+docs/evidence/stage1/m48-uefi-tcg.log
+  96009 bytes
+  08116bbc2541fc1593738a58e527f8080cdb4623b48e7071e72687d0e496a914

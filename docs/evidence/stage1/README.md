@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M46; Stage 13 in progress)
+# Stage 1 evidence (M0–M48; Stage 13 in progress)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -21,19 +21,21 @@ M35 files use the `m35-` prefix, M36 files use the `m36-` prefix, M37 files
 use the `m37-` prefix, M38 files use the `m38-` prefix, M39 files use the
 `m39-` prefix, M40 files use the `m40-` prefix, M41 files use the `m41-`
 prefix, M42 files use the `m42-` prefix, M43 files use the `m43-` prefix,
-M44 files use the `m44-` prefix, M45 files use the `m45-` prefix, and M46
-files use the `m46-` prefix.
-M0–M45 evidence is preserved byte-for-byte, including every M0–M45 matrix,
+M44 files use the `m44-` prefix, M45 files use the `m45-` prefix, M46 files
+use the `m46-` prefix, M47 files use the `m47-` prefix, and M48 files use the
+`m48-` prefix.
+M0–M47 evidence is preserved byte-for-byte, including every M0–M47 matrix,
 panic, canary, release, lockdown, signature-gate, Secure Boot, TPM,
 side-channel, microcode, RSB/BHI, exploit-probe, speculation-control,
-keyseal, attestation, revocation, and framebuffer artifact; M37–M46 add only
-new prefixed files and leave every `m32-final-*` output intact.
+keyseal, attestation, revocation, exec, and framebuffer artifact; M48 adds
+only new prefixed files and leaves every `m32-final-*`, `m43-*`, `m44-*`,
+`m45-*`, `m46-*`, and `m47-*` output intact.
 
-Stage 13 is **IN PROGRESS** across M43–M54; M43, M44, M45, and M46 are
-complete and later milestones remain planned. Stage 13 evidence uses the
-`m43-` through `m54-` prefixes. M46 is evidenced below; no M47+ log, manifest,
-or artifact exists yet. Stage references inside the M39–M46 sections below are
-as-of that milestone; the current stage state is at the top of
+Stage 13 is **IN PROGRESS** across M43–M54; M43, M44, M45, M46, M47, and M48
+are complete and later milestones remain planned. Stage 13 evidence uses the
+`m43-` through `m54-` prefixes. M47 and M48 are evidenced below. Stage
+references inside the M39–M48 sections below are as-of that milestone; the
+current stage state is at the top of
 [`../../../KERNEL_STATUS.md`](../../../KERNEL_STATUS.md).
 
 ## M0 (unchanged)
@@ -8455,4 +8457,97 @@ It does not provide an HSM, an automated operator ceremony, kernel firmware-key
 management, UEFI revocation, full-chain kernel appraisal, or protection from a
 compromised build host or release signer. The recorded cells use a throwaway
 hierarchy under `build/`, OVMF, and QEMU, not a physical HSM or vendor firmware.
-Stage 13 continues with M47.
+## M47
+
+M47 adds atomic ELF64 `execve`, raises the ABI to 77, and adds the
+initramfs-only exec fixtures. The evidence set is frozen at **356/356** in the
+four ordinary self-test cells and the test-anchor Secure Boot cell. The two
+release cells reach the M47 banner with `syscall: ABI=1..77 count=77`, the
+atomic-exec sentence, and no `[TEST]` marker. Every cell reports balanced
+mapped/unmapped, page-allocation/free, and VFS open/close deltas. Full
+commands, per-cell markers, leak counters, fixture hashes, and artifact hashes
+are in [`m47-manifest.txt`](m47-manifest.txt) and
+[`m47-environment.txt`](m47-environment.txt).
+
+### M47 artifacts
+
+```text
+build/m47-final-selftest/kernel.elf                  18,957,496 bytes
+  ce4bf377820e03c2e91cf342ecbf89a5868a4e7aadb310e69719b25a1b5a8ecf
+build/m47-final-selftest/kernel.iso                  24,348,672 bytes
+  cbf4b8bcd8100f0da6dda7739be712ce44e846869fae0f0c831a2bd3a5d83872
+build/m47-final-selftest/kernel-secureboot.iso      125,011,968 bytes
+  c932d1917fcd4e44133a09cc88010677bb76be53b461efa925e20f96ba56d9b6
+build/m47-final-selftest/initramfs.cpio                 559,616 bytes
+  1f0af95462806a6e205bd849fbf28b6ee44549d39e17eade17b1efa2fa9581e4
+build/m47-final-release/kernel.elf                   15,119,496 bytes
+  f157d80fd287ae5b6f9faaff447af6dac365f8f3e46fc6b9235845b50023e6b5
+build/m47-final-release/kernel.iso                   20,510,720 bytes
+  95543c37eeaf0708b73e80eedc3d0e97399b345823d8cf0e86376f71cff1031e
+build/m47-final-release/initramfs.cpio                 559,616 bytes
+  901afb6b09789a957163d31ba95d7a47a492f76a104f134389d00cbd6ba07f1d
+```
+
+The self-test ISO embeds the same kernel as its `kernel.elf`; the release ISO
+likewise embeds the release `kernel.elf`. The host audit reports 3,108
+self-test and 2,340 release C functions with zero ENDBR64 exceptions and the
+documented 14/13 canary exceptions. M47 does not claim shebang, dynamic
+linking, `execveat`, `fexecve`, setuid transitions, POSIX `ARG_MAX`, or exec
+from a multi-threaded process.
+
+## M48
+
+M48 adds bounded process signals 1–31, the five signal syscalls, the
+per-process restorer page, validated frames, async/fault delivery, default
+actions, signalled-child wait status, and exec-time disposition reset. The
+evidence set is frozen at **363/363** in the four ordinary self-test cells and
+the test-anchor Secure Boot cell. The two release cells reach the M48 banner
+with `syscall: ABI=1..82 count=82`, the signal sentence, the atomic-exec
+sentence, and no `[TEST]` marker. Every self-test cell reports all seven M48
+PASS lines and balanced mapped/unmapped, page-allocation/free, and VFS
+open/close deltas. Full commands, per-cell markers, signal counters,
+instrumentation audit, leak deltas, and artifact hashes are in
+[`m48-manifest.txt`](m48-manifest.txt) and
+[`m48-environment.txt`](m48-environment.txt).
+
+### M48 artifacts
+
+```text
+build/m48-final-selftest/kernel.elf                  19,188,040 bytes
+  6d7eda7a5ffbd4f8f1c61da4e5b0e4df70a8fdd0ebe7a2423ccc5b8ef20d464e
+build/m48-final-selftest/kernel.iso                  24,647,680 bytes
+  ef5625f0d9edaef447b6ec3f2be7d169442e931b74c51e39a2ed8a8ab98172b2
+build/m48-final-selftest/kernel-secureboot.iso      125,310,976 bytes
+  dcfc70e5f40214b5c309e81888449fef15227e8177e9836c1357c92a7b2319d6
+build/m48-final-selftest/initramfs.cpio                 628,224 bytes
+  01a316ace58019b6da2320e9c9cf6fb1ccd7a7f51d1e2961054df0a455225192
+build/m48-final-release/kernel.elf                   15,176,408 bytes
+  4b6207aaa7de0945c182419cbcca79eb5e9124043d9827ec41f61532f2ac8463
+build/m48-final-release/kernel.iso                   20,635,648 bytes
+  ad5747cefd2db885c344331c03fdb31478a41cbdbca8324d2a9815c4bbb2711e
+build/m48-final-release/initramfs.cpio                 628,224 bytes
+  b70ca20b8e75013adbf728c50b2d4bfca4b96a964547507bf48632766912957e
+```
+
+The self-test ISO embeds the same kernel as its `kernel.elf`; the release ISO
+likewise embeds the release `kernel.elf`. `/bin/sigtest` is initramfs-only
+(68,488 bytes,
+`28a2f993b8f8db500963dd0de4f4de697e13dc59c6594d80a65536d9ab0418fb`).
+The host audit reports 3,157 self-test and 2,378 release C functions with zero
+ENDBR64 exceptions and the documented 14/13 canary exceptions.
+
+The M48 section's leak deltas are `pages_alloc=186 pages_free=186`,
+`mapped=110 unmapped=110`, and `opens=7 closes=7` in every cell. The leak
+found during M48 development was a `munmap` of a memfd mapping: the file
+reference taken for the VMA was not dropped, so the cached page survived
+teardown. `kernel/mm/vm.c` now makes every VMA own exactly one `vm_file`
+reference across add, merge, split, remove, and process destruction, and
+`vm_map` no longer takes a redundant reference.
+
+M48 does not claim real-time signals or queuing, `siginfo`/`SA_SIGINFO`,
+alternate signal stacks, `ptrace`, core dumps, process groups, terminal job
+control, or full Linux signal semantics. Dispositions, masks, and pending sets
+are per process until M49; the signal frame is a kernel-defined structure
+protected by magic and a cookie, not a general-purpose ABI.
+
+Stage 13 continues with M49.

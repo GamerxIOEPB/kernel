@@ -79,6 +79,7 @@ USER_M41_ELF := $(USER_BUILD_DIR)/specprobe.elf
 USER_M44_ELF := $(USER_BUILD_DIR)/attestprobe.elf
 USER_M45_ELF := $(USER_BUILD_DIR)/revocationctl.elf
 USER_M47_ELF := $(USER_BUILD_DIR)/exectest.elf
+USER_M48_ELF := $(USER_BUILD_DIR)/sigtest.elf
 MODULE_DIR := modules
 MODULE_BUILD_DIR := $(BUILD_DIR)/modules
 MODULE_SOURCES := $(sort $(filter-out $(MODULE_DIR)/m31sample.c $(MODULE_DIR)/m36sample.c $(MODULE_DIR)/m45sample.c,$(wildcard $(MODULE_DIR)/*.c)))
@@ -245,12 +246,13 @@ all: $(KERNEL) $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
      $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
      $(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF) $(USER_M30_ELF) \
      $(USER_M38_ELF) $(USER_M41_ELF) $(USER_M44_ELF) $(USER_M47_ELF) \
-     $(MODULE_ELVES) $(INITRAMFS)
+     $(USER_M48_ELF) $(MODULE_ELVES) $(INITRAMFS)
 
 user: $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
       $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
       $(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF) $(USER_M30_ELF) \
-      $(USER_M38_ELF) $(USER_M41_ELF) $(USER_M44_ELF) $(USER_M47_ELF)
+      $(USER_M38_ELF) $(USER_M41_ELF) $(USER_M44_ELF) $(USER_M47_ELF) \
+      $(USER_M48_ELF)
 
 # The userland is a completely separate build. It shares only the uapi header
 # with the kernel; no user object is ever linked into kernel.elf. A single
@@ -263,7 +265,7 @@ $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
 $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
 $(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF) $(USER_M30_ELF) \
 $(USER_M38_ELF) $(USER_M41_ELF) $(USER_M44_ELF) $(USER_M45_ELF) \
-$(USER_M47_ELF): user-build
+$(USER_M47_ELF) $(USER_M48_ELF): user-build
 	@test -f $@
 
 # Modules are separately linked ET_REL objects. They are never linked into
@@ -383,7 +385,8 @@ $(BUILD_DIR)/kernel/tests/m46_tests.o: $(SECUREBOOT_ANCHOR_HEADER)
 
 $(INITRAMFS): $(INITRAMFS_SOURCES) $(USER_M29_ELF) $(USER_M30_ELF) \
               $(USER_M38_ELF) $(USER_M41_ELF) $(USER_M44_ELF) \
-              $(USER_M45_ELF) $(USER_M47_ELF) $(M31_MODULE) $(M36_MODULE) \
+              $(USER_M45_ELF) $(USER_M47_ELF) $(USER_M48_ELF) \
+              $(M31_MODULE) $(M36_MODULE) \
               $(M45_MODULE) $(M45_RELEASE_BUNDLE) \
               tools/make-exec-fixtures.py
 	rm -rf $(INITRAMFS_STAGE_BUILD)
@@ -391,6 +394,8 @@ $(INITRAMFS): $(INITRAMFS_SOURCES) $(USER_M29_ELF) $(USER_M30_ELF) \
 	mkdir -p $(INITRAMFS_STAGE_BUILD)/bin $(INITRAMFS_STAGE_BUILD)/mnt
 	$(PYTHON) tools/make-exec-fixtures.py $(USER_M47_ELF) \
 	    $(INITRAMFS_STAGE_BUILD)/bin $(INITRAMFS_STAGE_BUILD)/mnt
+	cp $(USER_M47_ELF) $(INITRAMFS_STAGE_BUILD)/bin/exectest
+	cp $(USER_M48_ELF) $(INITRAMFS_STAGE_BUILD)/bin/sigtest
 	cp $(USER_M29_ELF) $(INITRAMFS_STAGE_BUILD)/bin/m29test
 	cp $(USER_M30_ELF) $(INITRAMFS_STAGE_BUILD)/bin/m30test
 	cp $(USER_M38_ELF) $(INITRAMFS_STAGE_BUILD)/bin/m38test
@@ -564,7 +569,7 @@ microcode-require-iso: $(ISO)
 $(ISO): $(KERNEL) $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) \
         $(USER_M11_ELF) $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) \
         $(USER_M16_ELF) $(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF) \
-        $(USER_M30_ELF) $(USER_M38_ELF) $(USER_M47_ELF) \
+        $(USER_M30_ELF) $(USER_M38_ELF) $(USER_M47_ELF) $(USER_M48_ELF) \
         $(MODULE_ELVES) $(INITRAMFS) $(LIMINE_CONF) tools/make-iso.sh
 	BUILD_DIR=$(BUILD_DIR) USER_ELF=$(abspath $(USER_ELF)) \
 	    USER_M6_ELF=$(abspath $(USER_M6_ELF)) \

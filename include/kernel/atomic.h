@@ -31,6 +31,10 @@
 #define atomic_compare_exchange(pointer, expected, desired) \
     __atomic_compare_exchange_n((pointer), (expected), (desired), false, \
                                 __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)
+#define atomic_fetch_or(pointer, value) \
+    __atomic_fetch_or((pointer), (value), __ATOMIC_SEQ_CST)
+#define atomic_fetch_and(pointer, value) \
+    __atomic_fetch_and((pointer), (value), __ATOMIC_SEQ_CST)
 #define atomic_thread_fence_release() \
     __atomic_thread_fence(__ATOMIC_RELEASE)
 #define atomic_thread_fence_acquire() \

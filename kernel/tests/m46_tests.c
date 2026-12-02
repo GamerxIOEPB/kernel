@@ -267,7 +267,7 @@ void m46_test_syscall_table(void)
     uint32_t modules = kmod_loaded_count();
     uint64_t serial = module_keyring_revocation_serial();
 
-    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M47_MAX);
+    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M48_MAX);
     KTEST_ASSERT(UAPI_SYSCALL_M46_MAX == 76u);
     KTEST_ASSERT(UAPI_SYSCALL_M45_MAX == 76u);
     KTEST_ASSERT(UAPI_SYSCALL_M44_MAX == 75u);

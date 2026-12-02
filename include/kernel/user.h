@@ -97,6 +97,21 @@ struct user_process {
     uint64_t shadow_stack_base;
     uint64_t shadow_stack_top;
 
+    /*
+     * M48 process signal state. Dispositions, masks, and pending sets are
+     * per process in this milestone; M49 moves the mask and pending set per
+     * thread while keeping dispositions shared. SIGKILL and SIGSTOP are
+     * never stored in signal_blocked.
+     */
+    uint64_t signal_handlers[UAPI_SIGNAL_MAX + 1u];
+    uint64_t signal_action_mask[UAPI_SIGNAL_MAX + 1u];
+    uint64_t signal_blocked;
+    uint64_t signal_pending;
+    uint64_t signal_cookie;
+    uint64_t signal_active_frame;
+    volatile bool signal_stopped;
+    int exit_signal;
+
     struct user_fd fds[USER_MAX_FDS];
     struct syscall_frame fork_frame;
 };
@@ -134,12 +149,15 @@ bool user_wait_init(uint32_t timeout_seconds, int *status);
 void user_destroy_init(void);
 
 struct user_process *user_current_process(void);
+/* Resolve a PID visible in the caller's active PID namespace. */
+struct user_process *user_process_find_pid(int pid);
 uint32_t user_pid_in_ns(const struct user_process *process,
                         struct pid_namespace *ns);
 void user_pid_map_reassign(struct user_process *process,
                            struct pid_namespace *ns);
 long user_getppid_current(void);
 void user_exit_current(int status) KERNEL_NORETURN;
+void user_exit_from_signal(int signal) KERNEL_NORETURN;
 void user_terminate_from_exception(const struct exception_frame *frame)
     KERNEL_NORETURN;
 

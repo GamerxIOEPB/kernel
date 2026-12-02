@@ -30,6 +30,8 @@ enum vm_area_type {
      * them so parent and child cannot corrupt each other's return history.
      */
     VM_AREA_SHADOW_STACK,
+    /* Fixed read/execute user page holding the M48 sigreturn trampoline. */
+    VM_AREA_SIGNAL_RESTORER,
 };
 
 struct vm_cache_page {
@@ -108,6 +110,13 @@ bool vm_area_add(struct user_process *process, uint64_t start, uint64_t end,
                  struct vm_file *file, uint64_t file_offset);
 bool vm_shadow_stack_create(struct user_process *process, uint64_t base,
                             uint64_t size);
+/*
+ * Push one return address onto the user shadow stack through the HHDM. User
+ * PTEs are intentionally read-only, so signal delivery cannot use the normal
+ * user-copy helper.
+ */
+bool vm_shadow_stack_push(struct user_process *process, uint64_t stack_pointer,
+                          uint64_t value);
 struct vm_area *vm_area_find(struct user_process *process, uint64_t address);
 bool vm_clone(struct user_process *parent, struct user_process *child);
 bool vm_handle_fault(struct user_process *process, uint64_t address,

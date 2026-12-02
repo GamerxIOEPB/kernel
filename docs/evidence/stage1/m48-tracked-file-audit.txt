@@ -1,0 +1,69 @@
+M48 tracked-file and private-material audit
+===========================================
+
+Audit date: 2026-12-02T08:20:00Z
+Command set: git ls-files, git grep, git check-ignore
+
+1. Tracked private-key or enrollment artifacts (expected: none)
+---------------------------------------------------------------
+none
+
+2. Tracked PEM/OpenSSH private-key markers (expected: none)
+------------------------------------------------------------
+none
+
+3. Committed certificate/key fixtures (test-only, unchanged M25/M31)
+---------------------------------------------------------------------
+certs/README.md
+certs/m25-test-key.json
+certs/m31-test-key.json
+
+The committed JSON keys are deliberate reproducible test fixtures. M48 adds
+no production key hierarchy and no new committed key material.
+
+4. M48-generated material is under the ignored build tree
+---------------------------------------------------------
+build/m48-final-selftest/secureboot/keys/key.pem: ignored
+build/m48-final-selftest/secureboot/keys/cert.pem: ignored
+build/m48-final-selftest/secureboot/work/auth/PK.auth: ignored
+build/m48-final-selftest/secureboot/work/auth/KEK.auth: ignored
+build/m48-final-selftest/secureboot/work/auth/db.auth: ignored
+build/m48-final-selftest/secureboot/work/db.esl: ignored
+build/m48-final-selftest/secureboot/efi.img: ignored
+build/m48-final-selftest/secureboot/iso_root/EFI/efi.img: ignored
+build/m48-final-selftest/secureboot/work/xorriso.log: ignored
+build/m48-final-release/secureboot/keys/key.pem: ignored
+build/m48-final-release/secureboot/keys/cert.pem: ignored
+build/m48-final-release/vars-sec.fd: absent
+build/m48-final-selftest/vars-sec.fd: absent
+build/m48-final-selftest/logs/*.sock: ignored
+
+These are per-build self-test Secure Boot artifacts generated from the
+throwaway test certificate under the ignored build tree. /bin/sigtest is an
+initramfs staging file under build/m48-final-*/initramfs-stage/bin and is not
+tracked; its source is user/sigtest.c.
+
+5. Prohibited tracked paths (expected: none)
+--------------------------------------------
+none
+
+6. M48 evidence files added by this commit
+------------------------------------------
+docs/evidence/stage1/m48-bios-kvm.log
+docs/evidence/stage1/m48-bios-tcg.log
+docs/evidence/stage1/m48-environment.txt
+docs/evidence/stage1/m48-instrumentation-audit.txt
+docs/evidence/stage1/m48-manifest.txt
+docs/evidence/stage1/m48-release-bios-tcg.log
+docs/evidence/stage1/m48-release-uefi-kvm.log
+docs/evidence/stage1/m48-tracked-file-audit.txt
+docs/evidence/stage1/m48-uefi-kvm-secureboot.log
+docs/evidence/stage1/m48-uefi-kvm.log
+docs/evidence/stage1/m48-uefi-tcg.log
+
+7. Preservation of earlier evidence
+-----------------------------------
+git status --porcelain docs/evidence/stage1 shows only new m48-* files; no
+M0-M47 evidence path is modified or deleted. Every tracked M0-M47 log,
+manifest, audit, environment record, and framebuffer artifact remains
+byte-for-byte identical to the M47 commit.

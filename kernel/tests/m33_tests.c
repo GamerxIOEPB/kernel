@@ -172,7 +172,7 @@ void m33_test_syscall_targets(void)
 
     cfi_snapshot(&before);
     KTEST_ASSERT(UAPI_SYSCALL_M33_MAX == UAPI_SYSCALL_M22_MAX);
-    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M47_MAX);
+    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M48_MAX);
     KTEST_ASSERT(syscall_count() == UAPI_SYSCALL_MAX);
     KTEST_ASSERT(syscall_handler_address(0u) == 0u);
     KTEST_ASSERT(syscall_handler_address(UAPI_SYSCALL_MAX + 1u) == 0u);
@@ -317,7 +317,7 @@ void m33_test_module(void)
 void m33_test_syscall_table(void)
 {
     KTEST_ASSERT(UAPI_SYSCALL_M33_MAX == 71u);
-    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M47_MAX);
+    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M48_MAX);
     KTEST_ASSERT(syscall_count() == UAPI_SYSCALL_MAX);
     KTEST_ASSERT(syscall_get_stats()->cfi_denials == 0u);
 

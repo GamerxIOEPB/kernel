@@ -247,6 +247,8 @@ static bool vm_area_can_merge(const struct vm_area *left,
 
 static void vm_area_remove_index(struct user_process *process, uint32_t index)
 {
+    struct vm_file *file = process->vmas[index].file;
+
     for (uint32_t i = index; i + 1u < process->vma_count; i++) {
         process->vmas[i] = process->vmas[i + 1u];
     }
@@ -254,6 +256,14 @@ static void vm_area_remove_index(struct user_process *process, uint32_t index)
     if (process->vma_count < VM_MAX_AREAS) {
         memset(&process->vmas[process->vma_count], 0,
                sizeof(process->vmas[process->vma_count]));
+    }
+    /*
+     * Every VMA owns exactly one reference to its backing file, so dropping
+     * the area must drop that reference even when the caller is munmap()
+     * rather than process teardown.
+     */
+    if (file != NULL) {
+        vm_file_unref_locked(file);
     }
 }
 
@@ -310,6 +320,15 @@ insert:
     process->vmas[index].file = file;
     process->vma_count++;
 
+    /*
+     * The reference is owned by the VMA from here on. The merge paths below
+     * remove an area through vm_area_remove_index(), which releases that
+     * area's reference, so a net merge adds and removes one reference.
+     */
+    if (file != NULL) {
+        vm_file_ref_locked(file);
+    }
+
     if (index > 0 && vm_area_can_merge(&process->vmas[index - 1u],
                                        &process->vmas[index])) {
         process->vmas[index - 1u].end = process->vmas[index].end;
@@ -351,6 +370,9 @@ static bool vm_area_split_at(struct user_process *process, uint64_t address)
             }
             process->vmas[i + 1u] = right;
             process->vma_count++;
+            if (right.file != NULL) {
+                vm_file_ref_locked(right.file);
+            }
             statistics.vma_splits++;
             return true;
         }
@@ -393,6 +415,9 @@ static bool vm_area_remove_range(struct user_process *process, uint64_t start,
             }
             process->vmas[i + 1u] = right;
             process->vma_count++;
+            if (right.file != NULL) {
+                vm_file_ref_locked(right.file);
+            }
             statistics.vma_splits++;
             i += 2u;
             continue;
@@ -598,9 +623,6 @@ bool vm_map(struct user_process *process, uint64_t *address, uint64_t length,
 
     added = vm_area_add(process, start, end, prot, flags, type, file,
                         file_offset);
-    if (added && file != NULL) {
-        vm_file_ref_locked(file);
-    }
     if (added) {
         statistics.mmaps++;
     }
@@ -688,6 +710,38 @@ fail:
 
     paging_flush_root(process->root);
     return mapped;
+}
+
+bool vm_shadow_stack_push(struct user_process *process, uint64_t stack_pointer,
+                          uint64_t value)
+{
+    struct vm_area *area;
+    struct paging_query query;
+
+    if (process == NULL || process->root == 0 ||
+        (stack_pointer & 7ull) != 0) {
+        return false;
+    }
+    area = vm_area_find(process, stack_pointer);
+    if (area == NULL || area->type != VM_AREA_SHADOW_STACK ||
+        stack_pointer > area->end - sizeof(value)) {
+        return false;
+    }
+    /*
+     * A shadow-stack token is eight bytes. Refuse a token that would cross a
+     * page boundary; the architectural SSP update must be one contiguous
+     * write and the caller validates the new SSP separately.
+     */
+    if ((stack_pointer & (KERNEL_PAGE_SIZE - 1ull)) >
+        KERNEL_PAGE_SIZE - sizeof(value)) {
+        return false;
+    }
+    if (!paging_query_root(process->root, stack_pointer, &query) ||
+        !query.present || !query.user) {
+        return false;
+    }
+    memcpy(paging_phys_to_virt(query.physical), &value, sizeof(value));
+    return true;
 }
 
 bool vm_unmap(struct user_process *process, uint64_t address, uint64_t length)

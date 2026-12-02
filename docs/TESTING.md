@@ -1,4 +1,4 @@
-# Testing — M47 and Stage 13
+# Testing — M48 and Stage 13
 
 ## Tested environment
 
@@ -105,6 +105,12 @@ descriptor rules, immutable-image test, and non-claims are in
 its per-cell markers, fixture hashes, leak-counter deltas, artifact hashes, and
 evidence hashes are in
 [`evidence/stage1/m47-manifest.txt`](evidence/stage1/m47-manifest.txt).
+The M48 build, per-process signal model, frame/restorer validation design,
+delivery points, default actions, wait encoding, and non-claims are in
+[`evidence/stage1/m48-environment.txt`](evidence/stage1/m48-environment.txt);
+its per-cell markers, signal counts, leak-counter deltas, artifact hashes, and
+evidence hashes are in
+[`evidence/stage1/m48-manifest.txt`](evidence/stage1/m48-manifest.txt).
 The M31 record remains at
 [`evidence/stage1/m31-environment.txt`](evidence/stage1/m31-environment.txt).
 The M30 record remains at
@@ -189,8 +195,8 @@ make BUILD_DIR=build/m32-release SELFTEST=0 iso
 The build is strict: all warnings are errors. Self-test, panic-test,
 canary-test, module-canary-test, and release builds use separate object
 directories and ISO paths, so switching modes cannot reuse a stale image. The
-M47 self-test suite is 356 tests (350 retained plus 6 new exec, argv/env,
-close-on-exec, atomic-failure, permission, and ABI checks). The kernel is
+M48 self-test suite is 363 tests (356 retained plus 7 new signal delivery,
+mask/pending, default-action, kill, fault, exec-reset, and ABI checks). The kernel is
 a static ET_DYN/PIE executable linked at virtual address 0 and relocated by
 Limine through PT_DYNAMIC and the `.rela.dyn` R_X86_64_RELATIVE table; with
 `kaslr: yes` Limine chooses its base in the topmost 2 GiB. Kernel and module
@@ -331,6 +337,22 @@ unchanged. The kernel adds `user_exec_current()`, bounded exec-vector copies,
 `O_CLOEXEC` descriptor handling, `sched_update_user_thread()`, and explicit
 rejection of `PT_INTERP`, non-`ET_EXEC`, W|X, non-regular, and non-executable
 files.
+
+M48 raises the ABI to 82 with `sigaction` (78), `sigprocmask` (79),
+`sigpending` (80), `kill` (81), and `sigreturn` (82), keeps the ISO at sixteen
+Limine module paths, and adds no Limine module. It adds the initramfs-only
+`/bin/sigtest`, which drives six modes of ring-3 signal behavior. Dispositions,
+blocked masks, and pending bits are per process for M48; M49 moves masks and
+pending sets per thread. The kernel accepts the documented signal set 1–31,
+treats `SIGKILL` and `SIGSTOP` as uncatchable and unblockable, builds a
+validated 240-byte user frame with a magic value and per-process cookie at the
+fixed restorer page `0x610000`, and rejects forged or stale frames. Asynchronous
+delivery happens after a syscall handler and after interrupt return to CPL3;
+`SIGSEGV`, `SIGILL`, `SIGFPE`, `SIGBUS`, and `SIGTRAP` are delivered from the
+CPL3 exception path. `waitpid` reports a signalled child as
+`UAPI_WAIT_STATUS_SIGNAL_BIT | signum`. The plain `m4` command line,
+`kaslr: yes`, `measured_boot: yes`, module count, and mount limit are
+unchanged.
 
 The top-level Makefile also compiles every `modules/*.c` with the kernel flags
 plus `-g0` and links it with `ld -r` into a standalone `ET_REL` ELF under
@@ -542,9 +564,10 @@ requires the five `m46:`/`secureboot.*` PASS lines, reporting
 `anchor=test kind=test db=1 entries=1`. `secureboot-require` uses ordinary
 OVMF, requires QEMU exit 35, the `[ERROR] secureboot: denied policy=require
 state=inactive` line, the panic banner, and the exact reason, and rejects any
-`[TEST] exit: PASS` marker. The M47 cells run the full 356-test suite; the
-Secure Boot cell additionally requires the six `exec.*`/`syscall.m47_table`
-PASS lines and the `m47: leak check` marker.
+`[TEST] exit: PASS` marker. The M48 cells run the full 363-test suite; the
+Secure Boot cell additionally requires the six `exec.*`/`syscall.m47_table` and
+seven `signal.*`/`syscall.m48_table` PASS lines plus the `m48: leak deltas`
+marker.
 
 The M46 production cells use the same split-firmware setup with a fresh
 `VARS` copy. `secureboot-prod` enrolls the production PK/KEK/db chain and
@@ -585,8 +608,8 @@ marker. Ordinary UEFI/BIOS runs without swtpm prove the `auto` software
 fallback and must still report eight measurements and five modules.
 
 Each run is killed after 180 seconds by default (`TIMEOUT` overrides this).
-The M47 self-test matrix uses `TIMEOUT=600` (KVM) or `TIMEOUT=900` (TCG); the
-full 356-test boot fits within that on the recording host. The M46 production
+The M48 self-test matrix uses `TIMEOUT=600` (KVM) or `TIMEOUT=900` (TCG); the
+full 363-test boot fits within that on the recording host. The M46 production
 anchor and rotation cells use 600 seconds, the test-chain rejection cell uses
 300 seconds, the old-key firmware rejection uses 90 seconds, and the
 production release idle uses 240 seconds. Release idles use 120 seconds (KVM)
@@ -595,7 +618,7 @@ the no-bundle cell uses 180 seconds, and the short keyseal denial cells use
 45–90 seconds.
 Serial output is captured under
 `build/<kind>/logs/<firmware>-<accel>[-panic|-canary|-canary-module|-release|-lockdown|-attest|-revocation-{seed|unseal|nobundle}|secureboot-{prod|prod-release|prod-reject|rotation|rotation-old}].log`.
-Release mode expects exit 124 after the M47 idle banner and requires the
+Release mode expects exit 124 after the M48 idle banner and requires the
 `boot: relocatable PIE link_base=0x0`, `kpti: kernel CR3=`,
 `kfs: persistent counter=`, `pci: devices=`, `pci: bridge`, `driver: registered=`,
 `display: devices=`, `iommu: DMA translation=`, `m10: hotplug port`,
@@ -606,13 +629,13 @@ device=vda`, `kmod: signature policy=enforce`, `kmod: loaded "m12sample"`,
 `audit: capacity=`, `audit: persist path=/mnt/audit.log boot=`,
 `lockdown: level=none`, `stack: canary armed source=`,
 `stack: guards tls=fs:0x28`, `stack: canary rotations=`, `livepatch: sites=0`,
-`syscall: ABI=1..77 count=77`, `spec: features `,
+`syscall: ABI=1..82 count=82`, `spec: features `,
 `spec: policy spectre_v2=retpoline`, `spec: controls `, `spec: rsb `,
 `spec: bhi `, `spec: ssbd `, the `cet: ss=` line,
 `m36: keyring final `, `keyseal: mode=`, `keyseal: stats `,
 `revocation: serial=`, `instrumentation: functions=`, `tpm: state=`,
 `microcode: vendor=`, and
-`M47 boot complete` markers. The production release cell requires the same
+`M48 boot complete` markers. The production release cell requires the same
 idle markers, `policy=production`, `anchor=production`, and
 `lockdown: level=integrity`, and rejects any `[TEST]` marker.
 Lockdown mode
@@ -11194,6 +11217,92 @@ atomic-exec marker, and no `[TEST]` marker.
 | Full matrix | **PASS** | 356/356 in four ordinary cells and the Secure Boot cell; two release cells idle at the M47 banner with ABI 77; artifacts and hashes in [`evidence/stage1/m47-manifest.txt`](evidence/stage1/m47-manifest.txt). |
 | Unsupported exec features | **NOT CLAIMED** | No shebang, dynamic linking/interpreter, `execveat`, `fexecve`, setuid transition, POSIX `ARG_MAX`, or exec from a multi-threaded process. |
 
+## M48 test cases
+
+M48 adds tests 357–363. Tests 1–356 and their assertions are unchanged at the
+behavior level, with retained live-ABI bound checks updated to the 82-call
+table; the frozen M47 bound remains pinned at 77, M45/M46 at 76, M44 at 75,
+M42/M43 at 73, and M24–M41 at 71. The seven M48 tests run in all four ordinary
+cells and the Secure Boot self-test cell. M48 raises the ABI from 77 to 82,
+adds no Limine module (16), no module path, and no kernel-linked user bytes,
+and keeps `VFS_MAX_MOUNTS` at 32. `/bin/sigtest` is initramfs-only and drives
+six modes.
+
+| # | Test | Coverage |
+| --- | --- | --- |
+| 357 | `signal.delivery` | Loads `/bin/sigtest` in `m48-delivery`: blocks `SIGUSR1`, queues it with `kill(self)`, unblocks it, and verifies handler entry, `siginfo`-free register preservation, the interrupted-context round trip, and `sigreturn`. A second path signals a spinning pool child through shared memfd readiness, proving interrupt-return delivery. Requires at least two deliveries and two `sigreturn` restores and exit 0. |
+| 358 | `signal.mask` | Exercises blocked/pending semantics, `sigpending` queries, nested delivery with `SIGUSR2` raised from a `SIGUSR1` handler, the automatic block of the current signal during nesting, and a 200-iteration signal storm. Requires masks, pending queries, and at least 200 deliveries with exit 0. |
+| 359 | `signal.default` | Verifies `SIG_IGN` for `SIGUSR1`/`SIGCHLD`/`SIGCONT`, default `SIGTERM` termination with wait status `SIGNAL_BIT \| SIGTERM`, distinct `exit(128 + SIGTERM)`, `SIGSTOP`/`SIGCONT` stop/continue transitions, and default `SIGKILL` termination. Requires at least one stop, one continue, six kills, and exit 0. |
+| 360 | `signal.kill` | Checks `kill(0)` self-signal, invalid pid 0/-1 (`EINVAL`), catch/ignore of `SIGKILL` and `SIGSTOP` (`EINVAL`), a blocked `SIGKILL` still terminating a child, same-uid permission, and root-only `EPERM` targeting. Requires at least three kills and exit 0. |
+| 361 | `signal.fault` | Installs handlers for `SIGSEGV`, `SIGILL`, `SIGFPE`, `SIGBUS`, and `SIGTRAP`, triggers each synchronously with an `asm goto` resume edge, verifies the delivered frames and register restore, then restores `SIGSEGV` to `SIG_DFL` and observes default fault termination with the signalled wait status. Requires five faults, five deliveries, five restores, and exit 0. |
+| 362 | `signal.exec_reset` | Installs caught and ignored dispositions, sets a mask, and calls `execve`; the target verifies caught handlers reset to `SIG_DFL`, `SIG_IGN` survives, the mask survives, pending state and the old active frame are cleared, and the rotated cookie rejects the stale frame (`forged_frames` increments). Requires exactly one exec bump and exit 0. |
+| 363 | `syscall.m48_table` | Pins `UAPI_SYSCALL_MAX == UAPI_SYSCALL_M48_MAX == 82`, the M47/M46/M45/M44/M41/M24 bounds, syscall numbers 78–82, signal limits and constants, `uapi_sigaction` 32 bytes, `uapi_signal_frame` 240 bytes, the restorer address `0x610000`, wait-status encoding, handler/name/validity, five kernel-context `-EPERM` invocations, and balanced mapped/unmapped, page-allocation/free, and VFS open/close deltas across the section. |
+
+The M48 section prints:
+
+```text
+[INFO] m48: delivery syscall/interrupt and register restore ok delivered=... sigreturns=...
+[INFO] m48: mask/pending/nested/storm ok masks=... pending=... delivered=...
+[INFO] m48: default terminate/ignore/stop/continue and wait status ok stops=... continues=... kills=...
+[INFO] m48: kill permission/invalid/self/SIGKILL semantics ok kills=...
+[INFO] m48: SIGSEGV/SIGILL/SIGFPE/SIGBUS/SIGTRAP frames ok faults=... delivered=...
+[INFO] m48: exec reset caught dispositions, preserved ignore/mask, rejected stale frame; execs=... forged=...
+[INFO] m48: leak deltas pages_alloc=... pages_free=... mapped=... unmapped=... opens=... closes=...
+[INFO] m48: syscall table count=82 abi=82 frozen=71 restorer=0x610000 heap_used=... vfs_opens=... closes=... pages_alloc_delta=... pages_free_delta=... mapped_delta=... unmapped_delta=...
+```
+
+The leak line is a delta check, not a claim that absolute counters are
+unchanged: each mapped/unmapped, allocation/free, and open/close pair must
+balance across the M48 section. M48 delivery maps a restorer page and frames
+that are unmapped at teardown, so the deltas must still cancel. Values are
+recorded in [`evidence/stage1/m48-manifest.txt`](evidence/stage1/m48-manifest.txt).
+
+The four ordinary cells and the Secure Boot cell use one frozen self-test
+build:
+
+```bash
+make -j4 BUILD_DIR=build/m48-final-selftest SELFTEST=1 all iso secureboot-iso
+BUILD_DIR=build/m48-final-selftest TIMEOUT=900 \
+    tools/test-qemu.sh bios tcg normal
+BUILD_DIR=build/m48-final-selftest TIMEOUT=600 \
+    tools/test-qemu.sh bios kvm normal
+BUILD_DIR=build/m48-final-selftest TIMEOUT=900 \
+    tools/test-qemu.sh uefi tcg normal
+BUILD_DIR=build/m48-final-selftest TIMEOUT=600 \
+    tools/test-qemu.sh uefi kvm normal
+BUILD_DIR=build/m48-final-selftest TIMEOUT=900 \
+    ISO=build/m48-final-selftest/kernel-secureboot.iso \
+    tools/test-qemu.sh uefi kvm secureboot
+```
+
+Every 363-test cell must report `[TEST] summary: 363 passed, 0 failed`,
+`[TEST] exit: PASS`, all seven M48 PASS lines, and no FAIL. The release tree is
+separate:
+
+```bash
+make -j4 BUILD_DIR=build/m48-final-release SELFTEST=0 all iso
+BUILD_DIR=build/m48-final-release TIMEOUT=240 \
+    tools/test-qemu.sh bios tcg release
+BUILD_DIR=build/m48-final-release TIMEOUT=120 \
+    tools/test-qemu.sh uefi kvm release
+```
+
+The release cells must reach the M48 banner with `ABI=1..82 count=82`, the
+signal marker, the atomic-exec marker, and no `[TEST]` marker.
+
+| Gate item | Result | Evidence |
+| --- | --- | --- |
+| Async delivery and restore | **PASS** | `signal.delivery`; syscall-return and interrupt-return delivery, handler entry, register/context restore, and `sigreturn` all succeed. |
+| Masks, pending, nesting | **PASS** | `signal.mask`; blocked delivery stays pending, `sigpending` reports it, nested handler delivery blocks the current signal, and the 200-iteration storm completes. |
+| Default actions and wait status | **PASS** | `signal.default`; ignore, terminate, stop, and continue behave as documented, and signalled children are distinguishable from `exit(128 + signum)`. |
+| Kill permissions and uncatchable | **PASS** | `signal.kill`; same-uid/root rules, invalid pids, self-signals, rejected `SIGKILL`/`SIGSTOP` disposition changes, and an unblockable `SIGKILL` are exercised. |
+| Synchronous faults | **PASS** | `signal.fault`; five CPL3 fault vectors enter validated frames and resume, and default `SIGSEGV` terminates with signalled status. |
+| Exec reset and frame validation | **PASS** | `signal.exec_reset`; caught handlers reset, ignored handlers and the mask survive, pending/active state clears, the cookie rotates, and a stale frame is rejected. |
+| Leak accounting | **PASS** | `syscall.m48_table`; mapped/unmapped, allocation/free, and open/close deltas balance across the whole section; the `munmap` file-reference fix keeps the memfd page from leaking. |
+| ABI and configuration | **PASS** | `syscall.m48_table`; 82 calls, frozen M24–M47 bounds, 16 Limine modules, 32 mounts, `cmdline: m4`, `kaslr: yes`, and `measured_boot: yes`. |
+| Full matrix | **PASS** | 363/363 in four ordinary cells and the Secure Boot cell; two release cells idle at the M48 banner with ABI 82; artifacts and hashes in [`evidence/stage1/m48-manifest.txt`](evidence/stage1/m48-manifest.txt). |
+| Unsupported signal features | **NOT CLAIMED** | No real-time signals or queuing, `siginfo`/`SA_SIGINFO`, alternate signal stacks, `ptrace`, core dumps, process groups, terminal job control, or full Linux signal semantics. |
+
 ## M46 test cases
 
 M46 adds tests 346–350. Tests 1–345 and their assertions are unchanged at the
@@ -11887,10 +11996,10 @@ sections.
 ## Stage 13 test program
 
 Stage 13 is **IN PROGRESS**. M43 (tests 329–334), M44 (tests 335–340), M45
-(tests 341–345), M46 (tests 346–350), and M47 (tests 351–356) are delivered and
-evidenced; M48–M54 remain planned. The authoritative milestone scope, gates,
-and non-claims are in [`STAGE13_PLAN.md`](STAGE13_PLAN.md); this section is the
-test-index summary.
+(tests 341–345), M46 (tests 346–350), M47 (tests 351–356), and M48 (tests
+357–363) are delivered and evidenced; M49–M54 remain planned. The authoritative
+milestone scope, gates, and non-claims are in
+[`STAGE13_PLAN.md`](STAGE13_PLAN.md); this section is the test-index summary.
 
 | Range | Milestone | Focus |
 | --- | --- | --- |
@@ -11899,7 +12008,7 @@ test-index summary.
 | 341–345 | M45 | Revocation: import, replay, signature, persistence, ABI — **COMPLETE** |
 | 346–350 | M46 | Production Secure Boot: anchor, test rejection, rotation, key policy, ABI — **COMPLETE** |
 | 351–356 | M47 | `exec`: basic, argv/env, close-on-exec, atomic failure, permissions, ABI — **COMPLETE** |
-| 357–363 | M48 | Signals: delivery, mask, default, `kill`, faults, exec reset, ABI |
+| 357–363 | M48 | Signals: delivery, mask, default, `kill`, faults, exec reset, ABI — **COMPLETE** |
 | 364–370 | M49 | Threads/SMP: clone, shared VM, futex, exit, multi-CPU run, TLB, ABI |
 | 371–377 | M50 | Mounts: bind dir/file/namespace, overlay read/copy-up/whiteout, ABI |
 | 378–383 | M51 | IRQ: affinity set/delivery, MSI affinity, bridge `_PRT`, fallback, ABI |
@@ -11913,5 +12022,6 @@ TPM, Secure Boot, coverage, fuzz, or performance cells named in the plan.
 Historical M0–M43 tests and evidence remain unchanged; the delivered M44 tests
 and `m44-*` evidence are frozen at 340/340, the delivered M45 tests and
 `m45-*` evidence are frozen at 345/345, the delivered M46 tests and `m46-*`
-evidence are frozen at 350/350, and the delivered M47 tests and `m47-*`
-evidence are frozen at 356/356.
+evidence are frozen at 350/350, the delivered M47 tests and `m47-*` evidence
+are frozen at 356/356, and the delivered M48 tests and `m48-*` evidence are
+frozen at 363/363.

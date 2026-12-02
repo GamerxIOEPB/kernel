@@ -548,7 +548,7 @@ if [[ "$expect" == "release" || "$expect" == "secureboot-prod-release" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M47 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M48 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -578,7 +578,7 @@ if [[ "$expect" == "release" || "$expect" == "secureboot-prod-release" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] syscall: ABI=1..77 count=77 ' "$log"; then
+    if ! grep -q '^\[INFO\] syscall: ABI=1..82 count=82 ' "$log"; then
         echo "FAIL: release syscall ABI marker missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -1135,7 +1135,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M47 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M48 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -1165,7 +1165,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] syscall: ABI=1..77 count=77 ' "$log"; then
+    if ! grep -q '^\[INFO\] syscall: ABI=1..82 count=82 ' "$log"; then
         echo "FAIL: lockdown syscall ABI marker missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -1281,7 +1281,7 @@ if [[ "$expect" == "secureboot-rotation-old" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if grep -q 'kernel: M47 boot complete' "$log" ||
+    if grep -q 'kernel: M48 boot complete' "$log" ||
        grep -q '^\[TEST\] exit: PASS' "$log"; then
         echo "FAIL: old-key image reached the kernel after old db entry removal; log: $log" >&2
         tail -n 100 "$log" >&2 || true
@@ -1468,7 +1468,14 @@ if [[ "$expect" == "secureboot-prod" || "$expect" == "secureboot-rotation" ]]; t
         '^\[TEST\] exec\.failure_atomic \.\.\. PASS' \
         '^\[TEST\] exec\.permissions \.\.\. PASS' \
         '^\[TEST\] syscall\.m47_table \.\.\. PASS' \
-        '^\[TEST\] summary: 356 passed, 0 failed'; do
+        '^\[TEST\] signal\.delivery \.\.\. PASS' \
+        '^\[TEST\] signal\.mask \.\.\. PASS' \
+        '^\[TEST\] signal\.default \.\.\. PASS' \
+        '^\[TEST\] signal\.kill \.\.\. PASS' \
+        '^\[TEST\] signal\.fault \.\.\. PASS' \
+        '^\[TEST\] signal\.exec_reset \.\.\. PASS' \
+        '^\[TEST\] syscall\.m48_table \.\.\. PASS' \
+        '^\[TEST\] summary: 363 passed, 0 failed'; do
         if ! grep -q "$marker" "$log"; then
             echo "FAIL: production Secure Boot evidence marker missing: $marker; log: $log" >&2
             tail -n 100 "$log" >&2 || true
@@ -1548,7 +1555,7 @@ if [[ "$expect" == "attest" ]]; then
         '^\[INFO\] m44: nonce sizes=1..64 replay_rejected=1 ' \
         '^\[INFO\] m44: log entries=' \
         '^\[INFO\] m44: denial no_tpm=0 ' \
-        '^\[INFO\] m44: syscall table count=77 abi=77 frozen=71 ' \
+        '^\[INFO\] m44: syscall table count=82 abi=82 frozen=71 ' \
         '^\[TEST\] attest\.quote_shape \.\.\. PASS' \
         '^\[TEST\] attest\.pcr_binding \.\.\. PASS' \
         '^\[TEST\] attest\.nonce \.\.\. PASS' \
@@ -1757,7 +1764,7 @@ for marker in \
     '^\[INFO\] m32: buffers ' \
     '^\[INFO\] m32: syscall table unchanged ' \
     '^\[INFO\] m33: typed targets ' \
-    '^\[INFO\] m33: syscall targets typed=77 ' \
+    '^\[INFO\] m33: syscall targets typed=82 ' \
     '^\[INFO\] m33: livepatch replacements typed=' \
     '^\[INFO\] m33: module targets typed=' \
     '^\[INFO\] m33: syscall table unchanged ' \
@@ -1765,14 +1772,14 @@ for marker in \
     '^\[INFO\] m34: policy matrix evaluations=15 required-denials=4' \
     '^\[INFO\] m34: firmware=' \
     '^\[INFO\] m34: secureboot state audited; require fail-closed path exercised' \
-    '^\[INFO\] m34: syscall table unchanged count=77 abi=77 cfi-denials=0' \
+    '^\[INFO\] m34: syscall table unchanged count=82 abi=82 cfi-denials=0' \
     '^\[INFO\] m35: acpi=' \
     '^\[INFO\] m35: startup ' \
     '^\[INFO\] m35: pcr events=' \
     '^\[INFO\] m35: measurements=' \
     '^\[INFO\] m35: extend software=' \
     '^\[INFO\] m35: policy parse=' \
-    '^\[INFO\] m35: syscall table unchanged count=77 abi=77 cfi-denials=0' \
+    '^\[INFO\] m35: syscall table unchanged count=82 abi=82 cfi-denials=0' \
     '^\[INFO\] m36: certificate import ' \
     '^\[INFO\] m36: certificate chain ' \
     '^\[INFO\] m36: key expiry ' \
@@ -1819,18 +1826,18 @@ for marker in \
     '^\[INFO\] m43: keyseal tamper ' \
     '^\[INFO\] m43: keyseal pcr_mismatch ' \
     '^\[INFO\] m43: keyseal require ' \
-    '^\[INFO\] m43: syscall table count=77 abi=77 frozen=71 modules=16 ' \
+    '^\[INFO\] m43: syscall table count=82 abi=82 frozen=71 modules=16 ' \
     '^\[INFO\] m44: quote backend=' \
     '^\[INFO\] m44: pcr binding ' \
     '^\[INFO\] m44: nonce sizes=' \
     '^\[INFO\] m44: log entries=' \
     '^\[INFO\] m44: denial ' \
-    '^\[INFO\] m44: syscall table count=77 abi=77 frozen=71 ' \
+    '^\[INFO\] m44: syscall table count=82 abi=82 frozen=71 ' \
     '^\[INFO\] m45: import serial=' \
     '^\[INFO\] m45: replay serial=' \
     '^\[INFO\] m45: signature denials=' \
     '^\[INFO\] m45: persist serial=' \
-    '^\[INFO\] m45: syscall table count=77 abi=77 frozen=71 revocation=76 ' \
+    '^\[INFO\] m45: syscall table count=82 abi=82 frozen=71 revocation=76 ' \
     '^\[INFO\] spec: ssbd ' \
     '^\[INFO\] microcode: vendor=' \
     '^\[INFO\] tpm: state=' \

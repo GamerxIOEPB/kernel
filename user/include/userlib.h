@@ -151,6 +151,39 @@ static inline long user_execve(const char *path, const char *const argv[],
                          0);
 }
 
+static inline long user_sigaction(int signal,
+                                  const struct uapi_sigaction *action,
+                                  struct uapi_sigaction *old_action)
+{
+    return user_syscall6(UAPI_SYS_SIGACTION, signal,
+                         (long)(uintptr_t)action,
+                         (long)(uintptr_t)old_action, 0, 0, 0);
+}
+
+static inline long user_sigprocmask(int how, const uint64_t *set,
+                                    uint64_t *old_set)
+{
+    return user_syscall6(UAPI_SYS_SIGPROCMASK, how, (long)(uintptr_t)set,
+                         (long)(uintptr_t)old_set, 0, 0, 0);
+}
+
+static inline long user_sigpending(uint64_t *set)
+{
+    return user_syscall6(UAPI_SYS_SIGPENDING, (long)(uintptr_t)set, 0, 0, 0,
+                         0, 0);
+}
+
+static inline long user_kill(long pid, int signal)
+{
+    return user_syscall6(UAPI_SYS_KILL, pid, signal, 0, 0, 0, 0);
+}
+
+static inline long user_sigreturn(void *frame)
+{
+    return user_syscall6(UAPI_SYS_SIGRETURN, (long)(uintptr_t)frame, 0, 0, 0,
+                         0, 0);
+}
+
 static inline long user_memfd_create(const char *name, size_t size)
 {
     return user_syscall6(UAPI_SYS_MEMFD_CREATE, (long)(uintptr_t)name,

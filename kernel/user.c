@@ -20,6 +20,7 @@
 #include <kernel/percpu.h>
 #include <kernel/pmm.h>
 #include <kernel/sched.h>
+#include <kernel/signal.h>
 #include <kernel/stack_protector.h>
 #include <kernel/string.h>
 #include <kernel/syscall.h>
@@ -302,6 +303,42 @@ const struct user_stats *user_get_stats(void)
 struct user_process *user_current_process(void)
 {
     return (struct user_process *)sched_current_process();
+}
+
+struct user_process *user_process_find_pid(int pid)
+{
+    struct user_process *current;
+    uint32_t visible;
+
+    if (pid <= 0) {
+        return NULL;
+    }
+    /*
+     * The self-test harness loads a process outside the pool. A process must
+     * always be able to find itself, so check the running process first.
+     */
+    current = user_current_process();
+    if (current != NULL && current->used && current->started) {
+        visible = user_pid_in_ns(current, ns_current_pid());
+        if (visible == 0) {
+            visible = (uint32_t)current->pid;
+        }
+        if (visible == (uint32_t)pid) {
+            return current;
+        }
+    }
+    for (uint32_t i = 0; i < VM_MAX_PROCESSES; i++) {
+        struct user_process *candidate = &process_pool[i];
+
+        if (!candidate->used || !candidate->started) {
+            continue;
+        }
+        if (user_pid_in_ns(candidate, ns_current_pid()) ==
+            (uint32_t)pid) {
+            return candidate;
+        }
+    }
+    return NULL;
 }
 
 int user_fd_alloc(struct user_process *process, struct vm_file *file)
@@ -613,6 +650,44 @@ static bool user_build_stack_guard(struct user_process *process)
     return vm_protect(process, address, KERNEL_PAGE_SIZE, UAPI_PROT_READ);
 }
 
+/*
+ * The restorer is the return target installed below every signal handler.
+ * It passes the frame pointer in rdi and invokes sigreturn; a rejected frame
+ * exits the process instead of looping on the faulting instruction.
+ */
+static const uint8_t user_signal_restorer_code[] = {
+    0xB8, 0x52, 0x00, 0x00, 0x00, /* mov $82, %eax        */
+    0x48, 0x89, 0xE7,             /* mov %rsp, %rdi      */
+    0x0F, 0x05,                   /* syscall             */
+    0x48, 0x85, 0xC0,             /* test %rax, %rax     */
+    0x79, 0x0C,                   /* jns 1f              */
+    0xB8, 0x02, 0x00, 0x00, 0x00, /* mov $2, %eax        */
+    0xBF, 0x7F, 0x00, 0x00, 0x00, /* mov $127, %edi      */
+    0x0F, 0x05,                   /* syscall             */
+    0x0F, 0x0B                    /* ud2                 */
+};
+
+static bool user_build_signal_restorer(struct user_process *process)
+{
+    uint64_t address = UAPI_USER_SIGNAL_RESTORER;
+    uint64_t size = UAPI_USER_SIGNAL_RESTORER_SIZE;
+
+    if (!vm_area_add(process, address, address + size,
+                     UAPI_PROT_READ | UAPI_PROT_WRITE, UAPI_MAP_PRIVATE,
+                     VM_AREA_SIGNAL_RESTORER, NULL, 0)) {
+        return false;
+    }
+    if (!vm_ensure_page(process, address, true)) {
+        return false;
+    }
+    if (!vm_copy_to_process(process, address, user_signal_restorer_code,
+                            sizeof(user_signal_restorer_code))) {
+        return false;
+    }
+    return vm_protect(process, address, size,
+                      UAPI_PROT_READ | UAPI_PROT_EXEC);
+}
+
 static bool user_build_shadow_stack(struct user_process *process)
 {
     const struct cpu_controls *controls = cpu_get_controls();
@@ -643,6 +718,8 @@ static bool user_load_elf_into(struct user_process *process, const void *elf,
     struct elf_image image;
     uint64_t guard_start = UAPI_USER_STACK_GUARD_ADDRESS;
     uint64_t guard_end = guard_start + KERNEL_PAGE_SIZE;
+    uint64_t restorer_start = UAPI_USER_SIGNAL_RESTORER;
+    uint64_t restorer_end = restorer_start + UAPI_USER_SIGNAL_RESTORER_SIZE;
 
     if (invalid_image != NULL) {
         *invalid_image = false;
@@ -664,9 +741,10 @@ static bool user_load_elf_into(struct user_process *process, const void *elf,
         }
         return false;
     }
-    if (image.entry >= guard_start && image.entry < guard_end) {
+    if ((image.entry >= guard_start && image.entry < guard_end) ||
+        (image.entry >= restorer_start && image.entry < restorer_end)) {
         if (error != NULL) {
-            *error = "entry point overlaps the user stack guard page";
+            *error = "entry point overlaps a fixed user page";
         }
         if (invalid_image != NULL) {
             *invalid_image = true;
@@ -688,9 +766,10 @@ static bool user_load_elf_into(struct user_process *process, const void *elf,
             }
             return false;
         }
-        if (segment->virtual_address < guard_end && end > guard_start) {
+        if ((segment->virtual_address < guard_end && end > guard_start) ||
+            (segment->virtual_address < restorer_end && end > restorer_start)) {
             if (error != NULL) {
-                *error = "segment overlaps the user stack guard page";
+                *error = "segment overlaps a fixed user page";
             }
             if (invalid_image != NULL) {
                 *invalid_image = true;
@@ -715,6 +794,12 @@ static bool user_load_elf_into(struct user_process *process, const void *elf,
     if (!user_build_stack_guard(process)) {
         if (error != NULL) {
             *error = "failed to seed the user stack guard";
+        }
+        return false;
+    }
+    if (!user_build_signal_restorer(process)) {
+        if (error != NULL) {
+            *error = "failed to create the signal restorer";
         }
         return false;
     }
@@ -749,6 +834,7 @@ bool user_process_load(struct user_process *process, const void *elf,
     process->thread_id = -1;
     process->used = true;
     process->capabilities = UAPI_CAP_ALL;
+    user_signal_process_init(process);
     for (uint32_t i = 0; i < UAPI_CONTAINER_SECCOMP_WORDS; i++) {
         process->seccomp_allow[i] = UINT64_MAX;
     }
@@ -982,6 +1068,7 @@ void user_process_destroy(struct user_process *process)
     process->pid = 0;
     process->parent_pid = 0;
     process->exit_status = 0;
+    process->exit_signal = 0;
     process->used = false;
     memset(&process->fork_frame, 0, sizeof(process->fork_frame));
 }
@@ -1073,6 +1160,7 @@ long user_fork_current(struct syscall_frame *frame)
     child->canary = parent->canary;
     child->shadow_stack_base = parent->shadow_stack_base;
     child->shadow_stack_top = parent->shadow_stack_top;
+    user_signal_process_fork(child, parent);
     if (child->shadow_stack_top != 0) {
         /*
          * vm_clone() deep-copied the shadow-stack pages. The syscall entry
@@ -1304,6 +1392,13 @@ long user_exec_current(struct syscall_frame *frame, const void *elf,
         cpu_write_msr(MSR_IA32_PL3_SSP, staged.shadow_stack_top);
     }
 
+    /*
+     * A successful exec resets caught dispositions to default, keeps
+     * ignored dispositions, preserves the blocked mask, and clears pending
+     * deliveries and the active signal frame. A failed exec has already
+     * returned without touching this state.
+     */
+    user_signal_process_exec(process);
     user_exec_clear_frame(frame, staged.entry, staged.initial_rsp);
     statistics.execs++;
     user_restore_interrupts(interrupts_were_enabled);
@@ -1362,6 +1457,10 @@ long user_waitpid_current(int pid, int *status, int options)
             int child_pid = visible != 0 ? (int)visible : child->pid;
             int exit_status = child->exit_status;
 
+            if (child->exit_signal != 0) {
+                exit_status = (int)(UAPI_WAIT_STATUS_SIGNAL_BIT |
+                                    ((uint32_t)child->exit_signal & 0x7fu));
+            }
             if (status != NULL &&
                 !copy_to_user(status, &exit_status, sizeof(exit_status))) {
                 return -UAPI_EFAULT;
@@ -1397,6 +1496,17 @@ void user_exit_current(int status)
     sched_exit();
 }
 
+void user_exit_from_signal(int signal)
+{
+    struct user_process *process = user_current_process();
+
+    if (process == NULL) {
+        kpanic("user: signal exit without an active process");
+    }
+    process->exit_signal = signal;
+    user_exit_current(128 + signal);
+}
+
 void user_terminate_from_exception(const struct exception_frame *frame)
 {
     struct user_process *process = user_current_process();
@@ -1411,6 +1521,7 @@ void user_terminate_from_exception(const struct exception_frame *frame)
     }
 
     process->exit_status = 128 + (int)frame->vector;
+    process->exit_signal = user_signal_from_exception(frame->vector);
     process->failed = true;
     atomic_store_release(&process->completed, true);
     statistics.faults++;

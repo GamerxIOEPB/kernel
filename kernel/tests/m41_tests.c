@@ -554,7 +554,7 @@ void m41_test_contract(void)
     /* M41 adds no syscall; the frozen ABI remains at the M22 bound. */
     KTEST_ASSERT(UAPI_SYSCALL_M41_MAX == UAPI_SYSCALL_M22_MAX);
     KTEST_ASSERT(UAPI_SYSCALL_M44_MAX == 75u);
-    KTEST_ASSERT(UAPI_SYSCALL_M47_MAX == UAPI_SYSCALL_MAX);
+    KTEST_ASSERT(UAPI_SYSCALL_M48_MAX == UAPI_SYSCALL_MAX);
 
     pr_info("m41: contract default=%u over=%u/%u zero=%u/%u "
             "usage=%d verdict=%s reason=%s abi=%u",

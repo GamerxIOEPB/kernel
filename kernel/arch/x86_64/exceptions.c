@@ -19,6 +19,7 @@
 #include <kernel/printf.h>
 #include <kernel/qemu.h>
 #include <kernel/sched.h>
+#include <kernel/signal.h>
 #include <kernel/string.h>
 #include <kernel/user.h>
 #include <kernel/vm.h>
@@ -289,6 +290,16 @@ void exception_dispatch(struct exception_frame *frame)
          * is selected next cannot be mistaken for a nested exception.
          */
         sched_irq_exit();
+
+        /*
+         * M48: asynchronous signals are delivered on the way back to ring 3.
+         * When this interrupt preempted user code, the frame is the user
+         * context that will be resumed by iretq, so delivery may rewrite it.
+         * Interrupts taken in ring 0 are delivered at syscall return instead.
+         */
+        if ((frame->cs & 3u) != 0 && frame->vector >= 32) {
+            (void)user_signal_deliver_async((struct syscall_frame *)frame);
+        }
         return;
     }
 
@@ -331,6 +342,19 @@ void exception_dispatch(struct exception_frame *frame)
             if (decoded && process != NULL && !fault.reserved &&
                 vm_handle_fault(process, cpu_read_cr2(), fault.write,
                                 fault.instruction)) {
+                return;
+            }
+        }
+
+        /*
+         * M48: offer a synchronous fault to an installed user handler before
+         * applying the default terminate action. frame is the hardware frame;
+         * normalized is only a reporting copy.
+         */
+        {
+            int signal = user_signal_from_exception(frame->vector);
+
+            if (signal != 0 && user_signal_deliver_fault(frame, signal)) {
                 return;
             }
         }

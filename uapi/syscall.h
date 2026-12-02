@@ -123,7 +123,14 @@
 /* M47 replaces the current image: execve(path, argv, envp). */
 #define UAPI_SYS_EXECVE            77u
 
-#define UAPI_SYSCALL_MAX UAPI_SYS_EXECVE
+/* M48 bounded process signals. */
+#define UAPI_SYS_SIGACTION         78u
+#define UAPI_SYS_SIGPROCMASK       79u
+#define UAPI_SYS_SIGPENDING        80u
+#define UAPI_SYS_KILL              81u
+#define UAPI_SYS_SIGRETURN         82u
+
+#define UAPI_SYSCALL_MAX UAPI_SYS_SIGRETURN
 
 /*
  * M24 userland stack protection. The user image is linked with a global
@@ -195,6 +202,113 @@
 
 /* M47 adds 77 execve. */
 #define UAPI_SYSCALL_M47_MAX UAPI_SYS_EXECVE
+
+/* M48 adds 78 sigaction, 79 sigprocmask, 80 sigpending, 81 kill, 82 sigreturn. */
+#define UAPI_SYSCALL_M48_MAX UAPI_SYS_SIGRETURN
+
+/*
+ * M48 signal ABI. Signal numbers and default actions follow the familiar
+ * Unix numbering, but the supported set and the signal frame are this
+ * kernel's own contract.
+ */
+#define UAPI_SIGNAL_MAX 31u
+#define UAPI_SIG_DFL 0ull
+#define UAPI_SIG_IGN 1ull
+
+#define UAPI_SIGHUP   1
+#define UAPI_SIGINT   2
+#define UAPI_SIGQUIT  3
+#define UAPI_SIGILL   4
+#define UAPI_SIGTRAP  5
+#define UAPI_SIGABRT  6
+#define UAPI_SIGBUS   7
+#define UAPI_SIGFPE   8
+#define UAPI_SIGKILL  9
+#define UAPI_SIGUSR1  10
+#define UAPI_SIGSEGV  11
+#define UAPI_SIGUSR2  12
+#define UAPI_SIGPIPE  13
+#define UAPI_SIGALRM  14
+#define UAPI_SIGTERM  15
+#define UAPI_SIGCHLD  17
+#define UAPI_SIGCONT  18
+#define UAPI_SIGSTOP  19
+
+#define UAPI_SIGNAL_BIT(signal) (1ull << (signal))
+#define UAPI_SIGNAL_SUPPORTED_MASK \
+    (UAPI_SIGNAL_BIT(UAPI_SIGHUP) | UAPI_SIGNAL_BIT(UAPI_SIGINT) | \
+     UAPI_SIGNAL_BIT(UAPI_SIGQUIT) | UAPI_SIGNAL_BIT(UAPI_SIGILL) | \
+     UAPI_SIGNAL_BIT(UAPI_SIGTRAP) | UAPI_SIGNAL_BIT(UAPI_SIGABRT) | \
+     UAPI_SIGNAL_BIT(UAPI_SIGBUS) | UAPI_SIGNAL_BIT(UAPI_SIGFPE) | \
+     UAPI_SIGNAL_BIT(UAPI_SIGKILL) | UAPI_SIGNAL_BIT(UAPI_SIGUSR1) | \
+     UAPI_SIGNAL_BIT(UAPI_SIGSEGV) | UAPI_SIGNAL_BIT(UAPI_SIGUSR2) | \
+     UAPI_SIGNAL_BIT(UAPI_SIGPIPE) | UAPI_SIGNAL_BIT(UAPI_SIGALRM) | \
+     UAPI_SIGNAL_BIT(UAPI_SIGTERM) | UAPI_SIGNAL_BIT(UAPI_SIGCHLD) | \
+     UAPI_SIGNAL_BIT(UAPI_SIGCONT) | UAPI_SIGNAL_BIT(UAPI_SIGSTOP))
+
+#define UAPI_SIG_BLOCK   0
+#define UAPI_SIG_UNBLOCK 1
+#define UAPI_SIG_SETMASK 2
+
+struct uapi_sigaction {
+    uint64_t handler;
+    uint64_t mask;
+    uint64_t flags;
+    uint64_t reserved;
+};
+
+/*
+ * The kernel writes one of these frames below the interrupted user stack and
+ * redirects execution to the handler. The handler's return address is the
+ * fixed restorer trampoline, which calls sigreturn with the frame pointer.
+ * The saved fields are validated before sigreturn publishes them.
+ */
+#define UAPI_SIGNAL_FRAME_MAGIC 0x4d34385349474652ull
+
+struct uapi_signal_frame {
+    uint64_t magic;
+    uint64_t cookie;
+    uint64_t previous;
+    uint64_t signal;
+    uint64_t saved_mask;
+    uint64_t saved_ssp;
+    uint64_t reserved[4];
+    uint64_t r15;
+    uint64_t r14;
+    uint64_t r13;
+    uint64_t r12;
+    uint64_t r11;
+    uint64_t r10;
+    uint64_t r9;
+    uint64_t r8;
+    uint64_t rbp;
+    uint64_t rdi;
+    uint64_t rsi;
+    uint64_t rdx;
+    uint64_t rcx;
+    uint64_t rbx;
+    uint64_t rax;
+    uint64_t rip;
+    uint64_t cs;
+    uint64_t rflags;
+    uint64_t rsp;
+    uint64_t ss;
+};
+
+/*
+ * waitpid status encoding. Normal exits are the low 31 bits unchanged;
+ * signalled children set the high bit and carry the signal number in the low
+ * seven bits. This keeps a signalled child distinguishable from a process
+ * that called exit(128 + signal).
+ */
+#define UAPI_WAIT_STATUS_SIGNAL_BIT 0x80000000u
+#define UAPI_WAIT_STATUS_IS_SIGNALED(status) \
+    (((uint32_t)(status) & UAPI_WAIT_STATUS_SIGNAL_BIT) != 0u)
+#define UAPI_WAIT_STATUS_SIGNAL(status) ((uint32_t)(status) & 0x7fu)
+
+/* Fixed user page holding the sigreturn trampoline for every process. */
+#define UAPI_USER_SIGNAL_RESTORER 0x610000ull
+#define UAPI_USER_SIGNAL_RESTORER_SIZE 4096ull
 
 /* M16 container ABI. Zero limits mean unlimited. */
 #define UAPI_CONTAINER_NAME_MAX 32u
