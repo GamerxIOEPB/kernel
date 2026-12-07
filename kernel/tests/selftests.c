@@ -50,6 +50,7 @@
 #include <kernel/m46_tests.h>
 #include <kernel/m47_tests.h>
 #include <kernel/m48_tests.h>
+#include <kernel/m49_tests.h>
 #include <kernel/cet.h>
 #include <kernel/cfi.h>
 #include <kernel/module_keyring.h>
@@ -519,6 +520,15 @@ void kernel_selftests_run(void)
     ktest_run("signal.fault", m48_test_fault);
     ktest_run("signal.exec_reset", m48_test_exec_reset);
     ktest_run("syscall.m48_table", m48_test_syscall_table);
+
+    pr_info("selftest: starting M49 thread tests");
+    ktest_run("thread.clone", m49_test_thread_clone);
+    ktest_run("thread.shared_vm", m49_test_thread_shared_vm);
+    ktest_run("thread.futex", m49_test_thread_futex);
+    ktest_run("thread.exit", m49_test_thread_exit);
+    ktest_run("smp.user_run", m49_test_smp_user_run);
+    ktest_run("smp.tlb", m49_test_smp_tlb);
+    ktest_run("syscall.m49_table", m49_test_syscall_table);
 
     paging_report_kpti();
     paging_report_pcid();

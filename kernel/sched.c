@@ -40,8 +40,26 @@ struct thread {
     void (*entry)(void *);
     void *argument;
     void *process;
+    void *user_thread;
     uint64_t cr3;
     uint64_t user_ssp;
+    uint64_t user_fs_base;
+    bool auto_release;
+    /*
+     * True from the moment the thread is published as current until the
+     * incoming thread has actually completed the stack switch. The scheduler
+     * publishes current before context_switch(), so current alone cannot tell
+     * another CPU that the outgoing thread is finished with its canary and
+     * scheduler slot.
+     */
+    volatile bool on_cpu;
+    /*
+     * Set when a wait-loop yield parked this thread on idle because it was
+     * the only runnable entity. The next idle-return pick must prefer a
+     * different runnable entity, otherwise the low-vruntime waiter is chosen
+     * again and the thread it waits for can starve.
+     */
+    bool yielded_idle;
     uint64_t rsp;
     uint64_t stack_guard;
     uint64_t canary;
@@ -59,6 +77,12 @@ struct sched_cpu_state {
     struct sched_cpu_info info;
     int current;
     int idle;
+    /*
+     * Thread that performed the most recent switch on this CPU. The incoming
+     * thread clears its on_cpu flag once it is genuinely executing, which is
+     * the point where the outgoing slot may be retired.
+     */
+    int switch_from;
     struct eevdf_rq rq;
     volatile bool need_resched;
     bool slice_expired;
@@ -111,6 +135,12 @@ static struct sched_stats statistics;
 static struct spinlock sched_lock = SPINLOCK_INITIALIZER;
 static bool sched_initialized;
 static uint32_t sched_cpus;
+/*
+ * Set by sched_yield_idle() for the duration of one scheduling decision. The
+ * poll then parks on the per-CPU idle thread when it is the only runnable
+ * entity, instead of immediately re-picking itself.
+ */
+static bool sched_idle_on_yield[KERNEL_MAX_CPUS];
 
 static void sched_idle_entry(void *argument)
 {
@@ -207,8 +237,13 @@ static void sched_setup_thread(struct thread *thread, uint32_t id,
     thread->entry = is_idle ? sched_idle_entry : NULL;
     thread->argument = NULL;
     thread->process = NULL;
+    thread->user_thread = NULL;
     thread->cr3 = 0;
     thread->user_ssp = 0;
+    thread->user_fs_base = 0;
+    thread->auto_release = false;
+    thread->on_cpu = false;
+    thread->yielded_idle = false;
     thread->stack_bottom = stack_bottom;
     thread->stack_top = stack_top;
     thread->stack_guard = stack_guard;
@@ -261,6 +296,7 @@ bool sched_init(void)
     for (uint32_t cpu = 0; cpu < KERNEL_MAX_CPUS; cpu++) {
         cpu_states[cpu].current = -1;
         cpu_states[cpu].idle = -1;
+        cpu_states[cpu].switch_from = -1;
         cpu_states[cpu].info.current_id = -1;
         cpu_states[cpu].need_resched = false;
         cpu_states[cpu].slice_expired = false;
@@ -355,6 +391,7 @@ void sched_start(void)
     thread->rsp = 0;
     thread->state = THREAD_RUNNING;
     thread->started = true;
+    thread->on_cpu = true;
     eevdf_rearm(&thread->ee);
     thread->slice_left = thread->slice_ticks;
 
@@ -490,6 +527,7 @@ void sched_ap_enter(uint32_t cpu_index)
     thread->rsp = 0;
     thread->state = THREAD_RUNNING;
     thread->started = true;
+    thread->on_cpu = true;
     eevdf_rearm(&thread->ee);
     thread->slice_left = thread->slice_ticks;
 
@@ -526,10 +564,78 @@ void sched_ap_enter(uint32_t cpu_index)
     }
 }
 
+static bool sched_thread_is_current_locked(int id)
+{
+    for (uint32_t cpu = 0; cpu < sched_cpus; cpu++) {
+        if (cpu_states[cpu].current == id) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/*
+ * A non-leader user thread is detached: once it has switched away forever,
+ * its scheduler slot can be recycled without waiting for the group's
+ * waitpid(). The leader slot stays THREAD_FINISHED until the group is
+ * reaped so user_process_wait() can observe it.
+ */
+/*
+ * Called by the incoming thread after the stack switch. The per-CPU
+ * switch_from names the thread that switched to us; it is now safe to clear
+ * its on_cpu flag, which allows a finished slot to be retired.
+ */
+static void sched_complete_switch(void)
+{
+    uint32_t cpu = percpu_index();
+    uint64_t flags;
+    int previous;
+
+    if (!sched_initialized || cpu >= sched_cpus) {
+        return;
+    }
+    /*
+     * A fresh thread starts with the IF=1 RFLAGS from its initial frame, so
+     * the completion must be atomic with respect to a timer interrupt. The
+     * scheduler lock also keeps the slot lookup stable while on_cpu is
+     * cleared.
+     */
+    flags = spinlock_lock_irqsave(&sched_lock);
+    previous = cpu_states[cpu].switch_from;
+    cpu_states[cpu].switch_from = -1;
+    if (previous >= 0 && previous < (int)SCHED_MAX_THREADS) {
+        atomic_store_release(&threads[previous].on_cpu, false);
+    }
+    spinlock_unlock_irqrestore(&sched_lock, flags);
+}
+
+static void sched_reap_finished_locked(void)
+{
+    for (uint32_t id = 0; id < SCHED_MAX_THREADS; id++) {
+        struct thread *thread = &threads[id];
+
+        if (sched_thread_state(thread) != THREAD_FINISHED ||
+            !thread->auto_release ||
+            atomic_load_acquire(&thread->on_cpu) ||
+            sched_thread_is_current_locked((int)id)) {
+            continue;
+        }
+        stack_protector_retire_guard(&thread->canary);
+        atomic_store_release(&thread->state, THREAD_UNUSED);
+        thread->process = NULL;
+        thread->user_thread = NULL;
+        thread->cr3 = 0;
+        thread->user_ssp = 0;
+        thread->user_fs_base = 0;
+        thread->auto_release = false;
+    }
+}
+
 static void sched_schedule(bool preempted)
 {
     uint32_t cpu = percpu_index();
     struct sched_cpu_state *cpu_state;
+    struct percpu *current_cpu;
     struct thread *old = NULL;
     struct thread *next;
     struct eevdf_entity *next_entity;
@@ -537,6 +643,7 @@ static void sched_schedule(bool preempted)
     int old_id;
     int next_id = -1;
     bool slice_expired;
+    bool idle_on_yield;
 
     if (!sched_initialized || cpu >= sched_cpus) {
         return;
@@ -544,6 +651,9 @@ static void sched_schedule(bool preempted)
 
     cpu_state = &cpu_states[cpu];
     flags = spinlock_lock_irqsave(&sched_lock);
+    idle_on_yield = sched_idle_on_yield[cpu];
+    sched_idle_on_yield[cpu] = false;
+    sched_reap_finished_locked();
 
     /*
      * Every scheduling decision consumes the pending preemption request.
@@ -587,6 +697,28 @@ static void sched_schedule(bool preempted)
     }
 
     next_entity = eevdf_pick(&cpu_state->rq);
+    /*
+     * A wait-loop yield parks its thread on idle when it was the only
+     * runnable entity. When idle next runs, EEVDF may pick that same waiter
+     * again because its virtual runtime is low; the thread it waits for then
+     * starves. Prefer another runnable entity for the idle-return pick. An
+     * ordinary yield is untouched here, so weighted scheduling still decides
+     * among threads that keep yielding on purpose.
+     */
+    if (old != NULL && old->is_idle && next_entity != NULL &&
+        cpu_state->rq.count > 1) {
+        struct thread *picked =
+            container_of(next_entity, struct thread, ee);
+
+        if (picked->yielded_idle) {
+            struct eevdf_entity *other =
+                eevdf_pick_except(&cpu_state->rq, next_entity);
+
+            if (other != NULL) {
+                next_entity = other;
+            }
+        }
+    }
     if (next_entity != NULL) {
         next = container_of(next_entity, struct thread, ee);
         next_id = next->id;
@@ -612,16 +744,31 @@ static void sched_schedule(bool preempted)
 
     if (next_id == old_id) {
         /*
-         * The current thread won the pick again, or idle had nothing to do.
-         * Remove the temporary queue entry and keep running.
+         * A waitpid poll that has nothing else to run on this CPU hands the
+         * CPU to idle instead of spinning. This matters under single-threaded
+         * TCG, where a self-re-picking poll starves a runnable thread on
+         * another vCPU. The yielder stays queued and is picked on the next
+         * scheduling event; an ordinary yield keeps its fast-path semantics.
          */
-        if (next->ee.queued) {
-            (void)sched_rq_dequeue(cpu_state, next);
+        if (!preempted && idle_on_yield && !old->is_idle &&
+            cpu_state->idle >= 0) {
+            old->yielded_idle = true;
+            next_id = cpu_state->idle;
+            next = &threads[next_id];
+        } else {
+            /*
+             * The current thread won the pick again, or idle had nothing to
+             * do. Remove the temporary queue entry and keep running.
+             */
+            if (next->ee.queued) {
+                (void)sched_rq_dequeue(cpu_state, next);
+            }
+            next->yielded_idle = false;
+            atomic_store_release(&next->state, THREAD_RUNNING);
+            next->slice_left = next->slice_ticks;
+            spinlock_unlock_irqrestore(&sched_lock, flags);
+            return;
         }
-        atomic_store_release(&next->state, THREAD_RUNNING);
-        next->slice_left = next->slice_ticks;
-        spinlock_unlock_irqrestore(&sched_lock, flags);
-        return;
     }
 
     if (old->is_idle) {
@@ -630,10 +777,26 @@ static void sched_schedule(bool preempted)
     if (next->ee.queued) {
         (void)sched_rq_dequeue(cpu_state, next);
     }
+    next->yielded_idle = false;
     atomic_store_release(&next->state, THREAD_RUNNING);
     next->slice_left = next->slice_ticks;
     next->switches++;
 
+    /*
+     * Publish the outgoing user's per-thread FS base and PL3 SSP while the
+     * scheduler lock still pins its slot. The entry stubs stored the live FS
+     * base in the per-CPU slot; the processor stored the live SSP in
+     * IA32_PL3_SSP on the CPL3 -> CPL0 transition.
+     */
+    current_cpu = percpu_current();
+    if (old != NULL && old->process != NULL) {
+        old->user_fs_base = current_cpu->user_fs_base;
+        if (cpu_get_controls()->user_shstk_enabled) {
+            old->user_ssp = cpu_read_msr(MSR_IA32_PL3_SSP);
+        }
+    }
+
+    atomic_store_release(&next->on_cpu, true);
     cpu_state->current = next_id;
     cpu_state->info.current_id = next_id;
     strlcpy(cpu_state->info.current_name, next->name,
@@ -668,7 +831,6 @@ static void sched_schedule(bool preempted)
      * process root, immediately before iretq. Interrupts are still disabled,
      * so no ring-3 entry can observe a stale TSS.rsp0 or user_cr3.
      */
-    struct percpu *current_cpu = percpu_current();
     uint64_t kernel_cr3 = paging_pml4_physical();
 
     current_cpu->tss.rsp0 = next->stack_top;
@@ -676,17 +838,18 @@ static void sched_schedule(bool preempted)
     current_cpu->user_cr3 = next->cr3;
 
     /*
-     * Save the outgoing user's architectural PL3 SSP and install the next
-     * thread's. The processor stores the live SSP in IA32_PL3_SSP on every
-     * CPL3 -> CPL0 transition (syscall, interrupt, exception), so the value
-     * read here belongs to the thread being switched out. The MSR only
-     * exists when user SHSTK is active; touching it on a non-CET CPU would
-     * raise #GP. Kernel threads receive zero so no stale user SSP survives.
+     * Install the next thread's user TLS base. Kernel-only threads carry
+     * zero so no user base survives a switch.
+     */
+    current_cpu->user_fs_base =
+        next->process != NULL ? next->user_fs_base : 0;
+
+    /*
+     * Install the next thread's architectural PL3 SSP. The MSR only exists
+     * when user SHSTK is active; touching it on a non-CET CPU would raise
+     * #GP. Kernel threads receive zero so no stale user SSP survives.
      */
     if (cpu_get_controls()->user_shstk_enabled) {
-        if (old != NULL && old->process != NULL) {
-            old->user_ssp = cpu_read_msr(MSR_IA32_PL3_SSP);
-        }
         cpu_write_msr(MSR_IA32_PL3_SSP,
                       next->process != NULL ? next->user_ssp : 0);
     }
@@ -714,7 +877,11 @@ static void sched_schedule(bool preempted)
      * assembly switch routine.
      */
     stack_protector_bind_guard(&next->canary);
+    current_cpu->kernel_fs_base =
+        (uint64_t)(uintptr_t)&next->canary - STACK_GUARD_FS_OFFSET;
+    cpu_state->switch_from = old_id;
     context_switch(&old->rsp, next->rsp);
+    sched_complete_switch();
 
     if ((flags & SCHED_IRQ_FLAG) != 0) {
         interrupts_enable();
@@ -725,8 +892,9 @@ static void sched_schedule(bool preempted)
 
 static int sched_create_internal(const char *name, void (*entry)(void *),
                                  void *argument, uint32_t cpu_index,
-                                 void *process, uint64_t cr3,
-                                 uint64_t user_ssp)
+                                 void *process, void *user_thread,
+                                 uint64_t cr3, uint64_t user_ssp,
+                                 uint64_t user_fs_base, bool auto_release)
 {
     struct sched_cpu_state *cpu_state;
     struct thread *thread;
@@ -759,8 +927,11 @@ static int sched_create_internal(const char *name, void (*entry)(void *),
     thread->entry = entry;
     thread->argument = argument;
     thread->process = process;
+    thread->user_thread = user_thread;
     thread->cr3 = cr3;
     thread->user_ssp = user_ssp;
+    thread->user_fs_base = user_fs_base;
+    thread->auto_release = auto_release;
     thread->state = THREAD_READY;
 
     cpu_state = &cpu_states[cpu_index];
@@ -790,22 +961,25 @@ static int sched_create_internal(const char *name, void (*entry)(void *),
 int sched_create(const char *name, void (*entry)(void *), void *argument,
                  uint32_t cpu_index)
 {
-    return sched_create_internal(name, entry, argument, cpu_index, NULL, 0,
-                                 0);
+    return sched_create_internal(name, entry, argument, cpu_index, NULL, NULL,
+                                 0, 0, 0, false);
 }
 
 int sched_create_user(const char *name, void (*entry)(void *), void *argument,
-                      uint32_t cpu_index, void *process, uint64_t cr3,
-                      uint64_t user_ssp)
+                      uint32_t cpu_index, void *process, void *user_thread,
+                      uint64_t cr3, uint64_t user_ssp, uint64_t user_fs_base,
+                      bool auto_release)
 {
     if (process == NULL || cr3 == 0) {
         return -1;
     }
     return sched_create_internal(name, entry, argument, cpu_index, process,
-                                 cr3, user_ssp);
+                                 user_thread, cr3, user_ssp, user_fs_base,
+                                 auto_release);
 }
 
-bool sched_update_user_thread(int id, uint64_t cr3, uint64_t user_ssp)
+bool sched_update_user_thread(int id, uint64_t cr3, uint64_t user_ssp,
+                              uint64_t user_fs_base)
 {
     uint64_t flags;
     bool updated = false;
@@ -819,6 +993,7 @@ bool sched_update_user_thread(int id, uint64_t cr3, uint64_t user_ssp)
         sched_thread_state(&threads[id]) != THREAD_FINISHED) {
         threads[id].cr3 = cr3;
         threads[id].user_ssp = user_ssp;
+        threads[id].user_fs_base = user_fs_base;
         updated = true;
     }
     spinlock_unlock_irqrestore(&sched_lock, flags);
@@ -834,7 +1009,14 @@ void sched_release_thread(int id)
     }
 
     flags = spinlock_lock_irqsave(&sched_lock);
-    if (id != cpu_states[percpu_index()].current &&
+    /*
+     * THREAD_FINISHED and the new current index are published before the
+     * stack switch completes, so neither alone proves the outgoing thread has
+     * stopped executing. on_cpu is cleared by the incoming thread after the
+     * switch; wait for it before rotating the canary or recycling the slot.
+     */
+    if (!sched_thread_is_current_locked(id) &&
+        !atomic_load_acquire(&threads[id].on_cpu) &&
         sched_thread_state(&threads[id]) == THREAD_FINISHED) {
         /*
          * A finished thread never resumes. Rotate its guard before the slot
@@ -844,20 +1026,37 @@ void sched_release_thread(int id)
         stack_protector_retire_guard(&threads[id].canary);
         atomic_store_release(&threads[id].state, THREAD_UNUSED);
         threads[id].process = NULL;
+        threads[id].user_thread = NULL;
         threads[id].cr3 = 0;
+        threads[id].user_ssp = 0;
+        threads[id].user_fs_base = 0;
+        threads[id].auto_release = false;
     }
     spinlock_unlock_irqrestore(&sched_lock, flags);
 }
 
 bool sched_thread_finished(int id)
 {
+    uint64_t flags;
+    bool finished;
+
     if (id < 0 || id >= (int)SCHED_MAX_THREADS) {
         return false;
     }
-    if (sched_thread_state(&threads[id]) == THREAD_UNUSED) {
-        return false;
+    flags = spinlock_lock_irqsave(&sched_lock);
+    finished = sched_thread_state(&threads[id]) == THREAD_FINISHED &&
+               !atomic_load_acquire(&threads[id].on_cpu) &&
+               !sched_thread_is_current_locked(id);
+    spinlock_unlock_irqrestore(&sched_lock, flags);
+    return finished;
+}
+
+bool sched_thread_unused(int id)
+{
+    if (id < 0 || id >= (int)SCHED_MAX_THREADS) {
+        return true;
     }
-    return sched_thread_state(&threads[id]) == THREAD_FINISHED;
+    return sched_thread_state(&threads[id]) == THREAD_UNUSED;
 }
 
 bool sched_thread_started(int id)
@@ -871,19 +1070,37 @@ bool sched_thread_started(int id)
     return atomic_load_acquire(&threads[id].started);
 }
 
-void sched_yield(void)
+static void sched_yield_internal(bool idle_if_alone)
 {
     uint64_t flags;
+    uint32_t cpu = percpu_index();
     int id;
 
     flags = spinlock_lock_irqsave(&sched_lock);
     statistics.yields++;
+    if (idle_if_alone && cpu < KERNEL_MAX_CPUS) {
+        sched_idle_on_yield[cpu] = true;
+    }
     spinlock_unlock_irqrestore(&sched_lock, flags);
 
     id = sched_current_thread_id();
     trace_record(UAPI_TRACE_CAT_SCHED, UAPI_TRACE_SCHED_YIELD,
                  (uint64_t)(int64_t)id, 0);
     sched_schedule(false);
+
+    if (idle_if_alone && cpu < KERNEL_MAX_CPUS) {
+        sched_idle_on_yield[cpu] = false;
+    }
+}
+
+void sched_yield(void)
+{
+    sched_yield_internal(false);
+}
+
+void sched_yield_idle(void)
+{
+    sched_yield_internal(true);
 }
 
 void sched_exit(void)
@@ -975,9 +1192,15 @@ void sched_tick(void)
 
     /*
      * Idle is not part of the EEVDF run queue: its virtual runtime would
-     * otherwise consume budget that no real entity earned.
+     * otherwise consume budget that no real entity earned. It still has to
+     * notice work queued while it was running; otherwise a CPU parked on
+     * idle never picks up a thread that became runnable without sending an
+     * IPI (for example a waitpid waiter that yielded to idle).
      */
     if (thread->is_idle) {
+        if (cpu_state->rq.count > 0) {
+            cpu_state->need_resched = true;
+        }
         spinlock_unlock_irqrestore(&sched_lock, flags);
         return;
     }
@@ -1073,6 +1296,12 @@ void sched_thread_bootstrap(struct thread *thread)
         kpanic("sched: bootstrap received a NULL thread");
     }
 
+    /*
+     * The stack switch is complete. Clear the outgoing thread's on_cpu flag
+     * before this thread runs any work, so a finished slot can be retired
+     * without racing its final instrumented instructions.
+     */
+    sched_complete_switch();
     atomic_store_release(&thread->started, true);
     thread->entry(thread->argument);
     sched_exit();
@@ -1119,6 +1348,26 @@ void *sched_current_process(void)
     }
     spinlock_unlock_irqrestore(&sched_lock, flags);
     return process;
+}
+
+void *sched_current_user_thread(void)
+{
+    uint32_t cpu = percpu_index();
+    uint64_t flags;
+    void *thread_pointer = NULL;
+    int id;
+
+    if (!sched_initialized || cpu >= sched_cpus) {
+        return NULL;
+    }
+
+    flags = spinlock_lock_irqsave(&sched_lock);
+    id = cpu_states[cpu].current;
+    if (id >= 0) {
+        thread_pointer = threads[id].user_thread;
+    }
+    spinlock_unlock_irqrestore(&sched_lock, flags);
+    return thread_pointer;
 }
 
 /*

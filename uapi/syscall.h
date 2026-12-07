@@ -130,7 +130,12 @@
 #define UAPI_SYS_KILL              81u
 #define UAPI_SYS_SIGRETURN         82u
 
-#define UAPI_SYSCALL_MAX UAPI_SYS_SIGRETURN
+/* M49 threads, futexes, and join support. */
+#define UAPI_SYS_CLONE             83u
+#define UAPI_SYS_FUTEX             84u
+#define UAPI_SYS_SET_TID_ADDRESS   85u
+
+#define UAPI_SYSCALL_MAX UAPI_SYS_SET_TID_ADDRESS
 
 /*
  * M24 userland stack protection. The user image is linked with a global
@@ -205,6 +210,49 @@
 
 /* M48 adds 78 sigaction, 79 sigprocmask, 80 sigpending, 81 kill, 82 sigreturn. */
 #define UAPI_SYSCALL_M48_MAX UAPI_SYS_SIGRETURN
+
+/* M49 adds 83 clone, 84 futex, 85 set_tid_address. */
+#define UAPI_SYSCALL_M49_MAX UAPI_SYS_SET_TID_ADDRESS
+
+/*
+ * M49 thread creation. clone() accepts this kernel's thread subset of the
+ * familiar flag values. The base VM/FS/FILES/SIGHAND/THREAD set is required;
+ * SETTLS and CHILD_CLEARTID are optional. CLONE_NEW* namespace flags belong
+ * to unshare() and are rejected here.
+ */
+#define UAPI_CLONE_VM                0x00000100ull
+#define UAPI_CLONE_FS                0x00000200ull
+#define UAPI_CLONE_FILES             0x00000400ull
+#define UAPI_CLONE_SIGHAND           0x00000800ull
+#define UAPI_CLONE_THREAD            0x00010000ull
+#define UAPI_CLONE_SETTLS            0x00080000ull
+#define UAPI_CLONE_CHILD_CLEARTID    0x00200000ull
+
+#define UAPI_CLONE_THREAD_REQUIRED \
+    (UAPI_CLONE_VM | UAPI_CLONE_FS | UAPI_CLONE_FILES | \
+     UAPI_CLONE_SIGHAND | UAPI_CLONE_THREAD)
+#define UAPI_CLONE_THREAD_OPTIONAL \
+    (UAPI_CLONE_SETTLS | UAPI_CLONE_CHILD_CLEARTID)
+#define UAPI_CLONE_THREAD_SUPPORTED \
+    (UAPI_CLONE_THREAD_REQUIRED | UAPI_CLONE_THREAD_OPTIONAL)
+
+/*
+ * M49 futex ABI. The address names a 32-bit word in the shared address space,
+ * the timeout is a relative nanosecond count (zero means infinite), and the
+ * value argument is checked before a waiter is published. FUTEX_WAKE does not
+ * modify the word; the caller publishes the new value before waking.
+ */
+#define UAPI_FUTEX_WAIT 0u
+#define UAPI_FUTEX_WAKE 1u
+
+/*
+ * Each user thread owns one 16 KiB shadow-stack window when CET-SS is active.
+ * Thread 0 uses the established process window; clone slots follow it.
+ */
+#define UAPI_USER_THREAD_SHADOW_STACK_MAX 8u
+#define UAPI_USER_THREAD_SHADOW_STACK(slot) \
+    (UAPI_USER_SHADOW_STACK_BASE + \
+     (uint64_t)(slot) * UAPI_USER_SHADOW_STACK_SIZE)
 
 /*
  * M48 signal ABI. Signal numbers and default actions follow the familiar
@@ -520,6 +568,7 @@ struct uapi_msqid_ds {
 #define UAPI_EPERM        1
 #define UAPI_ENOENT       2
 #define UAPI_ESRCH        3
+#define UAPI_EINTR        4
 #define UAPI_EIO          5
 #define UAPI_ENXIO        6
 #define UAPI_E2BIG        7

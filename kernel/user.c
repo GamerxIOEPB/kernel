@@ -21,6 +21,7 @@
 #include <kernel/pmm.h>
 #include <kernel/sched.h>
 #include <kernel/signal.h>
+#include <kernel/spinlock.h>
 #include <kernel/stack_protector.h>
 #include <kernel/string.h>
 #include <kernel/syscall.h>
@@ -43,11 +44,14 @@ extern void usermode_resume(const struct syscall_frame *frame)
     KERNEL_NORETURN;
 
 static struct user_stats statistics;
+static struct user_cpu_stats user_cpu_statistics[KERNEL_MAX_CPUS];
 static struct user_process init_process;
 static struct user_process process_pool[VM_MAX_PROCESSES];
 static bool user_initialized;
 static bool init_started;
 static int next_pid = USER_INIT_PID;
+static struct spinlock user_thread_lock = SPINLOCK_INITIALIZER;
+static uint32_t user_cpu_cursor;
 
 static uint64_t user_tsc_frequency(void)
 {
@@ -303,6 +307,427 @@ const struct user_stats *user_get_stats(void)
 struct user_process *user_current_process(void)
 {
     return (struct user_process *)sched_current_process();
+}
+
+struct user_thread *user_current_thread(void)
+{
+    return (struct user_thread *)sched_current_user_thread();
+}
+
+struct user_thread *user_thread_leader(struct user_process *process)
+{
+    if (process == NULL || !process->threads[0].used) {
+        return NULL;
+    }
+    return &process->threads[0];
+}
+
+bool user_group_single_threaded(const struct user_process *process)
+{
+    return process != NULL &&
+           atomic_load_acquire(&process->live_threads) <= 1u;
+}
+
+/*
+ * True when every scheduler slot owned by the group has retired. A finished
+ * slot can still be current during its final schedule() window; destroying
+ * the group then would reuse its stack guard and address space too early.
+ */
+static bool user_process_retired(struct user_process *process)
+{
+    for (uint32_t i = 0; i < USER_MAX_THREADS; i++) {
+        struct user_thread *thread = &process->threads[i];
+
+        if (!thread->used || thread->sched_id < 0) {
+            continue;
+        }
+        if (!sched_thread_unused(thread->sched_id) &&
+            !sched_thread_finished(thread->sched_id)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static uint32_t user_pick_cpu(void)
+{
+    uint32_t count = percpu_cpu_count();
+    uint32_t fallback = percpu_index();
+
+    if (count > KERNEL_MAX_CPUS) {
+        count = KERNEL_MAX_CPUS;
+    }
+    for (uint32_t attempt = 0; attempt < count; attempt++) {
+        uint32_t cpu = atomic_fetch_add(&user_cpu_cursor, 1u) % count;
+
+        if (percpu_cpu_is_online(cpu)) {
+            return cpu;
+        }
+    }
+    return fallback;
+}
+
+static struct user_thread *user_thread_alloc(struct user_process *process)
+{
+    struct user_thread *result = NULL;
+    uint64_t flags;
+
+    if (process == NULL) {
+        return NULL;
+    }
+    flags = spinlock_lock_irqsave(&user_thread_lock);
+    if (atomic_load_acquire(&process->live_threads) < USER_MAX_THREADS) {
+        for (uint32_t i = 1; i < USER_MAX_THREADS; i++) {
+            struct user_thread *candidate = &process->threads[i];
+            bool retired = candidate->sched_id < 0 ||
+                           sched_thread_unused(candidate->sched_id);
+            bool reusable = !candidate->used ||
+                            (candidate->exited && candidate->released &&
+                             retired);
+
+            if (reusable) {
+                memset(candidate, 0, sizeof(*candidate));
+                candidate->used = true;
+                candidate->process = process;
+                candidate->index = i;
+                candidate->sched_id = -1;
+                result = candidate;
+                break;
+            }
+        }
+    }
+    spinlock_unlock_irqrestore(&user_thread_lock, flags);
+    return result;
+}
+
+static void user_thread_publish(struct user_process *process,
+                                struct user_thread *thread)
+{
+    uint32_t live = atomic_add(&process->live_threads, 1u);
+
+    statistics.threads++;
+    if (live > process->thread_high_water) {
+        process->thread_high_water = live;
+    }
+    if (live > statistics.thread_high_water) {
+        statistics.thread_high_water = live;
+    }
+    (void)thread;
+}
+
+static void user_cpu_note(uint32_t field)
+{
+    uint32_t cpu = percpu_index();
+    struct user_cpu_stats *stats;
+
+    if (cpu >= KERNEL_MAX_CPUS) {
+        return;
+    }
+    stats = &user_cpu_statistics[cpu];
+    if (field == 0u) {
+        atomic_fetch_add(&stats->thread_starts, 1u);
+    } else if (field == 1u) {
+        atomic_fetch_add(&stats->thread_exits, 1u);
+    } else if (field == 2u) {
+        atomic_fetch_add(&stats->clone_starts, 1u);
+    } else {
+        atomic_fetch_add(&stats->fork_starts, 1u);
+    }
+}
+
+const struct user_cpu_stats *user_get_cpu_stats(void)
+{
+    return user_cpu_statistics;
+}
+
+/*
+ * M49 futex waiter table. A waiter is published before the value is
+ * rechecked, and a waker only sets the wake flag while holding the same
+ * lock. That ordering makes a wake that races with the wait publication
+ * either visible as a changed word or as a wake flag; there is no window in
+ * which both are missed.
+ */
+#define FUTEX_MAX_WAITERS 64u
+#define FUTEX_NS_PER_SECOND 1000000000ull
+
+struct futex_waiter {
+    struct user_process *process;
+    struct user_thread *thread;
+    uint64_t address;
+    volatile bool active;
+    volatile bool wake;
+};
+
+static struct futex_waiter futex_waiters[FUTEX_MAX_WAITERS];
+static struct spinlock futex_lock = SPINLOCK_INITIALIZER;
+static struct futex_stats futex_statistics;
+
+const struct futex_stats *futex_get_stats(void)
+{
+    return &futex_statistics;
+}
+
+static uint64_t futex_deadline(uint64_t timeout_ns)
+{
+    uint64_t frequency = user_tsc_frequency();
+    uint64_t seconds;
+    uint64_t remainder;
+    uint64_t delta;
+
+    if (frequency == 0) {
+        frequency = 1000000000ull;
+    }
+    if (timeout_ns > 86400ull * FUTEX_NS_PER_SECOND) {
+        timeout_ns = 86400ull * FUTEX_NS_PER_SECOND;
+    }
+    seconds = timeout_ns / FUTEX_NS_PER_SECOND;
+    remainder = timeout_ns % FUTEX_NS_PER_SECOND;
+    delta = seconds * frequency +
+            (remainder * frequency) / FUTEX_NS_PER_SECOND;
+    if (delta == 0) {
+        delta = 1;
+    }
+    return cpu_read_tsc() + delta;
+}
+
+static void futex_waiter_unpublish(struct futex_waiter *waiter)
+{
+    uint64_t flags = spinlock_lock_irqsave(&futex_lock);
+
+    if (waiter->active) {
+        waiter->active = false;
+        if (futex_statistics.active_waiters > 0) {
+            futex_statistics.active_waiters--;
+        }
+    }
+    spinlock_unlock_irqrestore(&futex_lock, flags);
+}
+
+static uint32_t futex_wake_locked(struct user_process *process,
+                                  uint64_t address, uint32_t count)
+{
+    uint32_t woken = 0;
+
+    for (uint32_t i = 0; i < FUTEX_MAX_WAITERS && woken < count; i++) {
+        struct futex_waiter *waiter = &futex_waiters[i];
+
+        if (waiter->active && !waiter->wake &&
+            waiter->process == process && waiter->address == address) {
+            waiter->wake = true;
+            woken++;
+        }
+    }
+    futex_statistics.wakeups += woken;
+    return woken;
+}
+
+void user_futex_wake_address(struct user_process *process, uint64_t address)
+{
+    uint64_t flags;
+
+    if (process == NULL || address == 0) {
+        return;
+    }
+    flags = spinlock_lock_irqsave(&futex_lock);
+    (void)futex_wake_locked(process, address, FUTEX_MAX_WAITERS);
+    spinlock_unlock_irqrestore(&futex_lock, flags);
+}
+
+void user_futex_thread_exit(struct user_process *process,
+                            struct user_thread *thread)
+{
+    uint32_t zero = 0;
+    uint64_t flags;
+
+    if (process == NULL || thread == NULL) {
+        return;
+    }
+    if (thread->clear_tid != 0) {
+        /*
+         * Publish the join word before waking. A joiner that observes zero
+         * may skip the futex entirely; one that is already asleep is woken
+         * after the store is visible.
+         */
+        (void)vm_copy_to_process(process, thread->clear_tid, &zero,
+                                 sizeof(zero));
+        user_futex_wake_address(process, thread->clear_tid);
+        thread->clear_tid = 0;
+    }
+
+    flags = spinlock_lock_irqsave(&futex_lock);
+    for (uint32_t i = 0; i < FUTEX_MAX_WAITERS; i++) {
+        struct futex_waiter *waiter = &futex_waiters[i];
+
+        if (waiter->active && waiter->thread == thread) {
+            waiter->active = false;
+            if (futex_statistics.active_waiters > 0) {
+                futex_statistics.active_waiters--;
+            }
+        }
+    }
+    spinlock_unlock_irqrestore(&futex_lock, flags);
+}
+
+static void user_futex_process_destroy(struct user_process *process)
+{
+    uint64_t flags;
+
+    if (process == NULL) {
+        return;
+    }
+    flags = spinlock_lock_irqsave(&futex_lock);
+    for (uint32_t i = 0; i < FUTEX_MAX_WAITERS; i++) {
+        struct futex_waiter *waiter = &futex_waiters[i];
+
+        if (waiter->active && waiter->process == process) {
+            waiter->active = false;
+            if (futex_statistics.active_waiters > 0) {
+                futex_statistics.active_waiters--;
+            }
+        }
+    }
+    spinlock_unlock_irqrestore(&futex_lock, flags);
+}
+
+long user_futex_current(uint64_t address, uint32_t operation, uint32_t value,
+                        uint64_t timeout_ns)
+{
+    struct user_process *process = user_current_process();
+    struct user_thread *thread = user_current_thread();
+    uint32_t word;
+    uint64_t flags;
+
+    if (process == NULL || thread == NULL) {
+        return -UAPI_EPERM;
+    }
+    if ((address & 3ull) != 0 || address == 0 ||
+        address > USER_ADDRESS_LIMIT - sizeof(word)) {
+        futex_statistics.rejected++;
+        return -UAPI_EINVAL;
+    }
+
+    if (operation == UAPI_FUTEX_WAKE) {
+        uint32_t woken;
+
+        futex_statistics.wakes++;
+        flags = spinlock_lock_irqsave(&futex_lock);
+        woken = futex_wake_locked(process, address, value);
+        spinlock_unlock_irqrestore(&futex_lock, flags);
+        return (long)woken;
+    }
+    if (operation != UAPI_FUTEX_WAIT) {
+        futex_statistics.rejected++;
+        return -UAPI_EINVAL;
+    }
+
+    futex_statistics.waits++;
+    if (!copy_from_user(&word, (const void *)(uintptr_t)address,
+                        sizeof(word))) {
+        return -UAPI_EFAULT;
+    }
+    if (word != value) {
+        futex_statistics.value_mismatches++;
+        return -UAPI_EAGAIN;
+    }
+
+    struct futex_waiter *waiter = NULL;
+
+    flags = spinlock_lock_irqsave(&futex_lock);
+    for (uint32_t i = 0; i < FUTEX_MAX_WAITERS; i++) {
+        if (!futex_waiters[i].active) {
+            waiter = &futex_waiters[i];
+            waiter->process = process;
+            waiter->thread = thread;
+            waiter->address = address;
+            waiter->wake = false;
+            waiter->active = true;
+            futex_statistics.active_waiters++;
+            if (futex_statistics.active_waiters >
+                futex_statistics.waiter_high_water) {
+                futex_statistics.waiter_high_water =
+                    futex_statistics.active_waiters;
+            }
+            break;
+        }
+    }
+    spinlock_unlock_irqrestore(&futex_lock, flags);
+    if (waiter == NULL) {
+        futex_statistics.rejected++;
+        return -UAPI_EAGAIN;
+    }
+
+    /*
+     * Recheck after publication. A waker that changed the word before our
+     * waiter existed is observed here; one that changes it afterwards finds
+     * the waiter and sets the wake flag.
+     */
+    if (!copy_from_user(&word, (const void *)(uintptr_t)address,
+                        sizeof(word))) {
+        futex_waiter_unpublish(waiter);
+        return -UAPI_EFAULT;
+    }
+    if (word != value) {
+        futex_waiter_unpublish(waiter);
+        futex_statistics.value_mismatches++;
+        return -UAPI_EAGAIN;
+    }
+
+    uint64_t deadline = timeout_ns != 0 ? futex_deadline(timeout_ns) : 0;
+
+    for (;;) {
+        bool woken;
+
+        flags = spinlock_lock_irqsave(&futex_lock);
+        woken = waiter->wake;
+        if (woken) {
+            waiter->active = false;
+            if (futex_statistics.active_waiters > 0) {
+                futex_statistics.active_waiters--;
+            }
+        }
+        spinlock_unlock_irqrestore(&futex_lock, flags);
+        if (woken) {
+            futex_statistics.wakeups++;
+            return 0;
+        }
+        if (deadline != 0 && cpu_read_tsc() >= deadline) {
+            futex_waiter_unpublish(waiter);
+            futex_statistics.timeouts++;
+            return -UAPI_ETIMEDOUT;
+        }
+        uint64_t deliverable =
+            (atomic_load_acquire(&process->signal_pending) |
+             atomic_load_acquire(&thread->signal_pending)) &
+            ~thread->signal_blocked & UAPI_SIGNAL_SUPPORTED_MASK;
+        if (deliverable != 0) {
+            futex_waiter_unpublish(waiter);
+            futex_statistics.interrupts++;
+            return -UAPI_EINTR;
+        }
+        /*
+         * A polling waiter must hand its vCPU to idle when it would otherwise
+         * re-pick itself. Under single-threaded TCG this lets the waker run on
+         * another vCPU instead of waiting for the next host time slice.
+         */
+        sched_yield_idle();
+    }
+}
+
+long user_set_tid_address(int *tid_address)
+{
+    struct user_process *process = user_current_process();
+    struct user_thread *thread = user_current_thread();
+
+    if (process == NULL || thread == NULL) {
+        return -UAPI_EPERM;
+    }
+    if (tid_address != NULL &&
+        !user_range_valid((uint64_t)(uintptr_t)tid_address,
+                          sizeof(*tid_address), true)) {
+        return -UAPI_EFAULT;
+    }
+    thread->clear_tid = (uint64_t)(uintptr_t)tid_address;
+    return thread->tid;
 }
 
 struct user_process *user_process_find_pid(int pid)
@@ -705,6 +1130,14 @@ static bool user_build_shadow_stack(struct user_process *process)
 
     process->shadow_stack_base = UAPI_USER_SHADOW_STACK_BASE;
     process->shadow_stack_top = UAPI_USER_SHADOW_STACK_TOP;
+    {
+        struct user_thread *leader = user_thread_leader(process);
+
+        if (leader != NULL) {
+            leader->shadow_stack_base = process->shadow_stack_base;
+            leader->shadow_stack_top = process->shadow_stack_top;
+        }
+    }
     return true;
 }
 
@@ -912,6 +1345,7 @@ bool user_process_load_module(struct user_process *process, const char **error)
 static void user_prepare_ring3(struct user_process *process)
 {
     struct percpu *cpu = percpu_current();
+    struct user_thread *thread = user_current_thread();
     uint64_t stack_top = sched_current_stack_top();
 
     if (stack_top == 0) {
@@ -930,12 +1364,27 @@ static void user_prepare_ring3(struct user_process *process)
     cpu->tss.rsp0 = stack_top;
     cpu->user_cr3 = process->user_cr3 != 0 ? process->user_cr3
                                            : process->root;
+    cpu->user_fs_base = thread != NULL ? thread->fs_base : 0;
+    /*
+     * A first ring-3 entry bypasses the scheduler switch that normally
+     * publishes IA32_PL3_SSP. Install the thread's own shadow-stack top so a
+     * CET-enabled clone starts at its private window.
+     */
+    if (cpu_get_controls()->user_shstk_enabled) {
+        uint64_t ssp = thread != NULL ? thread->shadow_stack_top
+                                      : process->shadow_stack_top;
+
+        if (ssp != 0) {
+            cpu_write_msr(MSR_IA32_PL3_SSP, ssp);
+        }
+    }
 }
 
 static KERNEL_NORETURN void user_enter(struct user_process *process)
 {
     user_prepare_ring3(process);
     statistics.entered++;
+    user_cpu_note(0u);
 
     pr_info("user: entering pid=%d tid=%d entry=0x%llx rsp=0x%llx",
             process->pid, process->tid, (unsigned long long)process->entry,
@@ -963,16 +1412,49 @@ static void user_fork_thread_entry(void *argument)
     }
     user_prepare_ring3(process);
     statistics.entered++;
+    user_cpu_note(3u);
     pr_info("user: resuming pid=%d tid=%d entry=0x%llx rsp=0x%llx",
             process->pid, process->tid, (unsigned long long)process->entry,
             (unsigned long long)process->initial_rsp);
     usermode_resume(&process->fork_frame);
 }
 
+static void user_clone_thread_entry(void *argument)
+{
+    struct user_thread *thread = argument;
+    struct user_process *process;
+
+    if (thread == NULL || thread->process == NULL) {
+        kpanic("user: clone thread entered without a thread record");
+    }
+    process = thread->process;
+    if (!process->loaded) {
+        kpanic("user: clone thread entered without a loaded process");
+    }
+    /*
+     * clone() publishes the scheduler slot before the startup frame and
+     * kernel-side thread metadata are complete. On a remote CPU the new
+     * thread can be picked immediately, so it waits here until the creator
+     * releases it.
+     */
+    while (!atomic_load_acquire(&thread->ready)) {
+        sched_yield();
+    }
+    user_prepare_ring3(process);
+    statistics.entered++;
+    user_cpu_note(2u);
+    pr_info("user: clone start pid=%d tid=%d rsp=0x%llx fs=0x%llx",
+            process->pid, thread->tid,
+            (unsigned long long)thread->startup_frame.rsp,
+            (unsigned long long)thread->fs_base);
+    usermode_resume(&thread->startup_frame);
+}
+
 bool user_process_start(struct user_process *process)
 {
+    struct user_thread *leader;
     int thread_id;
-    uint32_t bsp;
+    uint32_t cpu;
 
     if (process == NULL || !process->loaded || process->started ||
         process->root == 0) {
@@ -986,27 +1468,37 @@ bool user_process_start(struct user_process *process)
         user_pid_map_assign(process, nsproxy_pid(process->nsproxy),
                             (uint32_t)process->pid);
     }
-    bsp = percpu_bsp()->index;
+    leader = user_thread_leader(process);
+    if (leader == NULL) {
+        return false;
+    }
+    leader->shadow_stack_base = process->shadow_stack_base;
+    leader->shadow_stack_top = process->shadow_stack_top;
+
+    cpu = user_pick_cpu();
     process->started = true;
-    thread_id = sched_create_user("user-proc", user_thread_entry, process, bsp,
-                                  process,
+    thread_id = sched_create_user("user-proc", user_thread_entry, process, cpu,
+                                  process, leader,
                                   process->user_cr3 != 0 ? process->user_cr3
                                                          : process->root,
-                                  process->shadow_stack_top);
+                                  process->shadow_stack_top, 0, false);
     if (thread_id < 0) {
         process->started = false;
         pr_error("user: no scheduler slot for pid=%d", process->pid);
         return false;
     }
 
+    leader->sched_id = thread_id;
+    leader->tid = thread_id + 1;
     process->thread_id = thread_id;
-    process->tid = thread_id + 1;
+    process->tid = leader->tid;
+    user_thread_publish(process, leader);
     statistics.started++;
     trace_record(UAPI_TRACE_CAT_USER, UAPI_TRACE_USER_START,
                  (uint64_t)(int64_t)process->pid,
                  (uint64_t)(int64_t)thread_id);
-    pr_info("user: pid=%d scheduled as thread=%d on cpu[%u]",
-            process->pid, thread_id, bsp);
+    pr_info("user: pid=%d scheduled as tid=%d on cpu[%u]",
+            process->pid, leader->tid, cpu);
     return true;
 }
 
@@ -1026,14 +1518,22 @@ bool user_process_wait(struct user_process *process, uint32_t timeout_seconds)
 
     for (;;) {
         if (atomic_load_acquire(&process->completed) &&
-            sched_thread_finished(process->thread_id)) {
+            user_process_retired(process)) {
             completed = true;
             break;
         }
         if (cpu_read_tsc() >= deadline) {
             break;
         }
-        cpu_relax();
+        /*
+         * Do not spin here. TCG can run with a single host thread, so a busy
+         * kernel wait on the BSP starves a user thread scheduled on another
+         * CPU. Halt until the next interrupt and re-check the completion
+         * flag and deadline on every wakeup; the periodic timer bounds the
+         * wakeup latency even when the exiting thread cannot send an IPI.
+         */
+        interrupts_enable();
+        halt();
     }
 
     user_restore_interrupts(interrupts_were_enabled);
@@ -1046,9 +1546,18 @@ void user_process_destroy(struct user_process *process)
         return;
     }
 
-    if (process->thread_id >= 0) {
-        sched_release_thread(process->thread_id);
+    user_futex_process_destroy(process);
+    for (uint32_t i = 0; i < USER_MAX_THREADS; i++) {
+        if (process->threads[i].used && process->threads[i].sched_id >= 0) {
+            sched_release_thread(process->threads[i].sched_id);
+            process->threads[i].sched_id = -1;
+        }
+        process->threads[i].used = false;
+        process->threads[i].exited = true;
+        process->threads[i].released = true;
+        process->threads[i].ready = false;
     }
+    process->live_threads = 0;
     if (process->root != 0) {
         vm_process_destroy(process);
         vm_unregister_process(process);
@@ -1077,7 +1586,9 @@ long user_fork_current(struct syscall_frame *frame)
 {
     struct user_process *parent = user_current_process();
     struct user_process *child;
+    struct user_thread *parent_thread = user_current_thread();
     uint64_t child_ssp = 0;
+    uint64_t child_fs_base = parent_thread != NULL ? parent_thread->fs_base : 0;
     int thread_id;
 
     if (frame == NULL) {
@@ -1085,6 +1596,10 @@ long user_fork_current(struct syscall_frame *frame)
     }
     if (parent == NULL) {
         return -UAPI_EPERM;
+    }
+    if (!user_group_single_threaded(parent)) {
+        statistics.fork_eagain++;
+        return -UAPI_EAGAIN;
     }
 
     child = user_process_alloc();
@@ -1161,6 +1676,15 @@ long user_fork_current(struct syscall_frame *frame)
     child->shadow_stack_base = parent->shadow_stack_base;
     child->shadow_stack_top = parent->shadow_stack_top;
     user_signal_process_fork(child, parent);
+    {
+        struct user_thread *leader = user_thread_leader(child);
+
+        if (leader != NULL) {
+            leader->shadow_stack_base = child->shadow_stack_base;
+            leader->shadow_stack_top = child->shadow_stack_top;
+            leader->fs_base = child_fs_base;
+        }
+    }
     if (child->shadow_stack_top != 0) {
         /*
          * vm_clone() deep-copied the shadow-stack pages. The syscall entry
@@ -1178,10 +1702,11 @@ long user_fork_current(struct syscall_frame *frame)
     child->started = true;
 
     thread_id = sched_create_user("user-fork", user_fork_thread_entry, child,
-                                  percpu_index(), child,
+                                  user_pick_cpu(), child,
+                                  user_thread_leader(child),
                                   child->user_cr3 != 0 ? child->user_cr3
                                                        : child->root,
-                                  child_ssp);
+                                  child_ssp, child_fs_base, false);
     if (thread_id < 0) {
         child->started = false;
         user_process_destroy(child);
@@ -1189,8 +1714,17 @@ long user_fork_current(struct syscall_frame *frame)
         return -UAPI_EAGAIN;
     }
 
+    {
+        struct user_thread *leader = user_thread_leader(child);
+
+        if (leader != NULL) {
+            leader->sched_id = thread_id;
+            leader->tid = thread_id + 1;
+        }
+    }
     child->thread_id = thread_id;
     child->tid = thread_id + 1;
+    user_thread_publish(child, user_thread_leader(child));
 
     /*
      * Scheduling parameters are inherited across fork. The child is queued on
@@ -1218,6 +1752,131 @@ long user_fork_current(struct syscall_frame *frame)
 
         return visible != 0 ? (long)visible : (long)child->pid;
     }
+}
+
+static bool user_clone_shadow_stack(struct user_thread *thread)
+{
+    const struct cpu_controls *controls = cpu_get_controls();
+    uint64_t base;
+
+    thread->shadow_stack_base = 0;
+    thread->shadow_stack_top = 0;
+    if (!controls->user_shstk_enabled) {
+        return true;
+    }
+    if (thread->index >= UAPI_USER_THREAD_SHADOW_STACK_MAX) {
+        return false;
+    }
+    base = UAPI_USER_THREAD_SHADOW_STACK(thread->index);
+    if (!vm_shadow_stack_create(thread->process, base,
+                                UAPI_USER_SHADOW_STACK_SIZE)) {
+        return false;
+    }
+    thread->shadow_stack_base = base;
+    thread->shadow_stack_top = base + UAPI_USER_SHADOW_STACK_SIZE;
+    return true;
+}
+
+long user_clone_current(struct syscall_frame *frame, uint64_t flags,
+                        uint64_t child_stack, uint64_t child_tid,
+                        uint64_t tls)
+{
+    struct user_process *process = user_current_process();
+    struct user_thread *parent_thread = user_current_thread();
+    struct user_thread *thread;
+    int sched_id;
+
+    statistics.clone_calls++;
+    if (frame == NULL || process == NULL || !process->loaded ||
+        process->root == 0 || parent_thread == NULL) {
+        return -UAPI_EPERM;
+    }
+    if ((flags & UAPI_CLONE_THREAD_REQUIRED) != UAPI_CLONE_THREAD_REQUIRED ||
+        (flags & ~UAPI_CLONE_THREAD_SUPPORTED) != 0) {
+        statistics.clone_eagain++;
+        return -UAPI_EINVAL;
+    }
+    if (child_stack == 0 || (child_stack & 0xFull) != 0) {
+        statistics.clone_eagain++;
+        return -UAPI_EINVAL;
+    }
+    if (!user_range_valid(child_stack - sizeof(uint64_t), sizeof(uint64_t),
+                          true)) {
+        statistics.clone_eagain++;
+        return -UAPI_EFAULT;
+    }
+    if ((flags & UAPI_CLONE_CHILD_CLEARTID) != 0 &&
+        (child_tid == 0 ||
+         !user_range_valid(child_tid, sizeof(uint32_t), true))) {
+        statistics.clone_eagain++;
+        return -UAPI_EFAULT;
+    }
+    if ((flags & UAPI_CLONE_SETTLS) != 0 &&
+        tls >= USER_ADDRESS_LIMIT) {
+        statistics.clone_eagain++;
+        return -UAPI_EINVAL;
+    }
+
+    thread = user_thread_alloc(process);
+    if (thread == NULL) {
+        statistics.clone_eagain++;
+        return -UAPI_EAGAIN;
+    }
+    thread->leader = false;
+    thread->fs_base = (flags & UAPI_CLONE_SETTLS) != 0
+                          ? tls
+                          : parent_thread->fs_base;
+    thread->clear_tid = (flags & UAPI_CLONE_CHILD_CLEARTID) != 0
+                            ? child_tid
+                            : 0;
+    thread->signal_blocked = parent_thread->signal_blocked;
+    thread->signal_pending = 0;
+    thread->signal_cookie = stack_protector_next_canary();
+    if (thread->signal_cookie == 0) {
+        thread->signal_cookie = 0x4d34395448524541ull;
+    }
+    thread->signal_stopped = false;
+    thread->ready = false;
+    thread->startup_frame = *frame;
+    thread->startup_frame.rax = 0;
+    thread->startup_frame.rsp = child_stack;
+
+    if (!user_clone_shadow_stack(thread)) {
+        thread->exited = true;
+        thread->released = true;
+        statistics.clone_eagain++;
+        return -UAPI_EAGAIN;
+    }
+
+    sched_id = sched_create_user(
+        "user-thread", user_clone_thread_entry, thread, user_pick_cpu(),
+        process, thread,
+        process->user_cr3 != 0 ? process->user_cr3 : process->root,
+        thread->shadow_stack_top, thread->fs_base, true);
+    if (sched_id < 0) {
+        if (thread->shadow_stack_top != 0) {
+            (void)vm_shadow_stack_destroy(process,
+                                          thread->shadow_stack_base,
+                                          UAPI_USER_SHADOW_STACK_SIZE);
+        }
+        thread->exited = true;
+        thread->released = true;
+        statistics.clone_eagain++;
+        return -UAPI_EAGAIN;
+    }
+    thread->sched_id = sched_id;
+    thread->tid = sched_id + 1;
+    user_thread_publish(process, thread);
+    atomic_store_release(&thread->ready, true);
+
+    trace_record(UAPI_TRACE_CAT_USER, UAPI_TRACE_USER_START,
+                 (uint64_t)(int64_t)process->pid,
+                 (uint64_t)(int64_t)thread->tid);
+    pr_info("user: clone pid=%d tid=%d parent_tid=%d rsp=0x%llx fs=0x%llx",
+            process->pid, thread->tid, parent_thread->tid,
+            (unsigned long long)child_stack,
+            (unsigned long long)thread->fs_base);
+    return thread->tid;
 }
 
 struct user_exec_snapshot {
@@ -1302,6 +1961,10 @@ long user_exec_current(struct syscall_frame *frame, const void *elf,
         process->thread_id < 0) {
         return -UAPI_EPERM;
     }
+    if (!user_group_single_threaded(process)) {
+        statistics.exec_eagain++;
+        return -UAPI_EAGAIN;
+    }
     if (argc > UAPI_EXEC_MAX_ARGS || envc > UAPI_EXEC_MAX_ENV ||
         (argc != 0u && argv == NULL) || (envc != 0u && envp == NULL)) {
         return -UAPI_E2BIG;
@@ -1352,10 +2015,21 @@ long user_exec_current(struct syscall_frame *frame, const void *elf,
      * released. The running thread is the only user of this process, so a
      * successful update here is the commit point.
      */
-    if (!sched_update_user_thread(process->thread_id, staged.user_cr3,
-                                  staged.shadow_stack_top)) {
-        status = -UAPI_EINVAL;
-        goto fail_destroy_staged;
+    {
+        struct user_thread *thread = user_current_thread();
+        int sched_id = thread != NULL ? thread->sched_id
+                                      : process->thread_id;
+
+        if (!sched_update_user_thread(sched_id, staged.user_cr3,
+                                      staged.shadow_stack_top, 0)) {
+            status = -UAPI_EINVAL;
+            goto fail_destroy_staged;
+        }
+        if (thread != NULL) {
+            thread->fs_base = 0;
+            thread->shadow_stack_base = staged.shadow_stack_base;
+            thread->shadow_stack_top = staged.shadow_stack_top;
+        }
     }
 
     /*
@@ -1388,6 +2062,7 @@ long user_exec_current(struct syscall_frame *frame, const void *elf,
     percpu_current()->user_cr3 = staged.user_cr3 != 0
                                      ? staged.user_cr3
                                      : staged.root;
+    percpu_current()->user_fs_base = 0;
     if (cpu_get_controls()->user_shstk_enabled) {
         cpu_write_msr(MSR_IA32_PL3_SSP, staged.shadow_stack_top);
     }
@@ -1452,7 +2127,7 @@ long user_waitpid_current(int pid, int *status, int options)
         }
 
         if (atomic_load_acquire(&child->completed) &&
-            sched_thread_finished(child->thread_id)) {
+            user_process_retired(child)) {
             uint32_t visible = user_pid_in_ns(child, ns_current_pid());
             int child_pid = visible != 0 ? (int)visible : child->pid;
             int exit_status = child->exit_status;
@@ -1471,40 +2146,88 @@ long user_waitpid_current(int pid, int *status, int options)
             user_process_free(child);
             return child_pid;
         }
-        sched_yield();
+        /*
+         * The child may be running on another CPU. Park this CPU on idle
+         * when it has nothing else to run so single-threaded TCG can make
+         * progress on the child's vCPU instead of spinning here.
+         */
+        sched_yield_idle();
     }
+}
+
+/*
+ * Exit one schedulable thread. The thread group only becomes complete when
+ * the last thread leaves; until then the shared address space, descriptors,
+ * and namespaces remain alive for the survivors. The leader's exit status is
+ * preserved for waitpid() even when non-leaders exit first. A non-leader
+ * record is marked released immediately after its last use so a later clone
+ * can reuse the bounded slot once the scheduler has retired it.
+ */
+static void user_thread_finish(struct user_thread *thread, int status,
+                               int signal)
+{
+    struct user_process *process = thread->process;
+    bool last;
+
+    thread->exited = true;
+    if (thread->leader) {
+        process->exit_status = status;
+        process->exit_signal = signal;
+        process->failed = signal != 0 || status != 0;
+    }
+    user_futex_thread_exit(process, thread);
+    last = atomic_fetch_sub(&process->live_threads, 1u) <= 1u;
+    statistics.thread_exits++;
+    user_cpu_note(1u);
+    if (last) {
+        atomic_store_release(&process->completed, true);
+        statistics.exited++;
+    }
+    thread->released = !thread->leader;
 }
 
 void user_exit_current(int status)
 {
     struct user_process *process = user_current_process();
+    struct user_thread *thread = user_current_thread();
 
     if (process == NULL) {
         kpanic("user: exit syscall without an active process");
     }
+    if (thread == NULL) {
+        thread = user_thread_leader(process);
+    }
+    if (thread == NULL) {
+        kpanic("user: exit without a thread record");
+    }
 
-    process->exit_status = status;
-    process->failed = status != 0;
-    atomic_store_release(&process->completed, true);
-    statistics.exited++;
     trace_record(UAPI_TRACE_CAT_USER, UAPI_TRACE_USER_EXIT,
                  (uint64_t)(int64_t)process->pid,
                  (uint64_t)(int64_t)status);
-
     pr_info("user: pid=%d tid=%d exited status=%d", process->pid,
-            process->tid, status);
+            thread->tid, status);
+    user_thread_finish(thread, status, 0);
     sched_exit();
 }
 
 void user_exit_from_signal(int signal)
 {
     struct user_process *process = user_current_process();
+    struct user_thread *thread = user_current_thread();
 
     if (process == NULL) {
         kpanic("user: signal exit without an active process");
     }
-    process->exit_signal = signal;
-    user_exit_current(128 + signal);
+    if (thread == NULL) {
+        thread = user_thread_leader(process);
+    }
+    if (thread == NULL) {
+        kpanic("user: signal exit without a thread record");
+    }
+    pr_info("user: pid=%d tid=%d killed by signal %d", process->pid,
+            thread->tid, signal);
+    user_thread_finish(thread, 128 + signal, signal);
+    sched_exit();
 }
 
 void user_terminate_from_exception(const struct exception_frame *frame)
@@ -1520,20 +2243,27 @@ void user_terminate_from_exception(const struct exception_frame *frame)
                (unsigned long long)frame->rip);
     }
 
-    process->exit_status = 128 + (int)frame->vector;
-    process->exit_signal = user_signal_from_exception(frame->vector);
-    process->failed = true;
-    atomic_store_release(&process->completed, true);
+    struct user_thread *thread = user_current_thread();
+    int signal = user_signal_from_exception(frame->vector);
+
+    if (thread == NULL) {
+        thread = user_thread_leader(process);
+    }
+    if (thread == NULL) {
+        kpanic("user: exception termination without a thread record");
+    }
     statistics.faults++;
     trace_record(UAPI_TRACE_CAT_USER, UAPI_TRACE_USER_FAULT, frame->vector,
                  frame->rip);
 
-    pr_error("user: pid=%d terminated vector=%llu (%s) error=0x%llx rip=0x%llx cr2=0x%llx",
-             process->pid, (unsigned long long)frame->vector,
+    pr_error("user: pid=%d tid=%d terminated vector=%llu (%s) error=0x%llx rip=0x%llx cr2=0x%llx",
+             process->pid, thread->tid,
+             (unsigned long long)frame->vector,
              exception_name(frame->vector),
              (unsigned long long)frame->error_code,
              (unsigned long long)frame->rip,
              (unsigned long long)cpu_read_cr2());
+    user_thread_finish(thread, 128 + (int)frame->vector, signal);
     sched_exit();
 }
 

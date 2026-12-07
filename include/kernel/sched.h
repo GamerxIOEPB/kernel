@@ -66,17 +66,26 @@ void sched_ap_enter(uint32_t cpu_index);
 int sched_create(const char *name, void (*entry)(void *), void *argument,
                  uint32_t cpu_index);
 int sched_create_user(const char *name, void (*entry)(void *), void *argument,
-                      uint32_t cpu_index, void *process, uint64_t cr3,
-                      uint64_t user_ssp);
+                      uint32_t cpu_index, void *process, void *user_thread,
+                      uint64_t cr3, uint64_t user_ssp, uint64_t user_fs_base,
+                      bool auto_release);
 void sched_release_thread(int id);
 bool sched_thread_finished(int id);
+bool sched_thread_unused(int id);
 bool sched_thread_started(int id);
-/* Publish a new user CR3/shadow-stack top for an existing user thread. */
-bool sched_update_user_thread(int id, uint64_t cr3, uint64_t user_ssp);
+/* Publish a new user CR3, shadow-stack top, and FS base for a live thread. */
+bool sched_update_user_thread(int id, uint64_t cr3, uint64_t user_ssp,
+                              uint64_t user_fs_base);
 uint64_t sched_stack_guard(uint32_t index);
 uint64_t sched_stack_bottom(uint32_t index);
 uint64_t sched_stack_top(uint32_t index);
 void sched_yield(void);
+/*
+ * Yield, but park on the per-CPU idle thread if the caller is the only
+ * runnable entity. Polling waiters use this so a single-threaded TCG host can
+ * run a thread on another vCPU instead of spinning in the same context.
+ */
+void sched_yield_idle(void);
 void sched_exit(void) __attribute__((noreturn));
 void sched_enter_idle(void) __attribute__((noreturn));
 
@@ -88,6 +97,7 @@ const struct sched_stats *sched_get_stats(void);
 const struct sched_cpu_info *sched_get_cpu_info(uint32_t cpu_index);
 int sched_current_thread_id(void);
 void *sched_current_process(void);
+void *sched_current_user_thread(void);
 uint64_t sched_current_stack_top(void);
 bool sched_thread_canary(int id, uint64_t *canary);
 uint64_t sched_current_canary(void);

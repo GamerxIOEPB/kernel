@@ -430,7 +430,7 @@ void m13_test_user_program(void)
     struct syscall_stats before = *syscall_get_stats();
     struct ns_stats namespaces_before = *ns_get_stats();
     const struct syscall_stats *stats;
-    struct user_process process;
+    static struct user_process process;
     const char *error = NULL;
     int pid;
 

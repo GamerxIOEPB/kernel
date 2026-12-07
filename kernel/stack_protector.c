@@ -168,6 +168,8 @@ KERNEL_NO_STACK_PROTECTOR void stack_protector_rebind_bsp(void)
      */
     bsp->stack_guard = boot_guard;
     stack_protector_bind_guard(&bsp->stack_guard);
+    bsp->kernel_fs_base = stack_protector_cpu_base(bsp_index);
+    bsp->user_fs_base = 0;
 }
 
 void stack_protector_report(void)

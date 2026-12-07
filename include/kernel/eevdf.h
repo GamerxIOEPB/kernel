@@ -70,6 +70,8 @@ void eevdf_update_min_vruntime(struct eevdf_rq *rq,
 bool eevdf_entity_eligible(const struct eevdf_rq *rq,
                            const struct eevdf_entity *entity);
 struct eevdf_entity *eevdf_pick(struct eevdf_rq *rq);
+struct eevdf_entity *eevdf_pick_except(struct eevdf_rq *rq,
+                                       const struct eevdf_entity *skip);
 bool eevdf_preempts(struct eevdf_rq *rq,
                     const struct eevdf_entity *running);
 

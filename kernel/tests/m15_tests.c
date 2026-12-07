@@ -718,7 +718,7 @@ void m15_test_user_program(void)
     struct syscall_stats before = *syscall_get_stats();
     struct syscall_stats after;
     struct uapi_trace_stats stats;
-    struct user_process process;
+    static struct user_process process;
     const char *error = NULL;
     int pid;
 

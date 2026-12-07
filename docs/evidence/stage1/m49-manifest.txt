@@ -1,0 +1,211 @@
+M49 thread-group and SMP user-execution manifest
+================================================
+
+Frozen builds
+-------------
+Self-test: m49-dev (2026-12-06T15:55:37Z), SELFTEST=1
+Release:   m49-dev (2026-12-07T07:01:33Z), SELFTEST=0
+
+Self-test build
+---------------
+make -j BUILD_DIR=build/m49-final-selftest SELFTEST=1 all iso secureboot-iso
+
+build/m49-final-selftest/kernel.elf
+  19765488 bytes
+  a9a29f2c38a49d7656f3cb5f3c394d7cd810034e7ed3c7621c326db4b0cd9658
+build/m49-final-selftest/kernel.iso
+  25300992 bytes
+  c8ce0e454205d01d6c2631e3fae7027eabb693f2b46e0c33f9d9acb04807c480
+build/m49-final-selftest/kernel-secureboot.iso
+  125964288 bytes
+  c58bb9ddef74e8223535ec63d2c9f129531b29ea2b2cad9c17289ded639f3419
+build/m49-final-selftest/initramfs.cpio
+  701440 bytes
+  84ae099d955a26fcd5db3391bcb0c0d1507475e67ab9ba11000a3fcc81d98de9
+
+Extracted-ELF checks:
+  kernel.iso             a9a29f2c38a49d7656f3cb5f3c394d7cd810034e7ed3c7621c326db4b0cd9658
+  kernel-secureboot.iso  a9a29f2c38a49d7656f3cb5f3c394d7cd810034e7ed3c7621c326db4b0cd9658
+Both ISO images embed the same kernel as kernel.elf.
+The test Secure Boot certificate is the per-build M34 test anchor;
+the Secure Boot cell reports anchor=test kind=test db=1 entries=1.
+
+Release build
+-------------
+make -j BUILD_DIR=build/m49-final-release SELFTEST=0 all iso
+
+build/m49-final-release/kernel.elf
+  15304384 bytes
+  4e4e8611253eee7aae8c137120ed8041e5d319c4c6ed8ff0015e9d86e3de18cc
+build/m49-final-release/kernel.iso
+  20838400 bytes
+  535c2751245e174f03293ed9e32475e4b2d72ecbe62989f26c0054f9d84b83a7
+build/m49-final-release/initramfs.cpio
+  701440 bytes
+  5533f01420e9ed2b51c72e376729db66fa8438a661d1576c04231af52c8c9169
+
+Extracted kernel from kernel.iso:
+  4e4e8611253eee7aae8c137120ed8041e5d319c4c6ed8ff0015e9d86e3de18cc
+matches build/m49-final-release/kernel.elf.
+
+Thread fixtures
+---------------
+/bin/threadtest is initramfs-only and generated from user/threadtest.c.
+/bin/sigtest is the retained M48 fixture and is generated from user/sigtest.c.
+path           mode  bytes  SHA-256
+/bin/threadtest 0755  71120  8f340ed405560d4ea437ec8c7fe0f0526c3e0608dd9f0b304e8c0a9e7ab3febb
+/bin/sigtest   0755  70200  17ce5ef97f8654dbe0cb47018e7ca3766e69c679374a1594778679b79332e749
+
+Thread ABI and frozen configuration
+-----------------------------------
+Live ABI: 85 calls; M49 adds clone (83), futex (84), set_tid_address (85).
+UAPI_SYSCALL_MAX = UAPI_SYSCALL_M49_MAX = UAPI_SYS_SET_TID_ADDRESS = 85
+UAPI_SYSCALL_M48_MAX = UAPI_SYS_SIGRETURN = 82
+UAPI_SYSCALL_M47_MAX = UAPI_SYS_EXECVE = 77
+UAPI_SYSCALL_M45_MAX = UAPI_SYS_REVOCATION_APPLY = 76
+UAPI_SYSCALL_M46_MAX = UAPI_SYSCALL_M45_MAX = 76
+UAPI_SYSCALL_M44_MAX = 75; UAPI_SYSCALL_M43_MAX = UAPI_SYSCALL_M42_MAX = 73;
+M24-M41 bounds remain 71.
+Clone flags: required 0x10f00 (VM|FS|FILES|SIGHAND|THREAD), optional
+0x280000 (SETTLS|CHILD_CLEARTID).
+USER_MAX_THREADS = 8 including the leader; a ninth live thread returns -EAGAIN.
+Futex table: 64 waiters, 32-bit aligned word, relative nanosecond timeout
+(zero is infinite); FUTEX_WAIT=0, FUTEX_WAKE=1.
+Wait encoding: 0x80000000 | signum for a signalled child; exit(128+signum)
+remains an ordinary exit.
+Limine modules: 16; limine.conf module_path entries: 16 (self-test and release).
+cmdline: m4; kaslr: yes; measured_boot: yes; VFS_MAX_MOUNTS = 32.
+
+Test matrix
+-----------
+Cell                         Result
+bios-tcg                     PASS 370/370, m49-pass-lines=7
+bios-kvm                     PASS 370/370, m49-pass-lines=7
+uefi-tcg                     PASS 370/370, m49-pass-lines=7
+uefi-kvm                     PASS 370/370, m49-pass-lines=7
+uefi-kvm-secureboot          PASS 370/370, anchor=test kind=test db=1 entries=1, m49-pass-lines=7
+bios-tcg-release             PASS M49 banner ABI 85, thread-group marker, no tests
+uefi-kvm-release             PASS M49 banner ABI 85, thread-group marker, no tests
+
+Self-test cell details
+----------------------
+Every ordinary and Secure Boot self-test cell reports:
+
+[TEST] thread.clone ... PASS
+[TEST] thread.shared_vm ... PASS
+[TEST] thread.futex ... PASS
+[TEST] thread.exit ... PASS
+[TEST] smp.user_run ... PASS
+[TEST] smp.tlb ... PASS
+[TEST] syscall.m49_table ... PASS
+[TEST] summary: 370 passed, 0 failed
+[TEST] exit: PASS
+
+bios-kvm               clone threads=88 exits=88 calls=2 high_water=2
+                       shared mmaps=1 munmaps=1 threads=2
+                       futex waits=178 wakeups=121 wakes=389 timeouts=2 mismatches=115
+                       exit leader-status=42/43 fork_eagain=1 exec_eagain=1 thread_exits=98
+                       smp cpus=1/1/0/1 distinct=3 active=3
+                       tlb mmaps=64 munmaps=64 threads=2
+bios-tcg               clone threads=88 exits=88 calls=2 high_water=2
+                       shared mmaps=1 munmaps=1 threads=2
+                       futex waits=260 wakeups=514 wakes=389 timeouts=1 mismatches=1
+                       exit leader-status=42/43 fork_eagain=1 exec_eagain=1 thread_exits=98
+                       smp cpus=1/1/0/1 distinct=3 active=3
+                       tlb mmaps=64 munmaps=64 threads=2
+uefi-kvm               clone threads=88 exits=88 calls=2 high_water=2
+                       shared mmaps=1 munmaps=1 threads=2
+                       futex waits=266 wakeups=524 wakes=389 timeouts=2 mismatches=1
+                       exit leader-status=42/43 fork_eagain=1 exec_eagain=1 thread_exits=98
+                       smp cpus=1/1/0/1 distinct=3 active=3
+                       tlb mmaps=64 munmaps=64 threads=2
+uefi-tcg               clone threads=88 exits=88 calls=2 high_water=2
+                       shared mmaps=1 munmaps=1 threads=2
+                       futex waits=263 wakeups=518 wakes=389 timeouts=2 mismatches=1
+                       exit leader-status=42/43 fork_eagain=1 exec_eagain=1 thread_exits=98
+                       smp cpus=1/1/0/1 distinct=3 active=3
+                       tlb mmaps=64 munmaps=64 threads=2
+uefi-kvm-secureboot    clone threads=88 exits=88 calls=2 high_water=2
+                       shared mmaps=1 munmaps=1 threads=2
+                       futex waits=200 wakeups=142 wakes=389 timeouts=2 mismatches=127
+                       exit leader-status=42/43 fork_eagain=1 exec_eagain=1 thread_exits=98
+                       smp cpus=1/1/0/1 distinct=3 active=3
+                       tlb mmaps=64 munmaps=64 threads=2
+
+The Secure Boot cell reports:
+anchor=test kind=test db=1 entries=1
+state=active active=1 setup=0
+
+Leak accounting
+---------------
+Each delta below is over tests 364-370 and must balance: mapped-unmapped,
+page allocation-free, and VFS open-close. M49 shares the address space,
+descriptors, and VFS root across threads and tears every clone slot, futex
+waiter, TLB phase, and user process down before the section ends.
+
+bios-tcg               pages 482/482  mapped/unmapped 338/338  opens/closes 8/8  BALANCED
+bios-kvm               pages 482/482  mapped/unmapped 338/338  opens/closes 8/8  BALANCED
+uefi-tcg               pages 482/482  mapped/unmapped 338/338  opens/closes 8/8  BALANCED
+uefi-kvm               pages 482/482  mapped/unmapped 338/338  opens/closes 8/8  BALANCED
+uefi-kvm-secureboot    pages 482/482  mapped/unmapped 338/338  opens/closes 8/8  BALANCED
+
+Release cells
+-------------
+Both release cells print syscall: ABI=1..85 count=85, the M49 boot-complete
+marker with the thread-group sentence, and no [TEST] marker. They idle until
+the harness timeout; the harness terminates QEMU and reports PASS, so both
+cells exit 0.
+
+Cell markers
+------------
+bios-tcg-release       PASS: bios/tcg release idle; syscall: ABI=1..85 count=85;
+                       M49 boot complete; tests=0; rc=0
+uefi-kvm-release       PASS: uefi/kvm release idle; syscall: ABI=1..85 count=85;
+                       M49 boot complete; tests=0; rc=0
+
+Instrumentation audit
+---------------------
+Self-test: 150 objects + 8 module objects, 3210 C functions, 3210 ENDBR64,
+3196 stack-canary checks, 14 documented exceptions, PASS.
+Release:   98 objects + 8 module objects, 2418 C functions, 2418 ENDBR64,
+2405 stack-canary checks, 13 documented exceptions, PASS.
+The release audit reports the expected unused m30_rotation_roundtrip
+exception, which is test-only. The self-test tree adds the M49 test/thread
+code; the release tree adds the thread engine without the test harness.
+
+Evidence files
+--------------
+The next section lists every m49-* evidence file except this manifest with
+its size and SHA-256. M0-M48 evidence artifacts are unchanged byte-for-byte;
+the shared README index gains the M49 section.
+
+docs/evidence/stage1/m49-bios-kvm.log
+  88513 bytes
+  be08484a75d33d8c592e329fc047200cdeaf574bc5ffd21d3744d6568a1681ce
+docs/evidence/stage1/m49-bios-tcg.log
+  88507 bytes
+  5c52504ce5dd6111bb30485322de97fd936762d711c39aa4f08aadc920f05edc
+docs/evidence/stage1/m49-environment.txt
+  9636 bytes
+  497a5641783f771bb037dca529b762a8c82a34ec12e76b0bc6af0f445616135b
+docs/evidence/stage1/m49-instrumentation-audit.txt
+  2704 bytes
+  e80ee146c21372e738bdf7766aa3f0d0fe05ac88cfa5476b5a8886d0357e9898
+docs/evidence/stage1/m49-release-bios-tcg.log
+  24815 bytes
+  405386f0ccc25a3fe6e013d74b1554dea4dbe4f8cdfa03e89b2684bf4939664a
+docs/evidence/stage1/m49-release-uefi-kvm.log
+  37116 bytes
+  223022c98248d11672953b23039d4677201a8c249b1e41d33f500137a8d94a81
+docs/evidence/stage1/m49-tracked-file-audit.txt
+  3098 bytes
+  763f831e6cf08ea222ee92fd6519699deb0f69754454397d981350776a8fdf5e
+docs/evidence/stage1/m49-uefi-kvm.log
+  101104 bytes
+  20551705d65bac3cf736b4f4e5354e3f34ff3f2878485d6334264ff23cfde61d
+docs/evidence/stage1/m49-uefi-kvm-secureboot.log
+  100754 bytes
+  c09d363c0f8784df6c093ab50288080f67611ac45c403402e0390cd8cb0c9c66
+docs/evidence/stage1/m49-uefi-tcg.log
+  101521 bytes
+  2bfe5ee55d75258680ce3e5d549ff0b5d21377f1abf29ca4024db787b9418594

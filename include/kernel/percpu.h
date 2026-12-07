@@ -55,6 +55,15 @@ struct percpu {
     uint64_t user_cr3;
     volatile uint64_t kpti_user_entries;
     volatile uint64_t kpti_user_returns;
+
+    /*
+     * MSR_IA32_FS_BASE is shared by the kernel stack guard (%fs:0x28) and
+     * user TLS. Entry assembly saves the interrupted user base here and
+     * installs kernel_fs_base; return assembly restores user_fs_base only
+     * immediately before iretq. Offsets are fixed for assembly.
+     */
+    uint64_t kernel_fs_base;
+    uint64_t user_fs_base;
     bool pcid_enabled;
 
     uint32_t index;

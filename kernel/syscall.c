@@ -989,7 +989,7 @@ static long syscall_msgctl(uint64_t qid, uint64_t command, uint64_t buffer,
 static long syscall_schedset(uint64_t nice, uint64_t slice_ns, uint64_t arg3,
                              uint64_t arg4, uint64_t arg5, uint64_t arg6)
 {
-    struct user_process *process = user_current_process();
+    struct user_thread *thread = user_current_thread();
     int64_t requested_nice = (int64_t)nice;
 
     (void)arg3;
@@ -1001,7 +1001,7 @@ static long syscall_schedset(uint64_t nice, uint64_t slice_ns, uint64_t arg3,
     if (!container_capable(UAPI_CAP_SYS_NICE)) {
         return -UAPI_EPERM;
     }
-    if (process == NULL || process->thread_id < 0) {
+    if (thread == NULL || thread->sched_id < 0) {
         return -UAPI_EPERM;
     }
     if (requested_nice < UAPI_SCHED_NICE_MIN ||
@@ -1010,7 +1010,7 @@ static long syscall_schedset(uint64_t nice, uint64_t slice_ns, uint64_t arg3,
         slice_ns > UAPI_SCHED_SLICE_MAX_NS) {
         return -UAPI_EINVAL;
     }
-    if (!sched_set_thread_parameters(process->thread_id,
+    if (!sched_set_thread_parameters(thread->sched_id,
                                      (int)requested_nice, slice_ns)) {
         return -UAPI_EINVAL;
     }
@@ -1021,6 +1021,7 @@ static long syscall_schedget(uint64_t buffer, uint64_t arg2, uint64_t arg3,
                              uint64_t arg4, uint64_t arg5, uint64_t arg6)
 {
     struct user_process *process = user_current_process();
+    struct user_thread *thread = user_current_thread();
     struct sched_thread_info info;
     struct uapi_sched_info output;
     uint32_t visible;
@@ -1032,17 +1033,17 @@ static long syscall_schedget(uint64_t buffer, uint64_t arg2, uint64_t arg3,
     (void)arg6;
 
     statistics.schedgets++;
-    if (process == NULL || process->thread_id < 0) {
+    if (process == NULL || thread == NULL || thread->sched_id < 0) {
         return -UAPI_EPERM;
     }
     if (buffer == 0 ||
-        !sched_get_thread_info(process->thread_id, &info)) {
+        !sched_get_thread_info(thread->sched_id, &info)) {
         return buffer == 0 ? -UAPI_EFAULT : -UAPI_ESRCH;
     }
 
     visible = user_pid_in_ns(process, ns_current_pid());
     output.pid = visible != 0 ? (int32_t)visible : (int32_t)process->pid;
-    output.tid = process->tid;
+    output.tid = thread->tid;
     output.nice = info.nice;
     output.weight = info.weight;
     output.cpu = info.cpu;
@@ -1171,6 +1172,7 @@ static long syscall_gettid(uint64_t arg1, uint64_t arg2, uint64_t arg3,
                            uint64_t arg4, uint64_t arg5, uint64_t arg6)
 {
     struct user_process *process = user_current_process();
+    struct user_thread *thread = user_current_thread();
 
     (void)arg1;
     (void)arg2;
@@ -1180,10 +1182,10 @@ static long syscall_gettid(uint64_t arg1, uint64_t arg2, uint64_t arg3,
     (void)arg6;
 
     statistics.gettid++;
-    if (process == NULL || process->tid <= 0) {
+    if (process == NULL || thread == NULL || thread->tid <= 0) {
         return -UAPI_EPERM;
     }
-    return process->tid;
+    return thread->tid;
 }
 
 static long syscall_mmap(uint64_t address, uint64_t length, uint64_t prot,
@@ -2959,6 +2961,40 @@ static long syscall_sigreturn(uint64_t frame_address, uint64_t arg2,
     return user_signal_return(frame_address);
 }
 
+static long syscall_clone(uint64_t flags, uint64_t child_stack,
+                          uint64_t child_tid, uint64_t tls, uint64_t arg5,
+                          uint64_t arg6)
+{
+    (void)arg5;
+    (void)arg6;
+    return user_clone_current(syscall_active_frame(), flags, child_stack,
+                              child_tid, tls);
+}
+
+static long syscall_futex(uint64_t address, uint64_t operation, uint64_t value,
+                          uint64_t timeout_ns, uint64_t arg5, uint64_t arg6)
+{
+    (void)arg5;
+    (void)arg6;
+    if (operation > UINT32_MAX || value > UINT32_MAX) {
+        return -UAPI_EINVAL;
+    }
+    return user_futex_current(address, (uint32_t)operation, (uint32_t)value,
+                              timeout_ns);
+}
+
+static long syscall_set_tid_address(uint64_t address, uint64_t arg2,
+                                    uint64_t arg3, uint64_t arg4,
+                                    uint64_t arg5, uint64_t arg6)
+{
+    (void)arg2;
+    (void)arg3;
+    (void)arg4;
+    (void)arg5;
+    (void)arg6;
+    return user_set_tid_address((int *)(uintptr_t)address);
+}
+
 static const struct syscall_entry syscall_table[UAPI_SYSCALL_MAX + 1u] = {
     [UAPI_SYS_WRITE] = {"write", syscall_write},
     [UAPI_SYS_EXIT] = {"exit", syscall_exit},
@@ -3047,6 +3083,9 @@ static const struct syscall_entry syscall_table[UAPI_SYSCALL_MAX + 1u] = {
     [UAPI_SYS_SIGPENDING] = {"sigpending", syscall_sigpending},
     [UAPI_SYS_KILL] = {"kill", syscall_kill},
     [UAPI_SYS_SIGRETURN] = {"sigreturn", syscall_sigreturn},
+    [UAPI_SYS_CLONE] = {"clone", syscall_clone},
+    [UAPI_SYS_FUTEX] = {"futex", syscall_futex},
+    [UAPI_SYS_SET_TID_ADDRESS] = {"set_tid_address", syscall_set_tid_address},
 };
 
 static syscall_handler_t syscall_handler(uint64_t number)
@@ -3160,12 +3199,34 @@ void syscall_dispatch(struct syscall_frame *frame)
     }
 }
 
-bool syscall_init(void)
+/*
+ * Program the architectural SYSCALL MSRs on the current CPU. The BSP calls
+ * this through syscall_init(); APs call it from ap_main() so a user thread
+ * migrated off the BSP can enter the kernel instead of taking #UD.
+ */
+bool syscall_init_cpu(void)
 {
     uint64_t efer = cpu_read_efer();
     uint64_t star = ((uint64_t)GDT_KERNEL_CODE_SELECTOR << 32) |
                     ((uint64_t)GDT_KERNEL_DATA_SELECTOR << 48);
 
+    if ((efer & EFER_SCE) == 0) {
+        cpu_write_msr(MSR_EFER, efer | EFER_SCE);
+    }
+    cpu_write_msr(MSR_IA32_STAR, star);
+    cpu_write_msr(MSR_IA32_LSTAR, (uint64_t)(uintptr_t)syscall_entry);
+    cpu_write_msr(MSR_IA32_FMASK, SYSCALL_FMASK);
+
+    if ((cpu_read_efer() & EFER_SCE) == 0 ||
+        cpu_read_msr(MSR_IA32_LSTAR) != (uint64_t)(uintptr_t)syscall_entry) {
+        pr_error("syscall: failed to program the architectural MSRs");
+        return false;
+    }
+    return true;
+}
+
+bool syscall_init(void)
+{
     if (!cfi_init()) {
         pr_error("syscall: CFI registry initialization failed");
         return false;
@@ -3182,19 +3243,7 @@ bool syscall_init(void)
         }
     }
 
-    if ((efer & EFER_SCE) == 0) {
-        cpu_write_msr(MSR_EFER, efer | EFER_SCE);
-    }
-    cpu_write_msr(MSR_IA32_STAR, star);
-    cpu_write_msr(MSR_IA32_LSTAR, (uint64_t)(uintptr_t)syscall_entry);
-    cpu_write_msr(MSR_IA32_FMASK, SYSCALL_FMASK);
-
-    if ((cpu_read_efer() & EFER_SCE) == 0 ||
-        cpu_read_msr(MSR_IA32_LSTAR) != (uint64_t)(uintptr_t)syscall_entry) {
-        pr_error("syscall: failed to program the architectural MSRs");
-        return false;
-    }
-    return true;
+    return syscall_init_cpu();
 }
 
 void syscall_report(void)

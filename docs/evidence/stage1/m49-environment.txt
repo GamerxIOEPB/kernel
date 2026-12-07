@@ -1,0 +1,185 @@
+M49 thread groups and SMP user execution environment and procedure
+==================================================================
+
+Recorded: 2026-12-07T07:20:00Z
+
+Host
+----
+Model name:                              Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+Model:                                   142
+Stepping:                                9
+Microcode version:                       0xf6
+Vulnerability Gather data sampling:      Mitigation; Microcode
+Vulnerability Srbds:                     Mitigation; Microcode
+Linux 7.3.6-3-cachyos x86_64
+
+Toolchain
+---------
+QEMU emulator version 11.1.4
+gcc (GCC) 16.2.1 20261122
+GNU ld (GNU Binutils) 2.47
+NASM version 3.02 compiled on Jun 30 2026
+Python 3.14.10
+OpenSSL 4.1.1 1 Dec 2026 (Library: OpenSSL 4.1.1 1 Dec 2026)
+xorriso 1.5.8.pl02 : RockRidge filesystem manipulator, libburnia project.
+Limine 12.11.3
+
+Builds
+------
+KERNEL_BUILD_ID: m49-dev
+Self-test timestamp: 2026-12-06T15:55:37Z
+Release timestamp:   2026-12-07T07:01:33Z
+
+Firmware
+--------
+2a489a243844bc210f46c6d2093766830a97763ee1456ef83f8b3ae033f41f4c  /home/abhinav/.local/m43-tools/usr/share/edk2/x64/OVMF.4m.fd
+2df8cc93042f6c8007545f93074895291be243e4c0e8e258591f8b9d19b55574  /usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd
+5d2ac383371b408398accee7ec27c8c09ea5b74a0de0ceea6513388b15be5d1e  /usr/share/edk2/x64/OVMF_VARS.4m.fd
+
+Thread ABI
+----------
+Calls: 83 clone, 84 futex, 85 set_tid_address.
+Live ABI: 85; UAPI_SYSCALL_MAX = UAPI_SYSCALL_M49_MAX = UAPI_SYS_SET_TID_ADDRESS.
+Frozen earlier bounds:
+  UAPI_SYSCALL_M48_MAX = UAPI_SYS_SIGRETURN = 82
+  UAPI_SYSCALL_M47_MAX = UAPI_SYS_EXECVE = 77
+  UAPI_SYSCALL_M45_MAX = UAPI_SYS_REVOCATION_APPLY = 76
+  UAPI_SYSCALL_M46_MAX = UAPI_SYSCALL_M45_MAX = 76
+  UAPI_SYSCALL_M44_MAX = 75
+  UAPI_SYSCALL_M43_MAX = UAPI_SYSCALL_M42_MAX = 73
+  M24-M41 bounds remain 71.
+
+clone flags:
+  VM=0x00000100 FS=0x00000200 FILES=0x00000400 SIGHAND=0x00000800
+  THREAD=0x00010000 (required base set)
+  SETTLS=0x00080000 CHILD_CLEARTID=0x00200000 (optional)
+  Any other flag returns -EINVAL; CLONE_NEW* belongs to unshare().
+  CLONE_THREAD_REQUIRED = VM|FS|FILES|SIGHAND|THREAD.
+clone(flags, child_stack, child_tid, tls) returns the child tid in the parent
+and 0 in the child; the child resumes at rax=0 on child_stack. The user tid is
+the scheduler slot plus one. set_tid_address(word) records the join word and
+returns the caller's tid.
+futex word: 4-byte aligned 32-bit user address in the shared address space.
+  FUTEX_WAIT=0: copy the word, return -EAGAIN on mismatch, otherwise publish
+  and recheck before blocking. A zero timeout waits until wake or signal; a
+  nonzero relative nanosecond timeout returns -ETIMEDOUT after the deadline.
+  FUTEX_WAKE=1: mark up to the requested number of matching waiters; returns
+  the count, including zero when no waiter matches.
+Futex table: 64 global waiters keyed by (user_process *, user address).
+Threads per group: 8 including the leader; a ninth live thread returns
+-UAPI_EAGAIN. Non-leader exit leaves the group alive; the last exit completes
+the group and waitpid reports the leader's status. fork and execve return
+-UAPI_EAGAIN from a group with more than one live thread without changing the
+pid, tid, or image.
+
+Per-thread state: tid, scheduler slot, leader flag, FS base, clear-tid word,
+blocked mask, thread pending set, signal cookie and active frame, stop state,
+shadow-stack window, and startup frame. Shared: address space/CR3, VMAs,
+descriptors, VFS root, namespaces, uid/gid, capabilities, seccomp mask, signal
+dispositions, and the group pending set.
+Limine modules: 16; limine.conf module_path entries: 16 (self-test and release).
+cmdline: m4; kaslr: yes; measured_boot: yes; VFS_MAX_MOUNTS = 32.
+The Makefile raises no module count and does not link user code into the kernel.
+
+Threadtest fixture
+------------------
+/bin/threadtest is initramfs-only, mode 0755, 71120 bytes, SHA-256
+8f340ed405560d4ea437ec8c7fe0f0526c3e0608dd9f0b304e8c0a9e7ab3febb.
+It drives seven modes: m49-clone, m49-shared-vm, m49-futex, m49-exit,
+m49-exit-leader, m49-smp-run, and m49-tlb. The kernel runs each mode in a fresh
+process and checks exit 0 plus the thread, futex, per-CPU, and VM statistic
+deltas.
+The futex mode runs 128 ping-pong rounds with a parent-set armed word, one
+explicit 20 ms timeout, one value-mismatch probe, one wake with no waiters, and
+a leftover sleeper killed with the group. The TLB mode unmaps and remaps a
+shared page 64 times while a worker reads it. The exit modes try fork and execve
+from the live group and verify -EAGAIN with an unchanged image marker.
+
+Cells
+-----
+Self-test: bios/kvm, bios/tcg, uefi/kvm, uefi/tcg, uefi/kvm/secureboot (test
+  anchor)
+Release: bios/tcg, uefi/kvm
+
+Commands
+--------
+make -j BUILD_DIR=build/m49-final-selftest SELFTEST=1 \
+    all iso secureboot-iso
+BUILD_DIR=build/m49-final-selftest TIMEOUT=900 tools/test-qemu.sh bios tcg normal
+BUILD_DIR=build/m49-final-selftest TIMEOUT=600 tools/test-qemu.sh bios kvm normal
+BUILD_DIR=build/m49-final-selftest TIMEOUT=900 tools/test-qemu.sh uefi tcg normal
+BUILD_DIR=build/m49-final-selftest TIMEOUT=600 tools/test-qemu.sh uefi kvm normal
+BUILD_DIR=build/m49-final-selftest TIMEOUT=900 \
+    ISO=build/m49-final-selftest/kernel-secureboot.iso \
+    tools/test-qemu.sh uefi kvm secureboot
+
+make -j BUILD_DIR=build/m49-final-release SELFTEST=0 all iso
+BUILD_DIR=build/m49-final-release TIMEOUT=240 \
+    tools/test-qemu.sh bios tcg release
+BUILD_DIR=build/m49-final-release TIMEOUT=120 \
+    tools/test-qemu.sh uefi kvm release
+
+Procedure notes
+---------------
+- The self-test matrix uses one frozen tree; no make invocation runs between
+  the five cells. The release tree is built separately after the self-test
+  cells finish.
+- The Secure Boot cell uses the split OVMF code/variables pair, a fresh
+  writable VARS copy, SMM-enabled q35, and the test-signed kernel-secureboot
+  ISO. It must observe anchor=test kind=test db=1 entries=1.
+- The ordinary and Secure Boot self-test cells must report 370/370, all seven
+  M49 PASS lines, and balanced leak deltas. Release cells must idle at the M49
+  banner and report syscall ABI=1..85 count=85.
+- /bin/threadtest is initramfs-only. The ISO stays at sixteen Limine
+  module_path entries and keeps cmdline: m4, kaslr: yes, and measured_boot: yes.
+- Test process objects in the retained M5-M29 suites are static rather than
+  stack-local. The M49 thread group grows struct user_process to 7576 bytes;
+  two stack copies would exceed the 16 KiB scheduler stack and corrupt
+  adjacent memory. The static objects remove that overflow without changing
+  the tests' behavior.
+- The futex wait loop yields to the idle thread after publishing a waiter, not
+  back to the run queue. Under single-threaded TCG this prevents a polling
+  waiter from starving the waker. The ping-pong handshake arms the reply word
+  before the parent waits, closing the reverse race.
+- The retained M48 `/bin/sigtest` stop/continue mode now forks a resumer
+  helper while the parent waits. M49 can place parent and child on different
+  CPUs, so a finite SIGCONT burst could finish before the child reached
+  SIGSTOP. The helper loops until the target exits, and the parent kills and
+  reaps it; the M48 assertions and exit codes are unchanged.
+- An ordinary yield keeps EEVDF's normal pick. A wait-loop yield
+  (sched_yield_idle) that finds nothing else runnable parks the waiter on
+  idle and marks it; the next idle-return pick prefers a different runnable
+  entity over that marked waiter. A waitpid poll yields immediately and never
+  advances its virtual runtime, so re-picking it could starve the awaited
+  process indefinitely. The stop/continue fixture reproduced this under
+  multi-CPU placement; the idle-return rule and the 370-test matrix cover it.
+- The first UEFI/TCG attempt on the frozen tree panicked with `smp: TLB
+  shootdown timed out (2/3 acks)` during an M21 fork. A user page fault enters
+  through an interrupt gate with IF=0, so two CPUs that faulted at the same
+  time waited for each other's TLB IPI while unable to take it. The shootdown
+  wait now unmasks interrupts when no interrupt handler is active and restores
+  the caller's IF before returning. The frozen tree and the full matrix were
+  rebuilt and rerun after this change; test 369 and the matrix provide the
+  regression coverage.
+- The `.kfncov` linker reservation rises from `0x13000` to `0x14000` bytes
+  because the M49 function table outgrew the previous fixed slot. The
+  8,448-function limit is unchanged.
+- Kernel-only extra prints used during the stack diagnosis were removed before
+  the frozen build; evidence logs contain only the concise test and summary
+  lines.
+
+Limitations
+-----------
+M49 implements a bounded raw thread and futex subset, not a POSIX threads
+library. It does not claim a pthread API, a thread-local-storage ABI beyond a
+raw CLONE_SETTLS FS base, thread-directed signal syscalls, per-thread
+credentials or namespaces, thread groups beyond one process, or thread
+migration after creation. fork and execve from a multi-threaded process are
+refused with -EAGAIN rather than implemented. Futexes support only 32-bit
+wait/wake: no robust futexes, priority inheritance, requeue/waitbits, PI or
+shared/private flag distinctions, or 64-bit futexes. The scheduler is the
+existing EEVDF policy with a 10 ms tick; M49 removes the BSP pin and proves
+multi-CPU execution, but adds no load balancing, affinity mask, real-time
+class, or FPU context. The 64-waiter table and eight-thread group are fixed
+bounds, and a full table returns -EAGAIN. The recorded cells use QEMU and
+emulated hardware, not physical machines.

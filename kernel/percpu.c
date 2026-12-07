@@ -24,8 +24,12 @@ _Static_assert(offsetof(struct percpu, kpti_user_entries) == 40,
                "kpti_user_entries must stay at gs:40");
 _Static_assert(offsetof(struct percpu, kpti_user_returns) == 48,
                "kpti_user_returns must stay at gs:48");
-_Static_assert(offsetof(struct percpu, pcid_enabled) == 56,
-               "pcid_enabled must stay at gs:56");
+_Static_assert(offsetof(struct percpu, kernel_fs_base) == 56,
+               "kernel_fs_base must stay at gs:56");
+_Static_assert(offsetof(struct percpu, user_fs_base) == 64,
+               "user_fs_base must stay at gs:64");
+_Static_assert(offsetof(struct percpu, pcid_enabled) == 72,
+               "pcid_enabled must stay at gs:72");
 
 static struct percpu percpu_cpus[KERNEL_MAX_CPUS];
 static uint32_t detected_cpu_count;
@@ -148,6 +152,8 @@ void percpu_init(void)
         cpu->user_cr3 = 0;
         cpu->kpti_user_entries = 0;
         cpu->kpti_user_returns = 0;
+        cpu->kernel_fs_base = 0;
+        cpu->user_fs_base = 0;
         cpu->pcid_enabled = false;
     }
 
@@ -192,6 +198,8 @@ void percpu_init_ap(uint32_t index, uint32_t lapic_id)
     cpu->user_cr3 = 0;
     cpu->kpti_user_entries = 0;
     cpu->kpti_user_returns = 0;
+    cpu->kernel_fs_base = cpu_read_msr(MSR_IA32_FS_BASE);
+    cpu->user_fs_base = 0;
     cpu->pcid_enabled = false;
 
     cpu_write_msr(MSR_IA32_GS_BASE, (uint64_t)(uintptr_t)cpu);

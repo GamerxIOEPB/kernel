@@ -174,7 +174,7 @@ void m20_test_lockdown_api(void)
 
 void m20_test_syscall_table(void)
 {
-    struct user_process fake;
+    static struct user_process fake;
     struct syscall_stats before = *syscall_get_stats();
 
     KTEST_ASSERT(UAPI_SYSCALL_M20_MAX == UAPI_SYS_LOCKDOWN_SET);
@@ -228,7 +228,7 @@ void m20_test_user_program(void)
     const struct kernel_module *module = module_get(M20_USER_MODULE_INDEX);
     struct syscall_stats before = *syscall_get_stats();
     struct syscall_stats after;
-    struct user_process process;
+    static struct user_process process;
     const char *error = NULL;
     int pid;
     int exit_status;

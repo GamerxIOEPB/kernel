@@ -384,7 +384,7 @@ void m17_test_user_program(void)
     struct syscall_stats after;
     struct container_stats containers_before = *container_get_stats();
     struct container_stats containers_after;
-    struct user_process process;
+    static struct user_process process;
     const char *error = NULL;
     int pid;
     int exit_status;

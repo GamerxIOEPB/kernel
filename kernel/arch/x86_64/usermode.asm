@@ -18,6 +18,8 @@ BITS 64
 %define PERCPU_USER_CR3     32
 %define PERCPU_KPTI_ENTRIES 40
 %define PERCPU_KPTI_RETURNS 48
+%define PERCPU_KERNEL_FS_BASE 56
+%define PERCPU_USER_FS_BASE   64
 
 ; Keep these in sync with enum stack_rotation_reason.
 %define STACK_ROTATE_SYSCALL_ENTRY 1
@@ -69,6 +71,18 @@ syscall_entry:
     mov cr3, rax
     lock inc qword [gs:PERCPU_KPTI_ENTRIES]
 
+    ; Save the interrupted user TLS base and install the kernel stack-guard
+    ; base before any instrumented C code can read %fs:0x28.
+    mov ecx, 0xC0000100
+    rdmsr
+    shl rdx, 32
+    or rax, rdx
+    mov [gs:PERCPU_USER_FS_BASE], rax
+    mov rax, [gs:PERCPU_KERNEL_FS_BASE]
+    mov rdx, rax
+    shr rdx, 32
+    wrmsr
+
     ; No instrumented C frame is live at a ring-3 entry. Rotate the thread's
     ; TLS canary before the dispatcher creates its frame; r12 is saved in the
     ; syscall frame and free as scratch.
@@ -118,6 +132,14 @@ syscall_entry:
     lock inc qword [gs:PERCPU_KPTI_RETURNS]
     mov r10, [gs:PERCPU_USER_CR3]
     mov cr3, r10
+
+    ; Restore the thread's user TLS base immediately before iretq. rax, rcx,
+    ; and rdx were saved in the frame and are popped below.
+    mov ecx, 0xC0000100
+    mov rax, [gs:PERCPU_USER_FS_BASE]
+    mov rdx, rax
+    shr rdx, 32
+    wrmsr
 
     pop r10
     pop r9
@@ -169,6 +191,13 @@ usermode_enter:
     xor ebp, ebp
     call speculation_user_exit
     mov rsp, r12
+
+    ; Install the new thread's user TLS base before iretq.
+    mov ecx, 0xC0000100
+    mov rax, [gs:PERCPU_USER_FS_BASE]
+    mov rdx, rax
+    shr rdx, 32
+    wrmsr
 
     ; Park the destination root in r10 until the general registers have been
     ; zeroed; the scheduler published it in the per-CPU slot.
@@ -223,6 +252,13 @@ usermode_resume:
     xor ebp, ebp
     call speculation_user_exit
     mov rsp, r12
+
+    ; Install the new thread's user TLS base before touching the resume frame.
+    mov ecx, 0xC0000100
+    mov rax, [gs:PERCPU_USER_FS_BASE]
+    mov rdx, rax
+    shr rdx, 32
+    wrmsr
 
     mov rdx, rbx
 

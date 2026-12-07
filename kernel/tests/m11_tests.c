@@ -666,7 +666,7 @@ void m11_test_user_program(void)
     const struct kernel_module *module = module_get(4);
     const struct syscall_stats *stats;
     struct syscall_stats before = *syscall_get_stats();
-    struct user_process process;
+    static struct user_process process;
     const char *error = NULL;
 
     KTEST_ASSERT(module != NULL);

@@ -308,7 +308,7 @@ void m16_test_caps(void)
 
 void m16_test_seccomp(void)
 {
-    struct user_process fake;
+    static struct user_process fake;
     uint32_t getuid = UAPI_SYS_GETUID;
     uint32_t capget = UAPI_SYS_CAPGET;
     uint64_t low = UINT64_MAX;
@@ -388,7 +388,7 @@ void m16_test_user_program(void)
     struct container_stats containers_before = *container_get_stats();
     struct container_stats containers_after;
     struct syscall_stats after;
-    struct user_process process;
+    static struct user_process process;
     const char *error = NULL;
     int pid;
     int exit_status;

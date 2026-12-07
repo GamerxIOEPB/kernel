@@ -52,8 +52,8 @@ static void m6_fill(uint8_t *buffer, size_t length, uint8_t value)
 
 void m6_test_address_space(void)
 {
-    struct user_process first;
-    struct user_process second;
+    static struct user_process first;
+    static struct user_process second;
     struct paging_query first_query;
     struct paging_query second_query;
     uint64_t address;
@@ -111,7 +111,7 @@ void m6_test_address_space(void)
 
 void m6_test_vma_api(void)
 {
-    struct user_process process;
+    static struct user_process process;
     struct vm_area *area;
     const struct vm_stats *stats = vm_get_stats();
     uint64_t address;
@@ -178,7 +178,7 @@ void m6_test_vma_api(void)
 
 void m6_test_demand_paging(void)
 {
-    struct user_process process;
+    static struct user_process process;
     struct paging_query query;
     const struct vm_stats *stats = vm_get_stats();
     uint64_t address;
@@ -225,7 +225,7 @@ void m6_test_demand_paging(void)
 
 void m6_test_file_mapping(void)
 {
-    struct user_process process;
+    static struct user_process process;
     struct vm_file *file;
     const struct vm_stats *stats = vm_get_stats();
     uint8_t pattern[2u * KERNEL_PAGE_SIZE];
@@ -293,8 +293,8 @@ void m6_test_file_mapping(void)
 
 void m6_test_cow_fork(void)
 {
-    struct user_process parent;
-    struct user_process child;
+    static struct user_process parent;
+    static struct user_process child;
     const struct vm_stats *stats = vm_get_stats();
     uint64_t address;
     uint64_t parent_entry;
@@ -370,7 +370,7 @@ void m6_test_cow_fork(void)
 
 void m6_test_reclaim_swap(void)
 {
-    struct user_process process;
+    static struct user_process process;
     const struct vm_stats *stats = vm_get_stats();
     uint64_t address;
     uint32_t reclaimed = 0;
@@ -432,7 +432,7 @@ void m6_test_reclaim_swap(void)
 
 void m6_test_pressure_reclaim(void)
 {
-    struct user_process process;
+    static struct user_process process;
     const struct vm_stats *stats = vm_get_stats();
     uint64_t address;
     uint64_t low_watermark;
@@ -532,7 +532,7 @@ void m6_test_user_program(void)
     const struct kernel_module *module = module_get(1);
     const struct user_stats *user_stats;
     const struct syscall_stats *syscall_stats;
-    struct user_process process;
+    static struct user_process process;
     const char *error = NULL;
 
     KTEST_ASSERT(module != NULL);

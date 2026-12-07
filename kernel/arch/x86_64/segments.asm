@@ -20,6 +20,8 @@ BITS 64
 %define PERCPU_USER_CR3     32
 %define PERCPU_KPTI_ENTRIES 40
 %define PERCPU_KPTI_RETURNS 48
+%define PERCPU_KERNEL_FS_BASE 56
+%define PERCPU_USER_FS_BASE   64
 
 section .text
 
@@ -172,6 +174,18 @@ isr_common:
     jz .kernel_gs
     swapgs
     lock inc qword [gs:PERCPU_KPTI_ENTRIES]
+
+    ; Save the interrupted user TLS base before any C code can use %fs for
+    ; the kernel stack guard.
+    mov ecx, 0xC0000100
+    rdmsr
+    shl rdx, 32
+    or rax, rdx
+    mov [gs:PERCPU_USER_FS_BASE], rax
+    mov rax, [gs:PERCPU_KERNEL_FS_BASE]
+    mov rdx, rax
+    shr rdx, 32
+    wrmsr
 .kernel_gs:
     ; Always install the kernel root. A kernel-origin entry can interrupt the
     ; final part of a user return after the process root was already loaded;
@@ -235,6 +249,17 @@ isr_common:
     ; by the normal register restore below.
     mov rax, [rsp - 8]
     mov cr3, rax
+
+    ; Restore the user TLS base only for a CPL3 destination. rax, rcx, and
+    ; rdx are still saved in the frame and are popped below.
+    test byte [rsp + 144], 3
+    jz .no_user_fs_restore
+    mov ecx, 0xC0000100
+    mov rax, [gs:PERCPU_USER_FS_BASE]
+    mov rdx, rax
+    shr rdx, 32
+    wrmsr
+.no_user_fs_restore:
 
     pop r15
     pop r14

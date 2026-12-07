@@ -233,7 +233,8 @@ static bool eevdf_better_any(const struct eevdf_entity *candidate,
     return candidate->order < best->order;
 }
 
-struct eevdf_entity *eevdf_pick(struct eevdf_rq *rq)
+static struct eevdf_entity *eevdf_pick_skip(struct eevdf_rq *rq,
+                                            const struct eevdf_entity *skip)
 {
     struct eevdf_entity *best_eligible = NULL;
     struct eevdf_entity *best_any = NULL;
@@ -245,7 +246,7 @@ struct eevdf_entity *eevdf_pick(struct eevdf_rq *rq)
     for (uint32_t i = 0; i < rq->count; i++) {
         struct eevdf_entity *entity = rq->tasks[i];
 
-        if (entity == NULL) {
+        if (entity == NULL || entity == skip) {
             continue;
         }
         if (best_any == NULL || eevdf_better_any(entity, best_any)) {
@@ -259,6 +260,17 @@ struct eevdf_entity *eevdf_pick(struct eevdf_rq *rq)
     }
 
     return best_eligible != NULL ? best_eligible : best_any;
+}
+
+struct eevdf_entity *eevdf_pick(struct eevdf_rq *rq)
+{
+    return eevdf_pick_skip(rq, NULL);
+}
+
+struct eevdf_entity *eevdf_pick_except(struct eevdf_rq *rq,
+                                       const struct eevdf_entity *skip)
+{
+    return eevdf_pick_skip(rq, skip);
 }
 
 bool eevdf_preempts(struct eevdf_rq *rq, const struct eevdf_entity *running)

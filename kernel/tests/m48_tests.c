@@ -214,7 +214,8 @@ void m48_test_syscall_table(void)
     const struct heap_stats *heap = heap_get_stats();
     const struct vfs_stats *vfs = vfs_get_stats();
 
-    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M48_MAX);
+    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M49_MAX);
+    KTEST_ASSERT(UAPI_SYSCALL_M49_MAX == 85u);
     KTEST_ASSERT(UAPI_SYSCALL_M48_MAX == 82u);
     KTEST_ASSERT(UAPI_SYSCALL_M47_MAX == 77u);
     KTEST_ASSERT(UAPI_SYSCALL_M46_MAX == 76u);

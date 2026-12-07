@@ -151,6 +151,28 @@ static inline long user_execve(const char *path, const char *const argv[],
                          0);
 }
 
+static inline long user_clone(unsigned long flags, void *child_stack,
+                              int *child_tid, void *tls)
+{
+    return user_syscall6(UAPI_SYS_CLONE, (long)flags,
+                         (long)(uintptr_t)child_stack,
+                         (long)(uintptr_t)child_tid, (long)(uintptr_t)tls, 0,
+                         0);
+}
+
+static inline long user_futex(uint32_t *address, uint32_t operation,
+                              uint32_t value, uint64_t timeout_ns)
+{
+    return user_syscall6(UAPI_SYS_FUTEX, (long)(uintptr_t)address,
+                         (long)operation, (long)value, (long)timeout_ns, 0, 0);
+}
+
+static inline long user_set_tid_address(int *tid_address)
+{
+    return user_syscall6(UAPI_SYS_SET_TID_ADDRESS,
+                         (long)(uintptr_t)tid_address, 0, 0, 0, 0, 0);
+}
+
 static inline long user_sigaction(int signal,
                                   const struct uapi_sigaction *action,
                                   struct uapi_sigaction *old_action)

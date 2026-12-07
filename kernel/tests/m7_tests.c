@@ -321,7 +321,7 @@ void m7_test_page_cache(void)
 {
     struct vfs_file *file = NULL;
     struct vm_file *cache;
-    struct user_process process;
+    static struct user_process process;
     uint64_t address = M7_BASE_FILE;
 
     for (size_t i = 0; i < sizeof(m7_pattern); i++) {
@@ -501,7 +501,7 @@ void m7_test_user_program(void)
     const struct user_stats *user_stats;
     const struct syscall_stats *syscall_stats;
     struct syscall_stats before;
-    struct user_process process;
+    static struct user_process process;
     const char *error = NULL;
 
     KTEST_ASSERT(module != NULL);

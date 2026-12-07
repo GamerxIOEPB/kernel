@@ -712,6 +712,36 @@ fail:
     return mapped;
 }
 
+/*
+ * Roll back a thread shadow stack whose scheduler slot could not be created.
+ * vm_unmap() deliberately refuses VM_AREA_SHADOW_STACK so user code cannot
+ * unmap its own CET stack; this internal helper is the only teardown path
+ * before the whole process address space is destroyed.
+ */
+bool vm_shadow_stack_destroy(struct user_process *process, uint64_t base,
+                             uint64_t size)
+{
+    uint64_t lock_flags;
+    bool changed;
+
+    if (process == NULL || process->root == 0 || size == 0 ||
+        (base & (KERNEL_PAGE_SIZE - 1ull)) != 0 ||
+        (size & (KERNEL_PAGE_SIZE - 1ull)) != 0 ||
+        base >= USER_ADDRESS_LIMIT || size > USER_ADDRESS_LIMIT - base) {
+        return false;
+    }
+
+    lock_flags = spinlock_lock_irqsave(&vm_lock);
+    changed = vm_unmap_pages_locked(process, base, base + size);
+    (void)vm_area_remove_range(process, base, base + size);
+    spinlock_unlock_irqrestore(&vm_lock, lock_flags);
+
+    if (changed) {
+        paging_flush_root(process->root);
+    }
+    return true;
+}
+
 bool vm_shadow_stack_push(struct user_process *process, uint64_t stack_pointer,
                           uint64_t value)
 {

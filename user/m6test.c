@@ -211,9 +211,11 @@ static int test_fork_cow(void)
         return 60;
     }
     if (pid == 0) {
+        (void)write_string("m6test: child enter\n");
         if (user_getpid() == parent_pid) {
             user_exit(61);
         }
+        (void)write_string("m6test: child pid ok\n");
         if (cow_marker != M6_COW_MAGIC) {
             user_exit(62);
         }
@@ -221,25 +223,31 @@ static int test_fork_cow(void)
         if (cow_marker != 0xDEADBEEFCAFEF00Dull) {
             user_exit(63);
         }
+        (void)write_string("m6test: child marker ok\n");
         for (size_t i = 0; i < M6_COW_AREA_SIZE; i++) {
             if (cow_area[i] != M6_FORK_FILL) {
                 user_exit(64);
             }
         }
+        (void)write_string("m6test: child read ok\n");
         for (size_t i = 0; i < M6_COW_AREA_SIZE; i++) {
             cow_area[i] = M6_CHILD_FILL;
         }
+        (void)write_string("m6test: child write ok\n");
         for (size_t i = 0; i < M6_COW_AREA_SIZE; i++) {
             if (cow_area[i] != M6_CHILD_FILL) {
                 user_exit(65);
             }
         }
+        (void)write_string("m6test: child exit\n");
         user_exit(0);
     }
 
+    (void)write_string("m6test: parent wait\n");
     if (user_waitpid(pid, &status, 0) != pid) {
         return 66;
     }
+    (void)write_string("m6test: parent wait done\n");
     if (status != 0) {
         return 67;
     }

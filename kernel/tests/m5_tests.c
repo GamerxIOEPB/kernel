@@ -119,7 +119,7 @@ void m5_test_elf_load(void)
     const struct kernel_module *module = m5_module();
     struct elf_image image;
     const char *error = NULL;
-    struct user_process process;
+    static struct user_process process;
     struct paging_query query;
 
     KTEST_ASSERT(module != NULL);
@@ -195,7 +195,7 @@ void m5_test_syscall_copy(void)
     const struct kernel_module *module = m5_module();
     struct elf_image image;
     const char *error = NULL;
-    struct user_process process;
+    static struct user_process process;
     uint8_t bytes[32];
     uint8_t readback[32];
 

@@ -88,6 +88,13 @@ int user_signal_from_exception(uint64_t vector)
     }
 }
 
+static struct user_thread *signal_current_thread(void)
+{
+    struct user_thread *thread = user_current_thread();
+
+    return thread;
+}
+
 static bool signal_interrupts_enabled(void)
 {
     return (cpu_read_rflags() & 0x200ull) != 0;
@@ -120,13 +127,21 @@ static int signal_next(uint64_t pending)
     return 0;
 }
 
-static void signal_consume(struct user_process *process, int signal)
+static void signal_consume(struct user_process *process,
+                           struct user_thread *thread, int signal)
 {
-    if (process == NULL || signal <= 0) {
+    uint64_t bit;
+
+    if (signal <= 0) {
         return;
     }
-    atomic_fetch_and(&process->signal_pending,
-                     ~UAPI_SIGNAL_BIT((unsigned int)signal));
+    bit = ~UAPI_SIGNAL_BIT((unsigned int)signal);
+    if (process != NULL) {
+        atomic_fetch_and(&process->signal_pending, bit);
+    }
+    if (thread != NULL) {
+        atomic_fetch_and(&thread->signal_pending, bit);
+    }
 }
 
 /*
@@ -134,19 +149,25 @@ static void signal_consume(struct user_process *process, int signal)
  * keeps its scheduler slot and yields, so the wait is visible to timers and
  * to kill() from another process or CPU.
  */
-static void signal_stop_wait(struct user_process *process)
+static void signal_stop_wait(struct user_process *process,
+                             struct user_thread *thread)
 {
     bool interrupts_were_enabled = signal_interrupts_enabled();
 
-    atomic_store_release(&process->signal_stopped, true);
+    if (process == NULL || thread == NULL) {
+        return;
+    }
+    atomic_store_release(&thread->signal_stopped, true);
     statistics.stops++;
-    pr_info("signal: pid=%d stopped", process->pid);
+    pr_info("signal: pid=%d tid=%d stopped", process->pid, thread->tid);
 
     interrupts_enable();
-    while (atomic_load_acquire(&process->signal_stopped)) {
-        uint64_t pending = atomic_load_acquire(&process->signal_pending);
+    while (atomic_load_acquire(&thread->signal_stopped)) {
+        uint64_t pending = atomic_load_acquire(&thread->signal_pending) |
+                           atomic_load_acquire(&process->signal_pending);
 
-        if ((pending & UAPI_SIGNAL_BIT(UAPI_SIGKILL)) != 0) {
+        if (atomic_load_acquire(&process->group_terminating) ||
+            (pending & UAPI_SIGNAL_BIT(UAPI_SIGKILL)) != 0) {
             signal_restore_interrupts(interrupts_were_enabled);
             user_exit_from_signal(UAPI_SIGKILL);
         }
@@ -155,7 +176,7 @@ static void signal_stop_wait(struct user_process *process)
     signal_restore_interrupts(interrupts_were_enabled);
 
     statistics.continues++;
-    pr_info("signal: pid=%d continued", process->pid);
+    pr_info("signal: pid=%d tid=%d continued", process->pid, thread->tid);
 }
 
 static bool signal_user_handler_valid(uint64_t handler)
@@ -165,11 +186,12 @@ static bool signal_user_handler_valid(uint64_t handler)
 }
 
 static bool signal_frame_header_valid(struct user_process *process,
+                                      struct user_thread *thread,
                                       const struct uapi_signal_frame *frame)
 {
-    if (process == NULL || frame == NULL ||
+    if (process == NULL || thread == NULL || frame == NULL ||
         frame->magic != UAPI_SIGNAL_FRAME_MAGIC ||
-        frame->cookie != process->signal_cookie ||
+        frame->cookie != thread->signal_cookie ||
         frame->previous >= USER_ADDRESS_LIMIT ||
         (frame->previous & 7ull) != 0) {
         return false;
@@ -180,7 +202,7 @@ static bool signal_frame_header_valid(struct user_process *process,
         if (!vm_copy_from_process(process, &previous, frame->previous,
                                   sizeof(previous)) ||
             previous.magic != UAPI_SIGNAL_FRAME_MAGIC ||
-            previous.cookie != process->signal_cookie) {
+            previous.cookie != thread->signal_cookie) {
             return false;
         }
     }
@@ -192,7 +214,8 @@ static bool signal_frame_header_valid(struct user_process *process,
  * signal and verified that a handler is installed. On success the saved frame
  * is redirected to the handler and the process mask/SSP are updated.
  */
-static bool signal_prepare_frame(struct user_process *process, int signal,
+static bool signal_prepare_frame(struct user_process *process,
+                                 struct user_thread *thread, int signal,
                                  struct syscall_frame *frame)
 {
     const struct cpu_controls *controls = cpu_get_controls();
@@ -236,10 +259,10 @@ static bool signal_prepare_frame(struct user_process *process, int signal,
 
     memset(&saved, 0, sizeof(saved));
     saved.magic = UAPI_SIGNAL_FRAME_MAGIC;
-    saved.cookie = process->signal_cookie;
-    saved.previous = process->signal_active_frame;
+    saved.cookie = thread->signal_cookie;
+    saved.previous = thread->signal_active_frame;
     saved.signal = (uint64_t)signal;
-    saved.saved_mask = process->signal_blocked;
+    saved.saved_mask = thread->signal_blocked;
     saved.r15 = frame->r15;
     saved.r14 = frame->r14;
     saved.r13 = frame->r13;
@@ -264,11 +287,11 @@ static bool signal_prepare_frame(struct user_process *process, int signal,
     if (shstk) {
         uint64_t current_ssp = cpu_read_msr(MSR_IA32_PL3_SSP);
 
-        if (process->shadow_stack_base == 0 ||
-            current_ssp < process->shadow_stack_base ||
-            current_ssp > process->shadow_stack_top ||
+        if (thread->shadow_stack_base == 0 ||
+            current_ssp < thread->shadow_stack_base ||
+            current_ssp > thread->shadow_stack_top ||
             (current_ssp & 7ull) != 0 ||
-            current_ssp > process->shadow_stack_top - sizeof(uint64_t)) {
+            current_ssp > thread->shadow_stack_top - sizeof(uint64_t)) {
             return false;
         }
         /*
@@ -290,9 +313,9 @@ static bool signal_prepare_frame(struct user_process *process, int signal,
         return false;
     }
 
-    process->signal_active_frame = frame_address;
-    process->signal_blocked = signal_sanitize_mask(
-        process->signal_blocked | handler_mask |
+    thread->signal_active_frame = frame_address;
+    thread->signal_blocked = signal_sanitize_mask(
+        thread->signal_blocked | handler_mask |
         UAPI_SIGNAL_BIT((unsigned int)signal));
     if (shstk) {
         cpu_write_msr(MSR_IA32_PL3_SSP, new_ssp);
@@ -306,16 +329,17 @@ static bool signal_prepare_frame(struct user_process *process, int signal,
     frame->rsp = restorer_address;
     frame->rdi = (uint64_t)signal;
 
-    signal_consume(process, signal);
+    signal_consume(process, thread, signal);
     statistics.delivered++;
     return true;
 }
 
-static bool signal_deliver_default(struct user_process *process, int signal)
+static bool signal_deliver_default(struct user_process *process,
+                                   struct user_thread *thread, int signal)
 {
     enum signal_default_action action = signal_default_action(signal);
 
-    signal_consume(process, signal);
+    signal_consume(process, thread, signal);
     switch (action) {
     case SIGNAL_DEFAULT_TERMINATE:
         user_exit_from_signal(signal);
@@ -323,11 +347,11 @@ static bool signal_deliver_default(struct user_process *process, int signal)
     case SIGNAL_DEFAULT_IGNORE:
         return false;
     case SIGNAL_DEFAULT_STOP:
-        signal_stop_wait(process);
+        signal_stop_wait(process, thread);
         return false;
     case SIGNAL_DEFAULT_CONTINUE:
-        atomic_store_release(&process->signal_stopped, false);
-        signal_consume(process, UAPI_SIGSTOP);
+        atomic_store_release(&thread->signal_stopped, false);
+        signal_consume(process, thread, UAPI_SIGSTOP);
         return false;
     }
     return false;
@@ -336,48 +360,57 @@ static bool signal_deliver_default(struct user_process *process, int signal)
 bool user_signal_deliver_async(struct syscall_frame *frame)
 {
     struct user_process *process = user_current_process();
+    struct user_thread *thread = signal_current_thread();
 
-    if (frame == NULL || process == NULL) {
+    if (frame == NULL || process == NULL || thread == NULL) {
         return false;
     }
 
+    if (atomic_load_acquire(&process->group_terminating)) {
+        int group_signal = process->group_terminate_signal;
+
+        signal_consume(process, thread, group_signal);
+        user_exit_from_signal(group_signal > 0 ? group_signal : UAPI_SIGKILL);
+    }
+
     for (;;) {
-        uint64_t pending = atomic_load_acquire(&process->signal_pending);
+        uint64_t pending = atomic_load_acquire(&process->signal_pending) |
+                           atomic_load_acquire(&thread->signal_pending);
         uint64_t deliverable;
         int signal;
         uint64_t handler;
 
-        if (atomic_load_acquire(&process->signal_stopped)) {
-            signal_stop_wait(process);
+        if (atomic_load_acquire(&thread->signal_stopped)) {
+            signal_stop_wait(process, thread);
             continue;
         }
-        deliverable = pending & ~process->signal_blocked &
+        deliverable = pending & ~thread->signal_blocked &
                       UAPI_SIGNAL_SUPPORTED_MASK;
         signal = signal_next(deliverable);
         if (signal == 0) {
             return false;
         }
         if (signal == UAPI_SIGKILL) {
-            signal_consume(process, UAPI_SIGKILL);
+            signal_consume(process, thread, UAPI_SIGKILL);
             user_exit_from_signal(UAPI_SIGKILL);
         }
         if (signal == UAPI_SIGSTOP) {
-            signal_deliver_default(process, UAPI_SIGSTOP);
+            signal_deliver_default(process, thread, UAPI_SIGSTOP);
             continue;
         }
         handler = process->signal_handlers[signal];
         if (handler == UAPI_SIG_IGN) {
-            signal_consume(process, signal);
+            signal_consume(process, thread, signal);
             continue;
         }
         if (handler == UAPI_SIG_DFL) {
-            signal_deliver_default(process, signal);
+            signal_deliver_default(process, thread, signal);
             continue;
         }
-        if (!signal_prepare_frame(process, signal, frame)) {
-            pr_error("signal: pid=%d cannot build a frame for signal %d",
-                     process->pid, signal);
-            signal_consume(process, signal);
+        if (!signal_prepare_frame(process, thread, signal, frame)) {
+            pr_error("signal: pid=%d tid=%d cannot build a frame for signal %d",
+                     process->pid, thread->tid, signal);
+            signal_consume(process, thread, signal);
             user_exit_from_signal(UAPI_SIGSEGV);
         }
         return true;
@@ -387,18 +420,55 @@ bool user_signal_deliver_async(struct syscall_frame *frame)
 bool user_signal_deliver_fault(struct exception_frame *frame, int signal)
 {
     struct user_process *process = user_current_process();
+    struct user_thread *thread = signal_current_thread();
     uint64_t bit;
 
-    if (frame == NULL || process == NULL || !signal_supported(signal)) {
+    if (frame == NULL || process == NULL || thread == NULL ||
+        !signal_supported(signal)) {
         return false;
     }
     bit = UAPI_SIGNAL_BIT((unsigned int)signal);
-    if ((process->signal_blocked & bit) != 0 ||
+    if ((thread->signal_blocked & bit) != 0 ||
         !signal_user_handler_valid(process->signal_handlers[signal])) {
         return false;
     }
     statistics.faults++;
-    return signal_prepare_frame(process, signal, (struct syscall_frame *)frame);
+    return signal_prepare_frame(process, thread, signal,
+                                (struct syscall_frame *)frame);
+}
+
+static uint64_t signal_new_cookie(void)
+{
+    uint64_t cookie = stack_protector_next_canary();
+
+    if (cookie == 0) {
+        cookie = 0x4d34385349474652ull;
+    }
+    return cookie;
+}
+
+static void signal_thread_init(struct user_process *process,
+                               struct user_thread *thread, uint32_t index,
+                               bool leader, uint64_t blocked)
+{
+    thread->process = process;
+    thread->used = true;
+    thread->leader = leader;
+    thread->exited = false;
+    thread->released = false;
+    thread->tid = 0;
+    thread->sched_id = -1;
+    thread->index = index;
+    thread->fs_base = 0;
+    thread->clear_tid = 0;
+    thread->signal_blocked = signal_sanitize_mask(blocked);
+    thread->signal_pending = 0;
+    thread->signal_cookie = signal_new_cookie();
+    thread->signal_active_frame = 0;
+    thread->signal_stopped = false;
+    thread->shadow_stack_base = 0;
+    thread->shadow_stack_top = 0;
+    memset(&thread->startup_frame, 0, sizeof(thread->startup_frame));
 }
 
 void user_signal_process_init(struct user_process *process)
@@ -409,20 +479,22 @@ void user_signal_process_init(struct user_process *process)
     memset(process->signal_handlers, 0, sizeof(process->signal_handlers));
     memset(process->signal_action_mask, 0,
            sizeof(process->signal_action_mask));
-    process->signal_blocked = 0;
+    memset(process->threads, 0, sizeof(process->threads));
+    process->live_threads = 0;
+    process->thread_high_water = 0;
     process->signal_pending = 0;
-    process->signal_active_frame = 0;
-    process->signal_stopped = false;
+    process->group_terminating = false;
+    process->group_terminate_signal = 0;
     process->exit_signal = 0;
-    process->signal_cookie = stack_protector_next_canary();
-    if (process->signal_cookie == 0) {
-        process->signal_cookie = 0x4d34385349474652ull;
-    }
+    process->exit_status = 0;
+    signal_thread_init(process, &process->threads[0], 0, true, 0);
 }
 
 void user_signal_process_fork(struct user_process *child,
                               const struct user_process *parent)
 {
+    struct user_thread *parent_leader;
+
     if (child == NULL || parent == NULL) {
         return;
     }
@@ -430,21 +502,22 @@ void user_signal_process_fork(struct user_process *child,
            sizeof(child->signal_handlers));
     memcpy(child->signal_action_mask, parent->signal_action_mask,
            sizeof(child->signal_action_mask));
-    child->signal_blocked = parent->signal_blocked &
-                            UAPI_SIGNAL_SUPPORTED_MASK &
-                            ~USER_SIGNAL_KILL_MASK;
+    parent_leader = (struct user_thread *)&parent->threads[0];
+    memset(child->threads, 0, sizeof(child->threads));
+    child->live_threads = 0;
+    child->thread_high_water = 0;
+    signal_thread_init(child, &child->threads[0], 0, true,
+                       parent_leader->signal_blocked);
     child->signal_pending = 0;
-    child->signal_active_frame = 0;
-    child->signal_stopped = false;
+    child->group_terminating = false;
+    child->group_terminate_signal = 0;
     child->exit_signal = 0;
-    child->signal_cookie = stack_protector_next_canary();
-    if (child->signal_cookie == 0) {
-        child->signal_cookie = 0x4d34385349474652ull;
-    }
 }
 
 void user_signal_process_exec(struct user_process *process)
 {
+    struct user_thread *thread;
+
     if (process == NULL) {
         return;
     }
@@ -454,15 +527,19 @@ void user_signal_process_exec(struct user_process *process)
         }
         process->signal_action_mask[signal] = 0;
     }
+    thread = user_thread_leader(process);
     process->signal_pending = 0;
-    process->signal_active_frame = 0;
-    process->signal_stopped = false;
-    process->exit_signal = 0;
-    process->signal_blocked = signal_sanitize_mask(process->signal_blocked);
-    process->signal_cookie = stack_protector_next_canary();
-    if (process->signal_cookie == 0) {
-        process->signal_cookie = 0x4d34385349474652ull;
+    if (thread != NULL) {
+        thread->signal_pending = 0;
+        thread->signal_active_frame = 0;
+        thread->signal_stopped = false;
+        thread->signal_blocked =
+            signal_sanitize_mask(thread->signal_blocked);
+        thread->signal_cookie = signal_new_cookie();
     }
+    process->group_terminating = false;
+    process->group_terminate_signal = 0;
+    process->exit_signal = 0;
 }
 
 long user_signal_action(int signal, const struct uapi_sigaction *action,
@@ -518,10 +595,11 @@ long user_signal_action(int signal, const struct uapi_sigaction *action,
 long user_signal_mask(int how, const uint64_t *set, uint64_t *old_set)
 {
     struct user_process *process = user_current_process();
+    struct user_thread *thread = signal_current_thread();
     uint64_t value = 0;
     uint64_t previous;
 
-    if (process == NULL) {
+    if (process == NULL || thread == NULL) {
         return -UAPI_EPERM;
     }
     if (how != UAPI_SIG_BLOCK && how != UAPI_SIG_UNBLOCK &&
@@ -536,18 +614,18 @@ long user_signal_mask(int how, const uint64_t *set, uint64_t *old_set)
     if (set != NULL && !copy_from_user(&value, set, sizeof(value))) {
         return -UAPI_EFAULT;
     }
-    previous = process->signal_blocked;
+    previous = thread->signal_blocked;
     if (set != NULL) {
         value = signal_sanitize_mask(value);
         if (how == UAPI_SIG_BLOCK) {
-            process->signal_blocked |= value;
+            thread->signal_blocked |= value;
         } else if (how == UAPI_SIG_UNBLOCK) {
-            process->signal_blocked &= ~value;
+            thread->signal_blocked &= ~value;
         } else {
-            process->signal_blocked = value;
+            thread->signal_blocked = value;
         }
-        process->signal_blocked =
-            signal_sanitize_mask(process->signal_blocked);
+        thread->signal_blocked =
+            signal_sanitize_mask(thread->signal_blocked);
     }
     if (old_set != NULL && !copy_to_user(old_set, &previous,
                                          sizeof(previous))) {
@@ -560,17 +638,19 @@ long user_signal_mask(int how, const uint64_t *set, uint64_t *old_set)
 long user_signal_pending(uint64_t *set)
 {
     struct user_process *process = user_current_process();
+    struct user_thread *thread = signal_current_thread();
     uint64_t pending;
 
-    if (process == NULL) {
+    if (process == NULL || thread == NULL) {
         return -UAPI_EPERM;
     }
     if (set == NULL ||
         !user_range_valid((uint64_t)(uintptr_t)set, sizeof(*set), true)) {
         return -UAPI_EFAULT;
     }
-    pending = atomic_load_acquire(&process->signal_pending) &
-              process->signal_blocked & UAPI_SIGNAL_SUPPORTED_MASK;
+    pending = (atomic_load_acquire(&process->signal_pending) |
+               atomic_load_acquire(&thread->signal_pending)) &
+              thread->signal_blocked & UAPI_SIGNAL_SUPPORTED_MASK;
     if (!copy_to_user(set, &pending, sizeof(pending))) {
         return -UAPI_EFAULT;
     }
@@ -610,16 +690,40 @@ long user_signal_kill(int pid, int signal)
     atomic_fetch_or(&target->signal_pending, bit);
 
     if (signal == UAPI_SIGKILL) {
-        atomic_store_release(&target->signal_stopped, false);
+        /*
+         * Kill the whole group: every live thread receives SIGKILL and the
+         * first delivery publishes the group-termination state. The group is
+         * reaped only after its last thread leaves, so no address space can
+         * be destroyed under a running thread.
+         */
+        target->group_terminate_signal = UAPI_SIGKILL;
+        atomic_store_release(&target->group_terminating, true);
+        for (uint32_t i = 0; i < USER_MAX_THREADS; i++) {
+            struct user_thread *thread = &target->threads[i];
+
+            if (thread->used && !thread->exited) {
+                atomic_store_release(&thread->signal_stopped, false);
+                atomic_fetch_or(&thread->signal_pending,
+                                UAPI_SIGNAL_BIT(UAPI_SIGKILL));
+            }
+        }
     } else if (signal == UAPI_SIGCONT) {
         /*
          * continue(2) semantics for a stopped target: discard a queued
-         * stop and clear the wait. SIGCONT itself remains pending so a
-         * handler (if installed) still runs.
+         * stop and clear every thread's wait. SIGCONT itself remains pending
+         * so a handler (if installed) still runs.
          */
         atomic_fetch_and(&target->signal_pending,
                          ~UAPI_SIGNAL_BIT(UAPI_SIGSTOP));
-        atomic_store_release(&target->signal_stopped, false);
+        for (uint32_t i = 0; i < USER_MAX_THREADS; i++) {
+            struct user_thread *thread = &target->threads[i];
+
+            if (thread->used) {
+                atomic_fetch_and(&thread->signal_pending,
+                                 ~UAPI_SIGNAL_BIT(UAPI_SIGSTOP));
+                atomic_store_release(&thread->signal_stopped, false);
+            }
+        }
     }
     return 0;
 }
@@ -627,22 +731,23 @@ long user_signal_kill(int pid, int signal)
 long user_signal_return(uint64_t frame_address)
 {
     struct user_process *process = user_current_process();
+    struct user_thread *thread = signal_current_thread();
     struct syscall_frame *active = syscall_active_frame();
     struct uapi_signal_frame saved;
     uint64_t previous;
 
-    if (process == NULL) {
+    if (process == NULL || thread == NULL) {
         return -UAPI_EPERM;
     }
     if (frame_address == 0 || (frame_address & 7ull) != 0 ||
         frame_address >= USER_ADDRESS_LIMIT ||
-        frame_address != process->signal_active_frame) {
+        frame_address != thread->signal_active_frame) {
         statistics.forged_frames++;
         return -UAPI_EINVAL;
     }
     if (!copy_from_user(&saved, (const void *)(uintptr_t)frame_address,
                         sizeof(saved)) ||
-        !signal_frame_header_valid(process, &saved)) {
+        !signal_frame_header_valid(process, thread, &saved)) {
         statistics.rejected_frames++;
         return -UAPI_EINVAL;
     }
@@ -656,9 +761,9 @@ long user_signal_return(uint64_t frame_address)
         return -UAPI_EINVAL;
     }
     if (cpu_get_controls()->user_shstk_enabled) {
-        if (process->shadow_stack_base == 0 ||
-            saved.saved_ssp < process->shadow_stack_base ||
-            saved.saved_ssp > process->shadow_stack_top ||
+        if (thread->shadow_stack_base == 0 ||
+            saved.saved_ssp < thread->shadow_stack_base ||
+            saved.saved_ssp > thread->shadow_stack_top ||
             (saved.saved_ssp & 7ull) != 0) {
             statistics.rejected_frames++;
             return -UAPI_EINVAL;
@@ -693,8 +798,8 @@ long user_signal_return(uint64_t frame_address)
     active->rsp = saved.rsp;
     active->ss = saved.ss;
 
-    process->signal_active_frame = previous;
-    process->signal_blocked = signal_sanitize_mask(saved.saved_mask);
+    thread->signal_active_frame = previous;
+    thread->signal_blocked = signal_sanitize_mask(saved.saved_mask);
     if (cpu_get_controls()->user_shstk_enabled) {
         cpu_write_msr(MSR_IA32_PL3_SSP, saved.saved_ssp);
     }

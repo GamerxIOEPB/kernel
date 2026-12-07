@@ -1,7 +1,7 @@
-# x86-64 Kernel — M48 Delivered, Stage 13 In Progress
+# x86-64 Kernel — M49 Delivered, Stage 13 In Progress
 
 A freestanding monolithic x86-64 kernel built from scratch. The latest
-delivered milestone, **M48**, boots through Limine 12.11.1 under BIOS and UEFI64, owns its
+delivered milestone, **M49**, boots through Limine 12.11.1 under BIOS and UEFI64, owns its
 physical frame allocator, per-process 4-level page tables, heap, and slab
 caches, enforces W^X/NX policy and guard pages, discovers ACPI tables, brings up
 the local APIC, one I/O APIC, and the HPET, dispatches external IRQ vectors, and
@@ -15,7 +15,7 @@ initramfs unpacked from a reproducible newc cpio module; a named block-device
 layer over ATA, RAM, and virtio-blk devices; KFS, a persistent filesystem with
 dual superblocks, bitmaps, a checksummed 32-block redo journal, mount-time
 replay, and fsck repair; growable page-cache-backed regular files with shared
-`mmap`; and 82 syscalls. M8 adds PCI enumeration through ACPI MCFG ECAM with
+`mmap`; and 85 syscalls. M8 adds PCI enumeration through ACPI MCFG ECAM with
 legacy CF8/CFC fallback, BAR discovery and mapping, a static driver core with
 bind/unbind, MSI/MSI-X, coherent DMA, legacy and modern virtio PCI transports,
 virtio-blk/net/input drivers, and a framebuffer display driver. M9 adds
@@ -204,15 +204,21 @@ default terminate, ignore, stop, and continue actions; asynchronous delivery
 at syscall and interrupt return; synchronous fault delivery from the exception
 path; validated user signal frames with a per-process restorer trampoline;
 uncatchable and unblockable `SIGKILL`/`SIGSTOP`; signalled-child `waitpid`
-status encoding; and exec-time disposition reset. It runs 363 in-kernel
-self-tests and drives both a serial console and a framebuffer console.
+status encoding; and exec-time disposition reset. M49 splits the process
+into a bounded thread group with a shared address space, descriptors, VFS
+root, namespaces, credentials, and dispositions, plus per-thread tid,
+scheduler slot, stack, registers, FS base, signal mask and pending set, and
+shadow-stack state; it adds `clone`, `futex`, and `set_tid_address`, runs user
+threads on any online CPU, and returns `EAGAIN` for `fork`/`exec` from a
+multi-threaded group. It runs 370 in-kernel self-tests and drives both a
+serial console and a framebuffer console.
 
-**Status:** M0 through M48 are delivered and tested under BIOS/UEFI64 with QEMU
+**Status:** M0 through M49 are delivered and tested under BIOS/UEFI64 with QEMU
 TCG and KVM, using four emulated CPUs; M43, M44, and M45 also have swtpm
 cells, and M46 adds production-anchor, test-chain rejection, and rotation
 Secure Boot cells. Stages 1–12 are complete for the recorded scope, and Stage
-13 is **IN PROGRESS** with M43, M44, M45, M46, M47, and M48 complete; see
-[`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md). M49–M54 remain planned. For
+13 is **IN PROGRESS** with M43, M44, M45, M46, M47, M48, and M49 complete; see
+[`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md). M50–M54 remain planned. For
 the delivered stages: Stage 6
 delivers PCI, the driver core, MSI/MSI-X, DMA, virtio, display, bridge-aware
 resource assignment, ACPI INTx routing, PCIe native hotplug, VT-d
@@ -385,8 +391,10 @@ source tree. M47 raises the ABI to 77 with `execve`, adds the initramfs-only
 tests; it adds no Limine module and keeps the module count at 16. M48 raises
 the ABI to 82 with `sigaction`, `sigprocmask`, `sigpending`, `kill`, and
 `sigreturn`, adds the initramfs-only `/bin/sigtest`, and adds seven signal/ABI
-tests; it adds no Limine module and keeps the module count at 16. The M12
-mutation tests
+tests; it adds no Limine module and keeps the module count at 16. M49 raises
+the ABI to 85 with `clone`, `futex`, and `set_tid_address`, adds the
+initramfs-only `/bin/threadtest`, and adds seven thread/SMP/ABI tests; it adds
+no Limine module and keeps the module count at 16. The M12 mutation tests
 use the selftest-only unchecked loader entry because they deliberately rewrite
 module metadata; the M24 module canary uses that same self-test-only path
 because the M31 suite ends with every key revoked, the M25 enforcement test and
@@ -517,7 +525,7 @@ release path prefers `vda` and falls back to `ata1` only when virtio-blk is
 absent. The virtio-blk image is reused across release boots, which is what
 makes the persistence check observable.
 
-## What M48 actually does
+## What M49 actually does
 
 - Retains the M0–M38 boot snapshot, physical frame allocator, kernel-owned
   4-level page tables, W^X/NX image policy, guard pages, 8 MiB heap, slab
@@ -552,6 +560,22 @@ makes the persistence check observable.
   return delivery, synchronous fault delivery, default stop/continue/terminate
   actions, uncatchable `SIGKILL`/`SIGSTOP`, signalled-child wait status, and
   exec-time disposition reset.
+- Splits the process into a bounded thread group. One `user_process` owns the
+  shared address space, descriptors, VFS root, namespaces, credentials, and
+  signal dispositions; up to eight `user_thread` records hold a private tid,
+  scheduler slot, user stack, registers, FS base, signal mask and pending set,
+  active signal frame, and CET shadow-stack window. `clone` accepts the
+  `CLONE_VM | CLONE_FS | CLONE_FILES | CLONE_SIGHAND | CLONE_THREAD` subset
+  plus `CLONE_SETTLS` and `CLONE_CHILD_CLEARTID`, returns the child tid to the
+  parent, and starts the child at `rax = 0` on its supplied stack. A bounded
+  64-entry futex table implements aligned 32-bit wait/wake with
+  publish-then-recheck ordering, nanosecond timeouts, `-EAGAIN` value
+  mismatches, `-EINTR`, and exit/group cleanup. Non-leader exits leave the
+  group alive; the last exit completes it and `waitpid` reports the leader's
+  status. `fork` and `execve` return `-EAGAIN` from a multi-threaded group
+  without changing the image. User threads run on any online CPU under the
+  existing EEVDF policy, switches restore the per-thread FS base and PL3 SSP,
+  and shared mapping changes use the TLB shootdown path.
 - Implements a VFS object model with static pools of 256 inodes, 512 dentries,
   64 open files, 8 superblocks, and 32 mounts under one IRQ-safe spinlock.
   Paths are absolute, shorter than 256 bytes, and resolved through `.`, `..`,
@@ -642,7 +666,7 @@ makes the persistence check observable.
   `socket`, `bind`, `connect`, `listen`, `accept`, `sendto`, `recvfrom`, `send`,
   and `recv`, then exits 0. The kernel test asserts the process status and the
   socket/send/receive statistics.
-- Runs 363 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/
+- Runs 370 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/
   virtio/display tests, 6 M9 bridge/resource/INTx/IRQ-stress/DMA-stress tests,
   8 M10 DMAR/DMA/fault/interrupt-remapping/hotplug/AER tests, 14 M11
   packet-buffer/checksum/stack/loopback/IPv6/fuzz/DHCP/routing/live/DNS/
@@ -684,8 +708,9 @@ makes the persistence check observable.
   revocation-import/replay/signature/persist/ABI tests, 5 M46
   production-anchor/test-chain-rejection/rotation/key-policy/ABI tests, and
   6 M47 basic-exec/argv-env/close-on-exec/atomic-failure/permissions-immutable/
-  ABI-leak tests, and 7 M48 signal-delivery/mask/default-action/kill/fault/
-  exec-reset/ABI-leak tests.
+  ABI-leak tests, 7 M48 signal-delivery/mask/default-action/kill/fault/
+  exec-reset/ABI-leak tests, and 7 M49 thread-clone/shared-vm/futex/exit/
+  smp-run/tlb/ABI-leak tests.
   Pass writes `0x10` to QEMU port `0x501` (exit 33); failure or panic writes
   `0x11` (exit 35).
 - M8 adds a 64-device static PCI registry scanned through ACPI MCFG ECAM with
@@ -1578,13 +1603,13 @@ makes the persistence check observable.
   live patching with zero sites, enable
   interrupts, launch the separate init module, wait for status 0, sync the
   audit ring to `/mnt/audit.log`, print
-  `M48 boot complete; KASLR-relocated PIE kernel active; TPM-sealed key store
+  `M49 boot complete; KASLR-relocated PIE kernel active; TPM-sealed key store
   with AES-256-GCM and PCR 7/10 policy active; signed revocation bundles with
   monotonic serials and persistent tombstones active; remote attestation with
   nonce-bound TPM 2.0 quotes and event-log retrieval active; microcode revision
   policy validated; RSB filling and BHI policy active; user-space Spectre-v1/v2
   exploit-regression probes with positive controls and explicit TCG
-  no-speculation reporting active; speculation status/control ABI 82 with
+  no-speculation reporting active; speculation status/control ABI 85 with
   per-process SSBD policy and scheduler apply/restore active; measured boot with
   TPM 2.0 CRB PCR read/extend and Limine TCG2 event-log replay active; UEFI
   Secure Boot detection, production-anchor verification, key rotation, and
@@ -1592,7 +1617,9 @@ makes the persistence check observable.
   argv/env, close-on-exec descriptors, and immutable image pages active;
   signals 1-31 with sigaction, sigprocmask, sigpending, kill, and sigreturn,
   validated signal frames, per-process dispositions, masks, and pending sets,
-  default actions, fault delivery, and exec reset active; typed
+  default actions, fault delivery, and exec reset active; thread groups with
+  clone, futex, and set_tid_address, per-thread TLS and join words, and
+  multi-CPU user execution active; typed
   forward-edge CFI active for syscall, module, and live-patch indirect
   targets; kernel page-table isolation active; PCID/INVPCID tagging active
   where supported; supervisor CET-IBT and user CET shadow stacks active where
@@ -1633,6 +1660,9 @@ makes the persistence check observable.
 - Seven M48 signal tests drive the initramfs-only `/bin/sigtest` process in
   six modes (delivery, mask, default, kill, fault, exec-reset); the seventh
   test checks the live ABI and the section-wide leak deltas.
+- Six M49 thread tests drive the initramfs-only `/bin/threadtest` process in
+  seven modes (clone, shared VM, futex, exit, leader-exit, SMP run, and TLB);
+  the seventh test checks the live ABI and the section-wide leak deltas.
 
 ## What M47 does not do
 
@@ -1662,6 +1692,21 @@ not a hardened userspace sandbox. Only the documented signal set is accepted;
 other numbers are rejected or ignored as described. Delivery points are
 syscall return, interrupt return, and the synchronous CPL3 exception path, not
 every instruction boundary.
+
+## What M49 does not do
+
+M49 implements a bounded raw thread and futex subset, not a POSIX threads
+library. There is no pthread API, thread-local-storage ABI beyond a raw
+`CLONE_SETTLS` FS base, thread-directed signal syscall, per-thread credential
+or namespace set, thread groups beyond one process, or thread migration after
+creation. `fork` and `execve` from a multi-threaded process are refused with
+`-EAGAIN` rather than implemented. Futexes support only 32-bit wait/wake:
+there are no robust futexes, priority inheritance, requeue/waitbits, PI or
+shared/private flag distinctions, or 64-bit futexes. The scheduler is the
+existing EEVDF policy with a 10 ms tick; M49 removes the BSP pin and proves
+multi-CPU execution, but adds no load balancing, affinity mask, real-time
+class, or FPU context. The 64-waiter table and eight-thread group are fixed
+bounds, and a full table returns `-EAGAIN`.
 
 ## What M46 does not do
 
@@ -1905,13 +1950,15 @@ failed tree, and is not a layered image format. Isolation is tested with
 negative in-kernel and ring-3 cases, not a formal escape-proof or side-channel
 analysis. Container objects, limits, and masks are not persisted across reboot.
 
-No `exec`, signals, process groups, or sessions, and only simple uid/gid
+Atomic `execve` (M47), signals 1–31 (M48), and bounded thread groups (M49)
+exist, but there are no process groups or sessions, and only simple uid/gid
 credentials with namespace mapping, not a full POSIX credential or capability
-model. There is no multi-threaded process support. `fork` is supported only for
-the calling single-threaded process; there is no `clone`, `vfork`,
-`posix_spawn`, or thread creation from user mode. The process table is a static
-16-entry pool, and each process has a 16-entry descriptor table. PIDs are
-assigned when a process starts, not when it is loaded.
+model. A group holds at most eight threads created through the raw `clone`
+subset; there is no pthreads library, full TLS ABI, `vfork`, `posix_spawn`,
+thread-directed signal syscall, or `fork`/`execve` from a multi-threaded group
+(both return `-EAGAIN`). The process table is a static 16-entry pool, and each
+process has a 16-entry descriptor table. PIDs are assigned when a process
+starts, not when it is loaded.
 
 The VFS accepts absolute paths only: there is no cwd, `chdir`, hard link,
 symlink creation or following, device node, FIFO, socket, file locking, quota,
@@ -1942,13 +1989,12 @@ it is not an LRU with per-zone balancing. The ATA swap path is polling PIO on th
 primary master only, and the harness swap image is 16 MiB. The RAM fallback is
 256 pages.
 
-Ring 3 still runs only on the BSP in the recorded matrix. The scheduler can
-switch CR3 per thread, but user processes are pinned to the BSP at creation, and
-there is no load balancing, migration, CPU affinity mask, real-time scheduling
-class, sleep/wakeup queue, or blocking wait other than the `waitpid` spin. The
-heap, PMM, slab, and
-DMA allocators remain non-concurrency-safe; the VM and VFS layers have their own
-IRQ-safe spinlocks, but user faults are expected on the BSP in this milestone.
+Ring 3 runs on any online CPU in the recorded four-CPU matrix. The scheduler
+switches CR3 per thread, and M49 places each user thread on an online CPU at
+creation, but there is no load balancing, migration, CPU affinity mask,
+real-time scheduling class, sleep/wakeup queue, or blocking wait other than the
+`waitpid` spin. The heap, PMM, slab, and DMA allocators remain
+non-concurrency-safe; the VM and VFS layers have their own IRQ-safe spinlocks.
 
 The allocator still covers only physical memory below 4 GiB; the HHDM maps
 `0..4 GiB` plus framebuffer chunks rather than all physical memory. M27 KPTI
@@ -1979,7 +2025,7 @@ listed in [`KERNEL_STATUS.md`](KERNEL_STATUS.md) and
 
 Stage 11 is complete for the recorded scope with M38; Stage 12 is complete for
 the recorded scope with M42. Stage 13 is **IN PROGRESS**: M43, M44, M45, M46,
-M47, and M48 are complete and evidenced, and M49–M54 remain planned; see
+M47, M48, and M49 are complete and evidenced, and M50–M54 remain planned; see
 [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md).
 Live patching supports four sites, a five-byte NOP-sled
 entry only, and a `rel32` replacement; there is no patch module, general
@@ -2122,22 +2168,23 @@ are not acceptable. The current ABI is this kernel's own contract in
 
 ## Stage 13 plan
 
-Stage 13 is **IN PROGRESS**. M43, M44, M45, M46, M47, and M48 are implemented
-and evidenced; M49–M54 remain planned. The authoritative scope, tests, gates,
+Stage 13 is **IN PROGRESS**. M43, M44, M45, M46, M47, M48, and M49 are
+implemented and evidenced; M50–M54 remain planned. The authoritative scope, tests, gates,
 evidence, and non-claims are in
 [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md).
 
 | Workstream | Milestones | Scope |
 | --- | --- | --- |
 | A — Key management and attestation | M43–M46 | TPM-sealed key store (**M43 complete**), remote attestation (**M44 complete**), revocation distribution (**M45 complete**), production Secure Boot keys (**M46 complete**) |
-| B — General-purpose kernel | M47–M51 | `exec` (**M47 complete**), signals (**M48 complete**), threads and SMP user execution, bind mounts/overlays, interrupt affinity and per-bridge `_PRT` |
+| B — General-purpose kernel | M47–M51 | `exec` (**M47 complete**), signals (**M48 complete**), threads and SMP user execution (**M49 complete**), bind mounts/overlays, interrupt affinity and per-bridge `_PRT` |
 | C — Assurance and automation | M52–M54 | Branch/line coverage, coverage-guided fuzzing, performance budgets and CI |
 
 The plan extends the ABI from 73 to a planned maximum of 85 across M44, M45,
 M47, M48, and M49, and keeps the historical M24–M42 bounds frozen at 71 and 73;
 M43 keeps the ABI at 73, M44 raises it to 75, M45 raises it to 76, M46 adds
-no call, M47 raises it to 77 with `execve`, and M48 raises it to 82 with
-`sigaction`, `sigprocmask`, `sigpending`, `kill`, and `sigreturn`. Every
+no call, M47 raises it to 77 with `execve`, M48 raises it to 82 with
+`sigaction`, `sigprocmask`, `sigpending`, `kill`, and `sigreturn`, and M49
+raises it to 85 with `clone`, `futex`, and `set_tid_address`. Every
 Stage 13 claim requires
 named tests and frozen `m43-*` through `m54-*` evidence; a planned row is not a
 capability claim.
@@ -2481,12 +2528,12 @@ M5 72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13.
 ## Documentation
 
 - [`KERNEL_STATUS.md`](KERNEL_STATUS.md) — progress Roadmap, implemented /
-  partial / in-progress status, M48/M47/M46/M45/M44/M43 and retained M42–M1
-  gates, M0–M48 test matrix, Stage 13 plan summary, Stage 1–12 history, and
+  partial / in-progress status, M49/M48/M47/M46/M45/M44/M43 and retained M42–M1
+  gates, M0–M49 test matrix, Stage 13 plan summary, Stage 1–12 history, and
   evidence rules.
 - [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md) — in-progress M43–M54
   attestation, general-purpose kernel, and assurance milestones with tests,
-  gates, evidence, and non-claims; M43, M44, M45, M46, M47, and M48 delivered.
+  gates, evidence, and non-claims; M43, M44, M45, M46, M47, M48, and M49 delivered.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — boot flow, linker layout,
   boot snapshot, PMM, per-process page tables, VMAs, page cache, COW, reclaim,
   swap, ATA, VFS/tmpfs/initramfs/block/KFS design, PCI bridge/resource/ACPI
@@ -2599,7 +2646,7 @@ kernel/drivers/           framebuffer console, ATA PIO disk, virtio PCI transpor
                           virtio-blk, virtio-net, virtio-input, and e1000
 kernel/debug/             logging, console lock, panic, symbols, unwinder
 kernel/lib/               string/memory and formatter
-kernel/tests/             in-kernel test framework, M0–M48 tests
+kernel/tests/             in-kernel test framework, M0–M49 tests
 kernel/boot.c             Limine requests, boot snapshot, MP snapshot, report
 kernel/acpi.c             RSDP/RSDT/XSDT/FADT/MADT/HPET/DMAR discovery
 kernel/acpi_pci.c         root _PRT/PRTA parsing and GSI-link resolution

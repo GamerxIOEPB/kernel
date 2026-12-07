@@ -200,7 +200,7 @@ void m28_test_cr3(void)
 {
     const struct kernel_module *module = module_get(M28_USER_MODULE_INDEX);
     const char *error = NULL;
-    struct user_process process;
+    static struct user_process process;
     struct pcid_stats before;
     struct pcid_stats loaded;
     struct pcid_stats destroyed;
@@ -268,7 +268,7 @@ void m28_test_transitions(void)
 {
     const struct kernel_module *module = module_get(M28_USER_MODULE_INDEX);
     const char *error = NULL;
-    struct user_process process;
+    static struct user_process process;
     struct pcid_stats before;
     struct pcid_stats running;
     struct pcid_stats destroyed;
@@ -499,7 +499,7 @@ void m28_test_invalidate(void)
 
 void m28_test_syscall_table(void)
 {
-    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M48_MAX);
+    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M49_MAX);
     KTEST_ASSERT(UAPI_SYSCALL_M28_MAX == UAPI_SYSCALL_M22_MAX);
     KTEST_ASSERT(UAPI_SYSCALL_M27_MAX == UAPI_SYSCALL_M22_MAX);
     KTEST_ASSERT(UAPI_SYSCALL_M26_MAX == UAPI_SYSCALL_M22_MAX);

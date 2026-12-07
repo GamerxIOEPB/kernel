@@ -304,7 +304,7 @@ void m24_test_stack_module(void)
 
 void m24_test_syscall_table(void)
 {
-    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M48_MAX);
+    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M49_MAX);
     KTEST_ASSERT(UAPI_SYSCALL_M24_MAX == UAPI_SYSCALL_M22_MAX);
     KTEST_ASSERT(UAPI_SYSCALL_M22_MAX == UAPI_SYSCALL_M22_MAX);
     KTEST_ASSERT(syscall_count() == UAPI_SYSCALL_MAX);
@@ -328,7 +328,7 @@ void m24_test_user_program(void)
     const struct kernel_module *module = module_get(M24_USER_MODULE_INDEX);
     struct user_stats before = *user_get_stats();
     struct user_stats after;
-    struct user_process process;
+    static struct user_process process;
     struct vm_area *guard_area;
     const char *error = NULL;
     uint64_t observed = 0;

@@ -508,14 +508,14 @@ void m22_test_syscall_table(void)
     struct audit_log_entry entry;
     struct audit_persist_stats stats;
     struct syscall_stats before = *syscall_get_stats();
-    struct user_process fake;
+    static struct user_process fake;
     struct uapi_stat status;
     uint64_t marker = M22_MARKER | 0x53594E43u;
     uint64_t sequence;
 
     KTEST_ASSERT(UAPI_SYSCALL_M22_MAX == UAPI_SYS_AUDIT_STREAM);
     KTEST_ASSERT(UAPI_SYS_AUDIT_STREAM == 71u);
-    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M48_MAX);
+    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M49_MAX);
     KTEST_ASSERT(UAPI_SYSCALL_MAX > UAPI_SYSCALL_M21_MAX);
     KTEST_ASSERT(syscall_count() == UAPI_SYSCALL_MAX);
     KTEST_ASSERT(syscall_is_valid(UAPI_SYS_AUDIT_STREAM));
@@ -579,7 +579,7 @@ void m22_test_user_program(void)
     struct block_device *device = m22_device();
     struct syscall_stats before = *syscall_get_stats();
     struct syscall_stats after;
-    struct user_process process;
+    static struct user_process process;
     struct uapi_stat status;
     uint64_t marker = M22_MARKER | 0x55534552u;
     const char *error = NULL;

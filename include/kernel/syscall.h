@@ -118,6 +118,7 @@ struct syscall_stats {
 };
 
 bool syscall_init(void);
+bool syscall_init_cpu(void);
 void syscall_report(void);
 void syscall_dispatch(struct syscall_frame *frame);
 /* Frame of the syscall currently executing on this CPU, or NULL. */

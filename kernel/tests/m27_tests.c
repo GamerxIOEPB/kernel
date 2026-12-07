@@ -297,7 +297,7 @@ void m27_test_transitions(void)
 {
     const struct kernel_module *module = module_get(M27_USER_MODULE_INDEX);
     const char *error = NULL;
-    struct user_process process;
+    static struct user_process process;
     struct kpti_stats before;
     struct kpti_stats running;
     struct kpti_stats destroyed;
@@ -380,7 +380,7 @@ void m27_test_hhdm_non_global(void)
 
 void m27_test_syscall_table(void)
 {
-    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M48_MAX);
+    KTEST_ASSERT(UAPI_SYSCALL_MAX == UAPI_SYSCALL_M49_MAX);
     KTEST_ASSERT(UAPI_SYSCALL_M27_MAX == UAPI_SYSCALL_M22_MAX);
     KTEST_ASSERT(UAPI_SYSCALL_M26_MAX == UAPI_SYSCALL_M22_MAX);
     KTEST_ASSERT(UAPI_SYSCALL_M25_MAX == UAPI_SYSCALL_M22_MAX);

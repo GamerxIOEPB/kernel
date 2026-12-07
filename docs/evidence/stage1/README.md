@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M48; Stage 13 in progress)
+# Stage 1 evidence (M0–M49; Stage 13 in progress)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -22,20 +22,20 @@ use the `m37-` prefix, M38 files use the `m38-` prefix, M39 files use the
 `m39-` prefix, M40 files use the `m40-` prefix, M41 files use the `m41-`
 prefix, M42 files use the `m42-` prefix, M43 files use the `m43-` prefix,
 M44 files use the `m44-` prefix, M45 files use the `m45-` prefix, M46 files
-use the `m46-` prefix, M47 files use the `m47-` prefix, and M48 files use the
-`m48-` prefix.
-M0–M47 evidence is preserved byte-for-byte, including every M0–M47 matrix,
+use the `m46-` prefix, M47 files use the `m47-` prefix, M48 files use the
+`m48-` prefix, and M49 files use the `m49-` prefix.
+M0–M48 evidence is preserved byte-for-byte, including every M0–M48 matrix,
 panic, canary, release, lockdown, signature-gate, Secure Boot, TPM,
 side-channel, microcode, RSB/BHI, exploit-probe, speculation-control,
-keyseal, attestation, revocation, exec, and framebuffer artifact; M48 adds
-only new prefixed files and leaves every `m32-final-*`, `m43-*`, `m44-*`,
-`m45-*`, `m46-*`, and `m47-*` output intact.
+keyseal, attestation, revocation, exec, signal, and framebuffer artifact; M49
+adds only new prefixed files and leaves every `m32-final-*`, `m43-*`, `m44-*`,
+`m45-*`, `m46-*`, `m47-*`, and `m48-*` output intact.
 
-Stage 13 is **IN PROGRESS** across M43–M54; M43, M44, M45, M46, M47, and M48
-are complete and later milestones remain planned. Stage 13 evidence uses the
-`m43-` through `m54-` prefixes. M47 and M48 are evidenced below. Stage
-references inside the M39–M48 sections below are as-of that milestone; the
-current stage state is at the top of
+Stage 13 is **IN PROGRESS** across M43–M54; M43, M44, M45, M46, M47, M48, and
+M49 are complete and later milestones remain planned. Stage 13 evidence uses
+the `m43-` through `m54-` prefixes. M47, M48, and M49 are evidenced below.
+Stage references inside the M39–M49 sections below are as-of that milestone;
+the current stage state is at the top of
 [`../../../KERNEL_STATUS.md`](../../../KERNEL_STATUS.md).
 
 ## M0 (unchanged)
@@ -8550,4 +8550,64 @@ control, or full Linux signal semantics. Dispositions, masks, and pending sets
 are per process until M49; the signal frame is a kernel-defined structure
 protected by magic and a cookie, not a general-purpose ABI.
 
-Stage 13 continues with M49.
+## M49
+
+M49 splits each process into a bounded thread group with `clone`, `futex`, and
+`set_tid_address`, per-thread scheduler slots, stacks, registers, FS base,
+signal mask and pending set, and CET shadow-stack state over a shared address
+space, descriptors, VFS root, namespaces, credentials, and dispositions. The
+evidence set is frozen at **370/370** in the four ordinary self-test cells and
+the test-anchor Secure Boot cell. The two release cells reach the M49 banner
+with `syscall: ABI=1..85 count=85`, the thread-group sentence, and no `[TEST]`
+marker. Every self-test cell reports all seven M49 PASS lines, per-CPU clone
+counters, a 64-phase shared-memory TLB stress, futex
+wait/wake/timeout/mismatch statistics, and balanced mapped/unmapped,
+page-allocation/free, and VFS open/close deltas. Full commands, per-cell
+markers, instrumentation audit, leak deltas, and artifact hashes are in
+[`m49-manifest.txt`](m49-manifest.txt) and
+[`m49-environment.txt`](m49-environment.txt).
+
+### M49 artifacts
+
+```text
+build/m49-final-selftest/kernel.elf                  19,765,488 bytes
+  a9a29f2c38a49d7656f3cb5f3c394d7cd810034e7ed3c7621c326db4b0cd9658
+build/m49-final-selftest/kernel.iso                  25,300,992 bytes
+  c8ce0e454205d01d6c2631e3fae7027eabb693f2b46e0c33f9d9acb04807c480
+build/m49-final-selftest/kernel-secureboot.iso      125,964,288 bytes
+  c58bb9ddef74e8223535ec63d2c9f129531b29ea2b2cad9c17289ded639f3419
+build/m49-final-selftest/initramfs.cpio                 701,440 bytes
+  84ae099d955a26fcd5db3391bcb0c0d1507475e67ab9ba11000a3fcc81d98de9
+build/m49-final-release/kernel.elf                   15,304,384 bytes
+  4e4e8611253eee7aae8c137120ed8041e5d319c4c6ed8ff0015e9d86e3de18cc
+build/m49-final-release/kernel.iso                   20,838,400 bytes
+  535c2751245e174f03293ed9e32475e4b2d72ecbe62989f26c0054f9d84b83a7
+build/m49-final-release/initramfs.cpio                 701,440 bytes
+  5533f01420e9ed2b51c72e376729db66fa8438a661d1576c04231af52c8c9169
+```
+
+The self-test ISO embeds the same kernel as its `kernel.elf`; the release ISO
+likewise embeds the release `kernel.elf`. `/bin/threadtest` is initramfs-only
+(71,120 bytes,
+`8f340ed405560d4ea437ec8c7fe0f0526c3e0608dd9f0b304e8c0a9e7ab3febb`);
+`/bin/sigtest` remains 70,200 bytes
+(`17ce5ef97f8654dbe0cb47018e7ca3766e69c679374a1594778679b79332e749`).
+The host audit reports 3,210 self-test and 2,418 release C functions with zero
+ENDBR64 exceptions and the documented 14/13 canary exceptions.
+
+The M49 section's leak deltas are `pages_alloc=482 pages_free=482`,
+`mapped=338 unmapped=338`, and `opens=8 closes=8` in every cell. The M49
+development cycle also fixed two SMP-only races: a TLB shootdown wait entered
+with interrupts disabled from concurrent user page faults could deadlock, so
+the wait now unmasks interrupts when no handler is active; and a wait-loop
+yield that parked on idle could be picked again on every tick and starve the
+awaited process, so the idle-return pick now prefers another runnable thread.
+The frozen tree and all five self-test cells were rerun after both fixes.
+
+M49 does not claim a POSIX threads library, a full TLS ABI, thread-directed
+signals, robust futexes, priority inheritance, affinity masks, thread
+migration, load balancing, or a new scheduler. The futex subset is 32-bit
+wait/wake only, without requeue, waitbits, PI, or shared/private
+distinctions; the 64-waiter table and eight-thread group are fixed bounds.
+
+Stage 13 continues with M50.

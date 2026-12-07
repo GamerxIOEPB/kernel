@@ -110,6 +110,8 @@ bool vm_area_add(struct user_process *process, uint64_t start, uint64_t end,
                  struct vm_file *file, uint64_t file_offset);
 bool vm_shadow_stack_create(struct user_process *process, uint64_t base,
                             uint64_t size);
+bool vm_shadow_stack_destroy(struct user_process *process, uint64_t base,
+                             uint64_t size);
 /*
  * Push one return address onto the user shadow stack through the HHDM. User
  * PTEs are intentionally read-only, so signal delivery cannot use the normal

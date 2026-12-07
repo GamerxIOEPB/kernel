@@ -348,6 +348,7 @@ static int m48_mask(void)
 static int m48_default(void)
 {
     long pid;
+    long resumer;
     int status = -1;
 
     if (m48_install(UAPI_SIGUSR1, UAPI_SIG_IGN, 0) != 0) {
@@ -389,7 +390,9 @@ static int m48_default(void)
 
     /*
      * SIGSTOP stops the child inside its kill syscall and SIGCONT resumes it.
-     * The parent yields long enough for the child to reach the stop.
+     * M49 can place the two processes on different CPUs, so a finite burst of
+     * continues can finish before the child reaches the stop. A helper process
+     * keeps resuming the child until the parent reaps it.
      */
     pid = user_fork();
     if (pid < 0) {
@@ -401,14 +404,26 @@ static int m48_default(void)
         }
         user_exit(0);
     }
-    for (unsigned int i = 0; i < M48_STOP_YIELDS; i++) {
-        user_yield();
-    }
-    if (user_kill(pid, UAPI_SIGCONT) != 0) {
+    resumer = user_fork();
+    if (resumer < 0) {
         return 8;
     }
+    if (resumer == 0) {
+        for (;;) {
+            if (user_kill(pid, UAPI_SIGCONT) == -UAPI_ESRCH) {
+                user_exit(0);
+            }
+            user_yield();
+        }
+    }
     if (user_waitpid(pid, &status, 0) != pid || status != 0) {
+        (void)user_kill(resumer, UAPI_SIGKILL);
+        (void)user_waitpid(resumer, &status, 0);
         return 9;
+    }
+    if (user_kill(resumer, UAPI_SIGKILL) != 0 ||
+        user_waitpid(resumer, &status, 0) != resumer) {
+        return 10;
     }
     return 0;
 }

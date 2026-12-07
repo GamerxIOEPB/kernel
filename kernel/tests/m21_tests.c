@@ -348,7 +348,7 @@ void m21_test_syscall_table(void)
     struct audit_log_header header;
     struct audit_persist_stats stats;
     struct syscall_stats before = *syscall_get_stats();
-    struct user_process fake;
+    static struct user_process fake;
     struct uapi_stat status;
     uint64_t marker = M21_AUDIT_MARKER | 0x53594E43u;
     uint64_t sequence;
@@ -410,7 +410,7 @@ void m21_test_user_program(void)
     const struct kernel_module *module = module_get(M21_USER_MODULE_INDEX);
     struct syscall_stats before = *syscall_get_stats();
     struct syscall_stats after;
-    struct user_process process;
+    static struct user_process process;
     const char *error = NULL;
 
     KTEST_ASSERT(module != NULL);

@@ -18,11 +18,13 @@
 #include <kernel/smp.h>
 #include <kernel/spinlock.h>
 #include <kernel/stack_protector.h>
+#include <kernel/syscall.h>
 #include <kernel/timer.h>
 
 #define SMP_AP_BOOT_TIMEOUT_SECONDS 5u
 #define SMP_TLB_TIMEOUT_SECONDS 5u
 #define SMP_CALL_TIMEOUT_SECONDS 5u
+#define SMP_RFLAGS_INTERRUPT 0x200ull
 
 struct smp_call_slot {
     smp_call_function_t function;
@@ -36,8 +38,19 @@ void ap_main(struct ap_bootstrap *bootstrap);
 
 static struct ap_bootstrap ap_bootstrap[KERNEL_MAX_CPUS];
 static struct smp_call_slot call_slots[KERNEL_MAX_CPUS];
-static struct spinlock tlb_lock = SPINLOCK_INITIALIZER;
-static volatile uint64_t tlb_acknowledgements;
+/*
+ * One monotonically increasing acknowledgement counter per CPU. A shootdown
+ * snapshots every peer counter, broadcasts the IPI, and waits for each peer
+ * to advance past its snapshot.
+ *
+ * Per-CPU counters let independent shootdowns overlap safely; one flush
+ * satisfies every request that was published before it. The wait re-enables
+ * interrupts when the caller entered with them disabled (page faults arrive
+ * through an interrupt gate), because two CPUs that fault at the same time
+ * would otherwise wait for each other with interrupts masked and deadlock
+ * until the timeout. Interrupts are restored before returning.
+ */
+static volatile uint64_t tlb_acknowledgements[KERNEL_MAX_CPUS];
 static bool smp_initialized;
 
 volatile bool smp_scheduler_ready;
@@ -66,11 +79,15 @@ static bool smp_time_expired(uint64_t deadline)
 
 static void smp_tlb_ipi_handler(uint64_t vector, struct exception_frame *frame)
 {
+    uint32_t cpu = percpu_index();
+
     (void)vector;
     (void)frame;
 
     paging_flush_tlb();
-    atomic_fetch_add(&tlb_acknowledgements, 1u);
+    if (cpu < KERNEL_MAX_CPUS) {
+        atomic_fetch_add(&tlb_acknowledgements[cpu], 1u);
+    }
 }
 
 static void smp_reschedule_ipi_handler(uint64_t vector,
@@ -253,40 +270,74 @@ uint32_t smp_cpu_lapic_id(uint32_t cpu_index)
 
 void smp_tlb_shootdown(void)
 {
-    uint32_t online;
-    uint32_t expected;
+    uint64_t snapshots[KERNEL_MAX_CPUS];
+    uint32_t self;
+    uint32_t expected = 0;
 
     if (!smp_initialized) {
         return;
     }
-
-    online = percpu_online_count();
-    if (online <= 1) {
+    if (percpu_online_count() <= 1) {
         return;
     }
 
-    uint64_t flags = spinlock_lock_irqsave(&tlb_lock);
-    expected = online - 1u;
-    atomic_store_release(&tlb_acknowledgements, 0u);
-
+    self = percpu_index();
+    for (uint32_t cpu = 0; cpu < KERNEL_MAX_CPUS; cpu++) {
+        snapshots[cpu] = 0;
+        if (cpu == self || !percpu_cpu_is_online(cpu)) {
+            continue;
+        }
+        snapshots[cpu] = atomic_load_acquire(&tlb_acknowledgements[cpu]);
+        expected++;
+    }
+    if (expected == 0) {
+        return;
+    }
     if (!apic_send_ipi_all_but_self(SMP_IPI_TLB)) {
-        spinlock_unlock_irqrestore(&tlb_lock, flags);
         kpanic("smp: failed to broadcast a TLB shootdown IPI");
     }
 
+    /*
+     * A page fault enters through an interrupt gate with IF=0. If two CPUs
+     * fault concurrently, both would wait here for the other's acknowledgement
+     * and neither could take the incoming IPI. Enable interrupts for the wait
+     * unless an interrupt handler is already active; a nested external
+     * interrupt would be treated as a failure by the exception dispatcher.
+     */
+    bool enable_wait = (cpu_read_rflags() & SMP_RFLAGS_INTERRUPT) == 0;
+    struct percpu *current = percpu_current();
+
+    if (enable_wait && (current == NULL || current->exception_depth == 0)) {
+        interrupts_enable();
+    } else {
+        enable_wait = false;
+    }
+
     uint64_t deadline = smp_timeout_deadline(SMP_TLB_TIMEOUT_SECONDS);
-    while (atomic_load_acquire(&tlb_acknowledgements) < expected) {
+    for (;;) {
+        uint32_t acknowledged = 0;
+
+        for (uint32_t cpu = 0; cpu < KERNEL_MAX_CPUS; cpu++) {
+            if (cpu == self || !percpu_cpu_is_online(cpu)) {
+                continue;
+            }
+            if (atomic_load_acquire(&tlb_acknowledgements[cpu]) >
+                snapshots[cpu]) {
+                acknowledged++;
+            }
+        }
+        if (acknowledged >= expected) {
+            break;
+        }
         if (smp_time_expired(deadline)) {
-            spinlock_unlock_irqrestore(&tlb_lock, flags);
-            kpanic("smp: TLB shootdown timed out (%llu/%u acks)",
-                   (unsigned long long)atomic_load_acquire(
-                       &tlb_acknowledgements),
-                   (unsigned int)expected);
+            kpanic("smp: TLB shootdown timed out (%u/%u acks)",
+                   (unsigned int)acknowledged, (unsigned int)expected);
         }
         cpu_relax();
     }
-
-    spinlock_unlock_irqrestore(&tlb_lock, flags);
+    if (enable_wait) {
+        interrupts_disable();
+    }
 }
 
 uint64_t smp_cpu_ipi_count(uint32_t cpu_index)
@@ -421,8 +472,13 @@ void ap_main(struct ap_bootstrap *bootstrap)
      */
     cpu_write_msr(MSR_IA32_GS_BASE, (uint64_t)(uintptr_t)cpu);
     cpu_write_msr(MSR_IA32_FS_BASE, bootstrap->fs_base);
+    cpu->kernel_fs_base = bootstrap->fs_base;
+    cpu->user_fs_base = 0;
     idt_load();
     cpu_apply_controls();
+    if (!syscall_init_cpu()) {
+        kpanic("smp: SYSCALL MSR initialization failed on cpu[%u]", index);
+    }
     microcode_observe_cpu(index);
     cpu_enable_user_shstk();
     paging_enable_pcid_local();
