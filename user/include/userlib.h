@@ -332,6 +332,15 @@ static inline long user_mount(const char *source, const char *target,
                          flags, 0, 0);
 }
 
+static inline long user_mount_opts(const char *source, const char *target,
+                                   const char *type, int flags,
+                                   const char *options)
+{
+    return user_syscall6(UAPI_SYS_MOUNT, (long)(uintptr_t)source,
+                         (long)(uintptr_t)target, (long)(uintptr_t)type,
+                         flags, (long)(uintptr_t)options, 0);
+}
+
 static inline long user_umount(const char *target, int flags)
 {
     return user_syscall6(UAPI_SYS_UMOUNT, (long)(uintptr_t)target, flags, 0,

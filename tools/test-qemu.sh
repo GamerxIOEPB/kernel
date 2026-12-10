@@ -548,7 +548,7 @@ if [[ "$expect" == "release" || "$expect" == "secureboot-prod-release" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M49 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M50 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -1135,7 +1135,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M49 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M50 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -1281,7 +1281,7 @@ if [[ "$expect" == "secureboot-rotation-old" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if grep -q 'kernel: M49 boot complete' "$log" ||
+    if grep -q 'kernel: M50 boot complete' "$log" ||
        grep -q '^\[TEST\] exit: PASS' "$log"; then
         echo "FAIL: old-key image reached the kernel after old db entry removal; log: $log" >&2
         tail -n 100 "$log" >&2 || true
@@ -1489,7 +1489,17 @@ if [[ "$expect" == "secureboot-prod" || "$expect" == "secureboot-rotation" ]]; t
         '^\[INFO\] m49: exit ok ' \
         '^\[INFO\] m49: smp user run ok ' \
         '^\[INFO\] m49: syscall table count=85 abi=85 ' \
-        '^\[TEST\] summary: 370 passed, 0 failed'; do
+        '^\[TEST\] mount\.bind_dir \.\.\. PASS' \
+        '^\[TEST\] mount\.bind_file \.\.\. PASS' \
+        '^\[TEST\] mount\.bind_ns \.\.\. PASS' \
+        '^\[TEST\] mount\.overlay_read \.\.\. PASS' \
+        '^\[TEST\] mount\.overlay_copyup \.\.\. PASS' \
+        '^\[TEST\] mount\.overlay_whiteout \.\.\. PASS' \
+        '^\[TEST\] syscall\.m50_table \.\.\. PASS' \
+        '^\[INFO\] m50: refs mounts=' \
+        '^\[INFO\] m50: leak deltas ' \
+        '^\[INFO\] m50: syscall table count=85 abi=85 ' \
+        '^\[TEST\] summary: 377 passed, 0 failed'; do
         if ! grep -q "$marker" "$log"; then
             echo "FAIL: production Secure Boot evidence marker missing: $marker; log: $log" >&2
             tail -n 100 "$log" >&2 || true

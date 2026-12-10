@@ -81,6 +81,7 @@ USER_M45_ELF := $(USER_BUILD_DIR)/revocationctl.elf
 USER_M47_ELF := $(USER_BUILD_DIR)/exectest.elf
 USER_M48_ELF := $(USER_BUILD_DIR)/sigtest.elf
 USER_M49_ELF := $(USER_BUILD_DIR)/threadtest.elf
+USER_M50_ELF := $(USER_BUILD_DIR)/mounttest.elf
 MODULE_DIR := modules
 MODULE_BUILD_DIR := $(BUILD_DIR)/modules
 MODULE_SOURCES := $(sort $(filter-out $(MODULE_DIR)/m31sample.c $(MODULE_DIR)/m36sample.c $(MODULE_DIR)/m45sample.c,$(wildcard $(MODULE_DIR)/*.c)))
@@ -247,13 +248,14 @@ all: $(KERNEL) $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
      $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
      $(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF) $(USER_M30_ELF) \
      $(USER_M38_ELF) $(USER_M41_ELF) $(USER_M44_ELF) $(USER_M47_ELF) \
-     $(USER_M48_ELF) $(USER_M49_ELF) $(MODULE_ELVES) $(INITRAMFS)
+     $(USER_M48_ELF) $(USER_M49_ELF) $(USER_M50_ELF) $(MODULE_ELVES) \
+     $(INITRAMFS)
 
 user: $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
       $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
       $(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF) $(USER_M30_ELF) \
       $(USER_M38_ELF) $(USER_M41_ELF) $(USER_M44_ELF) $(USER_M47_ELF) \
-      $(USER_M48_ELF) $(USER_M49_ELF)
+      $(USER_M48_ELF) $(USER_M49_ELF) $(USER_M50_ELF)
 
 # The userland is a completely separate build. It shares only the uapi header
 # with the kernel; no user object is ever linked into kernel.elf. A single
@@ -266,7 +268,7 @@ $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
 $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
 $(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF) $(USER_M30_ELF) \
 $(USER_M38_ELF) $(USER_M41_ELF) $(USER_M44_ELF) $(USER_M45_ELF) \
-$(USER_M47_ELF) $(USER_M48_ELF) $(USER_M49_ELF): user-build
+$(USER_M47_ELF) $(USER_M48_ELF) $(USER_M49_ELF) $(USER_M50_ELF): user-build
 	@test -f $@
 
 # Modules are separately linked ET_REL objects. They are never linked into
@@ -387,7 +389,7 @@ $(BUILD_DIR)/kernel/tests/m46_tests.o: $(SECUREBOOT_ANCHOR_HEADER)
 $(INITRAMFS): $(INITRAMFS_SOURCES) $(USER_M29_ELF) $(USER_M30_ELF) \
               $(USER_M38_ELF) $(USER_M41_ELF) $(USER_M44_ELF) \
               $(USER_M45_ELF) $(USER_M47_ELF) $(USER_M48_ELF) \
-              $(USER_M49_ELF) \
+              $(USER_M49_ELF) $(USER_M50_ELF) \
               $(M31_MODULE) $(M36_MODULE) \
               $(M45_MODULE) $(M45_RELEASE_BUNDLE) \
               tools/make-exec-fixtures.py
@@ -399,6 +401,7 @@ $(INITRAMFS): $(INITRAMFS_SOURCES) $(USER_M29_ELF) $(USER_M30_ELF) \
 	cp $(USER_M47_ELF) $(INITRAMFS_STAGE_BUILD)/bin/exectest
 	cp $(USER_M48_ELF) $(INITRAMFS_STAGE_BUILD)/bin/sigtest
 	cp $(USER_M49_ELF) $(INITRAMFS_STAGE_BUILD)/bin/threadtest
+	cp $(USER_M50_ELF) $(INITRAMFS_STAGE_BUILD)/bin/mounttest
 	cp $(USER_M29_ELF) $(INITRAMFS_STAGE_BUILD)/bin/m29test
 	cp $(USER_M30_ELF) $(INITRAMFS_STAGE_BUILD)/bin/m30test
 	cp $(USER_M38_ELF) $(INITRAMFS_STAGE_BUILD)/bin/m38test

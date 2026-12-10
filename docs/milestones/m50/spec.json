@@ -1,0 +1,335 @@
+{
+  "milestone": "M50",
+  "replacements": [
+    {
+      "file": "README.md",
+      "old": "# x86-64 Kernel — M49 Delivered, Stage 13 In Progress",
+      "new": "# x86-64 Kernel — M50 Delivered, Stage 13 In Progress",
+      "count": 1
+    },
+    {
+      "file": "README.md",
+      "old": "delivered milestone, **M49**, boots",
+      "new": "delivered milestone, **M50**, boots",
+      "count": 1
+    },
+    {
+      "file": "README.md",
+      "old": "multi-threaded group. It runs 370 in-kernel self-tests and drives both a\nserial console and a framebuffer console.",
+      "new": "multi-threaded group. M50 adds reference bind mounts with recursive and\nread-only views and a bounded overlay with copy-up, whiteouts, and opaque\ndirectories. It runs 377 in-kernel self-tests and drives both a serial\nconsole and a framebuffer console.",
+      "count": 1
+    },
+    {
+      "file": "README.md",
+      "old": "**Status:** M0 through M49 are delivered",
+      "new": "**Status:** M0 through M50 are delivered",
+      "count": 1
+    },
+    {
+      "file": "README.md",
+      "old": "13 is **IN PROGRESS** with M43, M44, M45, M46, M47, M48, and M49 complete; see\n[`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md). M50–M54 remain planned.",
+      "new": "13 is **IN PROGRESS** with M43, M44, M45, M46, M47, M48, M49, and M50\ncomplete; see [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md). M51–M54 remain\nplanned.",
+      "count": 1
+    },
+    {
+      "file": "README.md",
+      "old": "- Runs 370 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/",
+      "new": "- Runs 377 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/",
+      "count": 1
+    },
+    {
+      "file": "README.md",
+      "old": "exec-reset/ABI-leak tests, and 7 M49 thread-clone/shared-vm/futex/exit/\n  smp-run/tlb/ABI-leak tests.",
+      "new": "exec-reset/ABI-leak tests, 7 M49 thread-clone/shared-vm/futex/exit/\n  smp-run/tlb/ABI-leak tests, and 7 M50 bind-directory/bind-file/bind-\n  namespace/overlay-read/overlay-copyup/overlay-whiteout/ABI-leak tests.",
+      "count": 1
+    },
+    {
+      "file": "README.md",
+      "old": "the recorded scope with M42. Stage 13 is **IN PROGRESS**: M43, M44, M45, M46,\nM47, M48, and M49 are complete and evidenced, and M50–M54 remain planned; see",
+      "new": "the recorded scope with M42. Stage 13 is **IN PROGRESS**: M43, M44, M45, M46,\nM47, M48, M49, and M50 are complete and evidenced, and M51–M54 remain planned;\nsee",
+      "count": 1
+    },
+    {
+      "file": "README.md",
+      "old": "Stage 13 is **IN PROGRESS**. M43, M44, M45, M46, M47, M48, and M49 are\nimplemented and evidenced; M50–M54 remain planned. The authoritative scope, tests, gates,",
+      "new": "Stage 13 is **IN PROGRESS**. M43, M44, M45, M46, M47, M48, M49, and M50 are\nimplemented and evidenced; M51–M54 remain planned. The authoritative scope,\ntests, gates,",
+      "count": 1
+    },
+    {
+      "file": "README.md",
+      "old": "| B — General-purpose kernel | M47–M51 | `exec` (**M47 complete**), signals (**M48 complete**), threads and SMP user execution (**M49 complete**), bind mounts/overlays, interrupt affinity and per-bridge `_PRT` |",
+      "new": "| B — General-purpose kernel | M47–M51 | `exec` (**M47 complete**), signals (**M48 complete**), threads and SMP user execution (**M49 complete**), bind mounts and bounded overlays (**M50 complete**), interrupt affinity and per-bridge `_PRT` |",
+      "count": 1
+    },
+    {
+      "file": "README.md",
+      "old": "  partial / in-progress status, M49/M48/M47/M46/M45/M44/M43 and retained M42–M1\n  gates, M0–M49 test matrix, Stage 13 plan summary, Stage 1–12 history, and",
+      "new": "  partial / in-progress status, M50/M49/M48/M47/M46/M45/M44/M43 and retained\n  M42–M1 gates, M0–M50 test matrix, Stage 13 plan summary, Stage 1–12 history, and",
+      "count": 1
+    },
+    {
+      "file": "README.md",
+      "old": "gates, evidence, and non-claims; M43, M44, M45, M46, M47, M48, and M49 delivered.",
+      "new": "gates, evidence, and non-claims; M43, M44, M45, M46, M47, M48, M49, and M50 delivered.",
+      "count": 1
+    },
+    {
+      "file": "README.md",
+      "old": "kernel/tests/             in-kernel test framework, M0–M49 tests",
+      "new": "kernel/tests/             in-kernel test framework, M0–M50 tests",
+      "count": 1
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "# Architecture — M49 and Stage 13 In Progress",
+      "new": "# Architecture — M50 and Stage 13 In Progress",
+      "count": 1
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "scheduler.\n\nM19–M49 cover Stage 11, Stage 12, and M43–M49 of Stage 13 for the recorded",
+      "new": "scheduler.\n\nM50 adds reference bind mounts and a bounded overlay. `struct vfs_mount` gains\na kind, a read-only view, and a serial, so `MS_BIND`, `MS_REC`, and\n`MS_RDONLY` share the existing mount and umount calls. A bind resolves its\nsource through the caller's namespace and root, references the source\nsuperblock and dentry tree without copying, supports file and directory\ntargets, and unmounts only the bind while open files keep their references.\nA recursive bind exposes nested source mounts through one shared-tree view;\nbind cycles and unbounded recursion return `-EINVAL`. Read-only binds reject\nwritable opens and every mutating VFS operation with `-EROFS`. The `overlay`\ntype takes one to four lowers plus an upper and a work directory on one\ntmpfs/KFS superblock. Lookups and readdir search the upper first and then the\nlowers in order; a writable open or truncate copies the file and missing\nparents into the upper layer before the operation. Unlink and rmdir create\n`.wh.` whiteouts and `.wh..wh..opq` marks an opaque directory. Mount\nvalidation rejects more than four lowers, overlay lowers, an upper/work pair\nthat is the same directory or spans superblocks, and bind cycles; the mount\npool stays at 32 and the ABI stays at 85, with `mount` and `umount` still\nnumbers 27 and 28. Seven tests (371–377) cover bind directory/file/namespace\nviews, overlay read/copy-up/whiteout, mount-table exhaustion, rejection paths,\nand the ABI plus exact-zero reference and leak deltas.\n\nM19–M50 cover Stage 11, Stage 12, and M43–M50 of Stage 13 for the recorded",
+      "count": 1
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "and Stage 13 is **IN PROGRESS** with M43, M44, M45, M46, M47, M48, and M49 complete.",
+      "new": "and Stage 13 is **IN PROGRESS** with M43, M44, M45, M46, M47, M48, M49, and M50 complete.",
+      "count": 1
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "`UAPI_SYSCALL_M44_MAX` at 75, and\n`UAPI_SYSCALL_M42_MAX`/`UAPI_SYSCALL_M43_MAX` at 73. Every number 1..85 is\nvalid. The",
+      "new": "`UAPI_SYSCALL_M44_MAX` at 75, and\n`UAPI_SYSCALL_M42_MAX`/`UAPI_SYSCALL_M43_MAX` at 73. Every number 1..85 is\nvalid. M50 keeps the table and every bound unchanged; it adds no syscall and\ndefines only the `MS_RDONLY`, `MS_BIND`, and `MS_REC` mount-flag semantics\nused by calls 27 and 28. The",
+      "count": 1
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "| `kernel/tests/selftests.c` | M0–M49 test order and panic injection hook |",
+      "new": "| `kernel/tests/selftests.c` | M0–M50 test order and panic injection hook |",
+      "count": 1
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "| `kernel/main.c` | Boot orchestration, first-statement stack-guard initialization and later BSP rebind, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, virtualization initialization, audit/lockdown/live-patch initialization, boot lockdown application, microcode initialization/policy/verification/report, persistent audit sync/rotation/streaming, loadable-module and keyring initialization, keyseal policy application and release boot integration, revocation boot apply/reporting, attestation initialization/reporting, speculation initialization and reporting, CET user-shadow-stack enablement, rotation report, instrumentation initialization, and M39/M40/M41/M42/M43/M44/M45/M46/M47/M48/M49 ordering |",
+      "new": "| `kernel/main.c` | Boot orchestration, first-statement stack-guard initialization and later BSP rebind, IOMMU placement, namespace/IPC initialization, container initialization, tracing initialization, virtualization initialization, audit/lockdown/live-patch initialization, boot lockdown application, microcode initialization/policy/verification/report, persistent audit sync/rotation/streaming, loadable-module and keyring initialization, keyseal policy application and release boot integration, revocation boot apply/reporting, attestation initialization/reporting, speculation initialization and reporting, CET user-shadow-stack enablement, rotation report, instrumentation initialization, and M39/M40/M41/M42/M43/M44/M45/M46/M47/M48/M49/M50 ordering |",
+      "count": 1
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "M49 thread/futex/SMP/TLB markers and `/bin/threadtest` checks, `QEMU_CPU` override",
+      "new": "M49 thread/futex/SMP/TLB markers and `/bin/threadtest` checks, M50 bind/overlay/ref/leak markers and `/bin/mounttest` checks, `QEMU_CPU` override",
+      "count": 1
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "## Ownership boundary after M49",
+      "new": "## Ownership boundary after M50",
+      "count": 1
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "hotplug, dynamic resource rebalancing, per-bridge `_PRT`, GSI sharing,\ninterrupt affinity, streaming DMA/scatter-gather, bind mounts, overlays,\n`pivot_root`, and complete container isolation are later work.",
+      "new": "hotplug, dynamic resource rebalancing, per-bridge `_PRT`, GSI sharing,\ninterrupt affinity, streaming DMA/scatter-gather, `pivot_root`, mount\npropagation, and complete container isolation are later work.",
+      "count": 1
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "bounded signal engine, M49 added thread groups, futexes, and multi-CPU user\nexecution, and the rest of that work does not exist yet. The\nM19–M49 security",
+      "new": "bounded signal engine, M49 added thread groups, futexes, and multi-CPU user\nexecution, M50 added reference bind mounts and bounded overlays, and the rest\nof that work does not exist yet. The\nM19–M50 security",
+      "count": 1
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "restorer trampoline, default actions, and wait-status encoding, and M49 adds\nthe ABI 85 thread group with per-thread state, clone/futex/set_tid_address,\nclear-tid join, and multi-CPU user execution; Stage 11 is",
+      "new": "restorer trampoline, default actions, and wait-status encoding, M49 adds\nthe ABI 85 thread group with per-thread state, clone/futex/set_tid_address,\nclear-tid join, and multi-CPU user execution, and M50 adds bind mounts with\nrecursive and read-only views plus bounded overlays with copy-up and\nwhiteouts while keeping the ABI at 85; Stage 11 is",
+      "count": 1
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "Stage 13 is **IN PROGRESS** with M43, M44, M45, M46, M47, M48, and M49 complete.",
+      "new": "Stage 13 is **IN PROGRESS** with M43, M44, M45, M46, M47, M48, M49, and M50 complete.",
+      "count": 1
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "validation path; M49 adds the shared thread group and per-thread records, the\nfutex waiter table, clear-tid join words, and per-thread FS/SSP restore. The\nother additions below remain planned until their milestones land:",
+      "new": "validation path; M49 adds the shared thread group and per-thread records, the\nfutex waiter table, clear-tid join words, and per-thread FS/SSP restore; M50\nadds the bind view over a source superblock/dentry tree, the read-only mount\nview, the overlay layer stack and upper/work binding, copy-up state, whiteout\nnames, and opaque-directory state. The other additions below remain planned\nuntil their milestones land:",
+      "count": 1
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "**M49 complete:** the shared thread group and per-thread records, the futex waiter table, clear-tid join words, and per-thread FS/SSP restore. Bind mounts/overlays and per-GSI bridge-route/affinity records remain planned |",
+      "new": "**M49 complete:** the shared thread group and per-thread records, the futex waiter table, clear-tid join words, and per-thread FS/SSP restore. **M50 complete:** bind views over referenced superblocks/dentry trees, read-only mount state, the bounded overlay layer stack and upper/work binding, copy-up state, whiteout names, and opaque-directory state. Per-GSI bridge-route/affinity records remain planned |",
+      "count": 1
+    },
+    {
+      "file": "docs/TESTING.md",
+      "old": "# Testing — M49 and Stage 13",
+      "new": "# Testing — M50 and Stage 13",
+      "count": 1
+    },
+    {
+      "file": "docs/TESTING.md",
+      "old": "M49 self-test suite is 370 tests (363 retained plus 7 new thread clone,\nshared-VM, futex, exit, multi-CPU run, TLB, and ABI checks).",
+      "new": "M50 self-test suite is 377 tests (370 retained plus 7 new bind directory,\nbind file, bind namespace, overlay read, overlay copy-up, overlay whiteout,\nand ABI/leak checks).",
+      "count": 1
+    },
+    {
+      "file": "docs/TESTING.md",
+      "old": "Stage 13 is **IN PROGRESS**. M43 (tests 329–334), M44 (tests 335–340), M45\n(tests 341–345), M46 (tests 346–350), M47 (tests 351–356), M48 (tests\n357–363), and M49 (tests 364–370) are delivered and evidenced; M50–M54 remain\nplanned.",
+      "new": "Stage 13 is **IN PROGRESS**. M43 (tests 329–334), M44 (tests 335–340), M45\n(tests 341–345), M46 (tests 346–350), M47 (tests 351–356), M48 (tests\n357–363), M49 (tests 364–370), and M50 (tests 371–377) are delivered and\nevidenced; M51–M54 remain planned.",
+      "count": 1
+    },
+    {
+      "file": "docs/TESTING.md",
+      "old": "| 371–377 | M50 | Mounts: bind dir/file/namespace, overlay read/copy-up/whiteout, ABI |",
+      "new": "| 371–377 | M50 | Mounts: bind dir/file/namespace, overlay read/copy-up/whiteout, ABI — **COMPLETE** |",
+      "count": 1
+    },
+    {
+      "file": "docs/TESTING.md",
+      "old": "the delivered M48 tests and `m48-*` evidence are frozen at\n363/363, and the delivered M49 tests and `m49-*` evidence are frozen at\n370/370.",
+      "new": "the delivered M48 tests and `m48-*` evidence are frozen at\n363/363, the delivered M49 tests and `m49-*` evidence are frozen at\n370/370, and the delivered M50 tests and `m50-*` evidence are frozen at\n377/377.",
+      "count": 1
+    },
+    {
+      "file": "docs/STAGE13_PLAN.md",
+      "old": "Stage 13 is **IN PROGRESS**. M43, M44, M45, M46, M47, M48, and M49 are\ncomplete and evidenced in separate commits; M50–M54 remain planned.",
+      "new": "Stage 13 is **IN PROGRESS**. M43, M44, M45, M46, M47, M48, M49, and M50 are\ncomplete and evidenced in separate commits; M51–M54 remain planned.",
+      "count": 1
+    },
+    {
+      "file": "docs/STAGE13_PLAN.md",
+      "old": "tests. M43–M49 deliver 42 of the new tests, so the suite currently stands at",
+      "new": "tests. M43–M50 deliver 49 of the new tests, so the suite currently stands at",
+      "count": 1
+    },
+    {
+      "file": "docs/STAGE13_PLAN.md",
+      "old": "### M50 — Bind mounts and overlays\n\n**Scope**",
+      "new": "### M50 — Bind mounts and overlays\n\n**Status:** COMPLETE (evidence `m50-*`, tests 371–377; committed separately\nafter M49).\n\n**Scope**",
+      "count": 1
+    },
+    {
+      "file": "docs/STAGE13_PLAN.md",
+      "old": "| M49 | 83 `clone`, 84 `futex`, 85 `set_tid_address` | 85 | Thread creation and wait/wake |\n| M50–M54 | none | 85 | VFS, IRQ, and assurance work is ABI-neutral |",
+      "new": "| M49 | 83 `clone`, 84 `futex`, 85 `set_tid_address` | 85 | Thread creation and wait/wake |\n| M50 | none | 85 | Bind/overlay mount flags; `mount`/`umount` stay 27/28 |\n| M51–M54 | none | 85 | IRQ and assurance work is ABI-neutral |",
+      "count": 1
+    }
+  ],
+  "insertions": [
+    {
+      "file": "README.md",
+      "anchor": "## What M49 actually does",
+      "position": "after_section",
+      "markdown_file": "readme-what.md"
+    },
+    {
+      "file": "README.md",
+      "anchor": "## What M46 does not do",
+      "position": "before",
+      "markdown_file": "readme-not.md"
+    },
+    {
+      "file": "docs/TESTING.md",
+      "anchor": "## M49 test cases",
+      "position": "before",
+      "markdown_file": "testing-m50.md"
+    }
+  ],
+  "checks": [
+    {
+      "file": "README.md",
+      "present": "# x86-64 Kernel — M50 Delivered"
+    },
+    {
+      "file": "README.md",
+      "present": "It runs 377 in-kernel self-tests"
+    },
+    {
+      "file": "README.md",
+      "present": "## What M50 actually does"
+    },
+    {
+      "file": "README.md",
+      "present": "## What M50 does not do"
+    },
+    {
+      "file": "README.md",
+      "present": "bind mounts and bounded overlays (**M50 complete**)"
+    },
+    {
+      "file": "README.md",
+      "absent": "M49–M54 remain planned"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "present": "# Architecture — M50 and Stage 13 In Progress"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "present": "M50 adds reference bind mounts"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "present": "M50 keeps the table and every bound unchanged"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "present": "## Ownership boundary after M50"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "absent": "M43, M44, M45, M46, M47, M48, and M49 complete"
+    },
+    {
+      "file": "docs/TESTING.md",
+      "present": "# Testing — M50 and Stage 13"
+    },
+    {
+      "file": "docs/TESTING.md",
+      "present": "M50 adds tests 371–377"
+    },
+    {
+      "file": "docs/TESTING.md",
+      "present": "| 371 | `mount.bind_dir` |"
+    },
+    {
+      "file": "docs/TESTING.md",
+      "present": "377/377 in four ordinary cells"
+    },
+    {
+      "file": "docs/STAGE13_PLAN.md",
+      "present": "**Status:** COMPLETE (evidence `m50-*`, tests 371–377"
+    },
+    {
+      "file": "docs/STAGE13_PLAN.md",
+      "present": "M43–M50 deliver 49 of the new tests"
+    },
+    {
+      "file": "docs/STAGE13_PLAN.md",
+      "absent": "M50–M54 remain planned"
+    },
+    {
+      "file": "README.md",
+      "present": "Seven M50 mount tests drive the initramfs-only"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "present": "| `kernel/tests/m50_tests.c` |"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "present": "| `user/mounttest.c` |"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "present": "| `kernel/fs/overlay.c` |"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "present": "| `include/kernel/overlay.h` |"
+    }
+  ]
+}

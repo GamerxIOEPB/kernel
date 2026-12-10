@@ -1,0 +1,121 @@
+M50 bind-mount and overlay environment and procedure
+====================================================
+
+Recorded: 2026-12-10T16:39:01Z
+
+Host
+----
+Model name:                              Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+Model:                                   142
+Stepping:                                9
+Microcode version:                       0xf6
+Linux 7.3.8-1-cachyos x86_64
+
+Toolchain
+---------
+QEMU emulator version 11.1.4
+gcc (GCC) 16.2.1 20261122
+GNU ld (GNU Binutils) 2.47
+NASM version 3.02 compiled on Jun 30 2026
+Python 3.14.10
+OpenSSL 4.1.1 1 Dec 2026 (Library: OpenSSL 4.1.1 1 Dec 2026)
+xorriso 1.5.8.pl02 : RockRidge filesystem manipulator, libburnia project.
+Limine 12.11.3
+
+Builds
+------
+KERNEL_BUILD_ID: m50-dev
+Self-test timestamp: 2026-12-10T16:08:57Z
+Release timestamp:   2026-12-10T16:20:31Z
+
+Firmware
+--------
+2a489a243844bc210f46c6d2093766830a97763ee1456ef83f8b3ae033f41f4c  /home/abhinav/.local/m43-tools/usr/share/edk2/x64/OVMF.4m.fd
+2df8cc93042f6c8007545f93074895291be243e4c0e8e258591f8b9d19b55574  /usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd
+5d2ac383371b408398accee7ec27c8c09ea5b74a0de0ceea6513388b15be5d1e  /usr/share/edk2/x64/OVMF_VARS.4m.fd
+
+Mount ABI
+---------
+Live ABI: 85; UAPI_SYSCALL_MAX = UAPI_SYSCALL_M50_MAX = UAPI_SYSCALL_M49_MAX
+    = UAPI_SYS_SET_TID_ADDRESS = 85.
+M50 adds no syscall and keeps mount = 27 and umount = 28.
+Mount flags:
+  MS_RDONLY = 0x00000001 (1)
+  MS_BIND   = 0x00001000 (4096)
+  MS_REC    = 0x00004000 (16384)
+No other mount flag is accepted; MS_REC without MS_BIND returns -EINVAL.
+A bind passes type = NULL and resolves source/target through the caller's
+mount namespace and root. A file or directory source is referenced in place;
+the target mount record points at the source superblock and dentry tree.
+MS_REC exposes the source subtree, including nested source mounts, through one
+shared-tree view. Mount cycles and a recursive bind of an overlay's own
+subtree are rejected with -EINVAL. MS_RDONLY applies to the bind view and
+rejects writable open, truncate, chmod, mkdir, create, unlink, rmdir, and
+rename with -EROFS without changing the source mount. Underlying bind flags
+are not accepted. A full 32-entry mount table returns -ENOSPC; other bind
+validation failures return -EINVAL.
+umount removes only the bind record. An open file keeps the source inode and
+superblock references until close; the normal non-bind superblock open-file
+check still applies to tmpfs, KFS, and overlay mounts.
+
+Overlay configuration
+---------------------
+Type: overlay; source string is ignored and recorded as "overlay".
+Options: lowerdir=<l1>[:<l2>[:<l3>[:<l4>]]],upperdir=<path>,workdir=<path>
+  At least one lower and at most four; upperdir and workdir are required and
+  must differ. All layers must be on tmpfs or KFS and the upper/work pair must
+  share one superblock. Overlay superblocks cannot be used as layers.
+  More than four lowers, the same upper/work directory, a split upper/work
+  superblock, an overlay layer, or a bind cycle returns -EINVAL.
+Lookups and readdir read the upper layer first and then the lowers in order;
+merged directory entries are deduplicated conservatively. A writable open or
+truncate copies the file and any missing parent directories into the upper
+layer before the operation; the lower bytes stay unchanged. unlink/rmdir
+create .wh.<name> whiteouts and .wh..wh..opq marks an opaque directory.
+Whiteouts and opaque markers are hidden from merged listings. Overlay copy-up
+is capped at 512 KiB per file in 4 KiB chunks.
+Overlay mounts use a synthetic "overlay" superblock and a four-mount pool.
+
+VFS limits
+----------
+VFS_MAX_MOUNTS = 32; VFS_MAX_SUPERBLOCKS = 8; VFS_MAX_INODES = 256;
+VFS_MAX_DENTRIES = 512; VFS_MAX_FILES = 64.
+tmpfs: 8 mounts, 256 nodes per mount. Overlay: 4 mounts, at most 4 lowers.
+M50 kernel-side user-image capacity: 256 KiB.
+
+Mounttest fixture
+-----------------
+/bin/mounttest is initramfs-only, mode 0755, 146376 bytes, SHA-256
+2149dbbc6668a636f6d2e7a4d2ce9dd0cc5c165788eef7f9277ea831a74694ec,
+generated from user/mounttest.c and linked from user/start.o and user/entry.o.
+It drives six modes: m50-bind-dir, m50-bind-file, m50-bind-ns,
+m50-overlay-read, m50-overlay-copyup, and m50-overlay-whiteout. The kernel
+runs each mode in a fresh process and requires exit 0 plus the matching m50:
+result line. syscall.m50_table runs in kernel context and checks the ABI,
+handler names/addresses, kernel-context -EPERM, and the section leak deltas.
+Every mounttest scenario mounts a fresh tmpfs at /m50-run and unmounts it at
+the end. /bin/mounttest is identical in the self-test and release initramfs.
+
+Cells
+-----
+Self-test: bios/kvm, bios/tcg, uefi/kvm, uefi/tcg, uefi/kvm/secureboot (test
+  anchor)
+Release: bios/tcg, uefi/kvm
+
+Commands
+--------
+make -j8 BUILD_DIR=build/m50-final-selftest SELFTEST=1 \
+    all iso secureboot-iso
+BUILD_DIR=build/m50-final-selftest TIMEOUT=300 tools/test-qemu.sh bios tcg normal
+BUILD_DIR=build/m50-final-selftest TIMEOUT=300 tools/test-qemu.sh bios kvm normal
+BUILD_DIR=build/m50-final-selftest TIMEOUT=300 tools/test-qemu.sh uefi tcg normal
+BUILD_DIR=build/m50-final-selftest TIMEOUT=300 tools/test-qemu.sh uefi kvm normal
+BUILD_DIR=build/m50-final-selftest TIMEOUT=900 \
+    ISO=build/m50-final-selftest/kernel-secureboot.iso \
+    tools/test-qemu.sh uefi kvm secureboot
+
+make -j8 BUILD_DIR=build/m50-final-release SELFTEST=0 all iso
+BUILD_DIR=build/m50-final-release TIMEOUT=360 \
+    tools/test-qemu.sh bios tcg release
+BUILD_DIR=build/m50-final-release TIMEOUT=240 \
+    tools/test-qemu.sh uefi kvm release

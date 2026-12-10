@@ -691,6 +691,17 @@ static void tmpfs_destroy(struct vfs_inode *inode)
     if (node == NULL) {
         return;
     }
+    /*
+     * A tmpfs node outlives its VFS inode while a directory entry still
+     * links it. Overlay copy-up uses raw inode operations and drops its
+     * temporary references immediately; the node (and its data) must
+     * remain valid for the later path-based lookups. The next iget
+     * recreates a VFS inode from the node.
+     */
+    node->vfs = NULL;
+    if (node->nlink != 0) {
+        return;
+    }
     if (node->data != NULL) {
         heap_free(node->data);
     }

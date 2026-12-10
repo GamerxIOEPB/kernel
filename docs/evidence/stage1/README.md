@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M49; Stage 13 in progress)
+# Stage 1 evidence (M0–M50; Stage 13 in progress)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -23,18 +23,20 @@ use the `m37-` prefix, M38 files use the `m38-` prefix, M39 files use the
 prefix, M42 files use the `m42-` prefix, M43 files use the `m43-` prefix,
 M44 files use the `m44-` prefix, M45 files use the `m45-` prefix, M46 files
 use the `m46-` prefix, M47 files use the `m47-` prefix, M48 files use the
-`m48-` prefix, and M49 files use the `m49-` prefix.
+`m48-` prefix, M49 files use the `m49-` prefix, and M50 files use the
+`m50-` prefix.
 M0–M48 evidence is preserved byte-for-byte, including every M0–M48 matrix,
 panic, canary, release, lockdown, signature-gate, Secure Boot, TPM,
 side-channel, microcode, RSB/BHI, exploit-probe, speculation-control,
 keyseal, attestation, revocation, exec, signal, and framebuffer artifact; M49
-adds only new prefixed files and leaves every `m32-final-*`, `m43-*`, `m44-*`,
-`m45-*`, `m46-*`, `m47-*`, and `m48-*` output intact.
+and M50 add only new prefixed files and leave every `m32-final-*`, `m43-*`,
+`m44-*`, `m45-*`, `m46-*`, `m47-*`, `m48-*`, and `m49-*` output intact.
 
-Stage 13 is **IN PROGRESS** across M43–M54; M43, M44, M45, M46, M47, M48, and
-M49 are complete and later milestones remain planned. Stage 13 evidence uses
-the `m43-` through `m54-` prefixes. M47, M48, and M49 are evidenced below.
-Stage references inside the M39–M49 sections below are as-of that milestone;
+Stage 13 is **IN PROGRESS** across M43–M54; M43, M44, M45, M46, M47, M48,
+M49, and M50 are complete and later milestones remain planned. Stage 13
+evidence uses the `m43-` through `m54-` prefixes. M47, M48, M49, and M50 are
+evidenced below. Stage references inside the M39–M50 sections below are as-of
+that milestone;
 the current stage state is at the top of
 [`../../../KERNEL_STATUS.md`](../../../KERNEL_STATUS.md).
 
@@ -8610,4 +8612,61 @@ migration, load balancing, or a new scheduler. The futex subset is 32-bit
 wait/wake only, without requeue, waitbits, PI, or shared/private
 distinctions; the 64-waiter table and eight-thread group are fixed bounds.
 
-Stage 13 continues with M50.
+## M50
+
+M50 adds reference bind mounts with `MS_BIND`, `MS_REC`, and `MS_RDONLY`, plus
+a bounded `overlay` filesystem type with one to four lowers, one upper/work
+pair on a single tmpfs/KFS superblock, upper-first reads, file and parent
+copy-up, `.wh.` whiteouts, and `.wh..wh..opq` opaque directories. The evidence
+set is frozen at **377/377** in the four ordinary self-test cells and the
+test-anchor Secure Boot cell. The two release cells reach the M50 banner with
+`syscall: ABI=1..85 count=85`, the complete thread-group sentence, and the
+start of the bind-mount/overlay sentence, with no `[TEST]` marker; the kernel
+log record is capped at 1,023 bytes, so that long banner line ends inside the
+overlay copy-up clause. Every self-test cell reports all seven M50 PASS lines,
+the same bind/overlay scenario results, mount-table exhaustion at 27, exact
+zero mount/superblock/inode/dentry/file leak deltas, unchanged reference
+counts, and balanced open/close, mount/umount, mapped/unmapped, and
+page-allocation/free deltas. Full commands, per-cell markers, leak counters,
+fixture hashes, and artifact hashes are in
+[`m50-manifest.txt`](m50-manifest.txt) and
+[`m50-environment.txt`](m50-environment.txt).
+
+### M50 artifacts
+
+```text
+build/m50-final-selftest/kernel.elf                  20,248,928 bytes
+  4f8c320d8589590e9d0f57755c277987af47305fc0956563c3a1ebda84386c4e
+build/m50-final-selftest/kernel.iso                  25,929,728 bytes
+  a5cf3c0114413b64c45f89a57848b7f359bbdf3dc611c43daebf5aa78758b09b
+build/m50-final-selftest/kernel-secureboot.iso      126,593,024 bytes
+  52f6113adcc4449ec1047b10bc2ff6f8615ef44843952980a8f6939eb84279bf
+build/m50-final-selftest/initramfs.cpio                 847,872 bytes
+  73022e23557df3980dcf8c3a2ec72e354a996c60996669bf8ba0b4f14b65f2b6
+build/m50-final-release/kernel.elf                   15,496,904 bytes
+  2fa1894ad52e059eec8bf89a0d702858d06952883a1617b3ee0f1ce5b6bf3cb8
+build/m50-final-release/kernel.iso                   21,176,320 bytes
+  e4217d9eee1b6991920be2aeaa24f53bd7e434f05fa79552c2d63b16dc44092f
+build/m50-final-release/initramfs.cpio                 847,872 bytes
+  110956546828012a5018ff0d73b7625da407749ba575b993b035296d9f0fc17b
+```
+
+The self-test ISO embeds the same kernel as its `kernel.elf`; the release ISO
+likewise embeds the release `kernel.elf`. `/bin/mounttest` is initramfs-only
+(146,376 bytes,
+`2149dbbc6668a636f6d2e7a4d2ce9dd0cc5c165788eef7f9277ea831a74694ec`);
+`/bin/threadtest` remains 71,120 bytes
+(`8f340ed405560d4ea437ec8c7fe0f0526c3e0608dd9f0b304e8c0a9e7ab3febb`) and
+`/bin/sigtest` remains 70,200 bytes
+(`17ce5ef97f8654dbe0cb47018e7ca3766e69c679374a1594778679b79332e749`).
+The host audit reports 3,276 self-test and 2,474 release C functions with zero
+ENDBR64 exceptions and the documented 14/13 canary exceptions.
+
+The M50 section's leak deltas are `pages_alloc=337 pages_free=337`,
+`opens=67 closes=67`, and `mounts=47 umounts=47` in every cell, with zero
+mount, superblock, inode, dentry, and file deltas and unchanged reference
+counts. M50 does not claim metacopy, index directories, NFS export, user
+xattrs, persistent upper layers across reboot, mount propagation,
+`pivot_root`, remount, or full overlayfs compatibility.
+
+Stage 13 continues with M51.

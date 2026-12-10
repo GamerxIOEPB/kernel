@@ -51,6 +51,7 @@
 #include <kernel/m47_tests.h>
 #include <kernel/m48_tests.h>
 #include <kernel/m49_tests.h>
+#include <kernel/m50_tests.h>
 #include <kernel/cet.h>
 #include <kernel/cfi.h>
 #include <kernel/module_keyring.h>
@@ -529,6 +530,15 @@ void kernel_selftests_run(void)
     ktest_run("smp.user_run", m49_test_smp_user_run);
     ktest_run("smp.tlb", m49_test_smp_tlb);
     ktest_run("syscall.m49_table", m49_test_syscall_table);
+
+    pr_info("selftest: starting M50 mount tests");
+    ktest_run("mount.bind_dir", m50_test_bind_dir);
+    ktest_run("mount.bind_file", m50_test_bind_file);
+    ktest_run("mount.bind_ns", m50_test_bind_ns);
+    ktest_run("mount.overlay_read", m50_test_overlay_read);
+    ktest_run("mount.overlay_copyup", m50_test_overlay_copyup);
+    ktest_run("mount.overlay_whiteout", m50_test_overlay_whiteout);
+    ktest_run("syscall.m50_table", m50_test_syscall_table);
 
     paging_report_kpti();
     paging_report_pcid();

@@ -48,6 +48,12 @@ struct vfs_inode_ops {
     int (*setattr)(struct vfs_inode *inode);
     int (*sync)(struct vfs_inode *inode);
     void (*destroy)(struct vfs_inode *inode);
+    /*
+     * Optional write-open hook. Overlay filesystems use this to copy the
+     * file (and any missing parents) into the upper layer before the first
+     * writable descriptor is created.
+     */
+    int (*copy_up)(struct vfs_inode *inode);
 };
 
 struct vfs_superblock_ops {
@@ -122,6 +128,18 @@ struct vfs_root {
     struct vfs_dentry *dentry;
 };
 
+struct vfs_ref_stats {
+    uint32_t mounts_used;
+    uint32_t superblocks_used;
+    uint32_t inodes_used;
+    uint32_t dentries_used;
+    uint32_t files_used;
+    uint64_t superblock_refs;
+    uint64_t inode_refs;
+    uint64_t dentry_refs;
+    uint64_t file_refs;
+};
+
 struct vfs_stats {
     uint64_t lookups;
     uint64_t creates;
@@ -152,6 +170,22 @@ bool vfs_mount_tmpfs(const char *path);
 bool vfs_mount_kfs(const char *path, struct block_device *device);
 bool vfs_umount(const char *path, bool force);
 bool vfs_unpack_initramfs(const void *data, size_t size);
+
+/*
+ * M50 mount extensions. The bind form resolves source in the caller's mount
+ * namespace and references the source superblock/dentry tree; recursive bind
+ * exposes the source subtree, including nested source mounts, through one
+ * shared-tree view. The overlay form
+ * parses the layer options string (lowerdir=...[,upperdir=...][,workdir=...])
+ * and validates the layer superblocks before publishing the mount.
+ */
+bool vfs_bind_mount_at(const char *source, const char *target, bool recursive,
+                       bool readonly, const struct vfs_root *root);
+bool vfs_mount_overlay_at(const char *source, const char *target,
+                          const char *options, const struct vfs_root *root,
+                          bool readonly);
+bool vfs_mount_namespace_has_cycle(struct mnt_namespace *ns);
+void vfs_get_ref_stats(struct vfs_ref_stats *result);
 
 /* Mount-namespace management and testable namespace-specific operations. */
 bool vfs_mount_ns_clone(struct mnt_namespace *destination,
@@ -252,6 +286,8 @@ struct vfs_superblock *vfs_superblock_alloc_locked(const char *type,
                                                    const struct vfs_superblock_ops *ops,
                                                    struct block_device *device);
 void vfs_superblock_free_locked(struct vfs_superblock *superblock);
+void vfs_superblock_ref_locked(struct vfs_superblock *superblock);
+void vfs_superblock_put_locked(struct vfs_superblock *superblock);
 struct vfs_inode *vfs_inode_alloc_locked(struct vfs_superblock *superblock,
                                          uint64_t ino, uint32_t mode,
                                          const struct vfs_inode_ops *ops);

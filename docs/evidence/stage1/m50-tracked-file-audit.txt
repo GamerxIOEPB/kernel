@@ -1,0 +1,70 @@
+M50 tracked-file and private-material audit
+===========================================
+
+Audit date: 2026-12-10T16:39:01Z
+Command set: git ls-files, git grep, git check-ignore
+
+1. Tracked private-key or enrollment artifacts (expected: none)
+---------------------------------------------------------------
+none
+
+2. Tracked PEM/OpenSSH private-key markers (expected: none)
+------------------------------------------------------------
+none
+
+3. Committed certificate/key fixtures (test-only, unchanged M25/M31)
+---------------------------------------------------------------------
+certs/README.md
+certs/m25-test-key.json
+certs/m31-test-key.json
+
+The committed JSON keys are deliberate reproducible test fixtures. M50 adds
+no production key hierarchy and no new committed key material.
+
+4. M50-generated material is under the ignored build tree
+---------------------------------------------------------
+build/m50-final-selftest/secureboot/keys/key.pem: ignored
+build/m50-final-selftest/secureboot/keys/cert.pem: ignored
+build/m50-final-selftest/secureboot/work/auth/PK.auth: ignored
+build/m50-final-selftest/secureboot/work/auth/KEK.auth: ignored
+build/m50-final-selftest/secureboot/work/auth/db.auth: ignored
+build/m50-final-selftest/secureboot/work/db.esl: ignored
+build/m50-final-selftest/secureboot/efi.img: ignored
+build/m50-final-selftest/secureboot/iso_root/EFI/efi.img: ignored
+build/m50-final-selftest/secureboot/work/xorriso.log: ignored
+build/m50-final-release/secureboot/keys/key.pem: ignored
+build/m50-final-release/secureboot/keys/cert.pem: ignored
+build/m50-final-release/logs/monitor-bios-tcg-release.sock: absent (harness socket removed)
+build/m50-final-selftest/vars-sec.fd: absent
+build/m50-final-release/vars-sec.fd: absent
+
+These are per-build self-test Secure Boot artifacts generated from the
+throwaway test certificate under the ignored build tree. /bin/mounttest is an
+initramfs staging file under build/m50-final-*/initramfs-stage/bin and is not
+tracked; its source is user/mounttest.c. /bin/threadtest and /bin/sigtest
+remain the retained M49/M48 fixtures from user/threadtest.c and user/sigtest.c.
+
+5. Prohibited tracked paths (expected: none)
+--------------------------------------------
+none
+
+6. M50 evidence files added by this commit
+------------------------------------------
+docs/evidence/stage1/m50-bios-kvm.log
+docs/evidence/stage1/m50-bios-tcg.log
+docs/evidence/stage1/m50-environment.txt
+docs/evidence/stage1/m50-instrumentation-audit.txt
+docs/evidence/stage1/m50-manifest.txt
+docs/evidence/stage1/m50-release-bios-tcg.log
+docs/evidence/stage1/m50-release-uefi-kvm.log
+docs/evidence/stage1/m50-tracked-file-audit.txt
+docs/evidence/stage1/m50-uefi-kvm-secureboot.log
+docs/evidence/stage1/m50-uefi-kvm.log
+docs/evidence/stage1/m50-uefi-tcg.log
+
+7. Preservation of earlier evidence
+-----------------------------------
+git status --porcelain docs/evidence/stage1 shows the new m50-* files plus the
+shared README index update; no M0-M49 evidence path is modified or deleted.
+Every tracked M0-M49 log, manifest, audit, environment record, and framebuffer
+artifact remains byte-for-byte identical to the M49 commit.

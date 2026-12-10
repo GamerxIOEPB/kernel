@@ -1,0 +1,203 @@
+M50 bind-mount and overlay manifest
+===================================
+
+Frozen builds
+-------------
+Self-test: m50-dev (2026-12-10T16:08:57Z), SELFTEST=1
+Release:   m50-dev (2026-12-10T16:20:31Z), SELFTEST=0
+
+Self-test build
+---------------
+make -j8 BUILD_DIR=build/m50-final-selftest SELFTEST=1 all iso secureboot-iso
+
+build/m50-final-selftest/kernel.elf
+  20248928 bytes
+  4f8c320d8589590e9d0f57755c277987af47305fc0956563c3a1ebda84386c4e
+build/m50-final-selftest/kernel.iso
+  25929728 bytes
+  a5cf3c0114413b64c45f89a57848b7f359bbdf3dc611c43daebf5aa78758b09b
+build/m50-final-selftest/kernel-secureboot.iso
+  126593024 bytes
+  52f6113adcc4449ec1047b10bc2ff6f8615ef44843952980a8f6939eb84279bf
+build/m50-final-selftest/initramfs.cpio
+  847872 bytes
+  73022e23557df3980dcf8c3a2ec72e354a996c60996669bf8ba0b4f14b65f2b6
+
+Extracted-ELF checks:
+  kernel.iso             4f8c320d8589590e9d0f57755c277987af47305fc0956563c3a1ebda84386c4e
+  kernel-secureboot.iso  4f8c320d8589590e9d0f57755c277987af47305fc0956563c3a1ebda84386c4e
+Both ISO images embed the same kernel as kernel.elf.
+The test Secure Boot certificate is the per-build M34 test anchor;
+the Secure Boot cell reports anchor=test kind=test db=1 entries=1.
+
+Release build
+-------------
+make -j8 BUILD_DIR=build/m50-final-release SELFTEST=0 all iso
+
+build/m50-final-release/kernel.elf
+  15496904 bytes
+  2fa1894ad52e059eec8bf89a0d702858d06952883a1617b3ee0f1ce5b6bf3cb8
+build/m50-final-release/kernel.iso
+  21176320 bytes
+  e4217d9eee1b6991920be2aeaa24f53bd7e434f05fa79552c2d63b16dc44092f
+build/m50-final-release/initramfs.cpio
+  847872 bytes
+  110956546828012a5018ff0d73b7625da407749ba575b993b035296d9f0fc17b
+
+Extracted kernel from kernel.iso:
+  2fa1894ad52e059eec8bf89a0d702858d06952883a1617b3ee0f1ce5b6bf3cb8
+matches build/m50-final-release/kernel.elf.
+
+Mount fixtures
+--------------
+/bin/mounttest is initramfs-only and generated from user/mounttest.c.
+/bin/threadtest is the retained M49 fixture from user/threadtest.c.
+/bin/sigtest is the retained M48 fixture from user/sigtest.c.
+path           mode  bytes   SHA-256
+/bin/mounttest 0755  146376  2149dbbc6668a636f6d2e7a4d2ce9dd0cc5c165788eef7f9277ea831a74694ec
+/bin/threadtest 0755 71120   8f340ed405560d4ea437ec8c7fe0f0526c3e0608dd9f0b304e8c0a9e7ab3febb
+/bin/sigtest   0755  70200   17ce5ef97f8654dbe0cb47018e7ca3766e69c679374a1594778679b79332e749
+
+Mount ABI and frozen configuration
+----------------------------------
+Live ABI: 85 calls; M50 adds no syscall and keeps mount (27) and umount (28).
+UAPI_SYSCALL_MAX = UAPI_SYSCALL_M50_MAX = UAPI_SYSCALL_M49_MAX
+    = UAPI_SYS_SET_TID_ADDRESS = 85
+UAPI_SYSCALL_M48_MAX = UAPI_SYS_SIGRETURN = 82
+UAPI_SYSCALL_M47_MAX = UAPI_SYS_EXECVE = 77
+UAPI_SYSCALL_M45_MAX = UAPI_SYS_REVOCATION_APPLY = 76
+UAPI_SYSCALL_M46_MAX = UAPI_SYSCALL_M45_MAX = 76
+UAPI_SYSCALL_M44_MAX = 75; UAPI_SYSCALL_M43_MAX = UAPI_SYSCALL_M42_MAX = 73;
+M24-M41 bounds remain 71.
+Mount flags: MS_RDONLY=0x00000001, MS_BIND=0x00001000, MS_REC=0x00004000.
+No other flag is accepted; MS_REC without MS_BIND is -EINVAL.
+Bind failures are -EINVAL except a full mount table (-ENOSPC); a writable
+open or mutating operation through an MS_RDONLY bind is -EROFS.
+Overlay: 1-4 lowers plus upper/work on one tmpfs/KFS superblock; upper/work
+must differ; overlay layers and bind cycles are rejected; the mount pool stays
+at 32 and the overlay pool at 4 mounts.
+Limine modules: 16; limine.conf module_path entries: 16 (self-test and release).
+cmdline: m4; kaslr: yes; measured_boot: yes; VFS_MAX_MOUNTS = 32.
+
+Test matrix
+-----------
+Cell                         Result
+bios-tcg                     PASS 377/377, m50-pass-lines=7, exhaustion=27
+bios-kvm                     PASS 377/377, m50-pass-lines=7, exhaustion=27
+uefi-tcg                     PASS 377/377, m50-pass-lines=7, exhaustion=27
+uefi-kvm                     PASS 377/377, m50-pass-lines=7, exhaustion=27
+uefi-kvm-secureboot          PASS 377/377, anchor=test kind=test db=1 entries=1,
+                             m50-pass-lines=7, exhaustion=27
+bios-tcg-release             PASS M50 banner ABI 85, thread-group sentence,
+                             bind/overlay banner prefix, no tests
+uefi-kvm-release             PASS M50 banner ABI 85, thread-group sentence,
+                             bind/overlay banner prefix, no tests
+
+Self-test cell details
+----------------------
+Every ordinary and Secure Boot self-test cell reports:
+
+[TEST] mount.bind_dir ... PASS
+[TEST] mount.bind_file ... PASS
+[TEST] mount.bind_ns ... PASS
+[TEST] mount.overlay_read ... PASS
+[TEST] mount.overlay_copyup ... PASS
+[TEST] mount.overlay_whiteout ... PASS
+[TEST] syscall.m50_table ... PASS
+[TEST] summary: 377 passed, 0 failed
+[TEST] exit: PASS
+
+All five cells print the same scenario results:
+  m50: bind-dir ok recursive=1 readonly=1 exhaustion=27
+  m50: bind-file ok identity=1 readonly=1 unbind=open-safe
+  m50: bind-ns ok inherited=1 isolated=1 source-refs=1
+  m50: overlay-read ok lowers=2 merged=5 shadows=1 order=1
+  m50: overlay-invalid ok layer-limit=1 superblock=1 cycle=1
+  m50: overlay-copyup ok file=1 parents=1 lower=stable
+  m50: overlay-whiteout ok file=1 opaque=1 upper=stable
+
+The Secure Boot cell reports:
+anchor=test kind=test db=1 entries=1
+state=active active=1 setup=0
+
+Leak accounting
+---------------
+Each delta below is over tests 371-377 and must be exactly zero for mounts,
+superblocks, inodes, dentries, and files, with unchanged reference counts,
+balanced mount/umount and open/close deltas, and balanced VM counters. M50
+captures its baseline after /m50-run is created; every scenario mounts a fresh
+tmpfs there and tears it down before the section ends.
+
+All five cells:
+  m50: refs mounts=4 superblocks=4 inodes=61 dentries=61 files=0
+             sb_refs=8 inode_refs=65 dentry_refs=68 file_refs=0
+  m50: leak deltas mounts=0 superblocks=0 inodes=0 dentries=0 files=0
+             opens=67 closes=67 mounts=47 umounts=47
+             pages_alloc=337 pages_free=337
+  BALANCED
+
+Release cells
+-------------
+Both release cells print syscall: ABI=1..85 count=85, the M50 boot-complete
+marker, the complete thread-group sentence, and the start of the bind-mount/
+overlay sentence (the kernel log record is 1,023 bytes, so the long boot
+banner is truncated inside the overlay copy-up clause). Neither log contains
+a [TEST] marker. They idle until the harness timeout; the harness terminates
+QEMU and reports PASS, so both cells exit 0.
+
+Cell markers
+------------
+bios-tcg-release       PASS: bios/tcg release idle; syscall: ABI=1..85 count=85;
+                       M50 boot complete; tests=0; rc=0
+uefi-kvm-release       PASS: uefi/kvm release idle; syscall: ABI=1..85 count=85;
+                       M50 boot complete; tests=0; rc=0
+
+Instrumentation audit
+---------------------
+Self-test: 152 objects + 8 module objects, 3276 C functions, 3276 ENDBR64,
+3262 stack-canary checks, 14 documented exceptions, PASS.
+Release:   99 objects + 8 module objects, 2474 C functions, 2474 ENDBR64,
+2461 stack-canary checks, 13 documented exceptions, PASS.
+The release audit reports the expected unused m30_rotation_roundtrip
+exception, which is test-only. The self-test tree adds the M50 test/mounttest
+code; the release tree adds the bind/overlay engine without the test harness.
+Runtime symbols: 4,372 self-test and 3,346 release (8,748 and 6,696 total nm
+symbols). The self-test image has 5,034 R_X86_64_RELATIVE entries and the
+release image 3,935.
+
+Evidence files
+--------------
+The next section lists every m50-* evidence file except this manifest with
+its size and SHA-256. M0-M49 evidence artifacts are unchanged byte-for-byte;
+the shared README index gains the M50 section.
+
+docs/evidence/stage1/m50-bios-kvm.log
+  90844 bytes
+  ebe282ca15cde42d70b2bc9f1e70c84763dfed2d05b10648739199bc5210a0b1
+docs/evidence/stage1/m50-bios-tcg.log
+  90686 bytes
+  973ff101165ce4d6ca50fb8e4625c7872239cdaf2f048ea719e5465bda616d6a
+docs/evidence/stage1/m50-environment.txt
+  5575 bytes
+  0dfab68ad66edda718126190c2e674603786b390ee85387c6fd722ab6c7286f4
+docs/evidence/stage1/m50-instrumentation-audit.txt
+  2704 bytes
+  c273c9e4f4d0603574e11aad7fbe9b48950363675274f85a30e04394ae455db2
+docs/evidence/stage1/m50-release-bios-tcg.log
+  24873 bytes
+  ad8f9f3e5f6325c3ca0b4b598367fd7f6f813c3d418813ddec3312d42f116a4e
+docs/evidence/stage1/m50-release-uefi-kvm.log
+  37174 bytes
+  46d89aed27f79dfdb54600684f5b4239ed42a940cb2946c3cae3401d23b9a73e
+docs/evidence/stage1/m50-tracked-file-audit.txt
+  3142 bytes
+  200043e1b2db0262bed23e2540fa6fe1b53f9a25f24256a60ed2da75922a942b
+docs/evidence/stage1/m50-uefi-kvm.log
+  103297 bytes
+  0ce8814d042f016ef6a66402699015bc7aef8c97054b0fd951e0df1caf1fb002
+docs/evidence/stage1/m50-uefi-kvm-secureboot.log
+  102939 bytes
+  19fb672519be670c349a0d879cf0f4159612f9002519ec0e68f1112d7d19ae65
+docs/evidence/stage1/m50-uefi-tcg.log
+  103700 bytes
+  35554330679795325601073e960c018e7d01febd65e11c102e1b997359dce114

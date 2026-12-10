@@ -48,6 +48,14 @@
 #define UAPI_SYS_MOUNT        27u
 #define UAPI_SYS_UMOUNT       28u
 
+/*
+ * mount(2) flags. The numeric values match Linux so userland constants carry
+ * over unchanged; only the bind/read-only/recursive subset is implemented.
+ */
+#define UAPI_MS_RDONLY 1u
+#define UAPI_MS_BIND   4096u
+#define UAPI_MS_REC    16384u
+
 /* M11 socket calls. */
 #define UAPI_SYS_SOCKET       29u
 #define UAPI_SYS_BIND         30u
@@ -213,6 +221,9 @@
 
 /* M49 adds 83 clone, 84 futex, 85 set_tid_address. */
 #define UAPI_SYSCALL_M49_MAX UAPI_SYS_SET_TID_ADDRESS
+
+/* M50 keeps the M49 ABI: bind mounts and overlays reuse mount/umount. */
+#define UAPI_SYSCALL_M50_MAX UAPI_SYSCALL_M49_MAX
 
 /*
  * M49 thread creation. clone() accepts this kernel's thread subset of the

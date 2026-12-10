@@ -1,7 +1,7 @@
-# x86-64 Kernel — M49 Delivered, Stage 13 In Progress
+# x86-64 Kernel — M50 Delivered, Stage 13 In Progress
 
 A freestanding monolithic x86-64 kernel built from scratch. The latest
-delivered milestone, **M49**, boots through Limine 12.11.1 under BIOS and UEFI64, owns its
+delivered milestone, **M50**, boots through Limine 12.11.1 under BIOS and UEFI64, owns its
 physical frame allocator, per-process 4-level page tables, heap, and slab
 caches, enforces W^X/NX policy and guard pages, discovers ACPI tables, brings up
 the local APIC, one I/O APIC, and the HPET, dispatches external IRQ vectors, and
@@ -210,15 +210,18 @@ root, namespaces, credentials, and dispositions, plus per-thread tid,
 scheduler slot, stack, registers, FS base, signal mask and pending set, and
 shadow-stack state; it adds `clone`, `futex`, and `set_tid_address`, runs user
 threads on any online CPU, and returns `EAGAIN` for `fork`/`exec` from a
-multi-threaded group. It runs 370 in-kernel self-tests and drives both a
-serial console and a framebuffer console.
+multi-threaded group. M50 adds reference bind mounts with recursive and
+read-only views and a bounded overlay with copy-up, whiteouts, and opaque
+directories. It runs 377 in-kernel self-tests and drives both a serial
+console and a framebuffer console.
 
-**Status:** M0 through M49 are delivered and tested under BIOS/UEFI64 with QEMU
+**Status:** M0 through M50 are delivered and tested under BIOS/UEFI64 with QEMU
 TCG and KVM, using four emulated CPUs; M43, M44, and M45 also have swtpm
 cells, and M46 adds production-anchor, test-chain rejection, and rotation
 Secure Boot cells. Stages 1–12 are complete for the recorded scope, and Stage
-13 is **IN PROGRESS** with M43, M44, M45, M46, M47, M48, and M49 complete; see
-[`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md). M50–M54 remain planned. For
+13 is **IN PROGRESS** with M43, M44, M45, M46, M47, M48, M49, and M50
+complete; see [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md). M51–M54 remain
+planned. For
 the delivered stages: Stage 6
 delivers PCI, the driver core, MSI/MSI-X, DMA, virtio, display, bridge-aware
 resource assignment, ACPI INTx routing, PCIe native hotplug, VT-d
@@ -666,7 +669,7 @@ makes the persistence check observable.
   `socket`, `bind`, `connect`, `listen`, `accept`, `sendto`, `recvfrom`, `send`,
   and `recv`, then exits 0. The kernel test asserts the process status and the
   socket/send/receive statistics.
-- Runs 370 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/
+- Runs 377 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/
   virtio/display tests, 6 M9 bridge/resource/INTx/IRQ-stress/DMA-stress tests,
   8 M10 DMAR/DMA/fault/interrupt-remapping/hotplug/AER tests, 14 M11
   packet-buffer/checksum/stack/loopback/IPv6/fuzz/DHCP/routing/live/DNS/
@@ -709,8 +712,9 @@ makes the persistence check observable.
   production-anchor/test-chain-rejection/rotation/key-policy/ABI tests, and
   6 M47 basic-exec/argv-env/close-on-exec/atomic-failure/permissions-immutable/
   ABI-leak tests, 7 M48 signal-delivery/mask/default-action/kill/fault/
-  exec-reset/ABI-leak tests, and 7 M49 thread-clone/shared-vm/futex/exit/
-  smp-run/tlb/ABI-leak tests.
+  exec-reset/ABI-leak tests, 7 M49 thread-clone/shared-vm/futex/exit/
+  smp-run/tlb/ABI-leak tests, and 7 M50 bind-directory/bind-file/bind-
+  namespace/overlay-read/overlay-copyup/overlay-whiteout/ABI-leak tests.
   Pass writes `0x10` to QEMU port `0x501` (exit 33); failure or panic writes
   `0x11` (exit 35).
 - M8 adds a 64-device static PCI registry scanned through ACPI MCFG ECAM with
@@ -1603,7 +1607,7 @@ makes the persistence check observable.
   live patching with zero sites, enable
   interrupts, launch the separate init module, wait for status 0, sync the
   audit ring to `/mnt/audit.log`, print
-  `M49 boot complete; KASLR-relocated PIE kernel active; TPM-sealed key store
+  `M50 boot complete; KASLR-relocated PIE kernel active; TPM-sealed key store
   with AES-256-GCM and PCR 7/10 policy active; signed revocation bundles with
   monotonic serials and persistent tombstones active; remote attestation with
   nonce-bound TPM 2.0 quotes and event-log retrieval active; microcode revision
@@ -1619,7 +1623,8 @@ makes the persistence check observable.
   validated signal frames, per-process dispositions, masks, and pending sets,
   default actions, fault delivery, and exec reset active; thread groups with
   clone, futex, and set_tid_address, per-thread TLS and join words, and
-  multi-CPU user execution active; typed
+  multi-CPU user execution active; bind mounts with recursive and read-only
+  views and bounded overlays with copy-up and whiteouts active; typed
   forward-edge CFI active for syscall, module, and live-patch indirect
   targets; kernel page-table isolation active; PCID/INVPCID tagging active
   where supported; supervisor CET-IBT and user CET shadow stacks active where
@@ -1663,6 +1668,40 @@ makes the persistence check observable.
 - Six M49 thread tests drive the initramfs-only `/bin/threadtest` process in
   seven modes (clone, shared VM, futex, exit, leader-exit, SMP run, and TLB);
   the seventh test checks the live ABI and the section-wide leak deltas.
+- Seven M50 mount tests drive the initramfs-only `/bin/mounttest` process:
+  six scenarios (directory, file, and namespace binds; overlay read, copy-up,
+  and whiteout) and the ABI/leak check, which also records the mount-table
+  exhaustion and overlay-rejection assertions.
+
+## What M50 actually does
+
+- Extends the VFS mount record with a kind, a read-only view, and a serial, and
+  adds `MS_BIND`, `MS_REC`, and `MS_RDONLY` to `mount`. A bind resolves its
+  source through the caller's mount namespace and root, references the source
+  superblock and dentry tree without copying data, supports directory and file
+  targets, and unmounts only the bind. A recursive bind exposes the source
+  subtree, including nested source mounts, through one shared-tree view; cycles
+  and unbounded recursion are rejected with `-EINVAL`. A read-only bind
+  rejects writes, truncate, chmod, create, mkdir, unlink, rmdir, and rename
+  with `-EROFS` without changing the source mount.
+- Adds an `overlay` filesystem type with one to four `lowerdir` entries, one
+  `upperdir`, and one `workdir`, all on tmpfs or KFS. Lookups read the upper
+  layer first and then the lowers in configured order; directory reads merge
+  layers deterministically. A writable open or truncate copies the file and
+  missing parent directories into the upper layer before the operation, and
+  the lower layer stays unchanged. Unlink and rmdir create `.wh.` whiteouts;
+  `.wh..wh..opq` marks an opaque directory that hides all lower entries.
+  Mount validation rejects more than four lowers, a lower that is itself an
+  overlay superblock, an upper/work pair that is the same directory or lives on
+  different superblocks, and a bind cycle. Overlay mounts use a synthetic
+  superblock and consume the existing 32-mount pool; the ABI remains 85 and
+  `mount`/`umount` keep numbers 27 and 28.
+- Runs seven M50 tests through the initramfs-only `/bin/mounttest`: directory,
+  file, and cross-namespace binds; overlay read, copy-up, and whiteout; and
+  the ABI/leak check. The directory test also covers read-only bind enforcement,
+  recursive bind visibility, bind-only unmount with an open file, and mount
+  table exhaustion; the overlay read test covers the layer limit, split
+  superblock, self-layer, and bind-cycle rejections.
 
 ## What M47 does not do
 
@@ -1707,6 +1746,20 @@ existing EEVDF policy with a 10 ms tick; M49 removes the BSP pin and proves
 multi-CPU execution, but adds no load balancing, affinity mask, real-time
 class, or FPU context. The 64-waiter table and eight-thread group are fixed
 bounds, and a full table returns `-EAGAIN`.
+
+## What M50 does not do
+
+M50 implements reference binds and a bounded overlay, not full overlayfs. It
+does not implement metacopy, index directories, NFS export, user xattrs,
+persistent overlay upper layers across reboot, mount propagation, or
+`pivot_root`; the upper layer is an ordinary tmpfs/KFS directory and its
+whiteout convention is the documented `.wh.` subset. Nested bind views are
+resolved through the shared source tree rather than replicated mount records,
+and read-only enforcement is at the VFS operation boundary, not a general
+immutable-file guarantee. The mount table remains 32 entries and the overlay
+pool four mounts; there is no dynamic remount, no mount-option
+reconfiguration, and no test claims complete container-root isolation or
+Linux overlayfs compatibility.
 
 ## What M46 does not do
 
@@ -1942,7 +1995,7 @@ effective/permitted sets, no file capabilities, and no user-namespace capability
 translation. Seccomp is a two-word allow mask with no argument filtering,
 instruction interpreter, per-thread divergence, or return-value rewriting;
 numbers at or above 64 are outside the mask and fail closed when a filter is
-active, while numbers above `UAPI_SYSCALL_MAX` (71) return `-ENOSYS`. The
+active, while numbers above `UAPI_SYSCALL_MAX` (85) return `-ENOSYS`. The
 chroot anchor is per process, not shared through
 the mount namespace, and open descriptors are not re-rooted. Container rootfs
 seeding accepts only directories and regular files, does not merge a partially
@@ -1950,8 +2003,9 @@ failed tree, and is not a layered image format. Isolation is tested with
 negative in-kernel and ring-3 cases, not a formal escape-proof or side-channel
 analysis. Container objects, limits, and masks are not persisted across reboot.
 
-Atomic `execve` (M47), signals 1–31 (M48), and bounded thread groups (M49)
-exist, but there are no process groups or sessions, and only simple uid/gid
+Atomic `execve` (M47), signals 1–31 (M48), bounded thread groups (M49), and
+reference bind mounts with bounded overlays (M50) exist, but there are no
+process groups or sessions, and only simple uid/gid
 credentials with namespace mapping, not a full POSIX credential or capability
 model. A group holds at most eight threads created through the raw `clone`
 subset; there is no pthreads library, full TLS ABI, `vfork`, `posix_spawn`,
@@ -2025,7 +2079,8 @@ listed in [`KERNEL_STATUS.md`](KERNEL_STATUS.md) and
 
 Stage 11 is complete for the recorded scope with M38; Stage 12 is complete for
 the recorded scope with M42. Stage 13 is **IN PROGRESS**: M43, M44, M45, M46,
-M47, M48, and M49 are complete and evidenced, and M50–M54 remain planned; see
+M47, M48, M49, and M50 are complete and evidenced, and M51–M54 remain planned;
+see
 [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md).
 Live patching supports four sites, a five-byte NOP-sled
 entry only, and a `rel32` replacement; there is no patch module, general
@@ -2168,15 +2223,16 @@ are not acceptable. The current ABI is this kernel's own contract in
 
 ## Stage 13 plan
 
-Stage 13 is **IN PROGRESS**. M43, M44, M45, M46, M47, M48, and M49 are
-implemented and evidenced; M50–M54 remain planned. The authoritative scope, tests, gates,
+Stage 13 is **IN PROGRESS**. M43, M44, M45, M46, M47, M48, M49, and M50 are
+implemented and evidenced; M51–M54 remain planned. The authoritative scope,
+tests, gates,
 evidence, and non-claims are in
 [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md).
 
 | Workstream | Milestones | Scope |
 | --- | --- | --- |
 | A — Key management and attestation | M43–M46 | TPM-sealed key store (**M43 complete**), remote attestation (**M44 complete**), revocation distribution (**M45 complete**), production Secure Boot keys (**M46 complete**) |
-| B — General-purpose kernel | M47–M51 | `exec` (**M47 complete**), signals (**M48 complete**), threads and SMP user execution (**M49 complete**), bind mounts/overlays, interrupt affinity and per-bridge `_PRT` |
+| B — General-purpose kernel | M47–M51 | `exec` (**M47 complete**), signals (**M48 complete**), threads and SMP user execution (**M49 complete**), bind mounts and bounded overlays (**M50 complete**), interrupt affinity and per-bridge `_PRT` |
 | C — Assurance and automation | M52–M54 | Branch/line coverage, coverage-guided fuzzing, performance budgets and CI |
 
 The plan extends the ABI from 73 to a planned maximum of 85 across M44, M45,
@@ -2528,12 +2584,12 @@ M5 72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13.
 ## Documentation
 
 - [`KERNEL_STATUS.md`](KERNEL_STATUS.md) — progress Roadmap, implemented /
-  partial / in-progress status, M49/M48/M47/M46/M45/M44/M43 and retained M42–M1
-  gates, M0–M49 test matrix, Stage 13 plan summary, Stage 1–12 history, and
+  partial / in-progress status, M50/M49/M48/M47/M46/M45/M44/M43 and retained
+  M42–M1 gates, M0–M50 test matrix, Stage 13 plan summary, Stage 1–12 history, and
   evidence rules.
 - [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md) — in-progress M43–M54
   attestation, general-purpose kernel, and assurance milestones with tests,
-  gates, evidence, and non-claims; M43, M44, M45, M46, M47, M48, and M49 delivered.
+  gates, evidence, and non-claims; M43, M44, M45, M46, M47, M48, M49, and M50 delivered.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — boot flow, linker layout,
   boot snapshot, PMM, per-process page tables, VMAs, page cache, COW, reclaim,
   swap, ATA, VFS/tmpfs/initramfs/block/KFS design, PCI bridge/resource/ACPI
@@ -2646,7 +2702,7 @@ kernel/drivers/           framebuffer console, ATA PIO disk, virtio PCI transpor
                           virtio-blk, virtio-net, virtio-input, and e1000
 kernel/debug/             logging, console lock, panic, symbols, unwinder
 kernel/lib/               string/memory and formatter
-kernel/tests/             in-kernel test framework, M0–M49 tests
+kernel/tests/             in-kernel test framework, M0–M50 tests
 kernel/boot.c             Limine requests, boot snapshot, MP snapshot, report
 kernel/acpi.c             RSDP/RSDT/XSDT/FADT/MADT/HPET/DMAR discovery
 kernel/acpi_pci.c         root _PRT/PRTA parsing and GSI-link resolution

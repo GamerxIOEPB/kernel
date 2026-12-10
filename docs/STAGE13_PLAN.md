@@ -1,7 +1,7 @@
 # Stage 13 Plan — Attestation, General-Purpose Kernel, and Assurance (M43–M54)
 
-Stage 13 is **IN PROGRESS**. M43, M44, M45, M46, M47, M48, and M49 are
-complete and evidenced in separate commits; M50–M54 remain planned. M42 closed Stage 12
+Stage 13 is **IN PROGRESS**. M43, M44, M45, M46, M47, M48, M49, and M50 are
+complete and evidenced in separate commits; M51–M54 remain planned. M42 closed Stage 12
 at commit `ffb2cd4` with 328 passing self-tests, the terminal Stage 12 syscall
 ABI at 73 calls, 16 Limine modules, a 32-mount VFS limit, and frozen `m42-*`
 evidence. M0–M42 evidence and every `m32-final-*` artifact remain byte-for-byte
@@ -42,7 +42,7 @@ below already exists.
 | M54 | C | Performance budgets and CI | Budgets are recorded and enforced; required CI checks build, boot, cover, and fuzz the tree |
 
 Stage 13 ends at a planned 403 in-kernel tests: the retained 328 plus 75 new
-tests. M43–M49 deliver 42 of the new tests, so the suite currently stands at
+tests. M43–M50 deliver 49 of the new tests, so the suite currently stands at
 370. Each milestone is committed separately after its implementation, tests,
 evidence, and documentation pass.
 
@@ -459,6 +459,9 @@ and proves SMP execution, not a new scheduler.
 
 ### M50 — Bind mounts and overlays
 
+**Status:** COMPLETE (evidence `m50-*`, tests 371–377; committed separately
+after M49).
+
 **Scope**
 
 - Extend the mount contract with `MS_BIND`, recursive bind, and read-only bind
@@ -761,7 +764,8 @@ benchmark for other systems.
 | M47 | 77 `execve` | 77 | ELF64 `ET_EXEC` only |
 | M48 | 78 `sigaction`, 79 `sigprocmask`, 80 `sigpending`, 81 `kill`, 82 `sigreturn` | 82 | Signals 1–31, bounded |
 | M49 | 83 `clone`, 84 `futex`, 85 `set_tid_address` | 85 | Thread creation and wait/wake |
-| M50–M54 | none | 85 | VFS, IRQ, and assurance work is ABI-neutral |
+| M50 | none | 85 | Bind/overlay mount flags; `mount`/`umount` stay 27/28 |
+| M51–M54 | none | 85 | IRQ and assurance work is ABI-neutral |
 
 Every historical `UAPI_SYSCALL_Mnn_MAX` bound from M24 through M42 stays frozen
 at 71 or 73 as recorded. New bounds are added only in the milestone that

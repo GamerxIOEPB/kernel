@@ -3,17 +3,18 @@
 The main documents are long and mostly append-only, but every milestone also
 changes a few exact sentences and counts. Reading a whole document to find
 those locations wastes context and invites stale numbers. This directory keeps
-each milestone's documentation change small and reviewable.
+each milestone's documentation change small and reviewable. Only the
+active milestone spec is retained in the tree; earlier specs remain in git
+history.
 
 ## Layout
 
 ```
-docs/milestones/m49/
+docs/milestones/m50/
     spec.json               # anchors, replacements, checks
     readme-what.md          # one fragment per new section or paragraph
-    architecture-threads.md
-    testing-threads.md
-    stage13-status.md
+    readme-not.md
+    testing-m50.md
 ```
 
 The fragments contain only the new prose. `spec.json` names the target file and
@@ -36,7 +37,7 @@ Nothing is duplicated in the spec when a fragment file is used.
 3. Validate every rule without writing:
 
    ```sh
-   tools/docs-milestone.py --spec docs/milestones/m49/spec.json --check
+   tools/docs-milestone.py --spec docs/milestones/m50/spec.json --check
    ```
 
    The command fails if an anchor is missing, ambiguous, or a replacement does
@@ -46,8 +47,8 @@ Nothing is duplicated in the spec when a fragment file is used.
 4. Apply and re-check:
 
    ```sh
-   tools/docs-milestone.py --spec docs/milestones/m49/spec.json --apply
-   tools/docs-milestone.py --spec docs/milestones/m49/spec.json --check
+   tools/docs-milestone.py --spec docs/milestones/m50/spec.json --apply
+   tools/docs-milestone.py --spec docs/milestones/m50/spec.json --check
    ```
 
 5. Run the tool's own fixture test after changing it:

@@ -1708,9 +1708,12 @@ static long syscall_mount(uint64_t source, uint64_t target, uint64_t type,
     char kernel_source[VFS_MAX_PATH];
     char kernel_target[VFS_MAX_PATH];
     char kernel_type[16];
+    char kernel_data[512];
+    bool bind;
+    bool recursive;
+    bool readonly;
     bool mounted;
 
-    (void)arg5;
     (void)arg6;
     statistics.mounts++;
 
@@ -1720,7 +1723,14 @@ static long syscall_mount(uint64_t source, uint64_t target, uint64_t type,
     if (!container_capable(UAPI_CAP_SYS_ADMIN)) {
         return -UAPI_EPERM;
     }
-    if (flags != 0) {
+    if ((flags & ~(uint64_t)(UAPI_MS_RDONLY | UAPI_MS_BIND |
+                             UAPI_MS_REC)) != 0) {
+        return -UAPI_EINVAL;
+    }
+    bind = (flags & UAPI_MS_BIND) != 0;
+    recursive = (flags & UAPI_MS_REC) != 0;
+    readonly = (flags & UAPI_MS_RDONLY) != 0;
+    if (recursive && !bind) {
         return -UAPI_EINVAL;
     }
     if (!syscall_copy_path(kernel_source, source) ||
@@ -1729,7 +1739,19 @@ static long syscall_mount(uint64_t source, uint64_t target, uint64_t type,
         return -UAPI_EFAULT;
     }
     syscall_root(process, &root);
-    if (strcmp(kernel_type, "tmpfs") == 0) {
+    if (bind) {
+        mounted = vfs_bind_mount_at(kernel_source, kernel_target, recursive,
+                                    readonly, &root);
+    } else if (strcmp(kernel_type, "overlay") == 0) {
+        if (!syscall_copy_string(kernel_data, sizeof(kernel_data), arg5)) {
+            return -UAPI_EFAULT;
+        }
+        mounted = vfs_mount_overlay_at(kernel_source, kernel_target,
+                                       kernel_data, &root, readonly);
+    } else if (strcmp(kernel_type, "tmpfs") == 0) {
+        if (readonly) {
+            return -UAPI_EINVAL;
+        }
         mounted = vfs_mount_tmpfs_at(kernel_target, &root);
     } else if (strcmp(kernel_type, "kfs") == 0) {
         struct block_device *device;
@@ -1743,6 +1765,9 @@ static long syscall_mount(uint64_t source, uint64_t target, uint64_t type,
             !container_capable(UAPI_CAP_SYS_RAWIO)) {
             return -UAPI_EPERM;
         }
+        if (readonly) {
+            return -UAPI_EINVAL;
+        }
         device = block_find(kernel_source);
         if (device == NULL) {
             return -UAPI_ENODEV;
@@ -1751,7 +1776,11 @@ static long syscall_mount(uint64_t source, uint64_t target, uint64_t type,
     } else {
         return -UAPI_ENODEV;
     }
-    return mounted ? 0 : -UAPI_EINVAL;
+    if (!mounted) {
+        return vfs_mount_count() >= VFS_MAX_MOUNTS ? -UAPI_ENOSPC
+                                                   : -UAPI_EINVAL;
+    }
+    return 0;
 }
 
 static long syscall_umount(uint64_t target, uint64_t flags, uint64_t arg3,
