@@ -9,6 +9,7 @@
 #include <kernel/cpu.h>
 #include <kernel/io.h>
 #include <kernel/iommu.h>
+#include <kernel/irq.h>
 #include <kernel/log.h>
 #include <kernel/paging.h>
 #include <kernel/pci.h>
@@ -1518,36 +1519,70 @@ struct pci_device *pci_bridge_for_device(const struct pci_device *device)
     return device != NULL ? device->parent_bridge : NULL;
 }
 
-bool pci_legacy_route(const struct pci_device *device, uint32_t *gsi,
-                      bool *active_low, bool *level_triggered)
+bool pci_legacy_route_info(const struct pci_device *device,
+                           struct pci_legacy_route *route)
 {
     const struct pci_device *current;
     uint8_t pin;
 
-    if (device == NULL || gsi == NULL || active_low == NULL ||
-        level_triggered == NULL || device->irq_pin == 0 ||
+    if (device == NULL || route == NULL || device->irq_pin == 0 ||
         device->irq_pin > 4u) {
         return false;
     }
 
+    memset(route, 0, sizeof(*route));
     pin = (uint8_t)(device->irq_pin - 1u);
     current = device;
-    while (current->parent_bridge != NULL) {
+    for (;;) {
+        const struct pci_device *parent = current->parent_bridge;
+        uint8_t bus = parent != NULL ? parent->bridge.secondary_bus : 0u;
+        struct acpi_pci_route_info info;
+
+        if (acpi_pci_route_lookup_bus(bus, current->address.slot,
+                                      current->address.function, pin,
+                                      &info)) {
+            route->gsi = info.gsi;
+            route->active_low = info.active_low;
+            route->level_triggered = info.level_triggered;
+            route->source = info.source;
+            route->bus = bus;
+            route->slot = current->address.slot;
+            route->function = current->address.function;
+            route->pin = pin;
+            return true;
+        }
+        if (parent == NULL) {
+            break;
+        }
         pin = (uint8_t)((pin + current->address.slot) % 4u);
-        current = current->parent_bridge;
+        current = parent;
     }
 
-    if (acpi_pci_route_lookup(current->address.slot, pin, gsi, active_low,
-                              level_triggered)) {
-        return true;
+    route->gsi = acpi_pci_swizzle_gsi(pin, current->address.slot,
+                                      device->irq_line);
+    route->active_low = false;
+    route->level_triggered = true;
+    route->source = ACPI_PCI_ROUTE_SWIZZLE;
+    route->bus = 0;
+    route->slot = current->address.slot;
+    route->function = current->address.function;
+    route->pin = pin;
+    return true;
+}
+
+bool pci_legacy_route(const struct pci_device *device, uint32_t *gsi,
+                      bool *active_low, bool *level_triggered)
+{
+    struct pci_legacy_route route;
+
+    if (gsi == NULL || active_low == NULL || level_triggered == NULL ||
+        !pci_legacy_route_info(device, &route)) {
+        return false;
     }
-    if (device->irq_line != 0 && device->irq_line != 0xFFu) {
-        *gsi = device->irq_line;
-        *active_low = false;
-        *level_triggered = true;
-        return true;
-    }
-    return false;
+    *gsi = route.gsi;
+    *active_low = route.active_low;
+    *level_triggered = route.level_triggered;
+    return true;
 }
 
 void pci_resource_report(void)
@@ -2369,7 +2404,9 @@ bool pci_msix_enable(struct pci_device *device, uint8_t vector,
     device->command = command;
     device->msix_enabled = true;
     device->msi_enabled = false;
+    device->irq_vector = vector;
     device->irte_handle = handle;
+    (void)irq_bind_msi(vector, device, true, destination_apic_id);
     return true;
 }
 
@@ -2436,7 +2473,61 @@ bool pci_msi_enable(struct pci_device *device, uint8_t vector,
     device->command = command;
     device->msi_enabled = true;
     device->msix_enabled = false;
+    device->irq_vector = vector;
     device->irte_handle = handle;
+    (void)irq_bind_msi(vector, device, false, destination_apic_id);
+    return true;
+}
+
+bool pci_msi_set_destination(struct pci_device *device,
+                             uint32_t destination_apic_id, bool msix)
+{
+    uint32_t message_address;
+
+    if (device == NULL || destination_apic_id > 0xFFu ||
+        (!device->msi_enabled && !device->msix_enabled)) {
+        return false;
+    }
+    if (device->irte_handle >= 0) {
+        return iommu_ir_program(device->irte_handle, device->irq_vector,
+                                destination_apic_id);
+    }
+    if (msix) {
+        volatile uint8_t *table;
+        uint64_t table_size;
+
+        if (!device->msix.present || device->msix.table_bar >= PCI_MAX_BARS ||
+            !pci_map_bar(device, device->msix.table_bar,
+                         (volatile void **)&table, &table_size)) {
+            return false;
+        }
+        if (device->msix.table_offset > table_size ||
+            (uint64_t)device->msix.table_size * 16u >
+                table_size - device->msix.table_offset) {
+            return false;
+        }
+        message_address = 0xFEE00000u |
+                          ((destination_apic_id & 0xFFu) << 12);
+        for (uint32_t i = 0; i < device->msix.table_size; i++) {
+            volatile uint32_t *entry =
+                (volatile uint32_t *)(table + device->msix.table_offset +
+                                      i * 16u);
+
+            entry[0] = message_address;
+            entry[1] = 0;
+        }
+        memory_barrier();
+        return true;
+    }
+    if (!device->msi.present) {
+        return false;
+    }
+    message_address = 0xFEE00000u | ((destination_apic_id & 0xFFu) << 12);
+    pci_config_write32(device, (uint16_t)(device->msi.capability + 4u),
+                       message_address);
+    if (device->msi.is_64bit) {
+        pci_config_write32(device, (uint16_t)(device->msi.capability + 8u), 0);
+    }
     return true;
 }
 
@@ -2449,6 +2540,10 @@ void pci_msi_disable(struct pci_device *device)
         return;
     }
 
+    if (device->irq_vector != 0u) {
+        irq_unbind_msi(device->irq_vector);
+        device->irq_vector = 0;
+    }
     if (device->msix_enabled) {
         volatile uint8_t *table;
         uint64_t table_size;

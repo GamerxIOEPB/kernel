@@ -1,0 +1,173 @@
+M51 interrupt-affinity and per-bridge _PRT environment and procedure
+====================================================================
+
+Recorded: 2026-12-12T09:26:00Z
+
+Host
+----
+Model name:                              Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+Model:                                   142
+Stepping:                                9
+Microcode version:                       0xf6
+Linux 7.3.8-1-cachyos x86_64
+
+Toolchain
+---------
+QEMU emulator version 11.1.4
+gcc (GCC) 16.2.1 20261122
+GNU ld (GNU Binutils) 2.47
+NASM version 3.02 compiled on Jun 30 2026
+Python 3.14.10
+OpenSSL 4.1.1 1 Dec 2026 (Library: OpenSSL 4.1.1 1 Dec 2026)
+xorriso 1.5.8.pl02 : RockRidge filesystem manipulator, libburnia project.
+mtools (GNU mtools) 4.0.50
+Limine 12.11.3
+
+Builds
+------
+KERNEL_BUILD_ID: m51-dev
+Self-test timestamp: 2026-12-11T07:45:09Z (SELFTEST=1)
+Release timestamp:   2026-12-11T07:45:16Z (SELFTEST=0)
+
+Firmware
+--------
+2a489a243844bc210f46c6d2093766830a97763ee1456ef83f8b3ae033f41f4c  /home/abhinav/.local/m43-tools/usr/share/edk2/x64/OVMF.4m.fd
+2df8cc93042f6c8007545f93074895291be243e4c0e8e258591f8b9d19b55574  /usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd
+5d2ac383371b408398accee7ec27c8c09ea5b74a0de0ceea6513388b15be5d1e  /usr/share/edk2/x64/OVMF_VARS.4m.fd
+
+Interrupt ABI
+-------------
+Live ABI: 85; UAPI_SYSCALL_MAX = UAPI_SYSCALL_M51_MAX = UAPI_SYSCALL_M50_MAX
+    = UAPI_SYSCALL_M49_MAX = UAPI_SYS_SET_TID_ADDRESS = 85.
+M51 adds no syscall and defines only kernel-internal affinity interfaces:
+  irq_set_affinity(gsi, cpu_mask) / irq_get_affinity(gsi, &mask)
+  irq_set_msi_affinity(vector, cpu_mask) / irq_get_msi_affinity(vector, &mask)
+  irq_bind_msi(vector, device, msix, apic_id) / irq_unbind_msi(vector)
+  irq_get_route_info(gsi, &info) / irq_get_msi_route_info(vector, &info)
+  irq_vector_deliveries(vector) / irq_vector_cpu_deliveries(vector, cpu)
+  irq_gsi_deliveries(gsi)
+A mask must be nonempty, contain only online CPUs, and fit KERNEL_MAX_CPUS;
+zero, all-ones, and masks containing an offline CPU are rejected without
+changing the recorded mask or destination. An accepted mask records the full
+selected set. One I/O APIC destination exists per GSI, so the lowest selected
+CPU's APIC ID is programmed deterministically. There is no automatic
+balancing, migration, isolation, or nohz behavior.
+MSI updates the message address destination. MSI-X applies the same
+destination to every table entry, or updates the IOMMU IRTE when interrupt
+remapping is enabled; there is no per-vector independent MSI-X affinity.
+Disabling MSI/MSI-X unbinds the vector. GSI routes retain their vector,
+trigger mode, polarity, bus/slot/function/pin, and route source.
+The M51 test-only self-test report hook emits `irq:` lines with route source,
+GSI, vector, selected CPU/APIC, pin/bus/slot, and delivery counters. It is not
+a syscall and is absent from the release test path.
+
+ACPI routing
+------------
+The parser reads root and per-bridge `_PRT` packages. A route is keyed by
+(bus, slot, function, pin); per-bridge tables are associated with a bridge
+through `_BBN`, the root PCI HID `PNP0A03`/`PNP0A08`, or bus 0. A link name
+resolves through the link device's `_CRS` interrupt descriptor (GSI, trigger
+mode, polarity) or its `_UID` GSI value. Resolution walks the device's parent
+bridges, tries a matching bridge table first, then the root table, then the
+standard PCI swizzle, and records `bridge`, `root`, or `swizzle` as the route
+source. A bridge entry is reported with its bridge name and link name.
+The route table is bounded to ACPI_PCI_MAX_ROUTES = 256 entries. Overflow is
+counted/rejected rather than growing the table. The live q35 firmware exposes
+128 root entries and zero bridge entries; the per-bridge parsing path is
+therefore exercised by an AML fixture, not by live firmware. Live routing is
+snapshotted before a fixture is loaded and restored byte-for-byte afterward.
+`acpi_pci_report_routes()` dumps every live route as `acpi: prt ...` with bus,
+slot, function, pin, GSI, link, bridge, and source.
+
+q35 topology
+------------
+-machine q35, -m 512M, -smp 4, intel-iommu,intremap=on.
+  pci-bridge 00:04.0 (chassis 1)
+    e1000            01:01.0  INTx, used for legacy affinity/delivery
+    ivshmem-plain    01:02.0
+  e1000e             00:08.0  MSI and 5-entry MSI-X, used for MSI affinity
+  pcie-root-port     00:07.0  hotplug e1000
+  virtio-blk         00:03.0
+  virtio-keyboard    00:05.0
+  virtio-net         00:06.0
+The e1000 INTx pin A swizzles through the bridge to root pin B and GSI 21.
+The e1000 is routed with source=root because q35 supplies the root table and
+no per-bridge package. The e1000e uses MSI vector 83 with IOMMU IRTE 3 and
+interrupt remapping enabled; its MSI-X table has five entries. The ordinary
+cells run four CPUs; CPU selection in the tests is by online index (0, 1, 2),
+not by a fixed APIC ID.
+
+AML fixture
+-----------
+The fixture builder emits a minimal DSDT containing:
+  PBRG (_BBN=1) with a 4-entry _PRT for slot 1, pins A-D, link LNK1
+  LNK1 with _CRS interrupt descriptor GSI 33, level, active-low
+  PCI0 (_HID PNP0A03) with _PRT slot 4, pins A-D, link LNK2
+  LNK2 with _UID 21
+  a swizzle fixture with a non-matching route and device IRQ line 0x0a
+The bridge test loads the PBRG fixture, resolves 01:01.0 pin A to
+`gsi=33 link=LNK1 bridge=PBRG source=bridge`, checks the PCI route helper,
+restores live routing, and rechecks entries=128 bridge=0.
+The fallback test loads the root fixture, resolves 01:01.0 pin A through the
+bridge swizzle to root pin B on LNK2/GSI 21 with source=root. It then loads the
+swizzle fixture, which leaves the e1000 path unmatched and reports GSI 10 from
+the device interrupt-line value 0x0a with source=swizzle. Live GSI 21 routing
+is restored after each fixture.
+
+Affinity evidence
+-----------------
+Legacy path: e1000 INTx, GSI 21, vector 83.
+  affinity set: mask 0x3 {CPU0,CPU1} records both CPUs, programs CPU0/APIC0
+  delivery: before/after a move to CPU1, old CPU delta 0 and new CPU delta 1-2
+  rejection: empty, 0xffffffff, offline-only, and selected-offline masks leave
+             the CPU1 mask and destination unchanged
+  teardown: unroute, unregister, and free; get/set fail afterward
+MSI path: e1000e 00:08.0, vector 83, IRTE 3, iommu_ir=1.
+  affinity moves the destination to CPU1/APIC1; old delta 0, new delta 1
+  disabling MSI unbinds the vector and clears get affinity
+MSI-X path: vector 83, destination CPU2/APIC2, entries=5, IRTE 3.
+  the device-level update applies to every entry; disable unbinds the vector
+The documented in-flight tolerance is one delivery on the old CPU. Observed
+old-CPU deltas are zero in every frozen cell.
+
+Cells
+-----
+Self-test: bios/tcg, bios/kvm, uefi/tcg, uefi/kvm, uefi/kvm/secureboot (test
+  anchor)
+Release: bios/tcg, uefi/kvm
+
+Commands
+--------
+make -j8 BUILD_DIR=build/m51-final-selftest SELFTEST=1 \
+    all iso secureboot-iso
+BUILD_DIR=build/m51-final-selftest TIMEOUT=300 tools/test-qemu.sh bios tcg normal
+BUILD_DIR=build/m51-final-selftest TIMEOUT=300 tools/test-qemu.sh bios kvm normal
+BUILD_DIR=build/m51-final-selftest TIMEOUT=300 tools/test-qemu.sh uefi tcg normal
+BUILD_DIR=build/m51-final-selftest TIMEOUT=300 tools/test-qemu.sh uefi kvm normal
+BUILD_DIR=build/m51-final-selftest TIMEOUT=900 \
+    ISO=build/m51-final-selftest/kernel-secureboot.iso \
+    tools/test-qemu.sh uefi kvm secureboot
+
+make -j8 BUILD_DIR=build/m51-final-release SELFTEST=0 all iso
+BUILD_DIR=build/m51-final-release TIMEOUT=360 \
+    tools/test-qemu.sh bios tcg release
+BUILD_DIR=build/m51-final-release TIMEOUT=240 \
+    tools/test-qemu.sh uefi kvm release
+
+Banner note
+-----------
+The release banner payload is capped at 1,023 bytes. QEMU's timeout message
+is appended after the unterminated truncated kernel record, so the apparent
+line is longer than the cap. The M51 interrupt-affinity sentence is placed
+near the start of the banner and is retained in both release logs; the later
+thread-group and bind-mount clauses are truncated. The release cells report
+`syscall: ABI=1..85 count=85` and zero `[TEST]` lines.
+
+Non-claims
+----------
+No automatic IRQ balancing, IRQ isolation/nohz, GSI sharing or refcounting,
+per-bridge hotplug `_PRT` reparse, per-vector independent MSI-X affinity,
+IOMMU interrupt-remapping changes, or general affinity scheduler. The live
+q35 cells exercise root `_PRT` only; bridge-table behavior is fixture evidence.
+Shared GSIs are not claimed as exclusive, and the route/report tables are
+fixed-size.

@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M50; Stage 13 in progress)
+# Stage 1 evidence (M0–M51; Stage 13 in progress)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -23,19 +23,20 @@ use the `m37-` prefix, M38 files use the `m38-` prefix, M39 files use the
 prefix, M42 files use the `m42-` prefix, M43 files use the `m43-` prefix,
 M44 files use the `m44-` prefix, M45 files use the `m45-` prefix, M46 files
 use the `m46-` prefix, M47 files use the `m47-` prefix, M48 files use the
-`m48-` prefix, M49 files use the `m49-` prefix, and M50 files use the
-`m50-` prefix.
+`m48-` prefix, M49 files use the `m49-` prefix, M50 files use the
+`m50-` prefix, and M51 files use the `m51-` prefix.
 M0–M48 evidence is preserved byte-for-byte, including every M0–M48 matrix,
 panic, canary, release, lockdown, signature-gate, Secure Boot, TPM,
 side-channel, microcode, RSB/BHI, exploit-probe, speculation-control,
-keyseal, attestation, revocation, exec, signal, and framebuffer artifact; M49
-and M50 add only new prefixed files and leave every `m32-final-*`, `m43-*`,
-`m44-*`, `m45-*`, `m46-*`, `m47-*`, `m48-*`, and `m49-*` output intact.
+keyseal, attestation, revocation, exec, signal, and framebuffer artifact; M49,
+M50, and M51 add only new prefixed files and leave every `m32-final-*`,
+`m43-*`, `m44-*`, `m45-*`, `m46-*`, `m47-*`, `m48-*`, `m49-*`, and `m50-*`
+output intact.
 
 Stage 13 is **IN PROGRESS** across M43–M54; M43, M44, M45, M46, M47, M48,
-M49, and M50 are complete and later milestones remain planned. Stage 13
-evidence uses the `m43-` through `m54-` prefixes. M47, M48, M49, and M50 are
-evidenced below. Stage references inside the M39–M50 sections below are as-of
+M49, M50, and M51 are complete and later milestones remain planned. Stage 13
+evidence uses the `m43-` through `m54-` prefixes. M47, M48, M49, M50, and M51
+are evidenced below. Stage references inside the M39–M51 sections below are as-of
 that milestone;
 the current stage state is at the top of
 [`../../../KERNEL_STATUS.md`](../../../KERNEL_STATUS.md).
@@ -8669,4 +8670,74 @@ counts. M50 does not claim metacopy, index directories, NFS export, user
 xattrs, persistent upper layers across reboot, mount propagation,
 `pivot_root`, remount, or full overlayfs compatibility.
 
-Stage 13 continues with M51.
+### M51 — Interrupt affinity and per-bridge `_PRT`
+
+M51 adds per-bridge ACPI `_PRT` parsing and bounded interrupt affinity. Routes
+are keyed by bus, slot, function, and pin; a per-bridge package is associated
+with a bridge through `_BBN`, the root PCI HID, or bus 0; and links resolve
+through `_CRS` or `_UID`. Resolution tries the bridge table, then the root
+table, then the standard swizzle, and records `bridge`, `root`, or `swizzle`
+as the source. `irq_set_affinity()`/`irq_get_affinity()` record a nonempty
+online-CPU mask and program the lowest selected CPU into the single I/O APIC
+destination; `irq_set_msi_affinity()`/`irq_get_msi_affinity()` update an MSI
+message destination or the device-level MSI-X entries/IRTE. Empty, all-ones,
+offline, and selected-offline masks are rejected without changing the route.
+There is no automatic balancing. The ABI stays at 85 and M51 adds no syscall
+or Limine module.
+
+The live q35 firmware exposes 128 root `_PRT` entries and no bridge table.
+The e1000 behind `pci-bridge` at `01:01.0` therefore resolves pin A through
+root pin B to GSI 21 with `source=root`. A test-only AML fixture with `PBRG`
+(`_BBN=1`) and `LNK1` (`_CRS` GSI 33, level, active-low) proves the per-bridge
+path as `01:01.0 pin=A gsi=33 link=LNK1 bridge=PBRG source=bridge`. Root and
+swizzle fallback cells resolve GSI 21 and GSI 10 (`irq_line=0xa`), and live
+routing is restored after every fixture. The e1000e at `00:08.0` supplies MSI
+vector 83/IRTE 3 and a five-entry MSI-X table. Legacy delivery moves from CPU0
+to CPU1 with an old-CPU delta of zero and a new-CPU delta of one to two; MSI
+moves to CPU1 with a new delta of one, and MSI-X updates all five entries to
+CPU2/APIC2. The documented in-flight tolerance is one old-CPU delivery.
+
+The evidence set is frozen at **383/383** in the four ordinary self-test cells
+and the test-anchor Secure Boot cell. Every self-test cell reports all six M51
+PASS lines, the affinity-set/delivery, MSI, MSI-X, live/bridge/fallback, and
+ABI result lines, and the restored live route state. The two release cells
+reach the M51 banner with the interrupt-affinity sentence and
+`syscall: ABI=1..85 count=85`, with no `[TEST]` marker. The kernel log record
+is capped at 1,023 bytes, so the long banner truncates after the affinity
+sentence; QEMU's timeout text is appended after the unterminated record. Full
+commands, route dumps, per-CPU delivery counters, MSI state, fixture details,
+firmware hashes, and artifact hashes are in
+[`m51-manifest.txt`](m51-manifest.txt) and
+[`m51-environment.txt`](m51-environment.txt).
+
+### M51 artifacts
+
+```text
+build/m51-final-selftest/kernel.elf                  20,445,608 bytes
+  bbb00d3ec0dccbc8cf4518fd341ffc71c0d049c5c0fa1e796017e621a53392ed
+build/m51-final-selftest/kernel.iso                  26,126,336 bytes
+  bf67e665e0381e52b707659f4fcf7b741baca82478857e4e014caa6678761fcc
+build/m51-final-selftest/kernel-secureboot.iso      126,789,632 bytes
+  b10c0a33b7464c892883ed3cb76af56e4b3dff850dc6b78c13d8b42117946b85
+build/m51-final-selftest/initramfs.cpio                 847,872 bytes
+  e9439fd440b710e786577bf66569851edee6d8090b42e44cfafede1938ea4702
+build/m51-final-release/kernel.elf                   15,595,808 bytes
+  32808538d402de65f91b6e3e467d2a293ee011cb51a15bd7812566836ae329e5
+build/m51-final-release/kernel.iso                   21,276,672 bytes
+  57a3cb705da7efa8c00620a006d323101fd27ba2f6a830bab830cf8abeef5108
+build/m51-final-release/initramfs.cpio                 847,872 bytes
+  3c213540ff77207cce641e4f28f62ef01a471fae59e105f03ad13251b7c2131e
+```
+
+The self-test ISO and Secure Boot ISO embed the same kernel as their
+`kernel.elf`; the release ISO embeds the release `kernel.elf`. The self-test
+initramfs contains `/bin/threadtest` and `/bin/mounttest`; M51 adds no
+initramfs-only test binary because its fixture is built inside the kernel.
+The M51 route table is bounded to 256 entries, IRQ vectors remain 32–254, and
+`IRQ_MAX_GSI` remains 256. M51 does not claim automatic balancing, IRQ
+isolation or nohz, GSI sharing/refcounting, hotplug `_PRT` reparse, per-vector
+independent MSI-X affinity, IOMMU interrupt-remapping changes, or exclusive
+ownership of a shared GSI. The live q35 cells exercise root routing only; the
+bridge-table path is fixture evidence.
+
+Stage 13 continues with M52.

@@ -52,6 +52,7 @@
 #include <kernel/m48_tests.h>
 #include <kernel/m49_tests.h>
 #include <kernel/m50_tests.h>
+#include <kernel/m51_tests.h>
 #include <kernel/cet.h>
 #include <kernel/cfi.h>
 #include <kernel/module_keyring.h>
@@ -539,6 +540,14 @@ void kernel_selftests_run(void)
     ktest_run("mount.overlay_copyup", m50_test_overlay_copyup);
     ktest_run("mount.overlay_whiteout", m50_test_overlay_whiteout);
     ktest_run("syscall.m50_table", m50_test_syscall_table);
+
+    pr_info("selftest: starting M51 interrupt-affinity/PRT tests");
+    ktest_run("irq.affinity_set", m51_test_irq_affinity_set);
+    ktest_run("irq.affinity_delivery", m51_test_irq_affinity_delivery);
+    ktest_run("irq.msi_affinity", m51_test_irq_msi_affinity);
+    ktest_run("acpi.bridge_prt", m51_test_acpi_bridge_prt);
+    ktest_run("acpi.prt_fallback", m51_test_acpi_prt_fallback);
+    ktest_run("syscall.m51_table", m51_test_syscall_table);
 
     paging_report_kpti();
     paging_report_pcid();

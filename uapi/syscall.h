@@ -225,6 +225,9 @@
 /* M50 keeps the M49 ABI: bind mounts and overlays reuse mount/umount. */
 #define UAPI_SYSCALL_M50_MAX UAPI_SYSCALL_M49_MAX
 
+/* M51 keeps the M50 ABI: affinity and _PRT reporting add no syscall. */
+#define UAPI_SYSCALL_M51_MAX UAPI_SYSCALL_M50_MAX
+
 /*
  * M49 thread creation. clone() accepts this kernel's thread subset of the
  * familiar flag values. The base VM/FS/FILES/SIGHAND/THREAD set is required;

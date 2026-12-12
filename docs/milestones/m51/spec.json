@@ -1,0 +1,175 @@
+{
+  "milestone": "M51",
+  "replacements": [
+    {
+      "file": "README.md",
+      "old": "# x86-64 Kernel — M50 Delivered, Stage 13 In Progress",
+      "new": "# x86-64 Kernel — M51 Delivered, Stage 13 In Progress",
+      "count": 1
+    },
+    {
+      "file": "README.md",
+      "old": "**Status:** M0 through M50 are delivered",
+      "new": "**Status:** M0 through M51 are delivered",
+      "count": 1
+    },
+    {
+      "file": "README.md",
+      "old": "- Runs 377 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/",
+      "new": "- Runs 383 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/",
+      "count": 1
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "# Architecture — M50 and Stage 13 In Progress",
+      "new": "# Architecture — M51 and Stage 13 In Progress",
+      "count": 1
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "## Ownership boundary after M50",
+      "new": "## Ownership boundary after M51",
+      "count": 1
+    },
+    {
+      "file": "docs/TESTING.md",
+      "old": "# Testing — M50 and Stage 13",
+      "new": "# Testing — M51 and Stage 13",
+      "count": 1
+    },
+    {
+      "file": "docs/TESTING.md",
+      "old": "M50 self-test suite is 377 tests (370 retained plus 7 new bind directory,\nbind file, bind namespace, overlay read, overlay copy-up, overlay whiteout,\nand ABI/leak checks).",
+      "new": "M51 self-test suite is 383 tests (377 retained plus 6 new affinity-set,\naffinity-delivery, MSI-affinity, bridge-`_PRT`, fallback, and ABI checks).",
+      "count": 1
+    },
+    {
+      "file": "docs/STAGE13_PLAN.md",
+      "old": "Stage 13 is **IN PROGRESS**. M43, M44, M45, M46, M47, M48, M49, and M50 are\ncomplete and evidenced in separate commits; M51–M54 remain planned.",
+      "new": "Stage 13 is **IN PROGRESS**. M43, M44, M45, M46, M47, M48, M49, M50, and M51\nare complete and evidenced in separate commits; M52–M54 remain planned.",
+      "count": 1
+    },
+    {
+      "file": "docs/STAGE13_PLAN.md",
+      "old": "tests. M43–M50 deliver 49 of the new tests, so the suite currently stands at\n370.",
+      "new": "tests. M43–M51 deliver 55 of the new tests, so the suite currently stands at\n383.",
+      "count": 1
+    },
+    {
+      "file": "docs/STAGE13_PLAN.md",
+      "old": "### M51 — Interrupt affinity and per-bridge `_PRT`\n\n**Scope**",
+      "new": "### M51 — Interrupt affinity and per-bridge `_PRT`\n\n**Status:** COMPLETE (evidence `m51-*`, tests 378–383; committed separately\nafter M50).\n\n**Scope**",
+      "count": 1
+    }
+  ],
+  "insertions": [
+    {
+      "file": "README.md",
+      "anchor": "## What M50 actually does",
+      "position": "before",
+      "markdown_file": "readme-what.md"
+    },
+    {
+      "file": "README.md",
+      "anchor": "## What M46 does not do",
+      "position": "before",
+      "markdown_file": "readme-not.md"
+    },
+    {
+      "file": "docs/TESTING.md",
+      "anchor": "## M50 test cases",
+      "position": "before",
+      "markdown_file": "testing-m51.md"
+    }
+  ],
+  "checks": [
+    {
+      "file": "README.md",
+      "present": "# x86-64 Kernel — M51 Delivered"
+    },
+    {
+      "file": "README.md",
+      "present": "It runs 383 in-kernel self-tests"
+    },
+    {
+      "file": "README.md",
+      "present": "## What M51 actually does"
+    },
+    {
+      "file": "README.md",
+      "present": "## What M51 does not do"
+    },
+    {
+      "file": "README.md",
+      "present": "interrupt affinity and per-bridge `_PRT` (**M51 complete**)"
+    },
+    {
+      "file": "README.md",
+      "absent": "M51–M54 remain planned"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "present": "# Architecture — M51 and Stage 13 In Progress"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "present": "M51 adds per-bridge PCI routing"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "present": "## Ownership boundary after M51"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "absent": "M43, M44, M45, M46, M47, M48, M49, and M50 complete"
+    },
+    {
+      "file": "docs/TESTING.md",
+      "present": "# Testing — M51 and Stage 13"
+    },
+    {
+      "file": "docs/TESTING.md",
+      "present": "M51 adds tests 378–383"
+    },
+    {
+      "file": "docs/TESTING.md",
+      "present": "| 378 | `irq.affinity_set` |"
+    },
+    {
+      "file": "docs/TESTING.md",
+      "present": "383/383 in four ordinary cells"
+    },
+    {
+      "file": "docs/STAGE13_PLAN.md",
+      "present": "**Status:** COMPLETE (evidence `m51-*`, tests 378–383"
+    },
+    {
+      "file": "docs/STAGE13_PLAN.md",
+      "present": "M43–M51 deliver 55 of the new tests"
+    },
+    {
+      "file": "docs/STAGE13_PLAN.md",
+      "absent": "M51–M54 remain planned"
+    },
+    {
+      "file": "README.md",
+      "present": "Six M51 tests exercise the live e1000 INTx"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "present": "| `kernel/tests/m51_tests.c` |"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "present": "M0–M51 test order"
+    },
+    {
+      "file": "docs/evidence/stage1/README.md",
+      "present": "### M51 — Interrupt affinity and per-bridge `_PRT`"
+    },
+    {
+      "file": "docs/evidence/stage1/README.md",
+      "present": "bbb00d3ec0dccbc8cf4518fd341ffc71c0d049c5c0fa1e796017e621a53392ed"
+    }
+  ]
+}

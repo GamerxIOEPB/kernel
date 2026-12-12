@@ -1,7 +1,7 @@
-# x86-64 Kernel — M50 Delivered, Stage 13 In Progress
+# x86-64 Kernel — M51 Delivered, Stage 13 In Progress
 
 A freestanding monolithic x86-64 kernel built from scratch. The latest
-delivered milestone, **M50**, boots through Limine 12.11.1 under BIOS and UEFI64, owns its
+delivered milestone, **M51**, boots through Limine 12.11.1 under BIOS and UEFI64, owns its
 physical frame allocator, per-process 4-level page tables, heap, and slab
 caches, enforces W^X/NX policy and guard pages, discovers ACPI tables, brings up
 the local APIC, one I/O APIC, and the HPET, dispatches external IRQ vectors, and
@@ -212,15 +212,17 @@ shadow-stack state; it adds `clone`, `futex`, and `set_tid_address`, runs user
 threads on any online CPU, and returns `EAGAIN` for `fork`/`exec` from a
 multi-threaded group. M50 adds reference bind mounts with recursive and
 read-only views and a bounded overlay with copy-up, whiteouts, and opaque
-directories. It runs 377 in-kernel self-tests and drives both a serial
+directories. M51 adds per-bridge ACPI `_PRT` routing with bridge/root/swizzle
+source tracking and bounded legacy-GSI and MSI/MSI-X CPU affinity with real
+delivery evidence. It runs 383 in-kernel self-tests and drives both a serial
 console and a framebuffer console.
 
-**Status:** M0 through M50 are delivered and tested under BIOS/UEFI64 with QEMU
+**Status:** M0 through M51 are delivered and tested under BIOS/UEFI64 with QEMU
 TCG and KVM, using four emulated CPUs; M43, M44, and M45 also have swtpm
 cells, and M46 adds production-anchor, test-chain rejection, and rotation
 Secure Boot cells. Stages 1–12 are complete for the recorded scope, and Stage
-13 is **IN PROGRESS** with M43, M44, M45, M46, M47, M48, M49, and M50
-complete; see [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md). M51–M54 remain
+13 is **IN PROGRESS** with M43, M44, M45, M46, M47, M48, M49, M50, and M51
+complete; see [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md). M52–M54 remain
 planned. For
 the delivered stages: Stage 6
 delivers PCI, the driver core, MSI/MSI-X, DMA, virtio, display, bridge-aware
@@ -669,7 +671,7 @@ makes the persistence check observable.
   `socket`, `bind`, `connect`, `listen`, `accept`, `sendto`, `recvfrom`, `send`,
   and `recv`, then exits 0. The kernel test asserts the process status and the
   socket/send/receive statistics.
-- Runs 377 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/
+- Runs 383 self-tests, including 12 M8 PCI/ECAM/BAR/IRQ/DMA/driver/MSI-X/
   virtio/display tests, 6 M9 bridge/resource/INTx/IRQ-stress/DMA-stress tests,
   8 M10 DMAR/DMA/fault/interrupt-remapping/hotplug/AER tests, 14 M11
   packet-buffer/checksum/stack/loopback/IPv6/fuzz/DHCP/routing/live/DNS/
@@ -713,8 +715,10 @@ makes the persistence check observable.
   6 M47 basic-exec/argv-env/close-on-exec/atomic-failure/permissions-immutable/
   ABI-leak tests, 7 M48 signal-delivery/mask/default-action/kill/fault/
   exec-reset/ABI-leak tests, 7 M49 thread-clone/shared-vm/futex/exit/
-  smp-run/tlb/ABI-leak tests, and 7 M50 bind-directory/bind-file/bind-
-  namespace/overlay-read/overlay-copyup/overlay-whiteout/ABI-leak tests.
+  smp-run/tlb/ABI-leak tests, 7 M50 bind-directory/bind-file/bind-
+  namespace/overlay-read/overlay-copyup/overlay-whiteout/ABI-leak tests, and
+  6 M51 affinity-set/affinity-delivery/MSI-affinity/bridge-PRT/fallback/ABI
+  tests.
   Pass writes `0x10` to QEMU port `0x501` (exit 33); failure or panic writes
   `0x11` (exit 35).
 - M8 adds a 64-device static PCI registry scanned through ACPI MCFG ECAM with
@@ -1607,8 +1611,10 @@ makes the persistence check observable.
   live patching with zero sites, enable
   interrupts, launch the separate init module, wait for status 0, sync the
   audit ring to `/mnt/audit.log`, print
-  `M50 boot complete; KASLR-relocated PIE kernel active; TPM-sealed key store
-  with AES-256-GCM and PCR 7/10 policy active; signed revocation bundles with
+  `M51 boot complete; KASLR-relocated PIE kernel active; interrupt affinity
+  with per-bridge _PRT and bridge/root/swizzle route sources plus MSI
+  destination updates active; TPM-sealed key store with AES-256-GCM and PCR
+  7/10 policy active; signed revocation bundles with
   monotonic serials and persistent tombstones active; remote attestation with
   nonce-bound TPM 2.0 quotes and event-log retrieval active; microcode revision
   policy validated; RSB filling and BHI policy active; user-space Spectre-v1/v2
@@ -1672,6 +1678,33 @@ makes the persistence check observable.
   six scenarios (directory, file, and namespace binds; overlay read, copy-up,
   and whiteout) and the ABI/leak check, which also records the mount-table
   exhaustion and overlay-rejection assertions.
+- Six M51 tests exercise the live e1000 INTx and e1000e MSI/MSI-X paths plus a
+  test-only ACPI AML fixture. They cover mask validation and destination
+  programming, real delivery before and after an affinity move, MSI and
+  MSI-X destination updates, bridge `_PRT` resolution, root/swizzle fallback,
+  and the unchanged 85-call ABI.
+
+## What M51 actually does
+
+- Parses per-bridge ACPI `_PRT` packages and keys routes by bus, slot,
+  function, and pin. A bridge package is associated with its bus through
+  `_BBN`, the root PCI HID (`PNP0A03`/`PNP0A08`), or bus 0; link names resolve
+  through the link device's `_CRS` interrupt descriptor or `_UID`. Route
+  resolution walks the parent bridges, tries the bridge table first, then the
+  root `_PRT`, then the standard swizzle, and records `bridge`, `root`, or
+  `swizzle` as the source. Every route is dumped with bus, slot, function,
+  pin, GSI, link, and bridge.
+- Adds bounded affinity for routed legacy GSIs and bound MSI/MSI-X vectors.
+  A mask must be nonempty, contain only online CPUs, and fit
+  `KERNEL_MAX_CPUS`; the full selected set is recorded and the lowest selected
+  CPU's APIC ID is programmed into the I/O APIC entry. MSI updates the message
+  destination, MSI-X updates every table entry (or the IOMMU IRTE), and
+  disabling the vector unbinds it. There is no automatic balancing.
+- Uses the existing q35 e1000 behind `pci-bridge` for real INTx delivery and
+  the `00:08.0` e1000e for MSI/MSI-X. The live firmware exposes 128 root
+  `_PRT` entries and no bridge table, so the per-bridge path is proved by an
+  AML fixture with `PBRG` (`_BBN=1`) and `LNK1`/GSI 33; fallback cells prove
+  root GSI 21 and swizzle GSI 10 before restoring live routing.
 
 ## What M50 actually does
 
@@ -1760,6 +1793,19 @@ immutable-file guarantee. The mount table remains 32 entries and the overlay
 pool four mounts; there is no dynamic remount, no mount-option
 reconfiguration, and no test claims complete container-root isolation or
 Linux overlayfs compatibility.
+
+## What M51 does not do
+
+M51 adds deterministic affinity and per-bridge `_PRT` parsing, not an IRQ
+manager. It does not implement automatic balancing, IRQ isolation or nohz,
+GSI sharing/refcounting, per-bridge hotplug `_PRT` reparse, per-vector
+independent MSI-X affinity beyond the device-level update, or IOMMU
+interrupt-remapping changes. The lowest selected CPU is a fixed policy, not a
+general affinity scheduler, and a mask containing any offline CPU is rejected
+rather than narrowed. The live q35 cells exercise root `_PRT` only; the
+bridge-table path is fixture evidence. The route dump is bounded to 256
+entries, and the tests do not claim shared-GSI ownership or exclusive
+allocation.
 
 ## What M46 does not do
 
@@ -2003,8 +2049,9 @@ failed tree, and is not a layered image format. Isolation is tested with
 negative in-kernel and ring-3 cases, not a formal escape-proof or side-channel
 analysis. Container objects, limits, and masks are not persisted across reboot.
 
-Atomic `execve` (M47), signals 1–31 (M48), bounded thread groups (M49), and
-reference bind mounts with bounded overlays (M50) exist, but there are no
+Atomic `execve` (M47), signals 1–31 (M48), bounded thread groups (M49),
+reference bind mounts with bounded overlays (M50), and bounded interrupt
+affinity with per-bridge `_PRT` (M51) exist, but there are no
 process groups or sessions, and only simple uid/gid
 credentials with namespace mapping, not a full POSIX credential or capability
 model. A group holds at most eight threads created through the raw `clone`
@@ -2079,8 +2126,8 @@ listed in [`KERNEL_STATUS.md`](KERNEL_STATUS.md) and
 
 Stage 11 is complete for the recorded scope with M38; Stage 12 is complete for
 the recorded scope with M42. Stage 13 is **IN PROGRESS**: M43, M44, M45, M46,
-M47, M48, M49, and M50 are complete and evidenced, and M51–M54 remain planned;
-see
+M47, M48, M49, M50, and M51 are complete and evidenced, and M52–M54 remain
+planned; see
 [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md).
 Live patching supports four sites, a five-byte NOP-sled
 entry only, and a `rel32` replacement; there is no patch module, general
@@ -2223,8 +2270,8 @@ are not acceptable. The current ABI is this kernel's own contract in
 
 ## Stage 13 plan
 
-Stage 13 is **IN PROGRESS**. M43, M44, M45, M46, M47, M48, M49, and M50 are
-implemented and evidenced; M51–M54 remain planned. The authoritative scope,
+Stage 13 is **IN PROGRESS**. M43, M44, M45, M46, M47, M48, M49, M50, and M51
+are implemented and evidenced; M52–M54 remain planned. The authoritative scope,
 tests, gates,
 evidence, and non-claims are in
 [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md).
@@ -2232,7 +2279,7 @@ evidence, and non-claims are in
 | Workstream | Milestones | Scope |
 | --- | --- | --- |
 | A — Key management and attestation | M43–M46 | TPM-sealed key store (**M43 complete**), remote attestation (**M44 complete**), revocation distribution (**M45 complete**), production Secure Boot keys (**M46 complete**) |
-| B — General-purpose kernel | M47–M51 | `exec` (**M47 complete**), signals (**M48 complete**), threads and SMP user execution (**M49 complete**), bind mounts and bounded overlays (**M50 complete**), interrupt affinity and per-bridge `_PRT` |
+| B — General-purpose kernel | M47–M51 | `exec` (**M47 complete**), signals (**M48 complete**), threads and SMP user execution (**M49 complete**), bind mounts and bounded overlays (**M50 complete**), interrupt affinity and per-bridge `_PRT` (**M51 complete**) |
 | C — Assurance and automation | M52–M54 | Branch/line coverage, coverage-guided fuzzing, performance budgets and CI |
 
 The plan extends the ABI from 73 to a planned maximum of 85 across M44, M45,
@@ -2584,12 +2631,12 @@ M5 72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13.
 ## Documentation
 
 - [`KERNEL_STATUS.md`](KERNEL_STATUS.md) — progress Roadmap, implemented /
-  partial / in-progress status, M50/M49/M48/M47/M46/M45/M44/M43 and retained
-  M42–M1 gates, M0–M50 test matrix, Stage 13 plan summary, Stage 1–12 history, and
+  partial / in-progress status, M51/M50/M49/M48/M47/M46/M45/M44/M43 and
+  retained M42–M1 gates, M0–M51 test matrix, Stage 13 plan summary, Stage 1–12 history, and
   evidence rules.
 - [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md) — in-progress M43–M54
   attestation, general-purpose kernel, and assurance milestones with tests,
-  gates, evidence, and non-claims; M43, M44, M45, M46, M47, M48, M49, and M50 delivered.
+  gates, evidence, and non-claims; M43, M44, M45, M46, M47, M48, M49, M50, and M51 delivered.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — boot flow, linker layout,
   boot snapshot, PMM, per-process page tables, VMAs, page cache, COW, reclaim,
   swap, ATA, VFS/tmpfs/initramfs/block/KFS design, PCI bridge/resource/ACPI
@@ -2702,7 +2749,7 @@ kernel/drivers/           framebuffer console, ATA PIO disk, virtio PCI transpor
                           virtio-blk, virtio-net, virtio-input, and e1000
 kernel/debug/             logging, console lock, panic, symbols, unwinder
 kernel/lib/               string/memory and formatter
-kernel/tests/             in-kernel test framework, M0–M50 tests
+kernel/tests/             in-kernel test framework, M0–M51 tests
 kernel/boot.c             Limine requests, boot snapshot, MP snapshot, report
 kernel/acpi.c             RSDP/RSDT/XSDT/FADT/MADT/HPET/DMAR discovery
 kernel/acpi_pci.c         root _PRT/PRTA parsing and GSI-link resolution

@@ -10,11 +10,11 @@ history.
 ## Layout
 
 ```
-docs/milestones/m50/
+docs/milestones/m51/
     spec.json               # anchors, replacements, checks
     readme-what.md          # one fragment per new section or paragraph
     readme-not.md
-    testing-m50.md
+    testing-m51.md
 ```
 
 The fragments contain only the new prose. `spec.json` names the target file and
@@ -37,7 +37,7 @@ Nothing is duplicated in the spec when a fragment file is used.
 3. Validate every rule without writing:
 
    ```sh
-   tools/docs-milestone.py --spec docs/milestones/m50/spec.json --check
+   tools/docs-milestone.py --spec docs/milestones/m51/spec.json --check
    ```
 
    The command fails if an anchor is missing, ambiguous, or a replacement does
@@ -47,8 +47,8 @@ Nothing is duplicated in the spec when a fragment file is used.
 4. Apply and re-check:
 
    ```sh
-   tools/docs-milestone.py --spec docs/milestones/m50/spec.json --apply
-   tools/docs-milestone.py --spec docs/milestones/m50/spec.json --check
+   tools/docs-milestone.py --spec docs/milestones/m51/spec.json --apply
+   tools/docs-milestone.py --spec docs/milestones/m51/spec.json --check
    ```
 
 5. Run the tool's own fixture test after changing it:

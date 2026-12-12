@@ -10,10 +10,59 @@
 
 #define AML_PACKAGE_OP 0x12u
 #define AML_BUFFER_OP  0x11u
+#define AML_NAME_OP    0x08u
+#define AML_SCOPE_OP   0x10u
+#define AML_METHOD_OP  0x14u
+#define AML_DEVICE_OP  0x82u
+#define AML_PROCESSOR_OP 0x83u
+#define AML_POWER_RES_OP 0x84u
+#define AML_THERMAL_ZONE_OP 0x85u
+
+#define AML_MAX_DEVICES 64u
+#define AML_MAX_DEPTH 8u
+
+#define AML_EISA_PNP0A03 0x030AD041u
+#define AML_EISA_PNP0A08 0x080AD041u
+
+struct aml_device {
+    bool used;
+    int parent;
+    uint8_t depth;
+    uint32_t scope_start;
+    uint32_t body;
+    uint32_t end;
+    uint32_t hid[2];
+    uint32_t cid[2];
+    uint8_t hid_count;
+    uint8_t cid_count;
+    bool has_bbn;
+    uint64_t bbn;
+    uint32_t prt_pos[2];
+    uint8_t prt_count;
+    uint32_t alt_prt_pos[4];
+    uint8_t alt_prt_count;
+    bool is_root;
+    bool bus_known;
+    uint8_t bus;
+    char name[5];
+};
 
 static struct acpi_pci_route routes[ACPI_PCI_MAX_ROUTES];
 static uint32_t route_count;
+static uint32_t bridge_route_count;
 static bool initialized;
+
+static struct aml_device devices[AML_MAX_DEVICES];
+static uint32_t device_count;
+
+struct acpi_pci_snapshot {
+    struct acpi_pci_route routes[ACPI_PCI_MAX_ROUTES];
+    uint32_t route_count;
+    uint32_t bridge_route_count;
+    bool saved;
+};
+
+static struct acpi_pci_snapshot live_snapshot;
 
 static uint16_t read_u16(const void *base, size_t offset)
 {
@@ -70,6 +119,31 @@ static bool aml_pkg_length(const uint8_t *data, uint32_t limit,
     }
     *length = value;
     *consumed = bytes;
+    return true;
+}
+
+static bool aml_package_at(const uint8_t *data, uint32_t limit,
+                           uint32_t op, uint32_t op_size, uint32_t *body,
+                           uint32_t *end)
+{
+    uint32_t length;
+    uint32_t consumed;
+    uint64_t package_end;
+
+    if (data == NULL || body == NULL || end == NULL ||
+        op + op_size > limit) {
+        return false;
+    }
+    if (!aml_pkg_length(data + op + op_size, limit - op - op_size, &length,
+                        &consumed)) {
+        return false;
+    }
+    package_end = (uint64_t)op + op_size + length;
+    if (package_end > limit || op + op_size + consumed > package_end) {
+        return false;
+    }
+    *body = op + op_size + consumed;
+    *end = (uint32_t)package_end;
     return true;
 }
 
@@ -206,18 +280,13 @@ static bool aml_read_value(const uint8_t *data, uint32_t limit, uint32_t *pos,
     }
     case AML_BUFFER_OP:
     case AML_PACKAGE_OP: {
-        uint32_t length;
-        uint32_t consumed;
+        uint32_t body;
         uint32_t end;
 
-        if (!aml_pkg_length(data + *pos + 1u, limit - *pos - 1u, &length,
-                            &consumed)) {
+        if (!aml_package_at(data, limit, *pos, 1u, &body, &end)) {
             return false;
         }
-        end = *pos + 1u + length;
-        if (end > limit) {
-            return false;
-        }
+        (void)body;
         *pos = end;
         return true;
     }
@@ -304,26 +373,20 @@ static bool parse_crs_value(const uint8_t *data, uint32_t limit, uint32_t pos,
                             uint32_t *gsi, bool *active_low,
                             bool *level_triggered)
 {
-    uint32_t length;
-    uint32_t consumed;
+    uint32_t body;
     uint32_t end;
     uint32_t cursor;
     uint64_t size;
     char name[5];
     bool is_name;
 
-    if (data[pos] != AML_BUFFER_OP) {
+    if (pos >= limit || data[pos] != AML_BUFFER_OP) {
         return false;
     }
-    if (!aml_pkg_length(data + pos + 1u, limit - pos - 1u, &length,
-                        &consumed)) {
+    if (!aml_package_at(data, limit, pos, 1u, &body, &end)) {
         return false;
     }
-    end = pos + 1u + length;
-    if (end > limit) {
-        return false;
-    }
-    cursor = pos + 1u + consumed;
+    cursor = body;
     if (!aml_read_value(data, end, &cursor, &size, name, sizeof(name),
                         &is_name) ||
         is_name) {
@@ -352,20 +415,25 @@ static bool find_device_package(const uint8_t *data, uint32_t limit,
         }
         first = i > 8u ? i - 8u : 0u;
         for (uint32_t j = first; j + 2u < i; j++) {
-            uint32_t length;
-            uint32_t consumed;
-            uint32_t name_start;
+            uint32_t package_body;
             uint32_t package_end;
+            uint32_t cursor;
+            uint32_t name_start;
+            char segment[5];
 
-            if (data[j] != 0x5Bu || data[j + 1u] != 0x82u) {
+            if (data[j] != 0x5Bu || data[j + 1u] != AML_DEVICE_OP) {
                 continue;
             }
-            if (!aml_pkg_length(data + j + 2u, limit - j - 2u, &length,
-                                &consumed)) {
+            if (!aml_package_at(data, limit, j, 2u, &package_body,
+                                &package_end)) {
                 continue;
             }
-            name_start = j + 2u + consumed;
-            package_end = j + 2u + length;
+            cursor = package_body;
+            name_start = cursor;
+            if (!aml_read_name(data, package_end, &cursor, segment,
+                               sizeof(segment))) {
+                continue;
+            }
             if (name_start == i && package_end <= limit) {
                 *body = i;
                 *end = package_end;
@@ -376,32 +444,39 @@ static bool find_device_package(const uint8_t *data, uint32_t limit,
     return false;
 }
 
-static bool resolve_gsi_link(const uint8_t *data, uint32_t limit,
-                             const char *name, uint32_t *gsi,
-                             bool *active_low, bool *level_triggered)
+static bool resolve_gsi_link_range(const uint8_t *data, uint32_t start,
+                                   uint32_t end, const char *name,
+                                   uint32_t *gsi, bool *active_low,
+                                   bool *level_triggered)
 {
     uint32_t body;
-    uint32_t end;
+    uint32_t package_end;
 
-    if (find_device_package(data, limit, name, &body, &end)) {
-        for (uint32_t pos = body; pos + 4u <= end; pos++) {
-            if (memcmp(data + pos, "_CRS", 4u) == 0 &&
-                pos + 4u < end && data[pos + 4u] == AML_BUFFER_OP) {
-                if (parse_crs_value(data, end, pos + 4u, gsi, active_low,
+    if (start >= end || end > start + (1024u * 1024u)) {
+        return false;
+    }
+    if (find_device_package(data + start, end - start, name, &body,
+                            &package_end)) {
+        for (uint32_t pos = body; pos + 4u <= package_end; pos++) {
+            if (memcmp(data + start + pos, "_CRS", 4u) == 0 &&
+                pos + 4u < package_end &&
+                data[start + pos + 4u] == AML_BUFFER_OP) {
+                if (parse_crs_value(data + start, package_end,
+                                    pos + 4u, gsi, active_low,
                                     level_triggered)) {
                     return true;
                 }
             }
         }
-        for (uint32_t pos = body; pos + 4u <= end; pos++) {
-            if (memcmp(data + pos, "_UID", 4u) == 0) {
+        for (uint32_t pos = body; pos + 4u <= package_end; pos++) {
+            if (memcmp(data + start + pos, "_UID", 4u) == 0) {
                 uint64_t value;
                 uint32_t cursor = pos + 4u;
                 char uid_name[5];
                 bool is_name;
 
-                if (aml_read_value(data, end, &cursor, &value, uid_name,
-                                   sizeof(uid_name), &is_name) &&
+                if (aml_read_value(data + start, package_end, &cursor, &value,
+                                   uid_name, sizeof(uid_name), &is_name) &&
                     !is_name && value <= 0xFFu) {
                     *gsi = (uint32_t)value;
                     *active_low = false;
@@ -410,6 +485,17 @@ static bool resolve_gsi_link(const uint8_t *data, uint32_t limit,
                 }
             }
         }
+    }
+    return false;
+}
+
+static bool resolve_gsi_link(const uint8_t *data, uint32_t limit,
+                             const char *name, uint32_t *gsi,
+                             bool *active_low, bool *level_triggered)
+{
+    if (resolve_gsi_link_range(data, 0, limit, name, gsi, active_low,
+                               level_triggered)) {
+        return true;
     }
 
     if (name[0] == 'G' && name[1] == 'S' && name[2] == 'I' &&
@@ -422,8 +508,43 @@ static bool resolve_gsi_link(const uint8_t *data, uint32_t limit,
     return false;
 }
 
+static void add_route(uint32_t address, uint8_t bus, uint8_t pin,
+                      uint32_t gsi, bool active_low, bool level_triggered,
+                      enum acpi_pci_route_source source,
+                      const char *source_name, const char *bridge)
+{
+    struct acpi_pci_route *route;
+
+    if (route_count >= ACPI_PCI_MAX_ROUTES) {
+        return;
+    }
+    route = &routes[route_count++];
+    memset(route, 0, sizeof(*route));
+    route->address = address;
+    route->bus = bus;
+    route->pin = pin;
+    route->gsi = gsi;
+    route->active_low = active_low;
+    route->level_triggered = level_triggered;
+    route->source = source;
+    if (source_name != NULL) {
+        memcpy(route->source_name, source_name, 4u);
+        route->source_name[4] = '\0';
+    }
+    if (bridge != NULL) {
+        memcpy(route->bridge, bridge, 4u);
+        route->bridge[4] = '\0';
+    }
+    if (source == ACPI_PCI_ROUTE_BRIDGE) {
+        bridge_route_count++;
+    }
+}
+
 static bool parse_routing_package(const uint8_t *data, uint32_t limit,
-                                  uint32_t package_pos)
+                                  uint32_t package_pos, uint8_t bus,
+                                  enum acpi_pci_route_source source,
+                                  const char *bridge, uint32_t scope_start,
+                                  uint32_t scope_end)
 {
     uint32_t length;
     uint32_t consumed;
@@ -514,8 +635,19 @@ static bool parse_routing_package(const uint8_t *data, uint32_t limit,
         }
 
         if (source_is_name) {
-            if (!resolve_gsi_link(data, limit, source_name, &gsi, &active_low,
-                                  &level_triggered)) {
+            bool resolved = false;
+
+            if (scope_end > scope_start) {
+                resolved = resolve_gsi_link_range(data, scope_start, scope_end,
+                                                  source_name, &gsi,
+                                                  &active_low,
+                                                  &level_triggered);
+            }
+            if (!resolved) {
+                resolved = resolve_gsi_link(data, limit, source_name, &gsi,
+                                            &active_low, &level_triggered);
+            }
+            if (!resolved) {
                 pos = entry_end;
                 continue;
             }
@@ -529,24 +661,394 @@ static bool parse_routing_package(const uint8_t *data, uint32_t limit,
             level_triggered = true;
         }
 
-        if (route_count < ACPI_PCI_MAX_ROUTES) {
-            struct acpi_pci_route *route = &routes[route_count++];
-
-            memset(route, 0, sizeof(*route));
-            route->address = (uint32_t)address;
-            route->pin = (uint8_t)pin;
-            route->gsi = gsi;
-            route->active_low = active_low;
-            route->level_triggered = level_triggered;
-            if (source_is_name) {
-                memcpy(route->source, source_name, 5u);
-            }
-        }
-
+        add_route((uint32_t)address, bus, (uint8_t)pin, gsi, active_low,
+                  level_triggered, source,
+                  source_is_name ? source_name : NULL, bridge);
         pos = entry_end;
     }
 
     return true;
+}
+
+static int aml_add_device(int parent, const char *name, uint32_t scope_start,
+                          uint32_t body, uint32_t end, uint8_t depth)
+{
+    struct aml_device *device;
+
+    if (device_count >= AML_MAX_DEVICES || depth > AML_MAX_DEPTH) {
+        return -1;
+    }
+    device = &devices[device_count];
+    memset(device, 0, sizeof(*device));
+    device->used = true;
+    device->parent = parent;
+    device->scope_start = scope_start;
+    device->body = body;
+    device->end = end;
+    device->depth = depth;
+    memcpy(device->name, name, 5u);
+    return (int)device_count++;
+}
+
+static void aml_scan_names(const uint8_t *data, uint32_t limit,
+                           uint32_t start, uint32_t end, int owner,
+                           uint8_t depth)
+{
+    uint32_t pos = start;
+    struct aml_device *device = owner >= 0 ? &devices[owner] : NULL;
+
+    if (depth > AML_MAX_DEPTH || device == NULL) {
+        return;
+    }
+    while (pos < end) {
+        if (data[pos] == 0x5Bu && pos + 1u < end) {
+            if (data[pos + 1u] == AML_DEVICE_OP ||
+                data[pos + 1u] == AML_PROCESSOR_OP ||
+                data[pos + 1u] == AML_POWER_RES_OP ||
+                data[pos + 1u] == AML_THERMAL_ZONE_OP) {
+                uint32_t body;
+                uint32_t package_end;
+
+                if (aml_package_at(data, end, pos, 2u, &body,
+                                   &package_end)) {
+                    if (data[pos + 1u] == AML_DEVICE_OP) {
+                        pos = package_end;
+                        continue;
+                    }
+                    pos = package_end;
+                    continue;
+                }
+            }
+        }
+        if (data[pos] == AML_SCOPE_OP) {
+            uint32_t body;
+            uint32_t package_end;
+
+            if (aml_package_at(data, end, pos, 1u, &body, &package_end)) {
+                aml_scan_names(data, limit, body, package_end, owner,
+                               (uint8_t)(depth + 1u));
+                pos = package_end;
+                continue;
+            }
+        }
+        if (data[pos] == AML_METHOD_OP) {
+            uint32_t body;
+            uint32_t package_end;
+
+            if (aml_package_at(data, end, pos, 1u, &body, &package_end)) {
+                (void)body;
+                pos = package_end;
+                continue;
+            }
+        }
+        if (data[pos] == AML_NAME_OP) {
+            uint32_t name_pos = pos + 1u;
+            char name[5];
+
+            if (!aml_read_name(data, end, &name_pos, name, sizeof(name))) {
+                pos++;
+                continue;
+            }
+            if (memcmp(name, "_PRT", 4u) == 0) {
+                if (device->prt_count < 2u) {
+                    device->prt_pos[device->prt_count++] = name_pos;
+                }
+            } else if (name[0] == 'P' && name[1] == 'R' &&
+                       name[2] == 'T' && name[3] >= 'A' &&
+                       name[3] <= 'D') {
+                if (device->alt_prt_count < 4u) {
+                    device->alt_prt_pos[device->alt_prt_count++] = name_pos;
+                }
+            }
+            {
+                uint64_t value;
+                char reference[5];
+                bool is_name;
+                uint32_t next = name_pos;
+
+                if (!aml_read_value(data, end, &next, &value, reference,
+                                    sizeof(reference), &is_name)) {
+                    pos = name_pos;
+                    continue;
+                }
+                if (!is_name) {
+                    if (memcmp(name, "_HID", 4u) == 0 ||
+                        memcmp(name, "_CID", 4u) == 0) {
+                        uint32_t *list;
+                        uint8_t count;
+                        uint8_t capacity;
+
+                        if (memcmp(name, "_HID", 4u) == 0) {
+                            list = device->hid;
+                            count = device->hid_count;
+                            capacity = 2u;
+                        } else {
+                            list = device->cid;
+                            count = device->cid_count;
+                            capacity = 2u;
+                        }
+                        if (count < capacity && value <= UINT32_MAX) {
+                            list[count++] = (uint32_t)value;
+                            if (memcmp(name, "_HID", 4u) == 0) {
+                                device->hid_count = count;
+                            } else {
+                                device->cid_count = count;
+                            }
+                        }
+                    } else if (memcmp(name, "_BBN", 4u) == 0 &&
+                               value <= 0xFFu) {
+                        device->has_bbn = true;
+                        device->bbn = value;
+                    }
+                }
+                pos = next;
+                continue;
+            }
+        }
+        if (data[pos] == AML_PACKAGE_OP || data[pos] == AML_BUFFER_OP) {
+            uint32_t body;
+            uint32_t package_end;
+
+            if (aml_package_at(data, end, pos, 1u, &body, &package_end)) {
+                (void)body;
+                pos = package_end;
+                continue;
+            }
+        }
+        pos++;
+    }
+}
+
+static void aml_scan_scope(const uint8_t *data, uint32_t limit,
+                           uint32_t start, uint32_t end, int parent,
+                           uint8_t depth)
+{
+    uint32_t pos = start;
+
+    if (depth > AML_MAX_DEPTH) {
+        return;
+    }
+    while (pos < end) {
+        if (data[pos] == 0x5Bu && pos + 1u < end &&
+            data[pos + 1u] == AML_DEVICE_OP) {
+            uint32_t body;
+            uint32_t package_end;
+            uint32_t name_pos;
+            char name[5];
+
+            if (!aml_package_at(data, end, pos, 2u, &body, &package_end)) {
+                pos++;
+                continue;
+            }
+            name_pos = body;
+            if (!aml_read_name(data, package_end, &name_pos, name,
+                               sizeof(name))) {
+                pos = package_end;
+                continue;
+            }
+            {
+                int index = aml_add_device(parent, name, pos, name_pos,
+                                           package_end, depth);
+
+                if (index >= 0) {
+                    aml_scan_names(data, limit, name_pos, package_end, index,
+                                   (uint8_t)(depth + 1u));
+                    aml_scan_scope(data, limit, name_pos, package_end, index,
+                                   (uint8_t)(depth + 1u));
+                }
+            }
+            pos = package_end;
+            continue;
+        }
+        if (data[pos] == AML_SCOPE_OP) {
+            uint32_t body;
+            uint32_t package_end;
+            uint32_t name_pos;
+            char name[5];
+
+            if (!aml_package_at(data, end, pos, 1u, &body, &package_end)) {
+                pos++;
+                continue;
+            }
+            name_pos = body;
+            if (!aml_read_name(data, package_end, &name_pos, name,
+                               sizeof(name))) {
+                pos = package_end;
+                continue;
+            }
+            aml_scan_names(data, limit, name_pos, package_end, parent,
+                           (uint8_t)(depth + 1u));
+            aml_scan_scope(data, limit, name_pos, package_end, parent,
+                           (uint8_t)(depth + 1u));
+            pos = package_end;
+            continue;
+        }
+        if (data[pos] == AML_METHOD_OP ||
+            (data[pos] == 0x5Bu && pos + 1u < end &&
+             (data[pos + 1u] == AML_PROCESSOR_OP ||
+              data[pos + 1u] == AML_POWER_RES_OP ||
+              data[pos + 1u] == AML_THERMAL_ZONE_OP))) {
+            uint32_t body;
+            uint32_t package_end;
+            uint32_t op_size = data[pos] == AML_METHOD_OP ? 1u : 2u;
+
+            if (aml_package_at(data, end, pos, op_size, &body,
+                               &package_end)) {
+                (void)body;
+                pos = package_end;
+                continue;
+            }
+        }
+        if (data[pos] == AML_NAME_OP) {
+            uint32_t name_pos = pos + 1u;
+            char name[5];
+            uint64_t value;
+            char reference[5];
+            bool is_name;
+            uint32_t next;
+
+            if (!aml_read_name(data, end, &name_pos, name, sizeof(name))) {
+                pos++;
+                continue;
+            }
+            next = name_pos;
+            if (!aml_read_value(data, end, &next, &value, reference,
+                                sizeof(reference), &is_name)) {
+                pos = name_pos;
+                continue;
+            }
+            pos = next;
+            continue;
+        }
+        if (data[pos] == AML_PACKAGE_OP || data[pos] == AML_BUFFER_OP) {
+            uint32_t body;
+            uint32_t package_end;
+
+            if (aml_package_at(data, end, pos, 1u, &body, &package_end)) {
+                (void)body;
+                pos = package_end;
+                continue;
+            }
+        }
+        pos++;
+    }
+}
+
+static bool aml_eisa_is_root(uint32_t value)
+{
+    return value == AML_EISA_PNP0A03 || value == AML_EISA_PNP0A08;
+}
+
+static bool device_is_root(const struct aml_device *device)
+{
+    for (uint8_t i = 0; i < device->hid_count; i++) {
+        if (aml_eisa_is_root(device->hid[i])) {
+            return true;
+        }
+    }
+    for (uint8_t i = 0; i < device->cid_count; i++) {
+        if (aml_eisa_is_root(device->cid[i])) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void parse_aml_body(const uint8_t *data, uint32_t limit)
+{
+    memset(devices, 0, sizeof(devices));
+    device_count = 0;
+    aml_scan_scope(data, limit, 0, limit, -1, 0);
+
+    for (uint32_t i = 0; i < device_count; i++) {
+        struct aml_device *device = &devices[i];
+
+        device->is_root = device_is_root(device);
+        if (device->has_bbn) {
+            device->bus_known = true;
+            device->bus = (uint8_t)device->bbn;
+        }
+        if (device->is_root) {
+            device->bus_known = true;
+            device->bus = 0;
+        }
+        if (device->prt_count == 0 && device->alt_prt_count == 0) {
+            continue;
+        }
+        if (!device->bus_known && device->is_root) {
+            device->bus_known = true;
+            device->bus = 0;
+        }
+        if (!device->bus_known) {
+            continue;
+        }
+        if (!device->is_root && device->bus == 0 &&
+            (device->prt_count != 0 || device->alt_prt_count != 0)) {
+            device->is_root = true;
+        }
+    }
+
+    for (uint32_t i = 0; i < device_count; i++) {
+        struct aml_device *device = &devices[i];
+        enum acpi_pci_route_source source;
+        uint32_t *positions;
+        uint8_t count;
+
+        if (!device->bus_known) {
+            continue;
+        }
+        if (device->prt_count != 0) {
+            positions = device->prt_pos;
+            count = device->prt_count;
+        } else {
+            positions = device->alt_prt_pos;
+            count = device->alt_prt_count;
+        }
+        if (count == 0) {
+            continue;
+        }
+        source = device->is_root || device->bus == 0
+                     ? ACPI_PCI_ROUTE_ROOT
+                     : ACPI_PCI_ROUTE_BRIDGE;
+        for (uint8_t route_index = 0; route_index < count; route_index++) {
+            (void)parse_routing_package(data, limit,
+                                        positions[route_index],
+                                        device->bus, source, device->name,
+                                        device->body, device->end);
+        }
+    }
+}
+
+static bool find_named_package(const uint8_t *data, uint32_t limit,
+                               const char *name, uint32_t *package_pos);
+
+static bool parse_table(const struct acpi_table_header *header)
+{
+    const uint8_t *data = (const uint8_t *)header;
+    uint32_t limit;
+    uint32_t before;
+
+    if (header == NULL || header->length < ACPI_TABLE_HEADER_LENGTH ||
+        header->length > ACPI_MAX_TABLE_LENGTH) {
+        return false;
+    }
+    limit = header->length;
+    before = route_count;
+    if (limit > ACPI_TABLE_HEADER_LENGTH) {
+        parse_aml_body(data + ACPI_TABLE_HEADER_LENGTH,
+                       limit - ACPI_TABLE_HEADER_LENGTH);
+    }
+    if (route_count == before) {
+        uint32_t package_pos;
+
+        if (find_named_package(data, limit, "PRTA", &package_pos) ||
+            find_named_package(data, limit, "_PRT", &package_pos)) {
+            (void)parse_routing_package(data, limit, package_pos, 0,
+                                        ACPI_PCI_ROUTE_ROOT, NULL,
+                                        ACPI_TABLE_HEADER_LENGTH, limit);
+        }
+    }
+    return route_count != before;
 }
 
 static bool find_named_package(const uint8_t *data, uint32_t limit,
@@ -558,24 +1060,6 @@ static bool find_named_package(const uint8_t *data, uint32_t limit,
             *package_pos = i + 4u;
             return true;
         }
-    }
-    return false;
-}
-
-static bool parse_table(const struct acpi_table_header *header)
-{
-    const uint8_t *data = (const uint8_t *)header;
-    uint32_t limit;
-    uint32_t package_pos;
-
-    if (header == NULL || header->length < ACPI_TABLE_HEADER_LENGTH ||
-        header->length > ACPI_MAX_TABLE_LENGTH) {
-        return false;
-    }
-    limit = header->length;
-    if (find_named_package(data, limit, "PRTA", &package_pos) ||
-        find_named_package(data, limit, "_PRT", &package_pos)) {
-        return parse_routing_package(data, limit, package_pos);
     }
     return false;
 }
@@ -592,6 +1076,7 @@ bool acpi_pci_routing_init(void)
     }
     initialized = true;
     route_count = 0;
+    bridge_route_count = 0;
 
     fadt = acpi_find_table("FACP");
     if (fadt == NULL || fadt->header == NULL ||
@@ -623,7 +1108,10 @@ bool acpi_pci_routing_init(void)
         pr_warn("acpi: no PCI routing entries found");
         return false;
     }
-    pr_info("acpi: PCI routing entries=%u", (unsigned int)route_count);
+    pr_info("acpi: PCI routing entries=%u bridge=%u root=%u",
+            (unsigned int)route_count,
+            (unsigned int)bridge_route_count,
+            (unsigned int)(route_count - bridge_route_count));
     return true;
 }
 
@@ -632,28 +1120,137 @@ uint32_t acpi_pci_route_count(void)
     return route_count;
 }
 
-bool acpi_pci_route_lookup(uint8_t slot, uint8_t pin, uint32_t *gsi,
-                           bool *active_low, bool *level_triggered)
+uint32_t acpi_pci_bridge_route_count(void)
 {
-    if (gsi == NULL || active_low == NULL || level_triggered == NULL ||
-        pin > 3u) {
+    return bridge_route_count;
+}
+
+static const char *acpi_pci_source_name(enum acpi_pci_route_source source)
+{
+    switch (source) {
+    case ACPI_PCI_ROUTE_BRIDGE:
+        return "bridge";
+    case ACPI_PCI_ROUTE_ROOT:
+        return "root";
+    case ACPI_PCI_ROUTE_SWIZZLE:
+        return "swizzle";
+    case ACPI_PCI_ROUTE_NONE:
+    default:
+        return "none";
+    }
+}
+
+void acpi_pci_report_routes(void)
+{
+    for (uint32_t i = 0; i < route_count; i++) {
+        const struct acpi_pci_route *route = &routes[i];
+        uint16_t function = (uint16_t)(route->address & 0xFFFFu);
+
+        pr_info("acpi: prt bus=%u slot=%u function=0x%x pin=%c gsi=%u source=%s link=%s bridge=%s",
+                (unsigned int)route->bus,
+                (unsigned int)((route->address >> 16) & 0xFFu),
+                (unsigned int)function,
+                (char)('A' + (route->pin & 3u)),
+                (unsigned int)route->gsi,
+                acpi_pci_source_name(route->source),
+                route->source_name,
+                route->bridge);
+    }
+}
+
+bool acpi_pci_route_lookup_bus(uint8_t bus, uint8_t slot, uint8_t function,
+                               uint8_t pin,
+                               struct acpi_pci_route_info *info)
+{
+    if (info == NULL || pin > 3u) {
         return false;
     }
 
     for (uint32_t i = 0; i < route_count; i++) {
         uint32_t address = routes[i].address;
-        uint16_t function = (uint16_t)(address & 0xFFFFu);
+        uint16_t route_function = (uint16_t)(address & 0xFFFFu);
 
-        if (((address >> 16) & 0xFFu) != slot || routes[i].pin != pin) {
+        if (routes[i].bus != bus ||
+            ((address >> 16) & 0xFFu) != slot ||
+            routes[i].pin != pin) {
             continue;
         }
-        if (function != 0xFFFFu && function != 0u) {
+        if (route_function != 0xFFFFu && route_function != function) {
             continue;
         }
-        *gsi = routes[i].gsi;
-        *active_low = routes[i].active_low;
-        *level_triggered = routes[i].level_triggered;
+        memset(info, 0, sizeof(*info));
+        info->gsi = routes[i].gsi;
+        info->active_low = routes[i].active_low;
+        info->level_triggered = routes[i].level_triggered;
+        info->source = routes[i].source;
+        info->bus = routes[i].bus;
+        info->slot = slot;
+        info->function = function;
+        info->pin = pin;
+        memcpy(info->source_name, routes[i].source_name, 5u);
+        memcpy(info->bridge, routes[i].bridge, 5u);
         return true;
     }
     return false;
+}
+
+bool acpi_pci_route_lookup_root(uint8_t slot, uint8_t function, uint8_t pin,
+                                struct acpi_pci_route_info *info)
+{
+    return acpi_pci_route_lookup_bus(0, slot, function, pin, info);
+}
+
+bool acpi_pci_route_lookup(uint8_t slot, uint8_t pin, uint32_t *gsi,
+                           bool *active_low, bool *level_triggered)
+{
+    struct acpi_pci_route_info info;
+
+    if (gsi == NULL || active_low == NULL || level_triggered == NULL ||
+        pin > 3u) {
+        return false;
+    }
+    if (!acpi_pci_route_lookup_bus(0, slot, 0, pin, &info)) {
+        return false;
+    }
+    *gsi = info.gsi;
+    *active_low = info.active_low;
+    *level_triggered = info.level_triggered;
+    return true;
+}
+
+uint32_t acpi_pci_swizzle_gsi(uint8_t pin, uint8_t slot, uint8_t irq_line)
+{
+    (void)slot;
+    if (irq_line != 0u && irq_line != 0xFFu) {
+        return irq_line;
+    }
+    return 0x10u + (uint32_t)(pin & 3u);
+}
+
+bool acpi_pci_load_test_aml(const uint8_t *data, uint32_t length)
+{
+    if (data == NULL || length == 0 || length > ACPI_MAX_TABLE_LENGTH) {
+        return false;
+    }
+    if (!live_snapshot.saved) {
+        memcpy(live_snapshot.routes, routes, sizeof(routes));
+        live_snapshot.route_count = route_count;
+        live_snapshot.bridge_route_count = bridge_route_count;
+        live_snapshot.saved = true;
+    }
+    route_count = 0;
+    bridge_route_count = 0;
+    parse_aml_body(data, length);
+    return route_count != 0;
+}
+
+void acpi_pci_restore_live(void)
+{
+    if (!live_snapshot.saved) {
+        return;
+    }
+    memcpy(routes, live_snapshot.routes, sizeof(routes));
+    route_count = live_snapshot.route_count;
+    bridge_route_count = live_snapshot.bridge_route_count;
+    live_snapshot.saved = false;
 }

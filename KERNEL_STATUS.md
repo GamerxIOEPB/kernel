@@ -4,8 +4,8 @@
 
 The table is the primary progress view. A stage is complete only when every
 listed milestone has executable tests and linked evidence. Stage 13 is in
-progress: M43, M44, M45, M46, M47, M48, M49, and M50 are delivered and
-M51–M54 remain planning rows, not implementation claims.
+progress: M43, M44, M45, M46, M47, M48, M49, M50, and M51 are delivered and
+M52–M54 remain planning rows, not implementation claims.
 
 | Stage | Theme | Milestones | Tests at stage end | State |
 | --- | --- | --- | ---: | --- |
@@ -21,10 +21,10 @@ M51–M54 remain planning rows, not implementation claims.
 | 10 | Intel VT-x/EPT virtualization | M18 | 193 | **COMPLETE** |
 | 11 | Hardening, CFI, KASLR/KPTI, TPM, and keys | M19–M38 | 309 | **COMPLETE** |
 | 12 | Security verification and speculation ABI | M39–M42 | 328 | **COMPLETE** |
-| 13 | Attestation, general-purpose kernel, and assurance | M43–M54 | 377 delivered / 403 planned | **IN PROGRESS** |
+| 13 | Attestation, general-purpose kernel, and assurance | M43–M54 | 383 delivered / 403 planned | **IN PROGRESS** |
 
-Stage 13 plans 75 tests; M43–M50 deliver the first forty-nine, so the
-suite stands at 377 and the stage target remains 403. Its workstream and
+Stage 13 plans 75 tests; M43–M51 deliver the first fifty-five, so the
+suite stands at 383 and the stage target remains 403. Its workstream and
 milestone detail is in [Stage 13 plan](#stage-13-plan); historical detail is in
 the milestone sections below, and current limits are in
 [Partial / limited](#partial--limited).
@@ -55,15 +55,16 @@ the milestone sections below, and current limits are in
 
 **Stage 12: COMPLETE (M42) — Intel microcode revision discovery with a recorded family/model/stepping floor table and fail-closed `microcode=off|warn|require` policy, bounded RSB filling on context switch, ring-3 exit, and VM entry with per-reason accounting and conservative `BHI_DIS_S` gating, a reproducible userspace Spectre-v1/v2 exploit-regression harness with positive controls, a masked-lookup model, bounded userspace targets, and an explicit TCG `no-speculation` contract, and the terminal ABI 73 with read-only `spec_info`, privileged per-process `spec_control` for SSBD, scheduler apply/restore, and a ring-3 info/control probe; no microcode loading, blob verification, successful live BHI_DIS_S write, general mitigation switch, or attack-resistance claim**
 
-**Stage 13: IN PROGRESS (M43–M54) — M43 delivers a TPM-sealed key store with AES-256-GCM, a `keyseal=off|auto|require` boot policy, and a PCR 7/10 default policy over the M36 key-store format, with swtpm seal/unseal, no-TPM fallback, require denial, PCR-mismatch, and tamper evidence; M44 adds a nonce-bound TPM 2.0 remote-attestation ABI (`attest_quote`/`attest_log`), an endorsement-hierarchy ECDSA P-256 attestation key, TCG2 and kernel measurement log retrieval, a host ECDSA/log-replay verifier, and swtpm KVM/TCG quote evidence with replayed-nonce and altered-PCR rejection; M45 adds signed revocation bundles with a monotonic serial, atomic apply, persistent tombstones, syscall 76 `revocation_apply`, boot-time `/mnt/revocations.bundle` loading, and two-boot swtpm evidence; M46 adds an external production Secure Boot hierarchy with an offline root, intermediate, and release signer, a compiled production-anchor fingerprint checked against the UEFI `db`, a `secureboot=production` policy that rejects test chains, operator enrollment/rotation tooling, and build gates that refuse missing or test-labelled production material; M47 adds atomic ELF64 `execve` with bounded argv/env, close-on-exec descriptors, immutable image pages, and explicit rejection of interpreters, non-`ET_EXEC` images, and W^X violations; M48 adds bounded process signals 1–31 with `sigaction`, `sigprocmask`, `sigpending`, `kill`, and `sigreturn`, per-process dispositions, masks, and pending sets, default terminate/ignore/stop/continue actions, asynchronous syscall/interrupt-return delivery, synchronous fault delivery, validated user frames with a per-process restorer, uncatchable `SIGKILL`/`SIGSTOP`, signalled-child wait status, and exec-time disposition reset; M49 adds bounded thread groups with `clone`, `futex`, and `set_tid_address`, per-thread scheduler slots, stacks, registers, FS base, signal mask/pending set, and CET shadow-stack state over a shared address space, descriptors, VFS root, namespaces, credentials, and dispositions, publish-then-recheck futex wait/wake with nanosecond timeouts and exit cleanup, clear-tid join words, per-thread FS/SSP restore, scheduling of user threads on any online CPU with the existing TLB-shootdown path, non-leader exit with leader `waitpid` status, and `-EAGAIN` rejection of `fork`/`execve` from a multi-threaded group; M50 adds reference bind mounts with recursive and read-only views over source superblocks/dentry trees, bind-only unmount, bind-cycle rejection, and a bounded `overlay` type with one to four lowers, upper-first reads, deterministic merged directories, file and parent copy-up, `.wh.` whiteouts, `.wh..wh..opq` opaque directories, same-superblock upper/work validation, layer-limit rejection, and exact-zero mount/superblock/inode/dentry/file leak deltas while keeping the ABI at 85 and `mount`/`umount` at 27/28; interrupt affinity with per-bridge `_PRT`, branch/line coverage, coverage-guided fuzzing, performance budgets, and CI automation remain planned**
-**Next: M51 interrupt affinity and per-bridge `_PRT`; M52–M54 remain planned**
+**Stage 13: IN PROGRESS (M43–M54) — M43 delivers a TPM-sealed key store with AES-256-GCM, a `keyseal=off|auto|require` boot policy, and a PCR 7/10 default policy over the M36 key-store format, with swtpm seal/unseal, no-TPM fallback, require denial, PCR-mismatch, and tamper evidence; M44 adds a nonce-bound TPM 2.0 remote-attestation ABI (`attest_quote`/`attest_log`), an endorsement-hierarchy ECDSA P-256 attestation key, TCG2 and kernel measurement log retrieval, a host ECDSA/log-replay verifier, and swtpm KVM/TCG quote evidence with replayed-nonce and altered-PCR rejection; M45 adds signed revocation bundles with a monotonic serial, atomic apply, persistent tombstones, syscall 76 `revocation_apply`, boot-time `/mnt/revocations.bundle` loading, and two-boot swtpm evidence; M46 adds an external production Secure Boot hierarchy with an offline root, intermediate, and release signer, a compiled production-anchor fingerprint checked against the UEFI `db`, a `secureboot=production` policy that rejects test chains, operator enrollment/rotation tooling, and build gates that refuse missing or test-labelled production material; M47 adds atomic ELF64 `execve` with bounded argv/env, close-on-exec descriptors, immutable image pages, and explicit rejection of interpreters, non-`ET_EXEC` images, and W^X violations; M48 adds bounded process signals 1–31 with `sigaction`, `sigprocmask`, `sigpending`, `kill`, and `sigreturn`, per-process dispositions, masks, and pending sets, default terminate/ignore/stop/continue actions, asynchronous syscall/interrupt-return delivery, synchronous fault delivery, validated user frames with a per-process restorer, uncatchable `SIGKILL`/`SIGSTOP`, signalled-child wait status, and exec-time disposition reset; M49 adds bounded thread groups with `clone`, `futex`, and `set_tid_address`, per-thread scheduler slots, stacks, registers, FS base, signal mask/pending set, and CET shadow-stack state over a shared address space, descriptors, VFS root, namespaces, credentials, and dispositions, publish-then-recheck futex wait/wake with nanosecond timeouts and exit cleanup, clear-tid join words, per-thread FS/SSP restore, scheduling of user threads on any online CPU with the existing TLB-shootdown path, non-leader exit with leader `waitpid` status, and `-EAGAIN` rejection of `fork`/`execve` from a multi-threaded group; M50 adds reference bind mounts with recursive and read-only views over source superblocks/dentry trees, bind-only unmount, bind-cycle rejection, and a bounded `overlay` type with one to four lowers, upper-first reads, deterministic merged directories, file and parent copy-up, `.wh.` whiteouts, `.wh..wh..opq` opaque directories, same-superblock upper/work validation, layer-limit rejection, and exact-zero mount/superblock/inode/dentry/file leak deltas while keeping the ABI at 85 and `mount`/`umount` at 27/28; M51 adds per-bridge `_PRT` parsing keyed by bus/slot/function/pin, bridge `_CRS`/`_UID` GSI-link resolution, bridge-before-root-before-swizzle route selection with a recorded source, bounded legacy-GSI and MSI/MSI-X CPU affinity that records the selected mask and programs the lowest online CPU, per-CPU vector delivery counters, route-source/GSI/vector/CPU `irq:` reports, and a test-only AML fixture while keeping the ABI at 85 and adding no syscall or Limine module; branch/line coverage, coverage-guided fuzzing, performance budgets, and CI automation remain planned**
+**Next: M52 branch/line coverage; M53–M54 remain planned**
 
 Last verified: 2026-12-07 (Asia/Kolkata); the M43 evidence builds are stamped
 2026-11-20, the M44 evidence builds 2026-11-23, the M45 evidence builds
 2026-11-26, the M46 evidence builds 2026-11-29, the M47 evidence builds
 2026-12-01, the M48 evidence builds 2026-12-02, the M49 self-test evidence
-builds 2026-12-06, the M49 release build 2026-12-07, and the M50 self-test and
-release evidence builds 2026-12-10 in UTC.
+builds 2026-12-06, the M49 release build 2026-12-07, the M50 self-test and
+release evidence builds 2026-12-10, and the M51 self-test and release evidence
+builds 2026-12-11 in UTC.
 
 This is a living status document. A feature is listed as **complete** only
 when it is implemented in this tree and has executable evidence. A successful
@@ -530,14 +531,49 @@ does not claim full overlayfs semantics, metacopy, index directories, NFS
 export, user xattrs, persistent upper layers across reboot, mount propagation,
 `pivot_root`, remount, or complete container-root isolation.
 
+M51 adds per-bridge ACPI `_PRT` routing and bounded interrupt affinity while
+keeping the ABI at 85. Routes are keyed by bus, slot, function, and pin. A
+bridge package is associated with its bus through `_BBN`, the root PCI HID
+(`PNP0A03`/`PNP0A08`), or bus 0; link names resolve through the link device's
+`_CRS` interrupt descriptor or `_UID`. `pci_legacy_route_info()` walks the
+parent bridges, asks the bridge table first, then the root `_PRT`, then the
+standard swizzle path, and records `bridge`, `root`, or `swizzle` as the
+source. `acpi_pci_report_routes()` dumps every live route with bus, slot,
+function, pin, GSI, link, and bridge. The live q35 topology exposes 128 root
+routes and no bridge routes, so the bridge path in every cell is exercised by
+a test-only AML fixture; live routing is restored after each fixture.
+
+`irq_set_affinity()` and `irq_get_affinity()` operate on a routed legacy GSI.
+The mask must be nonempty, contain only online CPUs, and fit
+`KERNEL_MAX_CPUS`; the complete selected set is recorded and the lowest
+selected CPU's APIC ID is programmed into the I/O APIC entry. Empty,
+all-ones, offline, and out-of-range masks are rejected without changing the
+recorded set or destination. `irq_set_msi_affinity()` and
+`irq_get_msi_affinity()` apply the same selection to an MSI or MSI-X vector
+bound at enable time; the device destination is updated for MSI, every MSI-X
+table entry, or the IOMMU IRTE. There is no automatic balancing. Per-vector
+total and per-CPU delivery counters prove that e1000 INTx traffic follows the
+selected CPU and that e1000e MSI/MSI-X traffic follows the new destination.
+
+The suite is now 383 tests. Evidence includes four ordinary 383/383 cells, a
+test-anchor Secure Boot 383/383 cell, two release cells that reach the M51
+banner with ABI 85, six IRQ/ACPI/ABI tests, live Q35 `_PRT` dumps, the
+per-bridge and fallback AML fixtures, before/after per-CPU delivery counters,
+MSI vector and IRTE state, and the MSI-X five-entry device-level update. Stage
+13 is **IN PROGRESS**; M52 is next. M51 does not claim automatic IRQ
+balancing, IRQ isolation or nohz, GSI sharing, per-bridge hotplug `_PRT`
+reparse, per-vector independent MSI-X affinity beyond the device-level update,
+or IOMMU interrupt-remapping changes. The lowest selected CPU is a
+deterministic policy, not a general affinity scheduler.
+
 ## Current snapshot
 
 | Item | Value |
 | --- | --- |
-| Planned next | M51 interrupt affinity and per-bridge `_PRT`; M52–M54 remain planned: coverage/fuzzing/CI |
+| Planned next | M52 branch/line coverage; M53–M54 remain planned: fuzzing/CI and performance |
 | Architecture | x86-64, 4-level paging; branchless speculative-index masks for syscall and module-export lookups; static ET_DYN/PIE kernel linked at 0 and relocated by Limine with KASLR; UEFI Secure Boot discovery through Limine's EFI system table with a compiled production-anchor fingerprint checked against firmware `db` and a fail-closed require/production policy; Intel microcode revision policy with recorded model floors; typed forward-edge CFI registry for syscall, module, and live-patch indirect targets; one full kernel PML4 plus per-process minimal user PML4s with private upper-level tables; PCID/INVPCID tagging where supported; supervisor CET-IBT and user CET shadow stacks where supported; per-transition TLS canary rotation at ring-3 boundaries; an eight-slot RSA-2048 module-signing keyring with provisioning, rotation, and permanent revocation; retpoline indirect branches with CPUID/MSR-gated speculation controls, RSB filling, and assessed BHI policy; 4 CPUs tested, 8-CPU static limit; xAPIC with one I/O APIC; Intel VMX/EPT with three 64-bit guests under QEMU KVM |
 | Bootloader | Limine 12.11.1, Limine boot protocol base revision 6, Limine MP request with x2APIC disabled, Limine module request in `limine.conf` order: `init.elf`, `m6test.elf`, `m7test.elf`, `initramfs.cpio`, `m11test.elf`, the five M12 module ELFs, `m13test.elf`, `m14test.elf`, `m15test.elf`, `m16test.elf`, `m17test.elf`, and `m20test.elf`; `cmdline: m4`, `kaslr: yes`, sixteen module paths |
-| KASLR | Kernel image is ET_DYN/PIE with `PT_DYNAMIC`, 5,034 self-test or 3,935 release `R_X86_64_RELATIVE` entries, `DF_1_PIE`, and no `PT_INTERP`; Limine chooses a page-aligned base in the topmost 2 GiB and applies the relocations; runtime symbols rebase through `__kernel_start`; the module arena is plus or minus 512 MiB from the image |
+| KASLR | Kernel image is ET_DYN/PIE with `PT_DYNAMIC`, 5,118 self-test or 3,978 release `R_X86_64_RELATIVE` entries, `DF_1_PIE`, and no `PT_INTERP`; Limine chooses a page-aligned base in the topmost 2 GiB and applies the relocations; runtime symbols rebase through `__kernel_start`; the module arena is plus or minus 512 MiB from the image |
 | Firmware | x86 BIOS and UEFI64 |
 | CPU mode | Long mode, ring 0 and ring 3; ring 0 runs on the full kernel PML4, each process has a minimal user PML4, and the entry/return stubs switch CR3 at the ring boundary |
 | KPTI | `.entry.text` is page-aligned and contains every ISR stub, `isr_common`, `syscall_entry`, `usermode_enter`, and `usermode_resume`; each user root maps that page, the page-aligned IDT, one metadata page per CPU (GDT/TSS/transition fields), the three IST stacks per CPU, and all 32 scheduler stacks as supervisor-only; ordinary kernel text/rodata/data/BSS, heap, and HHDM are absent; ISR entry saves the interrupted CR3 and switches to `kernel_cr3`, return restores it before `iretq`; syscall entry switches to `kernel_cr3` and return restores `user_cr3`; HHDM mappings are non-global so CR3 writes flush them |
@@ -567,11 +603,11 @@ export, user xattrs, persistent upper layers across reboot, mount propagation,
 | Block devices | ATA primary master `ata0` (swap) and primary slave `ata1` (KFS fallback), virtio-blk `vda`/`vdb`, plus RAM test devices `ram0` (64 sectors) and `ram1` (2,048 sectors) |
 | PCI | 64-device static registry; hierarchical type-1 bridge scan with flat fallback; legacy CF8/CFC and ACPI MCFG ECAM; BAR sizing/mapping; bridge window decode; class and vendor/device lookup; PCIe capability walk, native slot hotplug, AER status/recovery, and rescan |
 | PCI resources | Static allocator over I/O `[0x1000-0xEFFF]`, non-prefetchable MMIO `[0xC0000000-0xC7FFFFFF]`, and prefetchable MMIO `[0xC8000000-0xCFFFFFFF]`; preserves firmware assignments, fills unassigned root BARs, and rebuilds invalid bridge subtrees; 64-bit prefetchable BAR support; hotplug add re-runs assignment and binding |
-| PCI routing | Root DSDT/SSDT `_PRT`/`PRTA` parser with 128-entry table; `_CRS`/`_UID` GSI-link resolution; standard bridge swizzling; per-bridge `_PRT` tables are not parsed |
+| PCI routing | Root and per-bridge DSDT/SSDT `_PRT`/`PRTA` parser keyed by bus/slot/function/pin with a 256-route bound; bridge packages associated through `_BBN`, the root PCI HID, or bus 0; `_CRS`/`_UID` GSI-link resolution; bridge-before-root-before-swizzle selection with a recorded `bridge`/`root`/`swizzle` source; standard bridge swizzling; live Q35 exposes 128 root and zero bridge routes, with the bridge path covered by an AML fixture |
 | Driver core | 16-entry static driver table with match/probe/remove; bind/unbind; four drivers registered during `driver_init()` (`virtio-blk`, `virtio-net`, `virtio-input`, `framebuffer`), plus the M11 e1000 driver registered by `net_init()` and bound through `pci_bind_all()` |
 | Networking | Poll-driven stack: 64×2 KiB packet pool with 160-byte headroom; Ethernet with one 802.1Q tag; ARP cache (16); IPv4 and IPv6; ICMP/ICMPv6 echo; UDP and TCP; IPv4/IPv6 sockets (24 total, 4 queued datagrams, 8 KiB TCP receive window); DHCP client; A/AAAA DNS client; 24-route longest-prefix table; virtio-net and polled e1000 |
 | Network devices | Loopback `lo`; virtio-net `eth0` (MAC 52:54:00:12:34:56); e1000 `eth1` at 01:01.0 (MAC 52:54:00:12:34:57) and `eth2` at 02:00.0 (MAC 52:54:00:12:34:58); the 00:08.0 e1000e remains an M10 IOMMU/AER endpoint and is not bound |
-| Interrupts | LAPIC enabled; per-CPU 100 Hz LAPIC timer; all IPI vectors; MSI/MSI-X vectors `0x50`–`0xDF`; I/O APIC GSI routing for legacy INTx with level/active-low programming; VT-d interrupt remapping with a 256-entry IRT; legacy PIC masked |
+| Interrupts | LAPIC enabled; per-CPU 100 Hz LAPIC timer; all IPI vectors; MSI/MSI-X vectors `0x50`–`0xDF`; I/O APIC GSI routing for legacy INTx with level/active-low programming; bounded legacy-GSI and MSI/MSI-X CPU affinity that records the mask and programs the lowest online CPU; per-vector total and per-CPU delivery counters; VT-d interrupt remapping with a 256-entry IRT; legacy PIC masked |
 | IOMMU | Intel VT-d DMAR/DRHD parse; 256-bus root table, per-bus 4 KiB context tables, identity domain 1 over 0–4 GiB, eight restricted 4 KiB domains, 256-entry queued-invalidation ring, polled faults; DMA and MSI/MSI-X are IOVA/IRTE-aware |
 | DMA | 32-region coherent allocator, physically contiguous frames, 1 MiB per allocation, exact-size free validation; IOMMU-attached restricted domains; no streaming DMA or scatter-gather |
 | Display | PCI class `0x03` driver bound to the Limine framebuffer; 1280×800×32 in the recorded matrix |
@@ -612,27 +648,27 @@ export, user xattrs, persistent upper layers across reboot, mount propagation,
 | Module-canary-test build | `m32-dev`, `2026-11-13T15:45:48Z` |
 | Module-canary-test kernel | `build/m32-final-canary-module/kernel.elf`, 14,686,088 bytes |
 | Module-canary-test ISO | `build/m32-final-canary-module/kernel.iso`, 19,517,440 bytes |
-| Self-test build | `m50-dev`, `2026-12-10T16:08:57Z` |
-| Self-test kernel | `build/m50-final-selftest/kernel.elf`, 20,248,928 bytes |
-| Self-test ISO | `build/m50-final-selftest/kernel.iso`, 25,929,728 bytes |
-| Self-test Secure Boot ISO | `build/m50-final-selftest/kernel-secureboot.iso`, 126,593,024 bytes |
-| Initramfs | `build/m50-final-selftest/initramfs.cpio`, 847,872 bytes; retains the M45/M47 entries and adds `/bin/sigtest`, `/bin/threadtest`, and `/bin/mounttest` |
+| Self-test build | `m51-dev`, `2026-12-11T07:45:09Z` |
+| Self-test kernel | `build/m51-final-selftest/kernel.elf`, 20,445,608 bytes |
+| Self-test ISO | `build/m51-final-selftest/kernel.iso`, 26,126,336 bytes |
+| Self-test Secure Boot ISO | `build/m51-final-selftest/kernel-secureboot.iso`, 126,789,632 bytes |
+| Initramfs | `build/m51-final-selftest/initramfs.cpio`, 847,872 bytes; retains the M45/M47/M48/M49/M50 entries and adds no M51 ring-3 binary |
 | Production self-test build | `m46-dev`, `2026-11-29T16:39:12Z` |
 | Production Secure Boot ISO | `build/m46-final-prod/kernel-prod-secureboot.iso`, 124,475,392 bytes |
 | Production rotation ISO | `build/m46-final-prod/kernel-prod-rotation.iso`, 124,475,392 bytes |
 | Production test-reject ISO | `build/m46-final-prod/kernel-prod-reject.iso`, 124,475,392 bytes |
 | Production old-key ISO | `build/m46-final-prod/kernel-prod-old-reject.iso`, 124,475,392 bytes |
-| Release build | `m50-dev`, `2026-12-10T16:20:31Z` |
-| Release kernel | `build/m50-final-release/kernel.elf`, 15,496,904 bytes |
-| Release ISO | `build/m50-final-release/kernel.iso`, 21,176,320 bytes |
-| In-kernel tests | 377 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19 + 5 M20 + 4 M21 + 4 M22 + 2 M23 + 5 M24 + 5 M25 + 6 M26 + 6 M27 + 6 M28 + 9 M29 + 5 M30 + 6 M31 + 6 M32 + 5 M33 + 6 M34 + 7 M35 + 6 M36 + 7 M37 + 7 M38 + 5 M39 + 5 M40 + 4 M41 + 5 M42 + 6 M43 + 6 M44 + 5 M45 + 5 M46 + 6 M47 + 7 M48 + 7 M49 + 7 M50) |
-| Runtime symbols | 4,372 in the self-test build; 3,346 in the release build (8,748 and 6,696 total `nm` symbols) |
+| Release build | `m51-dev`, `2026-12-11T07:45:16Z` |
+| Release kernel | `build/m51-final-release/kernel.elf`, 15,595,808 bytes |
+| Release ISO | `build/m51-final-release/kernel.iso`, 21,276,672 bytes |
+| In-kernel tests | 383 (13 M0 + 15 M1 + 19 M2 + 10 M3 + 10 M4 + 5 M5 + 10 M6 + 14 M7 + 12 M8 + 6 M9 + 8 M10 + 14 M11 + 9 M12 + 9 M13 + 8 M14 + 10 M15 + 8 M16 + 6 M17 + 7 M18 + 9 M19 + 5 M20 + 4 M21 + 4 M22 + 2 M23 + 5 M24 + 5 M25 + 6 M26 + 6 M27 + 6 M28 + 9 M29 + 5 M30 + 6 M31 + 6 M32 + 5 M33 + 6 M34 + 7 M35 + 6 M36 + 7 M37 + 7 M38 + 5 M39 + 5 M40 + 4 M41 + 5 M42 + 6 M43 + 6 M44 + 5 M45 + 5 M46 + 6 M47 + 7 M48 + 7 M49 + 7 M50 + 6 M51) |
+| Runtime symbols | 4,456 in the self-test build; 3,389 in the release build |
 
-The current M50 self-test ELF and ISO hashes are:
+The current M51 self-test ELF and ISO hashes are:
 
 ```text
-ELF  4f8c320d8589590e9d0f57755c277987af47305fc0956563c3a1ebda84386c4e
-ISO  a5cf3c0114413b64c45f89a57848b7f359bbdf3dc611c43daebf5aa78758b09b
+ELF  bbb00d3ec0dccbc8cf4518fd341ffc71c0d049c5c0fa1e796017e621a53392ed
+ISO  bf67e665e0381e52b707659f4fcf7b741baca82478857e4e014caa6678761fcc
 ```
 
 The separate userland artifacts are
@@ -931,14 +967,14 @@ was run between those boots and the hash capture.
 ## Stage 13 plan
 
 Stage 13 is **IN PROGRESS** across M43–M54. M43, M44, M45, M46, M47, M48,
-M49, and M50 are complete with executable evidence; M51–M54 remain planned.
+M49, M50, and M51 are complete with executable evidence; M52–M54 remain planned.
 [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md) is the authoritative plan with
 scope, tests, gates, evidence, dependencies, and non-claims.
 
 | Workstream | Milestones | Planned scope | Planned tests |
 | --- | --- | --- | ---: |
 | A — Key management and attestation | M43–M46 | TPM-sealed key store; remote attestation; revocation distribution; production Secure Boot keys | 22 |
-| B — General-purpose kernel | M47–M51 | `exec` (**M47 complete**); signals (**M48 complete**); thread groups and multi-CPU user execution (**M49 complete**); bind mounts and bounded overlays (**M50 complete**); interrupt affinity and per-bridge `_PRT` | 33 |
+| B — General-purpose kernel | M47–M51 | `exec` (**M47 complete**); signals (**M48 complete**); thread groups and multi-CPU user execution (**M49 complete**); bind mounts and bounded overlays (**M50 complete**); interrupt affinity and per-bridge `_PRT` (**M51 complete**) | 33 |
 | C — Assurance and automation | M52–M54 | Branch/line coverage; coverage-guided fuzzing; performance budgets and CI | 20 |
 | **Total** | **M43–M54** | | **75** |
 
@@ -952,7 +988,7 @@ scope, tests, gates, evidence, dependencies, and non-claims.
 | M48 | B | Signals, masks, pending sets, and `sigreturn` — **COMPLETE** | 357–363 |
 | M49 | B | Thread groups, futexes, and multi-CPU user execution — **COMPLETE** | 364–370 |
 | M50 | B | Bind mounts and bounded overlays — **COMPLETE** | 371–377 |
-| M51 | B | Interrupt affinity and per-bridge `_PRT` | 378–383 |
+| M51 | B | Interrupt affinity and per-bridge `_PRT` — **COMPLETE** | 378–383 |
 | M52 | C | Symbolized branch/line coverage | 384–389 |
 | M53 | C | Coverage-guided fuzzing and triage | 390–396 |
 | M54 | C | Performance budgets and CI enforcement | 397–403 |
@@ -960,19 +996,58 @@ scope, tests, gates, evidence, dependencies, and non-claims.
 The Stage 13 exit gates are the full 403-test suite across the ordinary matrix
 and the dedicated TPM, Secure Boot, coverage, fuzz, and performance cells named
 in the plan, plus unchanged M0–M42 evidence and, from now on, unchanged M43,
-M44, M45, M46, M47, M48, M49, and M50 evidence. M43, M44, M45, M46, M47, M48,
-M49, and M50 are complete; M51–M54 stay **PLANNED** until their tests and
-evidence land.
+M44, M45, M46, M47, M48, M49, M50, and M51 evidence. M43, M44, M45, M46, M47,
+M48, M49, M50, and M51 are complete; M52–M54 stay **PLANNED** until their
+tests and evidence land.
 
 ## Verification matrix
 
-The M50, M49, M48, M47, M46, M45, M44, and M43 matrices, the Stage 12
+The M51, M50, M49, M48, M47, M46, M45, M44, and M43 matrices, the Stage 12
 matrices, and the retained M32 matrix follow. Later Stage 13 milestones will
-add `m51-*` through `m54-*` matrices as they land.
+add `m52-*` through `m54-*` matrices as they land.
 
 The harness trusts only QEMU exit status **and** a kernel log marker. For a
 normal run it requires exit 33 and `[TEST] exit: PASS`; for a panic run it
 requires exit 35 and the structured panic markers.
+
+### M51 matrix
+
+The four ordinary cells and the test-anchor Secure Boot cell ran the frozen
+`build/m51-final-selftest` image with `TIMEOUT=300` (`TIMEOUT=900` for Secure
+Boot). The release cells ran `build/m51-final-release` with `SELFTEST=0`. The
+M51 evidence was captured on 2026-12-11 UTC.
+
+| Firmware | Accelerator | Result | Log |
+| --- | --- | --- | --- |
+| BIOS | QEMU KVM | **PASS**, 383/383, `db=0` | [`m51-bios-kvm.log`](docs/evidence/stage1/m51-bios-kvm.log) |
+| BIOS | QEMU TCG | **PASS**, 383/383, `db=0` | [`m51-bios-tcg.log`](docs/evidence/stage1/m51-bios-tcg.log) |
+| UEFI64 | QEMU KVM | **PASS**, 383/383, `db=0` | [`m51-uefi-kvm.log`](docs/evidence/stage1/m51-uefi-kvm.log) |
+| UEFI64 | QEMU TCG | **PASS**, 383/383, `db=0` | [`m51-uefi-tcg.log`](docs/evidence/stage1/m51-uefi-tcg.log) |
+| UEFI64 | QEMU KVM + split OVMF Secure Boot | **PASS**, 383/383, `anchor=test kind=test db=1 entries=1` | [`m51-uefi-kvm-secureboot.log`](docs/evidence/stage1/m51-uefi-kvm-secureboot.log) |
+| BIOS | QEMU TCG, release | **PASS**, M51 banner, ABI 85, no tests | [`m51-release-bios-tcg.log`](docs/evidence/stage1/m51-release-bios-tcg.log) |
+| UEFI64 | QEMU KVM, release | **PASS**, M51 banner, ABI 85, no tests | [`m51-release-uefi-kvm.log`](docs/evidence/stage1/m51-release-uefi-kvm.log) |
+
+Every self-test cell reports `[TEST] summary: 383 passed, 0 failed`,
+`[TEST] exit: PASS`, and all six M51 PASS lines: `irq.affinity_set`,
+`irq.affinity_delivery`, `irq.msi_affinity`, `acpi.bridge_prt`,
+`acpi.prt_fallback`, and `syscall.m51_table`. Live Q35 reports 128 root
+`_PRT` entries and zero bridge entries in every cell. The e1000 at `01:01.0`
+sits behind the `00:04.0` bridge and resolves through root pin B to GSI 21,
+source `root`. The AML fixture adds a `PBRG` bridge with `_BBN=1` and
+`LNK1`/GSI 33 and proves `device=01:01.0 pin=A gsi=33 source=bridge`; the
+fallback cells prove root GSI 21 and swizzle GSI 10, then restore live routing
+to 128 entries with zero bridge routes.
+
+Affinity evidence records `mask=0x3 cpu=0 apic=0` for the initial
+`{CPU0,CPU1}` route, `old_cpu=0 old_delta=0 new_cpu=1 new_delta=1..2` after
+moving GSI 21 to CPU1, MSI vector 83 moving to CPU1 with IRTE 3 and
+`iommu_ir=1`, and the five-entry MSI-X update to CPU2/APIC 2 at IRTE 3. Empty,
+all-ones, offline, and selected-offline masks are rejected without changing
+the recorded mask or destination. The release cells print the M51 banner
+sentence near the start of the 1,023-byte log message and report
+`ABI=1..85 count=85` with no `[TEST]` lines. Hashes and procedure are in
+[`m51-manifest.txt`](docs/evidence/stage1/m51-manifest.txt) and
+[`m51-environment.txt`](docs/evidence/stage1/m51-environment.txt).
 
 ### M50 matrix
 
@@ -7733,8 +7808,8 @@ unusable covert channel from the cache-timing calibration.
    certificate/key-store portion, M37 the exhaustive-instrumentation portion,
    and M38 the consolidated side-channel regression portion, so Stage 11 is
    **COMPLETE** for the recorded scope. M39–M42 complete Stage 12 for the
-   recorded scope. M43 opens Stage 13 and is **COMPLETE**; M44–M54 remain
-   **PLANNED** until their tests and evidence land.
+   recorded scope. M43 opens Stage 13, M44–M51 are **COMPLETE**, and M52–M54
+   remain **PLANNED** until their tests and evidence land.
 8. Stage 12's terminal ABI is 73, and M43 keeps it at 73. Stage 13 may extend
    it only as planned: M44 to 75, M45 to 76, M47 to 77, M48 to 82, and M49 to
    85. M46 keeps the ABI at 76; M50 and M51–M54 keep it at 85. Every historical bound

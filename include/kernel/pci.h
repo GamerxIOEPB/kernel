@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <kernel/acpi_pci.h>
+
 #define PCI_MAX_DEVICES 64u
 #define PCI_MAX_DRIVERS 16u
 #define PCI_MAX_BARS 6u
@@ -175,6 +177,7 @@ struct pci_device {
     bool ecam;
     bool msix_enabled;
     bool msi_enabled;
+    uint8_t irq_vector;
     int irte_handle;
     struct iommu_domain *iommu_domain;
     const struct pci_driver *driver;
@@ -200,8 +203,21 @@ struct pci_device *pci_find(uint16_t vendor_id, uint16_t device_id);
 struct pci_device *pci_find_class(uint8_t class_code, uint8_t subclass);
 struct pci_device *pci_bridge_for_device(const struct pci_device *device);
 
+struct pci_legacy_route {
+    uint32_t gsi;
+    bool active_low;
+    bool level_triggered;
+    enum acpi_pci_route_source source;
+    uint8_t bus;
+    uint8_t slot;
+    uint8_t function;
+    uint8_t pin;
+};
+
 bool pci_legacy_route(const struct pci_device *device, uint32_t *gsi,
                       bool *active_low, bool *level_triggered);
+bool pci_legacy_route_info(const struct pci_device *device,
+                           struct pci_legacy_route *route);
 bool pci_assign_resources(void);
 bool pci_program_bridge_windows(void);
 void pci_resource_report(void);
@@ -226,6 +242,8 @@ bool pci_msi_enable(struct pci_device *device, uint8_t vector,
                     uint32_t destination_apic_id);
 bool pci_msix_enable(struct pci_device *device, uint8_t vector,
                      uint32_t destination_apic_id);
+bool pci_msi_set_destination(struct pci_device *device,
+                             uint32_t destination_apic_id, bool msix);
 void pci_msi_disable(struct pci_device *device);
 bool pci_msi_enabled(const struct pci_device *device);
 

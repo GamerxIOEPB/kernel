@@ -1,0 +1,156 @@
+M51 interrupt-affinity and per-bridge _PRT manifest
+===================================================
+
+Frozen builds
+-------------
+Self-test: m51-dev (2026-12-11T07:45:09Z), SELFTEST=1
+Release:   m51-dev (2026-12-11T07:45:16Z), SELFTEST=0
+
+Self-test build
+---------------
+make -j8 BUILD_DIR=build/m51-final-selftest SELFTEST=1 all iso secureboot-iso
+
+build/m51-final-selftest/kernel.elf
+  20445608 bytes
+  bbb00d3ec0dccbc8cf4518fd341ffc71c0d049c5c0fa1e796017e621a53392ed
+build/m51-final-selftest/kernel.iso
+  26126336 bytes
+  bf67e665e0381e52b707659f4fcf7b741baca82478857e4e014caa6678761fcc
+build/m51-final-selftest/kernel-secureboot.iso
+  126789632 bytes
+  b10c0a33b7464c892883ed3cb76af56e4b3dff850dc6b78c13d8b42117946b85
+build/m51-final-selftest/initramfs.cpio
+  847872 bytes
+  e9439fd440b710e786577bf66569851edee6d8090b42e44cfafede1938ea4702
+
+Extracted-ELF checks:
+  kernel.iso             bbb00d3ec0dccbc8cf4518fd341ffc71c0d049c5c0fa1e796017e621a53392ed
+  kernel-secureboot.iso  bbb00d3ec0dccbc8cf4518fd341ffc71c0d049c5c0fa1e796017e621a53392ed
+Both ISO images embed the same kernel as kernel.elf.
+The test Secure Boot certificate is the per-build M34 test anchor;
+the Secure Boot cell reports anchor=test kind=test db=1 entries=1.
+
+Release build
+-------------
+make -j8 BUILD_DIR=build/m51-final-release SELFTEST=0 all iso
+
+build/m51-final-release/kernel.elf
+  15595808 bytes
+  32808538d402de65f91b6e3e467d2a293ee011cb51a15bd7812566836ae329e5
+build/m51-final-release/kernel.iso
+  21276672 bytes
+  57a3cb705da7efa8c00620a006d323101fd27ba2f6a830bab830cf8abeef5108
+build/m51-final-release/initramfs.cpio
+  847872 bytes
+  3c213540ff77207cce641e4f28f62ef01a471fae59e105f03ad13251b7c2131e
+
+Extracted kernel from kernel.iso:
+  32808538d402de65f91b6e3e467d2a293ee011cb51a15bd7812566836ae329e5
+matches build/m51-final-release/kernel.elf.
+
+IRQ ABI and frozen configuration
+--------------------------------
+Live ABI: 85 calls; M51 adds no syscall.
+UAPI_SYSCALL_MAX = UAPI_SYSCALL_M51_MAX = UAPI_SYSCALL_M50_MAX
+    = UAPI_SYSCALL_M49_MAX = UAPI_SYS_SET_TID_ADDRESS = 85
+UAPI_SYSCALL_M48_MAX = UAPI_SYS_SIGRETURN = 82
+UAPI_SYSCALL_M47_MAX = UAPI_SYS_EXECVE = 77
+UAPI_SYSCALL_M45_MAX = UAPI_SYS_REVOCATION_APPLY = 76
+UAPI_SYSCALL_M46_MAX = UAPI_SYSCALL_M45_MAX = 76
+UAPI_SYSCALL_M44_MAX = 75; UAPI_SYSCALL_M43_MAX = UAPI_SYSCALL_M42_MAX = 73;
+M24-M41 bounds remain 71.
+Limine modules: 16; limine.conf module_path entries: 16 (self-test and release).
+cmdline: m4; kaslr: yes; measured_boot: yes; VFS_MAX_MOUNTS = 32.
+
+ACPI routing
+------------
+Live q35 exposes 128 root _PRT entries and 0 per-bridge entries in every cell:
+  acpi: PCI routing entries=128
+Each self-test log dumps all live routes as `acpi: prt ... source=root ...`
+lines (slot 0-31, function=0xffff, GSIA-GSIH). Live e1000 at 01:01.0 has
+INTA#; the bridge 00:04.0 root entry for pin B resolves GSI 21, source=root.
+Only the test fixture exercises the per-bridge namespace path:
+  acpi: prt bus=1 slot=1 function=0xffff pin=A gsi=33 source=bridge link=LNK1 bridge=PBRG
+The fixture uses _BBN=1 on PBRG and a scoped _CRS interrupt descriptor
+(GSI 33, level, active-low) on LNK1. The root-fallback fixture resolves
+PCI0 slot 4 pin B to LNK2/_UID 21 with source=root. The swizzle fixture leaves
+the e1000 path unmatched and reports source=swizzle with GSI 10 from the
+device interrupt-line value 0x0a. Live routing is restored after each
+fixture: entries=128 bridge=0.
+
+Affinity and MSI state
+----------------------
+Legacy path: e1000 INTx, GSI 21, vector 83. A mask of {CPU0,CPU1} records both
+CPUs and programs CPU0's APIC id; setting CPU1 moves the I/O APIC destination
+to CPU1. Empty, offline, out-of-range, and all-ones masks are rejected without
+changing the recorded mask or destination. Delivery before/after:
+  m51: affinity delivery gsi=21 vector=83 old_cpu=0 old_delta=0 new_cpu=1 new_delta=1..2 count=4
+The documented in-flight tolerance is one delivery on the old CPU; observed
+old-CPU deltas are zero in every cell.
+MSI path: e1000e 00:08.0, MSI vector 83, IOMMU interrupt remapping enabled,
+IRTE 3. MSI destination changes to CPU1 and delivery follows:
+  m51: msi affinity vector=83 cpu_old=0 old_delta=0 cpu_new=1 new_delta=1 irte=3 iommu_ir=1 count=1
+MSI-X device-level update: 5-entry table, vector 83, destination CPU2's APIC
+id, IRTE 3. The vector is unbound on disable; no per-vector MSI-X affinity is
+claimed:
+  m51: msix affinity vector=83 cpu=2 apic=2 entries=5 irte=3
+IRQ report lines emitted while routes are active:
+  irq: route source=root gsi=21 vector=83 cpu=... apic=... pin=B bus=0 slot=4 deliveries=...
+  irq: msi source=msi vector=83 cpu=... apic=... deliveries=...
+  irq: msi source=msi-x vector=... cpu=... apic=... deliveries=...
+
+Test matrix
+-----------
+Cell                         Result
+bios-tcg                     PASS 383/383, m51-pass-lines=6
+bios-kvm                     PASS 383/383, m51-pass-lines=6
+uefi-tcg                     PASS 383/383, m51-pass-lines=6
+uefi-kvm                     PASS 383/383, m51-pass-lines=6
+uefi-kvm-secureboot          PASS 383/383, anchor=test kind=test db=1 entries=1,
+                             m51-pass-lines=6
+bios-tcg-release             PASS M51 banner with interrupt-affinity sentence,
+                             ABI 85, no tests
+uefi-kvm-release             PASS M51 banner with interrupt-affinity sentence,
+                             ABI 85, no tests
+
+Self-test cell details
+----------------------
+Every ordinary and Secure Boot self-test cell reports:
+
+[TEST] irq.affinity_set ... PASS
+[TEST] irq.affinity_delivery ... PASS
+[TEST] irq.msi_affinity ... PASS
+[TEST] acpi.bridge_prt ... PASS
+[TEST] acpi.prt_fallback ... PASS
+[TEST] syscall.m51_table ... PASS
+[TEST] summary: 383 passed, 0 failed
+[TEST] exit: PASS
+
+Every cell prints:
+  m51: affinity set gsi=21 vector=83 source=2 mask=0x3 cpu=0 apic=0
+  m51: affinity delivery gsi=21 vector=83 old_cpu=0 old_delta=0 new_cpu=1 new_delta=1..2 count=4
+  m51: msi affinity vector=83 cpu_old=0 old_delta=0 cpu_new=1 new_delta=1 irte=3 iommu_ir=1 count=1
+  m51: msix affinity vector=83 cpu=2 apic=2 entries=5 irte=3
+  m51: live prt entries=128 bridge=0 root=128 device=01:01.0 pin=A
+  m51: bridge prt device=01:01.0 pin=A gsi=33 link=LNK1 bridge=PBRG source=bridge
+  m51: prt fallback root device=01:01.0 pin=A bridge_pin=B gsi=21 source=root
+  m51: prt fallback swizzle device=01:01.0 pin=A gsi=10 irq_line=0xa source=swizzle
+  m51: live fallback restored entries=128 bridge=0 source=2 gsi=21
+  m51: syscall table count=85 abi=85 affinity_no_syscall=1
+
+Release cells report:
+  kernel: M51 boot complete; KASLR-relocated PIE kernel active; interrupt affinity with per-bridge _PRT and bridge/root/swizzle route sources plus MSI destination updates active; ...
+  syscall: ABI=1..85 count=85
+with zero `[TEST]` lines.
+
+Evidence files
+--------------
+m51-bios-tcg.log
+m51-bios-kvm.log
+m51-uefi-tcg.log
+m51-uefi-kvm.log
+m51-uefi-kvm-secureboot.log
+m51-release-bios-tcg.log
+m51-release-uefi-kvm.log
+m51-environment.txt
+m51-manifest.txt

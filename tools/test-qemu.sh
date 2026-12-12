@@ -548,8 +548,13 @@ if [[ "$expect" == "release" || "$expect" == "secureboot-prod-release" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M50 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M51 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
+        tail -n 100 "$log" >&2 || true
+        exit 1
+    fi
+    if ! grep -q '^\[INFO\] kernel: M51 boot complete.*interrupt affinity with per-bridge _PRT' "$log"; then
+        echo "FAIL: release M51 banner sentence missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
@@ -1135,7 +1140,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M50 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M51 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -1281,7 +1286,7 @@ if [[ "$expect" == "secureboot-rotation-old" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if grep -q 'kernel: M50 boot complete' "$log" ||
+    if grep -q 'kernel: M51 boot complete' "$log" ||
        grep -q '^\[TEST\] exit: PASS' "$log"; then
         echo "FAIL: old-key image reached the kernel after old db entry removal; log: $log" >&2
         tail -n 100 "$log" >&2 || true
@@ -1499,7 +1504,23 @@ if [[ "$expect" == "secureboot-prod" || "$expect" == "secureboot-rotation" ]]; t
         '^\[INFO\] m50: refs mounts=' \
         '^\[INFO\] m50: leak deltas ' \
         '^\[INFO\] m50: syscall table count=85 abi=85 ' \
-        '^\[TEST\] summary: 377 passed, 0 failed'; do
+        '^\[TEST\] irq\.affinity_set \.\.\. PASS' \
+        '^\[TEST\] irq\.affinity_delivery \.\.\. PASS' \
+        '^\[TEST\] irq\.msi_affinity \.\.\. PASS' \
+        '^\[TEST\] acpi\.bridge_prt \.\.\. PASS' \
+        '^\[TEST\] acpi\.prt_fallback \.\.\. PASS' \
+        '^\[TEST\] syscall\.m51_table \.\.\. PASS' \
+        '^\[INFO\] irq: route source=' \
+        '^\[INFO\] irq: msi source=' \
+        '^\[INFO\] m51: affinity set ' \
+        '^\[INFO\] m51: affinity delivery ' \
+        '^\[INFO\] m51: msi affinity ' \
+        '^\[INFO\] m51: msix affinity ' \
+        '^\[INFO\] m51: bridge prt ' \
+        '^\[INFO\] m51: prt fallback root ' \
+        '^\[INFO\] m51: prt fallback swizzle ' \
+        '^\[INFO\] m51: syscall table count=85 abi=85 ' \
+        '^\[TEST\] summary: 383 passed, 0 failed'; do
         if ! grep -q "$marker" "$log"; then
             echo "FAIL: production Secure Boot evidence marker missing: $marker; log: $log" >&2
             tail -n 100 "$log" >&2 || true
