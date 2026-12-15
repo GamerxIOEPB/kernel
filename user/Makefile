@@ -6,6 +6,7 @@ BUILD_DIR ?= ../build/user
 CC        ?= gcc
 LD        ?= ld
 NASM      ?= nasm
+COVERAGE  ?= 0
 
 CFLAGS := \
     -std=gnu17 -O2 -g \
@@ -18,7 +19,7 @@ CFLAGS := \
     -mno-red-zone -mno-sse -mno-mmx -mno-80387 \
     -Wall -Wextra -Werror -Wmissing-prototypes -Wstrict-prototypes \
     -Wold-style-definition -Wvla -Wpointer-arith -Wwrite-strings -Wshadow \
-    -Wundef -I.. -Iinclude
+    -Wundef -DCONFIG_COVERAGE=$(COVERAGE) -I.. -Iinclude
 
 LDFLAGS := \
     -m elf_x86_64 -nostdlib -static -no-pie \

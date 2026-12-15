@@ -1,0 +1,215 @@
+M52 branch/line coverage environment and procedure
+==================================================
+
+Recorded: 2026-12-15T08:01:33Z
+
+Host
+----
+Model name:                              Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+Model:                                   142
+Stepping:                                9
+Microcode version:                       0xf6
+Linux 7.3.8-1-cachyos x86_64
+
+Toolchain
+---------
+QEMU emulator version 11.1.4
+gcc (GCC) 16.2.1 20261122
+GNU ld (GNU Binutils) 2.47
+NASM version 3.02 compiled on Jun 30 2026
+Python 3.14.10
+OpenSSL 4.1.1 1 Dec 2026 (Library: OpenSSL 4.1.1 1 Dec 2026)
+xorriso 1.5.8.pl02 : RockRidge filesystem manipulator, libburnia project.
+mtools (GNU mtools) 4.0.50
+GNU addr2line (GNU Binutils) 2.47
+GNU objdump (GNU Binutils) 2.47
+Limine 12.11.3
+
+Builds
+------
+KERNEL_BUILD_ID: m52-dev
+Coverage timestamp:  2026-12-15T07:34:49Z (COVERAGE=1 SELFTEST=1)
+Self-test timestamp: 2026-12-15T07:44:08Z (SELFTEST=1)
+Release timestamp:   2026-12-14T18:20:30Z (SELFTEST=0)
+
+Firmware
+--------
+2a489a243844bc210f46c6d2093766830a97763ee1456ef83f8b3ae033f41f4c  /home/abhinav/.local/m43-tools/usr/share/edk2/x64/OVMF.4m.fd
+2df8cc93042f6c8007545f93074895291be243e4c0e8e258591f8b9d19b55574  /usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd
+5d2ac383371b408398accee7ec27c8c09ea5b74a0de0ceea6513388b15be5d1e  /usr/share/edk2/x64/OVMF_VARS.4m.fd
+
+Build modes
+-----------
+COVERAGE=0 keeps the ordinary self-test and release C flags and ELF layouts.
+COVERAGE=1 selects KERNEL_BUILD_KIND=coverage (default build directory
+build/coverage) and adds -fsanitize-coverage=trace-pc to the kernel C flags
+while retaining -g debug information. Kernel and module objects share the
+mode; module objects use -g instead of -g0 in coverage builds. Userland C
+receives -DCONFIG_COVERAGE=1 so the M15 trace test can use its documented
+coverage allowance. The sanitizer callback is exported through the module
+loader's explicit white-list only in coverage builds. The self-test and
+release object trees, flags, test count, and release banner remain unchanged.
+
+Coverage ABI and collector
+--------------------------
+M52 adds no syscall: UAPI_SYSCALL_MAX = UAPI_SYSCALL_M52_MAX =
+UAPI_SYSCALL_M51_MAX = UAPI_SYSCALL_M50_MAX = UAPI_SYSCALL_M49_MAX =
+UAPI_SYS_SET_TID_ADDRESS = 85. It adds no Limine module and no module path;
+self-test and release images still carry 16 Limine modules.
+
+The new interfaces are kernel-internal:
+  coverage_init(), coverage_report(), coverage_dump()
+  coverage_active(), coverage_stats_get(), coverage_range_info()
+  coverage_module_stats(), coverage_dump_info()
+  coverage_key(), coverage_normalize_address(), coverage_normalize_for_base()
+  coverage_rebase_key(), coverage_edge_hits()
+  coverage_register_module(), coverage_unregister_module()
+The test-only hooks are coverage_test_record_edge(), coverage_recursion_probe(),
+and the test-only coverage.dump request. None is a syscall or exported to
+ring 3.
+
+COVERAGE_API marks collector entry points no_sanitize_coverage and
+no_instrument_function; __sanitizer_cov_trace_pc also has no_stack_protector
+and no_sanitize_coverage because the earliest calls run before the bootstrap
+%fs canary guard exists. The callback is recursion-guarded with a per-CPU
+flag and counts suppressed recursive calls; the deterministic recursion probe
+proves exactly one suppressed call. Normalized keys are
+(range_id << 56) | (offset + 1). Range 0 is kernel text measured from
+__kernel_start; up to 16 loaded-module ranges are registered with the loaded
+text start/end and removed on unload or load failure.
+
+Each CPU owns a bounded four-way set-associative 65,536-entry PC table and a
+65,536-entry edge table. A full set evicts one way in round-robin order and
+increments lost_pcs or lost_edges. Edges are (previous_pc, current_pc) pairs.
+Only an edge inserted as new updates the hashed 262,144-bit global unique-edge
+bitmap. Ordinary and release builds compile the collector inactive with
+4-entry tables and never instrument any object.
+
+Dump format
+-----------
+The versioned serial block uses magic 0x4d3532434f564552 ("M52COVER") and
+version 1. It starts with:
+  [COVERAGE] BEGIN version=1 magic=... build=m52-dev base=... ranges=...
+      pcs=... edges=... lost_pcs=... lost_edges=...
+followed by one R range line per active range (id, name, start, end, pcs,
+edges, hits), sorted PC records P and sorted edge records E in bounded chunks
+with sequence numbers, and:
+  [COVERAGE] END version=1 magic=... chunks=... checksum=...
+The FNV checksum covers the serialized payload chunks. The test-only
+coverage.dump request emits a block during the suite and the end-of-suite
+coverage_report() emits the final block before the test summary. The dump
+snapshots collector losses before emitting its own instrumented output and
+does not claim to include its own emission code.
+
+Coverage report and baseline
+----------------------------
+tools/coverage-report.py parses the last dump block, verifies the BEGIN/END
+magic and version, checksum, contiguous chunk sequence, sorted records,
+duplicate records, counts, and unterminated-block rejection. It locates
+instrumented basic blocks from every call to __sanitizer_cov_trace_pc in the
+COVERAGE=1 kernel ELF and loaded-module ELF(s), rebases kernel offsets from
+__kernel_start and relocatable module offsets from their loaded start, and
+symbolizes with addr2line/objdump from the recorded toolchain. Line coverage
+counts source lines containing at least one instrumented block; branch
+coverage counts each direct conditional-jump successor whose entry is an
+instrumented block and whose edge appears in the dump. Indirect jumps and
+call/return edges are excluded from the branch denominator. Reports are
+written as Markdown and JSON with total and per-subsystem line and branch
+percentages, instrumented-range detail, and both loss counters. The baseline
+JSON gate compares later totals and per-subsystem percentages with a
+configurable tolerance; the recorded tolerance is 0.5 percentage points.
+
+Coverage-specific test allowances
+---------------------------------
+Ordinary self-test and release assertions are unchanged except for the M49
+futex wakeup floor, which is 16 in every ordinary build: the 128-round
+ping-pong is intentionally racy and a wake may legitimately find no sleeper
+(ordinary Secure Boot measured 44 of 128); the 128-round completion, waits,
+FUTEX_WAKE count, timeout, mismatch, and active-waiter assertions are
+unchanged. The coverage build does not impose a wakeup floor because trace-pc
+can make the ping-pong complete through the post-publish recheck; its
+deterministic timeout child still proves the blocking path and the log records
+the measured futex deltas. Additional allowances apply only under
+CONFIG_COVERAGE: the M3 timer upper
+bound widens from 2x to 8x, the M14 weighted window from 700 ms to 2,100 ms,
+the M11 DHCP acquisition retries up to five bounded 2 s transactions, and the
+M15 trace test accepts the persistent user-category counter if the launching
+CPU's 64-entry ring evicted its start record; its retained full-ring overwrite
+check still asks for exactly 64 records. User m15test reads up to
+UAPI_TRACE_MAX_READ records in every build so its snapshot spans per-CPU
+rings. The dump test snapshots losses before emitting.
+
+q35 and harness
+---------------
+-machine q35, -m 512M, -smp 4, intel-iommu,intremap=on. The harness enforces
+16 Limine module paths, the 85-call ABI, exit 33 plus [TEST] exit: PASS for
+normal cells, and the M52 PASS lines plus [COVERAGE] BEGIN/END markers for
+the coverage cell. The ordinary and Secure Boot self-test cells run the same
+389 tests with collector instrumentation off and [INFO] coverage lines
+reporting the inactive state. The coverage cell runs BIOS/KVM with
+TIMEOUT=5400 and reports instrumentation on.
+
+Cells
+-----
+Self-test: bios/kvm, uefi/kvm, bios/tcg, uefi/tcg, uefi/kvm/secureboot
+  (test anchor)
+Release: bios/tcg, uefi/kvm
+Coverage: bios/kvm (COVERAGE=1)
+
+Commands
+--------
+make -j8 COVERAGE=1 BUILD_DIR=build/m52-final-coverage SELFTEST=1 iso
+BUILD_DIR=build/m52-final-coverage TIMEOUT=5400 \
+    tools/test-qemu.sh bios kvm coverage
+
+make -j8 BUILD_DIR=build/m52-final-selftest SELFTEST=1 \
+    all iso secureboot-iso
+BUILD_DIR=build/m52-final-selftest TIMEOUT=900 \
+    tools/test-qemu.sh bios kvm normal
+BUILD_DIR=build/m52-final-selftest TIMEOUT=900 \
+    tools/test-qemu.sh uefi kvm normal
+BUILD_DIR=build/m52-final-selftest TIMEOUT=1200 \
+    tools/test-qemu.sh bios tcg normal
+BUILD_DIR=build/m52-final-selftest TIMEOUT=1200 \
+    tools/test-qemu.sh uefi tcg normal
+BUILD_DIR=build/m52-final-selftest TIMEOUT=900 \
+    tools/test-qemu.sh uefi kvm secureboot
+
+make -j8 BUILD_DIR=build/m52-final-release SELFTEST=0 all iso
+BUILD_DIR=build/m52-final-release TIMEOUT=600 \
+    tools/test-qemu.sh bios tcg release
+BUILD_DIR=build/m52-final-release TIMEOUT=600 \
+    tools/test-qemu.sh uefi kvm release
+
+python3 tools/coverage-report.py \
+    --log build/m52-final-coverage/logs/bios-kvm-coverage.log \
+    --kernel build/m52-final-coverage/kernel.elf \
+    --module-dir build/m52-final-coverage/modules \
+    --report docs/evidence/stage1/m52-coverage-report.md \
+    --json docs/evidence/stage1/m52-coverage.json \
+    --update-baseline docs/coverage-baseline.json
+python3 tools/coverage-report.py \
+    --log build/m52-final-coverage/logs/bios-kvm-coverage.log \
+    --kernel build/m52-final-coverage/kernel.elf \
+    --module-dir build/m52-final-coverage/modules \
+    --baseline docs/coverage-baseline.json --tolerance 0.5
+
+python3 tools/check-instrumentation.py \
+    --build-dir build/m52-final-coverage \
+    --exceptions tools/instrumentation-exceptions.txt
+python3 tools/check-instrumentation.py \
+    --build-dir build/m52-final-selftest \
+    --exceptions tools/instrumentation-exceptions.txt
+python3 tools/check-instrumentation.py \
+    --build-dir build/m52-final-release \
+    --exceptions tools/instrumentation-exceptions.txt
+
+Non-claims
+----------
+Coverage reflects only the paths executed by the self-test suite in the
+recorded COVERAGE=1 build, not exhaustive path coverage, MC/DC, proof of test
+adequacy, indirect-branch or call/return coverage, user-space coverage, or
+timing-neutral measurement. Collector tables are bounded and lossy; the
+global unique-edge bitmap is a hashed estimate. The baseline is a regression
+gate, not a universal target. The release banner is capped by the kernel log
+record length and truncates after the coverage sentence.

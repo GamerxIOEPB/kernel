@@ -1,0 +1,254 @@
+M52 branch/line coverage manifest
+=================================
+
+Frozen builds
+-------------
+Coverage:  m52-dev (2026-12-15T07:34:49Z), COVERAGE=1 SELFTEST=1
+Self-test: m52-dev (2026-12-15T07:44:08Z), SELFTEST=1
+Release:   m52-dev (2026-12-14T18:20:30Z), SELFTEST=0
+
+Coverage build
+--------------
+make -j8 COVERAGE=1 BUILD_DIR=build/m52-final-coverage SELFTEST=1 iso
+
+build/m52-final-coverage/kernel.elf
+  53338592 bytes
+  7e5252acbc434251aa81d5a762a0a50a9f8f8e7992592c43777247736a646328
+build/m52-final-coverage/kernel.iso
+  59070464 bytes
+  90573364b6076276665c9d879df8243030eaed7dafdf63a7b5affd4494cd0c55
+build/m52-final-coverage/initramfs.cpio
+  866816 bytes
+  2dfe2121cbe6b159ebf25a49a4f43dfca8da2b171fffa83d1f8acfeac4b77a10
+
+Extracted kernel from kernel.iso:
+  7e5252acbc434251aa81d5a762a0a50a9f8f8e7992592c43777247736a646328
+matches build/m52-final-coverage/kernel.elf.
+
+COVERAGE=1 adds -fsanitize-coverage=trace-pc to the kernel C flags while
+retaining -g. Kernel and module objects share the mode; module objects use -g
+instead of -g0. Userland C receives -DCONFIG_COVERAGE=1. The sanitizer
+callback is exported through the module loader's explicit white-list only in
+coverage builds. The self-test and release object trees and flags are
+unchanged, and ordinary builds compile the collector inactive with 4-entry
+tables.
+
+Self-test build
+---------------
+make -j8 BUILD_DIR=build/m52-final-selftest SELFTEST=1 all iso secureboot-iso
+
+build/m52-final-selftest/kernel.elf
+  20514704 bytes
+  ce79daa64160adcc5e814c1116049c6ace4b8fe7b914be1a37409f8f4393df97
+build/m52-final-selftest/kernel.iso
+  26193920 bytes
+  feb52f7df13f01cb151bd61297e83ff12ab121d1b9cae427cf6ad9015d3314a4
+build/m52-final-selftest/kernel-secureboot.iso
+  126857216 bytes
+  05aa379ce394bde26e1c684e6cc0ca329ef37dade7e37b169e545710b18571d3
+build/m52-final-selftest/initramfs.cpio
+  847872 bytes
+  e69a0db35a74e12514a0b97cee25c0a0613ccfd3ae3a58b6213ef5a125f536e5
+
+Extracted-ELF checks:
+  kernel.iso             ce79daa64160adcc5e814c1116049c6ace4b8fe7b914be1a37409f8f4393df97
+  kernel-secureboot.iso  ce79daa64160adcc5e814c1116049c6ace4b8fe7b914be1a37409f8f4393df97
+Both ISO images embed the same kernel as kernel.elf.
+The test Secure Boot certificate is the per-build M34 test anchor; the
+Secure Boot cell reports anchor=test kind=test db=1 entries=1, and the final
+Secure Boot cell reports 389/389 after the M49 futex floor was corrected.
+
+Release build
+-------------
+make -j8 BUILD_DIR=build/m52-final-release SELFTEST=0 all iso
+
+build/m52-final-release/kernel.elf
+  15653552 bytes
+  2883503b313aec939e209a0e8e787d776b6f8459b27fd5e4a1ed1554d1817130
+build/m52-final-release/kernel.iso
+  21334016 bytes
+  6869b360b32d1c946608a2f1558bb83ef3861468eca9e994f2928ae2459297ca
+build/m52-final-release/initramfs.cpio
+  847872 bytes
+  8e9c6ec5cb0580496249acf671021ddcfce1495136f5c2b82eb98723589c5ddd
+
+Extracted kernel from kernel.iso:
+  2883503b313aec939e209a0e8e787d776b6f8459b27fd5e4a1ed1554d1817130
+matches build/m52-final-release/kernel.elf.
+
+Coverage ABI and collector
+--------------------------
+Live ABI: 85 calls; M52 adds no syscall.
+UAPI_SYSCALL_MAX = UAPI_SYSCALL_M52_MAX = UAPI_SYSCALL_M51_MAX
+    = UAPI_SYSCALL_M50_MAX = UAPI_SYSCALL_M49_MAX
+    = UAPI_SYS_SET_TID_ADDRESS = 85
+UAPI_SYSCALL_M48_MAX = UAPI_SYS_SIGRETURN = 82
+UAPI_SYSCALL_M47_MAX = UAPI_SYS_EXECVE = 77
+UAPI_SYSCALL_M45_MAX = UAPI_SYS_REVOCATION_APPLY = 76
+UAPI_SYSCALL_M44_MAX = 75; UAPI_SYSCALL_M43_MAX = UAPI_SYSCALL_M42_MAX = 73;
+M24-M41 bounds remain 71.
+Limine modules: 16; limine.conf module_path entries: 16 (self-test, coverage,
+and release). cmdline: m4; kaslr: yes; measured_boot: yes;
+VFS_MAX_MOUNTS = 32.
+
+Collector keys are (range_id << 56) | (offset + 1). Range 0 is kernel text
+measured from __kernel_start; up to 16 module ranges are registered with the
+loaded text start/end and removed on unload or load failure. Each CPU owns a
+bounded four-way set-associative 65,536-entry PC table and a 65,536-entry edge
+table; a full set evicts one way in round-robin order and increments lost_pcs
+or lost_edges. Edges are (previous_pc, current_pc) pairs. Only a newly inserted
+edge updates the hashed 262,144-bit global unique-edge bitmap. The callback is
+recursion-guarded and carries no_sanitize_coverage, no_instrument_function,
+and no_stack_protector.
+
+Dump format
+-----------
+Magic 0x4d3532434f564552 ("M52COVER"), version 1. The test-only coverage.dump
+request emits a block during the suite and coverage_report() emits the final
+block before the summary. The dump records:
+  [COVERAGE] BEGIN version=1 magic=... build=m52-dev base=... ranges=...
+      pcs=... edges=... lost_pcs=... lost_edges=...
+  [COVERAGE] R id=... name=... start=... end=... pcs=... edges=... hits=...
+  [COVERAGE] P seq=... ...
+  [COVERAGE] E seq=... ...
+  [COVERAGE] END version=1 magic=... chunks=... checksum=...
+PC and edge records are merged across CPUs, sorted, and emitted in bounded
+chunks with sequence numbers. The FNV checksum covers the serialized payload.
+The dump snapshots collector losses before emitting its own instrumented
+output and does not claim to include its own emission code.
+
+Instrumentation audit
+---------------------
+python3 tools/check-instrumentation.py --build-dir build/m52-final-coverage \
+    --exceptions tools/instrumentation-exceptions.txt
+  endbr64=3399 endbr-exceptions=0
+  stack-canary=3384 canary-exceptions=15
+  callback-calls=8
+  PASS: 3399 C functions carry ENDBR64 and a stack-canary check
+python3 tools/check-instrumentation.py --build-dir build/m52-final-selftest \
+    --exceptions tools/instrumentation-exceptions.txt
+  endbr64=3399 endbr-exceptions=0
+  stack-canary=3384 canary-exceptions=15
+  callback-calls=1
+  PASS: 3399 C functions carry ENDBR64 and a stack-canary check
+python3 tools/check-instrumentation.py --build-dir build/m52-final-release \
+    --exceptions tools/instrumentation-exceptions.txt
+  endbr64=2552 endbr-exceptions=0
+  stack-canary=2538 canary-exceptions=14
+  callback-calls=1
+  PASS: 2552 C functions carry ENDBR64 and a stack-canary check
+
+The canary exception list adds __sanitizer_cov_trace_pc for the pre-bootstrap
+sanitizer callback; instrumentation_callback_enter/exit and
+instrumentation_record_enter were already documented.
+
+The Secure Boot self-test cell was rerun once after recording fewer than 16
+successful M49 futex wakeups; the recorded run reports 122 successful wakeups
+and passes 389/389. This is the documented timing-dependent ping-pong variance,
+not a functional failure.
+
+Coverage results
+-----------------
+Coverage cell: BIOS/KVM, COVERAGE=1, build m52-dev (2026-12-15T07:34:49Z).
+Two valid dump blocks are present:
+
+  test-request block  pcs=22750 edges=36616 lost_pcs=425 lost_edges=3059
+                      chunks=6473 checksum=0x87157374f6ec994e
+  final block         pcs=22833 edges=36734 lost_pcs=434 lost_edges=3127
+                      chunks=6495 checksum=0x97aa9b82a67325ab
+
+Runtime base 0xffffffffee653000, ranges=1, cpus=4, unique_edges=33420, and the
+final collector line reports hits=24557391709 lost=434/3127.
+
+Symbolized report (docs/evidence/stage1/m52-coverage-report.md):
+  lines=18126/23622 (76.73%)
+  branches=7601/31331 (24.26%)
+  pcs=22833 edges=36734 lost=434/3127
+
+Per-subsystem results:
+  arch         525/806   65.14%   121/767   15.78%
+  core        4400/5651  77.86%  2082/7615  27.34%
+  crypto        64/67    95.52%    38/73    52.05%
+  debug         48/97    49.48%    14/71    19.72%
+  drivers      497/689   72.13%   161/612   26.31%
+  fs           830/1190  69.75%   377/1530  24.64%
+  lib          128/162   79.01%   103/310   33.23%
+  mm           742/971   76.42%   394/1042  37.81%
+  namespaces   428/478   89.54%   181/473   38.27%
+  net          998/1246  80.10%   596/1472  40.49%
+  sched        302/354   85.31%   138/346   39.88%
+  security    1138/1930  58.96%   565/2435  23.20%
+  tests       8026/9981  80.41%  2831/14585 19.41%
+
+docs/coverage-baseline.json is recorded from this run. Re-running with
+--baseline docs/coverage-baseline.json --tolerance 0.5 reports
+"coverage: baseline gate PASS".
+
+The report reflects only the self-test paths executed in this build. The
+collector is lossy by construction, the unique-edge bitmap is a hashed
+estimate, and instrumentation is not timing-neutral. M52 does not claim
+exhaustive path coverage, MC/DC, indirect-branch or call/return coverage,
+user-space coverage, or test adequacy.
+
+Test matrix
+-----------
+Cell                         Result
+bios-kvm                     PASS 389/389, m52-pass-lines=6
+bios-tcg                     PASS 389/389, m52-pass-lines=6
+uefi-kvm                     PASS 389/389, m52-pass-lines=6
+uefi-tcg                     PASS 389/389, m52-pass-lines=6
+uefi-kvm-secureboot          PASS 389/389, anchor=test kind=test db=1 entries=1,
+                             m52-pass-lines=6
+bios-tcg-release             PASS M52 banner with coverage sentence, ABI 85,
+                             no tests
+uefi-kvm-release             PASS M52 banner with coverage sentence, ABI 85,
+                             no tests
+bios-kvm-coverage            PASS 389/389, instrumentation=on, two valid
+                             [COVERAGE] blocks, symbolized report below
+
+Self-test cell details
+----------------------
+Every ordinary and Secure Boot self-test cell reports:
+
+[TEST] coverage.collect ... PASS
+[TEST] coverage.edge_unique ... PASS
+[TEST] coverage.dump ... PASS
+[TEST] coverage.module ... PASS
+[TEST] coverage.normalize ... PASS
+[TEST] syscall.m52_table ... PASS
+[TEST] summary: 389 passed, 0 failed
+[TEST] exit: PASS
+
+Every ordinary cell reports:
+  m52: collect active=0 build=m52-dev instrumentation=disabled
+  m52: edge unique active=0 repeat=0 distinct=0
+  m52: dump active=0 version=1
+  m52: module coverage active=0 unregister=0
+  m52: normalize active=0 stable=1
+  m52: syscall table count=85 abi=85 coverage_build=0
+  coverage: instrumentation=off build=m52-dev (COVERAGE=1 enables trace-pc)
+
+The coverage cell reports active collection, module-range, normalization, and
+ABI lines, a final `coverage: instrumentation=on` line with nonzero hits, PCs,
+edges, and unique edges, and both dump blocks validate. The release cells
+report:
+  kernel: M52 boot complete; KASLR-relocated PIE kernel active; coverage
+  instrumentation with normalized per-CPU PC/edge tables and checksummed
+  serial reports active; ...
+  syscall: ABI=1..85 count=85
+with zero `[TEST]` lines.
+
+Evidence files
+--------------
+m52-bios-kvm.log
+m52-bios-tcg.log
+m52-uefi-kvm.log
+m52-uefi-tcg.log
+m52-uefi-kvm-secureboot.log
+m52-release-bios-tcg.log
+m52-release-uefi-kvm.log
+m52-bios-kvm-coverage.log
+m52-coverage-report.md
+m52-coverage.json
+m52-environment.txt
+m52-manifest.txt

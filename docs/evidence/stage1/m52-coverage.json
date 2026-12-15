@@ -1,0 +1,152 @@
+{
+  "baseline": null,
+  "blocks": 37534,
+  "build_id": "m52-dev",
+  "checksum": "0x97aa9b82a67325ab",
+  "dump_edges": 36734,
+  "dump_pcs": 22833,
+  "lost_edges": 3127,
+  "lost_pcs": 434,
+  "observed_edges": 36734,
+  "observed_pcs": 22833,
+  "range_details": [
+    {
+      "blocks": 37534,
+      "elf": "build/m52-final-coverage/kernel.elf",
+      "id": 0,
+      "name": "kernel",
+      "observed_pcs": 22799,
+      "relocatable": false
+    }
+  ],
+  "ranges": [
+    {
+      "edges": 58842,
+      "end": 18446744073462263824,
+      "hits": 40165127549,
+      "id": 0,
+      "name": "kernel",
+      "pcs": 36630,
+      "start": 18446744073414193152
+    }
+  ],
+  "regressions": [],
+  "runtime_base": "0xffffffffee653000",
+  "schema": 1,
+  "subsystems": {
+    "arch": {
+      "branch_percent": 15.78,
+      "branches_covered": 121,
+      "branches_total": 767,
+      "line_percent": 65.14,
+      "lines_covered": 525,
+      "lines_total": 806
+    },
+    "core": {
+      "branch_percent": 27.34,
+      "branches_covered": 2082,
+      "branches_total": 7615,
+      "line_percent": 77.86,
+      "lines_covered": 4400,
+      "lines_total": 5651
+    },
+    "crypto": {
+      "branch_percent": 52.05,
+      "branches_covered": 38,
+      "branches_total": 73,
+      "line_percent": 95.52,
+      "lines_covered": 64,
+      "lines_total": 67
+    },
+    "debug": {
+      "branch_percent": 19.72,
+      "branches_covered": 14,
+      "branches_total": 71,
+      "line_percent": 49.48,
+      "lines_covered": 48,
+      "lines_total": 97
+    },
+    "drivers": {
+      "branch_percent": 26.31,
+      "branches_covered": 161,
+      "branches_total": 612,
+      "line_percent": 72.13,
+      "lines_covered": 497,
+      "lines_total": 689
+    },
+    "fs": {
+      "branch_percent": 24.64,
+      "branches_covered": 377,
+      "branches_total": 1530,
+      "line_percent": 69.75,
+      "lines_covered": 830,
+      "lines_total": 1190
+    },
+    "lib": {
+      "branch_percent": 33.23,
+      "branches_covered": 103,
+      "branches_total": 310,
+      "line_percent": 79.01,
+      "lines_covered": 128,
+      "lines_total": 162
+    },
+    "mm": {
+      "branch_percent": 37.81,
+      "branches_covered": 394,
+      "branches_total": 1042,
+      "line_percent": 76.42,
+      "lines_covered": 742,
+      "lines_total": 971
+    },
+    "namespaces": {
+      "branch_percent": 38.27,
+      "branches_covered": 181,
+      "branches_total": 473,
+      "line_percent": 89.54,
+      "lines_covered": 428,
+      "lines_total": 478
+    },
+    "net": {
+      "branch_percent": 40.49,
+      "branches_covered": 596,
+      "branches_total": 1472,
+      "line_percent": 80.1,
+      "lines_covered": 998,
+      "lines_total": 1246
+    },
+    "sched": {
+      "branch_percent": 39.88,
+      "branches_covered": 138,
+      "branches_total": 346,
+      "line_percent": 85.31,
+      "lines_covered": 302,
+      "lines_total": 354
+    },
+    "security": {
+      "branch_percent": 23.2,
+      "branches_covered": 565,
+      "branches_total": 2435,
+      "line_percent": 58.96,
+      "lines_covered": 1138,
+      "lines_total": 1930
+    },
+    "tests": {
+      "branch_percent": 19.41,
+      "branches_covered": 2831,
+      "branches_total": 14585,
+      "line_percent": 80.41,
+      "lines_covered": 8026,
+      "lines_total": 9981
+    }
+  },
+  "tolerance": 0.5,
+  "totals": {
+    "branch_percent": 24.26,
+    "branches_covered": 7601,
+    "branches_total": 31331,
+    "line_percent": 76.73,
+    "lines_covered": 18126,
+    "lines_total": 23622
+  },
+  "unresolved_ranges": []
+}

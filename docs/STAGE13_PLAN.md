@@ -1,7 +1,7 @@
 # Stage 13 Plan — Attestation, General-Purpose Kernel, and Assurance (M43–M54)
 
-Stage 13 is **IN PROGRESS**. M43, M44, M45, M46, M47, M48, M49, M50, and M51
-are complete and evidenced in separate commits; M52–M54 remain planned. M42
+Stage 13 is **IN PROGRESS**. M43, M44, M45, M46, M47, M48, M49, M50, M51, and
+M52 are complete and evidenced in separate commits; M53–M54 remain planned. M42
 closed Stage 12 at commit `ffb2cd4` with 328 passing self-tests, the terminal Stage 12 syscall
 ABI at 73 calls, 16 Limine modules, a 32-mount VFS limit, and frozen `m42-*`
 evidence. M0–M42 evidence and every `m32-final-*` artifact remain byte-for-byte
@@ -42,8 +42,8 @@ below already exists.
 | M54 | C | Performance budgets and CI | Budgets are recorded and enforced; required CI checks build, boot, cover, and fuzz the tree |
 
 Stage 13 ends at a planned 403 in-kernel tests: the retained 328 plus 75 new
-tests. M43–M51 deliver 55 of the new tests, so the suite currently stands at
-383. Each milestone is committed separately after its implementation, tests,
+tests. M43–M52 deliver 61 of the new tests, so the suite currently stands at
+389. Each milestone is committed separately after its implementation, tests,
 evidence, and documentation pass.
 
 ## Invariants
@@ -573,6 +573,9 @@ scheduler.
 
 ### M52 — Branch and line coverage
 
+**Status:** COMPLETE (evidence `m52-*`, tests 384–389; committed separately
+after M51).
+
 **Scope**
 
 - Add a `COVERAGE=1` build mode with GCC sanitizer coverage instrumentation
@@ -779,8 +782,8 @@ implements the call.
 - Each milestone rebuilds frozen self-test and release trees in fresh
   directories and runs the normal BIOS/UEFI × TCG/KVM matrix. M43–M46 add the
   swtpm and Secure Boot cells described above; M49 adds the four-CPU
-  multi-threaded matrix; M51 adds the e1000/ACPI bridge topology; M52–M54 add
-  coverage, fuzz, and performance builds.
+  multi-threaded matrix; M51 adds the e1000/ACPI bridge topology; M52 adds the
+  coverage build and M53–M54 add the fuzz and performance builds.
 - Every matrix copies its logs to `docs/evidence/stage1/m43-*` through
   `m54-*`, writes an environment note, a manifest with SHA-256 hashes, and an
   instrumentation audit covering the new objects. Hashes are verified against

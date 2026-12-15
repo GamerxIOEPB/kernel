@@ -387,7 +387,26 @@ void m11_test_dhcp(void)
 
     KTEST_ASSERT(device != NULL);
     net_set_default_device(device);
+#if CONFIG_COVERAGE
+    /*
+     * Trace-pc instrumentation makes the first DISCOVER race the slirp DHCP
+     * service startup. The client does not retransmit, so give the coverage
+     * cell a bounded set of fresh transactions instead of one 10 s attempt.
+     */
+    {
+        int dhcp_status = -1;
+
+        for (uint32_t attempt = 0; attempt < 5u; attempt++) {
+            dhcp_status = net_dhcp_acquire(device, 2000u);
+            if (dhcp_status == 0) {
+                break;
+            }
+        }
+        KTEST_ASSERT(dhcp_status == 0);
+    }
+#else
     KTEST_ASSERT(net_dhcp_acquire(device, 10000u) == 0);
+#endif
     KTEST_ASSERT(device->configured4);
     KTEST_ASSERT(device->ipv4_address != 0);
     KTEST_ASSERT(device->ipv4_netmask == net_ipv4(255, 255, 255, 0));

@@ -5,6 +5,7 @@
 #include <kernel/acpi.h>
 #include <kernel/apic.h>
 #include <kernel/boot.h>
+#include <kernel/config.h>
 #include <kernel/cpu.h>
 #include <kernel/exceptions.h>
 #include <kernel/io.h>
@@ -433,7 +434,12 @@ void m3_test_timer_interrupts(void)
             (unsigned long long)elapsed_ns,
             (unsigned long long)expected_ns);
     KTEST_ASSERT(elapsed_ns * 2u >= expected_ns);
+#if CONFIG_COVERAGE
+    /* Trace-pc instrumentation is deliberately not timing-neutral. */
+    KTEST_ASSERT(elapsed_ns <= expected_ns * 8u);
+#else
     KTEST_ASSERT(elapsed_ns <= expected_ns * 2u);
+#endif
 
     isr = apic_read_lapic(APIC_REG_ISR_BASE +
                           (APIC_TIMER_VECTOR / 32u) * 0x10u);

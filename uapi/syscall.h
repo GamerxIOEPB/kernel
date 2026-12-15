@@ -228,6 +228,9 @@
 /* M51 keeps the M50 ABI: affinity and _PRT reporting add no syscall. */
 #define UAPI_SYSCALL_M51_MAX UAPI_SYSCALL_M50_MAX
 
+/* M52 keeps the M51 ABI: coverage reporting adds no syscall. */
+#define UAPI_SYSCALL_M52_MAX UAPI_SYSCALL_M51_MAX
+
 /*
  * M49 thread creation. clone() accepts this kernel's thread subset of the
  * familiar flag values. The base VM/FS/FILES/SIGHAND/THREAD set is required;

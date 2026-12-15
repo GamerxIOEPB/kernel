@@ -18,3 +18,4 @@ m30_rotation_roundtrip                 M30 rotation test keeps its old saved can
 instrumentation_callback_enter         asm ENDBR stub target; runs before bootstrap FS guard
 instrumentation_record_enter           outermost callback body; runs before bootstrap FS guard
 instrumentation_callback_exit          asm ENDBR stub target; may run before bootstrap FS guard
+__sanitizer_cov_trace_pc               M52 collector callback; runs before the bootstrap FS guard exists

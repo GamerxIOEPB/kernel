@@ -22,6 +22,15 @@
 #define M14_IRQ_FLAG 0x200ull
 #define M14_WAIT_SECONDS 4u
 #define M14_RUN_MS 700u
+#if CONFIG_COVERAGE
+/*
+ * Trace-pc instrumentation stretches each scheduler tick, so accumulate more
+ * weighted slices to keep the weight-ratio assertion stable.
+ */
+#define M14_WEIGHTED_RUN_MS 2100u
+#else
+#define M14_WEIGHTED_RUN_MS M14_RUN_MS
+#endif
 #define M14_USER_WAIT_SECONDS 30u
 
 struct m14_worker {
@@ -568,7 +577,7 @@ void m14_test_weighted(void)
 
     KTEST_ASSERT(m14_wait_started(high_id, M14_WAIT_SECONDS));
     KTEST_ASSERT(m14_wait_started(low_id, M14_WAIT_SECONDS));
-    m14_run_window(M14_RUN_MS);
+    m14_run_window(M14_WEIGHTED_RUN_MS);
     m14_stop_worker(&m14_worker_a);
     m14_stop_worker(&m14_worker_b);
     KTEST_ASSERT(m14_wait_thread(high_id, M14_WAIT_SECONDS));

@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M51; Stage 13 in progress)
+# Stage 1 evidence (M0–M52; Stage 13 in progress)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -24,20 +24,21 @@ prefix, M42 files use the `m42-` prefix, M43 files use the `m43-` prefix,
 M44 files use the `m44-` prefix, M45 files use the `m45-` prefix, M46 files
 use the `m46-` prefix, M47 files use the `m47-` prefix, M48 files use the
 `m48-` prefix, M49 files use the `m49-` prefix, M50 files use the
-`m50-` prefix, and M51 files use the `m51-` prefix.
+`m50-` prefix, M51 files use the `m51-` prefix, and M52 files use the
+`m52-` prefix.
 M0–M48 evidence is preserved byte-for-byte, including every M0–M48 matrix,
 panic, canary, release, lockdown, signature-gate, Secure Boot, TPM,
 side-channel, microcode, RSB/BHI, exploit-probe, speculation-control,
 keyseal, attestation, revocation, exec, signal, and framebuffer artifact; M49,
-M50, and M51 add only new prefixed files and leave every `m32-final-*`,
-`m43-*`, `m44-*`, `m45-*`, `m46-*`, `m47-*`, `m48-*`, `m49-*`, and `m50-*`
-output intact.
+M50, M51, and M52 add only new prefixed files and leave every
+`m32-final-*`, `m43-*`, `m44-*`, `m45-*`, `m46-*`, `m47-*`, `m48-*`,
+`m49-*`, `m50-*`, and `m51-*` output intact.
 
 Stage 13 is **IN PROGRESS** across M43–M54; M43, M44, M45, M46, M47, M48,
-M49, M50, and M51 are complete and later milestones remain planned. Stage 13
-evidence uses the `m43-` through `m54-` prefixes. M47, M48, M49, M50, and M51
-are evidenced below. Stage references inside the M39–M51 sections below are as-of
-that milestone;
+M49, M50, M51, and M52 are complete and later milestones remain planned. Stage
+13 evidence uses the `m43-` through `m54-` prefixes. M47, M48, M49, M50, M51,
+and M52 are evidenced below. Stage references inside the M39–M52 sections below
+are as-of that milestone;
 the current stage state is at the top of
 [`../../../KERNEL_STATUS.md`](../../../KERNEL_STATUS.md).
 
@@ -8740,4 +8741,93 @@ independent MSI-X affinity, IOMMU interrupt-remapping changes, or exclusive
 ownership of a shared GSI. The live q35 cells exercise root routing only; the
 bridge-table path is fixture evidence.
 
-Stage 13 continues with M52.
+### M52 — Branch and line coverage
+
+M52 adds a separate `COVERAGE=1` build that compiles every kernel and module
+C translation unit with GCC `-fsanitize-coverage=trace-pc` and keeps `-g`
+debug information. The ordinary self-test and release flags, object trees,
+test count, and release banner are unchanged, and the collector compiles to
+inactive 4-entry tables outside the coverage build. The ABI stays at 85 and
+M52 adds no syscall, Limine module, or module path.
+
+`kernel/coverage.c` implements the collector. Every PC is normalized to
+`(range_id << 56) | (offset + 1)` against `__kernel_start` or a registered
+module text range, so a KASLR slide does not change a report. Each CPU owns a
+bounded four-way 65,536-entry PC table and a 65,536-entry edge table; a full
+set evicts one way in round-robin order and increments `lost_pcs` or
+`lost_edges`. Edges are `(previous_pc, current_pc)` pairs, and only an edge
+inserted as new updates the hashed 262,144-bit global unique-edge bitmap. The
+callback is recursion-guarded and carries `no_sanitize_coverage`,
+`no_instrument_function`, and `no_stack_protector`; the host audit lists it as
+a documented canary exception.
+
+The dump is a versioned, checksummed serial block. It reports the build id,
+runtime PIE base, registered ranges, sorted PC and edge records in bounded
+chunks, and both loss counters. The test-only `coverage.dump` request emits a
+block during the suite, and `coverage_report()` emits the final block before
+the summary. `tools/coverage-report.py` validates the magic, version,
+checksum, contiguous chunk sequence, sorted and duplicate records, and counts;
+recovers the instrumented block universe from every
+`__sanitizer_cov_trace_pc` call and direct conditional branches in the linked
+ELF; rebases kernel and relocatable module offsets; symbolizes with
+`addr2line`; and writes a Markdown report plus JSON with per-subsystem and
+total line and branch percentages. The recorded JSON baseline gate compares a
+later run with a 0.5 percentage-point tolerance.
+
+The evidence set is frozen at **389/389** in the four ordinary self-test cells
+and the test-anchor Secure Boot cell. Every self-test cell reports all six M52
+PASS lines: `coverage.collect`, `coverage.edge_unique`, `coverage.dump`,
+`coverage.module`, `coverage.normalize`, and `syscall.m52_table`. Ordinary
+cells report `instrumentation=off` and zero collector counts. The dedicated
+BIOS/KVM coverage cell reports `instrumentation=on`, emits two valid
+`[COVERAGE]` blocks, and passes the same 389 tests. The two release cells
+reach the M52 banner with the coverage sentence and `syscall: ABI=1..85
+count=85`, with no `[TEST]` marker.
+
+The final coverage dump and symbolized report record 18,126/23,622 lines
+(76.73%) and 7,601/31,331 branch outcomes (24.26%) with 22,833 hit PCs, 36,734
+recorded edges, and 434/3,127 lost PCs/edges in
+[`m52-coverage-report.md`](m52-coverage-report.md) and
+[`m52-coverage.json`](m52-coverage.json), with the baseline in
+[`../../../coverage-baseline.json`](../../../coverage-baseline.json). The
+baseline gate passes at 0.5 percentage points. The report reflects only the
+self-test paths executed in the recorded build. The
+collector is lossy by construction, the unique-edge bitmap is a hashed
+estimate, and instrumentation is not timing-neutral. M52 does not claim
+exhaustive path coverage, MC/DC, indirect-branch or call/return coverage,
+user-space coverage, or test adequacy.
+
+### M52 artifacts
+
+```text
+build/m52-final-selftest/kernel.elf                  20,514,704 bytes
+  ce79daa64160adcc5e814c1116049c6ace4b8fe7b914be1a37409f8f4393df97
+build/m52-final-selftest/kernel.iso                  26,193,920 bytes
+  feb52f7df13f01cb151bd61297e83ff12ab121d1b9cae427cf6ad9015d3314a4
+build/m52-final-selftest/kernel-secureboot.iso      126,857,216 bytes
+  05aa379ce394bde26e1c684e6cc0ca329ef37dade7e37b169e545710b18571d3
+build/m52-final-selftest/initramfs.cpio                 847,872 bytes
+  e69a0db35a74e12514a0b97cee25c0a0613ccfd3ae3a58b6213ef5a125f536e5
+build/m52-final-coverage/kernel.elf                  53,338,592 bytes
+  7e5252acbc434251aa81d5a762a0a50a9f8f8e7992592c43777247736a646328
+build/m52-final-coverage/kernel.iso                  59,070,464 bytes
+  90573364b6076276665c9d879df8243030eaed7dafdf63a7b5affd4494cd0c55
+build/m52-final-coverage/initramfs.cpio                 866,816 bytes
+  2dfe2121cbe6b159ebf25a49a4f43dfca8da2b171fffa83d1f8acfeac4b77a10
+build/m52-final-release/kernel.elf                   15,653,552 bytes
+  2883503b313aec939e209a0e8e787d776b6f8459b27fd5e4a1ed1554d1817130
+build/m52-final-release/kernel.iso                   21,334,016 bytes
+  6869b360b32d1c946608a2f1558bb83ef3861468eca9e994f2928ae2459297ca
+build/m52-final-release/initramfs.cpio                 847,872 bytes
+  8e9c6ec5cb0580496249acf671021ddcfce1495136f5c2b82eb98723589c5ddd
+```
+
+The self-test ISO and Secure Boot ISO embed the same kernel as their
+`kernel.elf`; the coverage and release ISOs embed their respective
+`kernel.elf`. The self-test and release initramfs images retain the M45/M47/
+M48/M49/M50/M51 entries and add no M52 ring-3 binary. Full commands, coverage
+report fields, instrumentation-audit counts, firmware hashes, and artifact
+hashes are in [`m52-manifest.txt`](m52-manifest.txt) and
+[`m52-environment.txt`](m52-environment.txt).
+
+Stage 13 continues with M53.

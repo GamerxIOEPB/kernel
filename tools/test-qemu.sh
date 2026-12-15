@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Boot the hybrid ISO in QEMU and validate the kernel self-test result.
 #
-# Usage: test-qemu.sh <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|tpm|attest|tpm-require|keyseal-seal|keyseal-unseal|keyseal-fallback|keyseal-require|keyseal-tamper|keyseal-pcr|keyseal-pcr-require|microcode-require|microcode-require-ok|revocation-seed|revocation-unseal|revocation-nobundle]
+# Usage: test-qemu.sh <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|tpm|attest|tpm-require|keyseal-seal|keyseal-unseal|keyseal-fallback|keyseal-require|keyseal-tamper|keyseal-pcr|keyseal-pcr-require|microcode-require|microcode-require-ok|revocation-seed|revocation-unseal|revocation-nobundle|coverage]
 # Environment:
 #   BUILD_DIR   build kind directory (default: build/selftest)
 #   ISO         ISO path (default: $BUILD_DIR/kernel.iso)
@@ -30,7 +30,7 @@
 set -euo pipefail
 
 if [[ $# -lt 2 || $# -gt 3 ]]; then
-    echo "usage: $0 <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|secureboot-prod|secureboot-prod-release|secureboot-prod-reject|secureboot-rotation|secureboot-rotation-old|tpm|attest|tpm-require|keyseal-seal|keyseal-unseal|keyseal-fallback|keyseal-require|keyseal-tamper|keyseal-pcr|keyseal-pcr-require|microcode-require|microcode-require-ok|revocation-seed|revocation-unseal|revocation-nobundle]" >&2
+    echo "usage: $0 <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|secureboot-prod|secureboot-prod-release|secureboot-prod-reject|secureboot-rotation|secureboot-rotation-old|tpm|attest|tpm-require|keyseal-seal|keyseal-unseal|keyseal-fallback|keyseal-require|keyseal-tamper|keyseal-pcr|keyseal-pcr-require|microcode-require|microcode-require-ok|revocation-seed|revocation-unseal|revocation-nobundle|coverage]" >&2
     exit 2
 fi
 
@@ -133,6 +133,7 @@ case "$expect" in
     secureboot-prod-reject) log_suffix="-secureboot-prod-reject" ;;
     secureboot-rotation) log_suffix="-secureboot-rotation" ;;
     secureboot-rotation-old) log_suffix="-secureboot-rotation-old" ;;
+    coverage) log_suffix="-coverage" ;;
     tpm) log_suffix="-tpm" ;;
     attest) log_suffix="-attest" ;;
     tpm-require) log_suffix="-tpm-require" ;;
@@ -548,13 +549,13 @@ if [[ "$expect" == "release" || "$expect" == "secureboot-prod-release" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M51 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M52 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M51 boot complete.*interrupt affinity with per-bridge _PRT' "$log"; then
-        echo "FAIL: release M51 banner sentence missing; log: $log" >&2
+    if ! grep -q '^\[INFO\] kernel: M52 boot complete.*coverage instrumentation with normalized per-CPU PC/edge tables' "$log"; then
+        echo "FAIL: release M52 banner sentence missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
@@ -1140,7 +1141,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M51 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M52 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -1286,7 +1287,7 @@ if [[ "$expect" == "secureboot-rotation-old" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if grep -q 'kernel: M51 boot complete' "$log" ||
+    if grep -q 'kernel: M52 boot complete' "$log" ||
        grep -q '^\[TEST\] exit: PASS' "$log"; then
         echo "FAIL: old-key image reached the kernel after old db entry removal; log: $log" >&2
         tail -n 100 "$log" >&2 || true
@@ -1440,6 +1441,24 @@ if ! grep -q '^\[TEST\] exit: PASS' "$log"; then
     exit 1
 fi
 
+if [[ "$expect" == "coverage" ]]; then
+    for marker in \
+        '^\[TEST\] coverage\.collect \.\.\. PASS' \
+        '^\[TEST\] coverage\.edge_unique \.\.\. PASS' \
+        '^\[TEST\] coverage\.dump \.\.\. PASS' \
+        '^\[TEST\] coverage\.module \.\.\. PASS' \
+        '^\[TEST\] coverage\.normalize \.\.\. PASS' \
+        '^\[TEST\] syscall\.m52_table \.\.\. PASS' \
+        '^\[COVERAGE\] BEGIN version=1 ' \
+        '^\[COVERAGE\] END version=1 '; do
+        if ! grep -q "$marker" "$log"; then
+            echo "FAIL: coverage evidence marker missing: $marker; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+    done
+fi
+
 if [[ "$expect" == "secureboot" ]]; then
     for marker in \
         '^bootstrap: M34 enroll/chainload' \
@@ -1520,7 +1539,13 @@ if [[ "$expect" == "secureboot-prod" || "$expect" == "secureboot-rotation" ]]; t
         '^\[INFO\] m51: prt fallback root ' \
         '^\[INFO\] m51: prt fallback swizzle ' \
         '^\[INFO\] m51: syscall table count=85 abi=85 ' \
-        '^\[TEST\] summary: 383 passed, 0 failed'; do
+        '^\[INFO\] m52: collect ' \
+        '^\[INFO\] m52: edge unique ' \
+        '^\[INFO\] m52: dump ' \
+        '^\[INFO\] m52: module coverage ' \
+        '^\[INFO\] m52: normalize ' \
+        '^\[INFO\] m52: syscall table count=85 ' \
+        '^\[TEST\] summary: 389 passed, 0 failed'; do
         if ! grep -q "$marker" "$log"; then
             echo "FAIL: production Secure Boot evidence marker missing: $marker; log: $log" >&2
             tail -n 100 "$log" >&2 || true
@@ -1883,6 +1908,12 @@ for marker in \
     '^\[INFO\] m45: signature denials=' \
     '^\[INFO\] m45: persist serial=' \
     '^\[INFO\] m45: syscall table count=85 abi=85 frozen=71 revocation=76 ' \
+    '^\[INFO\] m52: collect ' \
+    '^\[INFO\] m52: edge unique ' \
+    '^\[INFO\] m52: dump ' \
+    '^\[INFO\] m52: module coverage ' \
+    '^\[INFO\] m52: normalize ' \
+    '^\[INFO\] m52: syscall table count=85 ' \
     '^\[INFO\] spec: ssbd ' \
     '^\[INFO\] microcode: vendor=' \
     '^\[INFO\] tpm: state=' \

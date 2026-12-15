@@ -7,6 +7,8 @@
 
 #define M15_FORK_STATUS 7
 #define M15_RECORD_COUNT 64u
+/* The pre-read must span every per-CPU ring, not just CPU0's ring. */
+#define M15_READ_COUNT UAPI_TRACE_MAX_READ
 
 /* Keep a writable .bss segment so the user linker emits its RW PT_LOAD. */
 static volatile uint32_t m15_data_anchor;
@@ -69,8 +71,8 @@ static int m15_test_controls(long pid, struct uapi_trace_record *records)
      * The kernel enabled tracing and then started this process, so its START
      * record is still near the head of this CPU's overwrite ring.
      */
-    count = user_traceread(records, M15_RECORD_COUNT);
-    if (count <= 0 || count > (long)M15_RECORD_COUNT) {
+    count = user_traceread(records, M15_READ_COUNT);
+    if (count <= 0 || count > (long)M15_READ_COUNT) {
         return 1;
     }
     if (!m15_valid_records(records, (uint32_t)count)) {
@@ -78,7 +80,24 @@ static int m15_test_controls(long pid, struct uapi_trace_record *records)
     }
     if (!m15_has_event(records, (uint32_t)count, UAPI_TRACE_CAT_USER,
                        UAPI_TRACE_USER_START, false, 0)) {
+#if CONFIG_COVERAGE
+        /*
+         * The kernel emits USER_START on the CPU that launches this process
+         * before the thread is scheduled elsewhere. Trace-pc stretches that
+         * interval and the 64-entry ring on the launching CPU can overwrite
+         * the record before this first read. The persistent category counter
+         * still proves the event fired; the syscall check below proves this
+         * process's ring is live.
+         */
+        struct uapi_trace_stats coverage_stats;
+
+        if (user_tracectl(UAPI_TRACE_CMD_STATS, &coverage_stats) != 0 ||
+            coverage_stats.category_counts[UAPI_TRACE_CAT_USER] == 0) {
+            return 3;
+        }
+#else
         return 3;
+#endif
     }
 
     if (user_tracectl(UAPI_TRACE_CMD_DISABLE, NULL) != 0) {
@@ -119,8 +138,8 @@ static int m15_test_controls(long pid, struct uapi_trace_record *records)
         return 13;
     }
 
-    count = user_traceread(records, M15_RECORD_COUNT);
-    if (count <= 0 || count > (long)M15_RECORD_COUNT) {
+    count = user_traceread(records, M15_READ_COUNT);
+    if (count <= 0 || count > (long)M15_READ_COUNT) {
         return 14;
     }
     if (!m15_valid_records(records, (uint32_t)count)) {
@@ -231,8 +250,8 @@ static int m15_test_controls(long pid, struct uapi_trace_record *records)
         stats.category_counts[UAPI_TRACE_CAT_SYSCALL] < 2u) {
         return 39;
     }
-    count = user_traceread(records, M15_RECORD_COUNT);
-    if (count <= 0 || count > (long)M15_RECORD_COUNT) {
+    count = user_traceread(records, M15_READ_COUNT);
+    if (count <= 0 || count > (long)M15_READ_COUNT) {
         return 40;
     }
     if (!m15_has_event(records, (uint32_t)count, UAPI_TRACE_CAT_SYSCALL,
@@ -249,7 +268,7 @@ static int m15_test_controls(long pid, struct uapi_trace_record *records)
 
 int user_main(long argc, char **argv)
 {
-    struct uapi_trace_record records[M15_RECORD_COUNT];
+    struct uapi_trace_record records[M15_READ_COUNT];
     long pid = user_getpid();
     int result;
 

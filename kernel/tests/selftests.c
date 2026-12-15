@@ -1,4 +1,5 @@
 #include <kernel/config.h>
+#include <kernel/coverage.h>
 #include <kernel/ktest.h>
 #include <kernel/log.h>
 #include <kernel/m0_tests.h>
@@ -53,6 +54,7 @@
 #include <kernel/m49_tests.h>
 #include <kernel/m50_tests.h>
 #include <kernel/m51_tests.h>
+#include <kernel/m52_tests.h>
 #include <kernel/cet.h>
 #include <kernel/cfi.h>
 #include <kernel/module_keyring.h>
@@ -549,6 +551,14 @@ void kernel_selftests_run(void)
     ktest_run("acpi.prt_fallback", m51_test_acpi_prt_fallback);
     ktest_run("syscall.m51_table", m51_test_syscall_table);
 
+    pr_info("selftest: starting M52 coverage tests");
+    ktest_run("coverage.collect", m52_test_collect);
+    ktest_run("coverage.edge_unique", m52_test_edge_unique);
+    ktest_run("coverage.dump", m52_test_dump);
+    ktest_run("coverage.module", m52_test_module);
+    ktest_run("coverage.normalize", m52_test_normalize);
+    ktest_run("syscall.m52_table", m52_test_syscall_table);
+
     paging_report_kpti();
     paging_report_pcid();
     cet_report();
@@ -557,6 +567,7 @@ void kernel_selftests_run(void)
     module_keyring_report();
 
     trace_report();
+    coverage_report();
 
 #if CONFIG_PANIC_TEST
     if (ktest_failed_count() == 0) {

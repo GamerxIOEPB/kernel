@@ -38,6 +38,7 @@ MODULE_SIGNER ?= tools/sign-module.py
 SELFTEST ?= 1
 PANIC_TEST ?= 0
 CANARY_TEST ?= 0
+COVERAGE ?= 0
 ifeq ($(PANIC_TEST),1)
 ifeq ($(CANARY_TEST),2)
 KERNEL_BUILD_KIND := canary-module-test
@@ -46,6 +47,8 @@ KERNEL_BUILD_KIND := canary-test
 else
 KERNEL_BUILD_KIND := panic-test
 endif
+else ifeq ($(COVERAGE),1)
+KERNEL_BUILD_KIND := coverage
 else
 KERNEL_BUILD_KIND := $(if $(filter 1,$(SELFTEST)),selftest,release)
 endif
@@ -189,6 +192,13 @@ USER_SOURCES := $(shell find $(USER_DIR) -type f \
 INITRAMFS_SOURCES := $(shell find $(INITRAMFS_STAGE) -type f | sort) \
     tools/make-initramfs.sh
 
+COVERAGE_CFLAGS :=
+COVERAGE_MODULE_DEBUG := -g0
+ifeq ($(COVERAGE),1)
+COVERAGE_CFLAGS := -fsanitize-coverage=trace-pc
+COVERAGE_MODULE_DEBUG := -g
+endif
+
 CFLAGS := \
     -std=gnu17 -O2 -g \
     -ffreestanding -fstack-protector-all \
@@ -207,7 +217,8 @@ CFLAGS := \
     -I. -Iinclude -Ithird_party -Ithird_party/limine \
     -I$(BUILD_DIR)/generated \
     -DCONFIG_SELFTEST=$(SELFTEST) -DCONFIG_PANIC_TEST=$(PANIC_TEST) \
-    -DCONFIG_CANARY_TEST=$(CANARY_TEST)
+    -DCONFIG_CANARY_TEST=$(CANARY_TEST) -DCONFIG_COVERAGE=$(COVERAGE) \
+    $(COVERAGE_CFLAGS)
 
 LDFLAGS_COMMON := \
     -m elf_x86_64 -nostdlib -static -pie \
@@ -262,7 +273,8 @@ user: $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
 # phony prerequisite keeps parallel builds from invoking it twice.
 .PHONY: user-build
 user-build: $(USER_SOURCES)
-	$(MAKE) -C $(USER_DIR) BUILD_DIR=$(abspath $(USER_BUILD_DIR))
+	$(MAKE) -C $(USER_DIR) BUILD_DIR=$(abspath $(USER_BUILD_DIR)) \
+	    COVERAGE=$(COVERAGE)
 
 $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
 $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
@@ -275,7 +287,7 @@ $(USER_M47_ELF) $(USER_M48_ELF) $(USER_M49_ELF) $(USER_M50_ELF): user-build
 # kernel.elf; the kernel consumes them as Limine modules.
 $(MODULE_BUILD_DIR)/%.o: $(MODULE_DIR)/%.c
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -mindirect-branch=thunk-inline -g0 -MMD -MP -c $< -o $@
+	$(CC) $(CFLAGS) -mindirect-branch=thunk-inline $(COVERAGE_MODULE_DEBUG) -MMD -MP -c $< -o $@
 
 $(MODULE_BUILD_DIR)/%.elf: $(MODULE_BUILD_DIR)/%.o $(MODULE_SIGNER) $(MODULE_SIGN_KEY)
 	@mkdir -p $(dir $@)

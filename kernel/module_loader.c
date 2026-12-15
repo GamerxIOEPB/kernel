@@ -9,6 +9,7 @@
 #include <kernel/boot.h>
 #include <kernel/cfi.h>
 #include <kernel/compiler.h>
+#include <kernel/coverage.h>
 #include <kernel/cpu.h>
 #include <kernel/exceptions.h>
 #include <kernel/heap.h>
@@ -279,6 +280,14 @@ static const struct kmod_kernel_export kernel_exports[] = {
      (uint64_t)(uintptr_t)cyg_enter_entry, KMOD_EXPORT_VERSION},
     {"__cyg_profile_func_exit",
      (uint64_t)(uintptr_t)cyg_exit_entry, KMOD_EXPORT_VERSION},
+#if CONFIG_COVERAGE
+    /*
+     * COVERAGE=1 modules carry the same trace-pc instrumentation. The module
+     * loader resolves this hook through the explicit export whitelist.
+     */
+    {"__sanitizer_cov_trace_pc",
+     (uint64_t)(uintptr_t)__sanitizer_cov_trace_pc, KMOD_EXPORT_VERSION},
+#endif
 };
 
 #define KMOD_KERNEL_EXPORT_COUNT \
@@ -1240,6 +1249,7 @@ static void kmod_unload_slot(struct kmod_loaded *module, bool call_exit)
 
     uint32_t slot = (uint32_t)((module - loaded_modules));
     instrumentation_unregister_module(module->name);
+    coverage_unregister_module(module->name);
     kmod_unregister_cfi(module);
     kmod_unmap_slot(slot, module->page_count);
     memset(module, 0, sizeof(*module));
@@ -1391,6 +1401,8 @@ static int kmod_load_internal(const char *source, const void *data, size_t size,
         (module->exit_address != 0 ? 1u : 0u);
     instrumentation_register_module(module->name, module->text_start,
                                     module->text_end);
+    coverage_register_module(module->name, module->text_start,
+                             module->text_end);
 
     if (!kmod_guard_invoke(module->init_address, 0, 0, 0,
                            CFI_TYPE_MODULE_ENTRY, &init_result)) {
@@ -1401,6 +1413,7 @@ static int kmod_load_internal(const char *source, const void *data, size_t size,
                 (unsigned long long)loader_stats.last_fault_rip,
                 (unsigned long long)loader_stats.last_fault_cr2);
         instrumentation_unregister_module(module->name);
+        coverage_unregister_module(module->name);
         kmod_unregister_cfi(module);
         kmod_unmap_slot(slot, module->page_count);
         memset(module, 0, sizeof(*module));
@@ -1413,6 +1426,7 @@ static int kmod_load_internal(const char *source, const void *data, size_t size,
         loader_stats.init_failures++;
         loader_stats.failures++;
         instrumentation_unregister_module(module->name);
+        coverage_unregister_module(module->name);
         kmod_unregister_cfi(module);
         kmod_unmap_slot(slot, module->page_count);
         memset(module, 0, sizeof(*module));

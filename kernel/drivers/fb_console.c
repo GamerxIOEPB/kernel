@@ -10,6 +10,7 @@
 
 static struct fb_info console;
 static bool console_ready;
+static bool console_output;
 
 static uint32_t channel_to_mask(uint8_t value, uint8_t size, uint8_t shift)
 {
@@ -114,6 +115,16 @@ static void fb_write_raw(uint64_t x, uint64_t y, uint32_t value)
 bool fb_console_ready(void)
 {
     return console_ready;
+}
+
+void fb_console_suspend(void)
+{
+    console_output = false;
+}
+
+void fb_console_resume(void)
+{
+    console_output = console_ready;
 }
 
 const struct fb_info *fb_get_info(void)
@@ -232,7 +243,7 @@ void fb_console_clear(void)
 
 void fb_console_putc(char character)
 {
-    if (!console_ready) {
+    if (!console_ready || !console_output) {
         return;
     }
 
@@ -271,7 +282,7 @@ void fb_console_putc(char character)
 
 void fb_console_write(const char *text, size_t length)
 {
-    if (!console_ready || text == NULL) {
+    if (!console_ready || !console_output || text == NULL) {
         return;
     }
 
@@ -346,6 +357,7 @@ bool fb_console_init(void)
     console.cursor_column = 0;
     console.cursor_row = 0;
     console_ready = true;
+    console_output = true;
     fb_console_clear();
     return true;
 }

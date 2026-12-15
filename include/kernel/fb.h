@@ -36,6 +36,14 @@ bool fb_console_init(void);
 bool fb_console_ready(void);
 const struct fb_info *fb_get_info(void);
 
+/*
+ * Serial-only scopes temporarily suppress framebuffer mirroring. The coverage
+ * dump is megabytes of transport text; repainting and scrolling the console
+ * for every line dominates the dump time and serves no diagnostic purpose.
+ */
+void fb_console_suspend(void);
+void fb_console_resume(void);
+
 void fb_console_write(const char *text, size_t length);
 void fb_console_putc(char character);
 void fb_console_clear(void);

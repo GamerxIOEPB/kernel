@@ -13,8 +13,12 @@
 #define CONFIG_CANARY_TEST 0
 #endif
 
+#ifndef CONFIG_COVERAGE
+#define CONFIG_COVERAGE 0
+#endif
+
 #ifndef KERNEL_BUILD_ID
-#define KERNEL_BUILD_ID "m51-dev"
+#define KERNEL_BUILD_ID "m52-dev"
 #endif
 
 #ifndef KERNEL_BUILD_DATE

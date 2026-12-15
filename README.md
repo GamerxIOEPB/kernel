@@ -1,7 +1,7 @@
-# x86-64 Kernel — M51 Delivered, Stage 13 In Progress
+# x86-64 Kernel — M52 Delivered, Stage 13 In Progress
 
 A freestanding monolithic x86-64 kernel built from scratch. The latest
-delivered milestone, **M51**, boots through Limine 12.11.1 under BIOS and UEFI64, owns its
+delivered milestone, **M52**, boots through Limine 12.11.1 under BIOS and UEFI64, owns its
 physical frame allocator, per-process 4-level page tables, heap, and slab
 caches, enforces W^X/NX policy and guard pages, discovers ACPI tables, brings up
 the local APIC, one I/O APIC, and the HPET, dispatches external IRQ vectors, and
@@ -214,16 +214,18 @@ multi-threaded group. M50 adds reference bind mounts with recursive and
 read-only views and a bounded overlay with copy-up, whiteouts, and opaque
 directories. M51 adds per-bridge ACPI `_PRT` routing with bridge/root/swizzle
 source tracking and bounded legacy-GSI and MSI/MSI-X CPU affinity with real
-delivery evidence. It runs 383 in-kernel self-tests and drives both a serial
-console and a framebuffer console.
+delivery evidence. M52 adds a separate `COVERAGE=1` trace-pc build, a bounded
+normalized collector, a checksummed serial dump, and a symbolized line and
+branch report with a recorded baseline. It runs 389 in-kernel self-tests and
+drives both a serial console and a framebuffer console.
 
-**Status:** M0 through M51 are delivered and tested under BIOS/UEFI64 with QEMU
+**Status:** M0 through M52 are delivered and tested under BIOS/UEFI64 with QEMU
 TCG and KVM, using four emulated CPUs; M43, M44, and M45 also have swtpm
 cells, and M46 adds production-anchor, test-chain rejection, and rotation
 Secure Boot cells. Stages 1–12 are complete for the recorded scope, and Stage
-13 is **IN PROGRESS** with M43, M44, M45, M46, M47, M48, M49, M50, and M51
-complete; see [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md). M52–M54 remain
-planned. For
+13 is **IN PROGRESS** with M43, M44, M45, M46, M47, M48, M49, M50, M51, and
+M52 complete; see [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md). M53–M54
+remain planned. For
 the delivered stages: Stage 6
 delivers PCI, the driver core, MSI/MSI-X, DMA, virtio, display, bridge-aware
 resource assignment, ACPI INTx routing, PCIe native hotplug, VT-d
@@ -718,6 +720,7 @@ makes the persistence check observable.
   smp-run/tlb/ABI-leak tests, 7 M50 bind-directory/bind-file/bind-
   namespace/overlay-read/overlay-copyup/overlay-whiteout/ABI-leak tests, and
   6 M51 affinity-set/affinity-delivery/MSI-affinity/bridge-PRT/fallback/ABI
+  tests, and 6 M52 coverage-collect/edge-unique/dump/module/normalize/ABI
   tests.
   Pass writes `0x10` to QEMU port `0x501` (exit 33); failure or panic writes
   `0x11` (exit 35).
@@ -1611,7 +1614,9 @@ makes the persistence check observable.
   live patching with zero sites, enable
   interrupts, launch the separate init module, wait for status 0, sync the
   audit ring to `/mnt/audit.log`, print
-  `M51 boot complete; KASLR-relocated PIE kernel active; interrupt affinity
+  `M52 boot complete; KASLR-relocated PIE kernel active; coverage
+  instrumentation with normalized per-CPU PC/edge tables and checksummed
+  serial reports active; interrupt affinity
   with per-bridge _PRT and bridge/root/swizzle route sources plus MSI
   destination updates active; TPM-sealed key store with AES-256-GCM and PCR
   7/10 policy active; signed revocation bundles with
@@ -1683,6 +1688,38 @@ makes the persistence check observable.
   programming, real delivery before and after an affinity move, MSI and
   MSI-X destination updates, bridge `_PRT` resolution, root/swizzle fallback,
   and the unchanged 85-call ABI.
+
+## What M52 actually does
+
+- Adds a separate `COVERAGE=1` build mode under `build/coverage`. Every C
+  translation unit is compiled with GCC `-fsanitize-coverage=trace-pc` and
+  keeps `-g` debug information; the release and ordinary self-test build flags
+  and object trees are unchanged. Kernel and module objects share the mode,
+  and the module export table resolves the sanitizer callback only in coverage
+  builds.
+- Adds a recursion-safe `__sanitizer_cov_trace_pc` collector. PCs are
+  normalized to `(range, offset)` keys so a KASLR slide does not change a
+  report. Each CPU owns bounded four-way PC and edge tables plus a global
+  unique-edge bitmap; evictions, table pressure, and suppressed recursive
+  calls are counted. Kernel text is range 0 and loaded module text is
+  registered and removed with the module.
+- Emits a versioned, checksummed serial block with the build id, runtime PIE
+  base, instrumented ranges, sorted PC and edge records, bounded chunks, and
+  loss counters. A test-only request dumps the block during the suite, and the
+  end-of-suite hook dumps the final state before the summary.
+- Adds `tools/coverage-report.py`, which verifies the dump checksum, recovers
+  the instrumented block universe from every `__sanitizer_cov_trace_pc` call
+  in the ELF, symbolizes PCs with `addr2line`, derives direct conditional-jump
+  outcomes from `objdump`, and writes a Markdown report plus JSON. The report
+  contains per-subsystem and total line and branch coverage and can gate a
+  recorded baseline with a percentage-point tolerance.
+- Adds tests 384–389 for collection, edge coalescing, dump validation, module
+  range registration, runtime-base normalization, and the unchanged 85-call
+  ABI. Normal builds still run 389 tests with the collector inactive.
+
+The coverage build is evidence for the paths exercised by the self-test suite
+in that build. It is not a production profiler and it does not change the
+stable syscall or Limine-module interface.
 
 ## What M51 actually does
 
@@ -1793,6 +1830,18 @@ immutable-file guarantee. The mount table remains 32 entries and the overlay
 pool four mounts; there is no dynamic remount, no mount-option
 reconfiguration, and no test claims complete container-root isolation or
 Linux overlayfs compatibility.
+
+## What M52 does not do
+
+M52 adds bounded trace-pc collection and a regression report, not a proof of
+test adequacy. It does not claim exhaustive path coverage, MC/DC, branch
+coverage of indirect jumps or call/return edges, user-space coverage, timing-
+neutral instrumentation, or that every instrumented block fits in the bounded
+per-CPU tables. Coverage reflects only the self-test paths that executed in
+the recorded build, and evictions are reported rather than hidden. The
+baseline gate compares that recorded run with a later run; it is not a
+universal percentage target. The coverage build adds no syscall, no Limine
+module, and no persistent on-disk profile.
 
 ## What M51 does not do
 
@@ -2126,8 +2175,8 @@ listed in [`KERNEL_STATUS.md`](KERNEL_STATUS.md) and
 
 Stage 11 is complete for the recorded scope with M38; Stage 12 is complete for
 the recorded scope with M42. Stage 13 is **IN PROGRESS**: M43, M44, M45, M46,
-M47, M48, M49, M50, and M51 are complete and evidenced, and M52–M54 remain
-planned; see
+M47, M48, M49, M50, M51, and M52 are complete and evidenced, and M53–M54
+remain planned; see
 [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md).
 Live patching supports four sites, a five-byte NOP-sled
 entry only, and a `rel32` replacement; there is no patch module, general
@@ -2270,8 +2319,8 @@ are not acceptable. The current ABI is this kernel's own contract in
 
 ## Stage 13 plan
 
-Stage 13 is **IN PROGRESS**. M43, M44, M45, M46, M47, M48, M49, M50, and M51
-are implemented and evidenced; M52–M54 remain planned. The authoritative scope,
+Stage 13 is **IN PROGRESS**. M43, M44, M45, M46, M47, M48, M49, M50, M51, and
+M52 are implemented and evidenced; M53–M54 remain planned. The authoritative scope,
 tests, gates,
 evidence, and non-claims are in
 [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md).
@@ -2280,7 +2329,7 @@ evidence, and non-claims are in
 | --- | --- | --- |
 | A — Key management and attestation | M43–M46 | TPM-sealed key store (**M43 complete**), remote attestation (**M44 complete**), revocation distribution (**M45 complete**), production Secure Boot keys (**M46 complete**) |
 | B — General-purpose kernel | M47–M51 | `exec` (**M47 complete**), signals (**M48 complete**), threads and SMP user execution (**M49 complete**), bind mounts and bounded overlays (**M50 complete**), interrupt affinity and per-bridge `_PRT` (**M51 complete**) |
-| C — Assurance and automation | M52–M54 | Branch/line coverage, coverage-guided fuzzing, performance budgets and CI |
+| C — Assurance and automation | M52–M54 | Branch/line coverage (**M52 complete**), coverage-guided fuzzing, performance budgets and CI |
 
 The plan extends the ABI from 73 to a planned maximum of 85 across M44, M45,
 M47, M48, and M49, and keeps the historical M24–M42 bounds frozen at 71 and 73;
@@ -2631,12 +2680,12 @@ M5 72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13.
 ## Documentation
 
 - [`KERNEL_STATUS.md`](KERNEL_STATUS.md) — progress Roadmap, implemented /
-  partial / in-progress status, M51/M50/M49/M48/M47/M46/M45/M44/M43 and
-  retained M42–M1 gates, M0–M51 test matrix, Stage 13 plan summary, Stage 1–12 history, and
+  partial / in-progress status, M52/M51/M50/M49/M48/M47/M46/M45/M44/M43 and
+  retained M42–M1 gates, M0–M52 test matrix, Stage 13 plan summary, Stage 1–12 history, and
   evidence rules.
 - [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md) — in-progress M43–M54
   attestation, general-purpose kernel, and assurance milestones with tests,
-  gates, evidence, and non-claims; M43, M44, M45, M46, M47, M48, M49, M50, and M51 delivered.
+  gates, evidence, and non-claims; M43, M44, M45, M46, M47, M48, M49, M50, M51, and M52 delivered.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — boot flow, linker layout,
   boot snapshot, PMM, per-process page tables, VMAs, page cache, COW, reclaim,
   swap, ATA, VFS/tmpfs/initramfs/block/KFS design, PCI bridge/resource/ACPI
