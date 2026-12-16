@@ -1723,7 +1723,7 @@ static bool vfs_archive_path_safe(const char *path)
 }
 
 static int vfs_unpack_cpio_locked(struct mnt_namespace *ns, const void *data,
-                                  size_t size)
+                                  size_t size, bool apply)
 {
     const uint8_t *bytes = data;
     size_t offset = 0;
@@ -1807,6 +1807,10 @@ static int vfs_unpack_cpio_locked(struct mnt_namespace *ns, const void *data,
         }
         full_path[0] = '/';
         memcpy(full_path + 1, name, name_length + 1u);
+        if (!apply) {
+            offset = next_offset;
+            continue;
+        }
         if ((mode & UAPI_S_IFMT) == UAPI_S_IFDIR) {
             int status = vfs_mkdir_locked(ns, NULL, full_path,
                                           mode & 07777u, vfs_root_cred);
@@ -2613,9 +2617,23 @@ int vfs_unpack_cpio_in_ns(struct mnt_namespace *ns, const void *data,
         return -UAPI_EINVAL;
     }
     flags = vfs_lock_irqsave();
-    result = vfs_unpack_cpio_locked(ns, data, size);
+    result = vfs_unpack_cpio_locked(ns, data, size, true);
     vfs_unlock_irqrestore(flags);
     return result;
+}
+
+bool vfs_cpio_validate(const void *data, size_t size)
+{
+    uint64_t flags;
+    int result;
+
+    if (!vfs_initialized || data == NULL) {
+        return false;
+    }
+    flags = vfs_lock_irqsave();
+    result = vfs_unpack_cpio_locked(ns_current_mnt(), data, size, false);
+    vfs_unlock_irqrestore(flags);
+    return result == 0;
 }
 
 bool vfs_unpack_initramfs(const void *data, size_t size)

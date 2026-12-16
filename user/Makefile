@@ -7,6 +7,7 @@ CC        ?= gcc
 LD        ?= ld
 NASM      ?= nasm
 COVERAGE  ?= 0
+FUZZ      ?= 0
 
 CFLAGS := \
     -std=gnu17 -O2 -g \
@@ -19,7 +20,7 @@ CFLAGS := \
     -mno-red-zone -mno-sse -mno-mmx -mno-80387 \
     -Wall -Wextra -Werror -Wmissing-prototypes -Wstrict-prototypes \
     -Wold-style-definition -Wvla -Wpointer-arith -Wwrite-strings -Wshadow \
-    -Wundef -DCONFIG_COVERAGE=$(COVERAGE) -I.. -Iinclude
+    -Wundef -DCONFIG_COVERAGE=$(COVERAGE) -DCONFIG_FUZZ=$(FUZZ) -I.. -Iinclude
 
 LDFLAGS := \
     -m elf_x86_64 -nostdlib -static -no-pie \
@@ -28,6 +29,9 @@ LDFLAGS := \
 ASMFLAGS := -f elf64 -g -F dwarf
 
 PROGRAMS    := init m6test m7test m11test m13test m14test m15test m16test m17test m20test m29test m30test m38test specprobe attestprobe revocationctl exectest sigtest threadtest mounttest
+ifeq ($(FUZZ),1)
+PROGRAMS += fuzz
+endif
 COMMON_C    := start.c
 ASM_SOURCES := entry.asm
 COMMON_OBJECTS := $(BUILD_DIR)/start.o $(BUILD_DIR)/entry.o

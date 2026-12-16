@@ -55,8 +55,10 @@
 #include <kernel/m50_tests.h>
 #include <kernel/m51_tests.h>
 #include <kernel/m52_tests.h>
+#include <kernel/m53_tests.h>
 #include <kernel/cet.h>
 #include <kernel/cfi.h>
+#include <kernel/fuzz.h>
 #include <kernel/module_keyring.h>
 #include <kernel/paging.h>
 #include <kernel/stack_protector.h>
@@ -559,6 +561,15 @@ void kernel_selftests_run(void)
     ktest_run("coverage.normalize", m52_test_normalize);
     ktest_run("syscall.m52_table", m52_test_syscall_table);
 
+    pr_info("selftest: starting M53 fuzzing tests");
+    ktest_run("fuzz.corpus_replay", m53_test_corpus_replay);
+    ktest_run("fuzz.coverage_feedback", m53_test_coverage_feedback);
+    ktest_run("fuzz.syscall_bounds", m53_test_syscall_bounds);
+    ktest_run("fuzz.parser_seed", m53_test_parser_seed);
+    ktest_run("fuzz.timeout", m53_test_timeout);
+    ktest_run("fuzz.crash_triage", m53_test_crash_triage);
+    ktest_run("syscall.m53_table", m53_test_syscall_table);
+
     paging_report_kpti();
     paging_report_pcid();
     cet_report();
@@ -583,5 +594,11 @@ void kernel_selftests_run(void)
     }
 #endif
 
-    ktest_summary_and_exit();
+    ktest_print_summary();
+#if CONFIG_FUZZ
+    if (ktest_failed_count() == 0 && fuzz_boot_requested()) {
+        fuzz_boot_user();
+    }
+#endif
+    ktest_exit();
 }

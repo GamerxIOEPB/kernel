@@ -15,6 +15,7 @@
 #include <kernel/display.h>
 #include <kernel/driver.h>
 #include <kernel/fb.h>
+#include <kernel/fuzz.h>
 #include <kernel/gdt.h>
 #include <kernel/heap.h>
 #include <kernel/idt.h>
@@ -321,6 +322,9 @@ KERNEL_NO_STACK_PROTECTOR void kmain(void)
     instrumentation_report();
     if (!coverage_init()) {
         kpanic("coverage collector initialization failed");
+    }
+    if (!fuzz_init()) {
+        kpanic("fuzz: coverage view initialization failed");
     }
 
     /*

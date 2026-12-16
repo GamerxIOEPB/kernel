@@ -12,6 +12,10 @@
 #include <kernel/vfs.h>
 
 #define KFS_MAGIC "KFS1M7"
+#define KFS_MAGIC_SIZE 8u
+#define KFS_MAGIC_BYTES 6u
+static const char kfs_magic[KFS_MAGIC_SIZE] = {'K', 'F', 'S', '1',
+                                               'M', '7', 0,   0};
 #define KFS_VERSION 1u
 #define KFS_BLOCK_BITMAP_BLOCK 2u
 #define KFS_INODE_BITMAP_BLOCK 3u
@@ -212,7 +216,7 @@ static bool kfs_superblock_valid(const struct kfs_disk_superblock *superblock,
     if (checksum != kfs_checksum(&copy, sizeof(copy))) {
         return false;
     }
-    if (memcmp(superblock->magic, KFS_MAGIC, sizeof(superblock->magic)) != 0) {
+    if (memcmp(superblock->magic, kfs_magic, KFS_MAGIC_SIZE) != 0) {
         return false;
     }
     if (superblock->version != KFS_VERSION ||
@@ -235,6 +239,17 @@ static bool kfs_superblock_valid(const struct kfs_disk_superblock *superblock,
         return false;
     }
     return true;
+}
+
+bool kfs_validate_superblock(const void *data, size_t size)
+{
+    struct kfs_disk_superblock superblock;
+
+    if (data == NULL || size < sizeof(superblock)) {
+        return false;
+    }
+    memcpy(&superblock, data, sizeof(superblock));
+    return kfs_superblock_valid(&superblock, KFS_MAX_BLOCKS);
 }
 
 static bool kfs_read_superblock(struct block_device *device,
@@ -1823,7 +1838,8 @@ bool kfs_format_locked(struct block_device *device)
     }
 
     memset(&superblock, 0, sizeof(superblock));
-    memcpy(superblock.magic, KFS_MAGIC, sizeof(superblock.magic));
+    memset(superblock.magic, 0, KFS_MAGIC_SIZE);
+    memcpy(superblock.magic, KFS_MAGIC, KFS_MAGIC_BYTES);
     superblock.version = KFS_VERSION;
     superblock.block_size = KFS_BLOCK_SIZE;
     superblock.total_blocks = total_blocks;

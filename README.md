@@ -1,7 +1,7 @@
-# x86-64 Kernel — M52 Delivered, Stage 13 In Progress
+# x86-64 Kernel — M53 Delivered, Stage 13 In Progress
 
 A freestanding monolithic x86-64 kernel built from scratch. The latest
-delivered milestone, **M52**, boots through Limine 12.11.1 under BIOS and UEFI64, owns its
+delivered milestone, **M53**, boots through Limine 12.11.1 under BIOS and UEFI64, owns its
 physical frame allocator, per-process 4-level page tables, heap, and slab
 caches, enforces W^X/NX policy and guard pages, discovers ACPI tables, brings up
 the local APIC, one I/O APIC, and the HPET, dispatches external IRQ vectors, and
@@ -214,18 +214,20 @@ multi-threaded group. M50 adds reference bind mounts with recursive and
 read-only views and a bounded overlay with copy-up, whiteouts, and opaque
 directories. M51 adds per-bridge ACPI `_PRT` routing with bridge/root/swizzle
 source tracking and bounded legacy-GSI and MSI/MSI-X CPU affinity with real
-delivery evidence. M52 adds a separate `COVERAGE=1` trace-pc build, a bounded
-normalized collector, a checksummed serial dump, and a symbolized line and
-branch report with a recorded baseline. It runs 389 in-kernel self-tests and
-drives both a serial console and a framebuffer console.
+delivery evidence. M53 adds a `FUZZ=1` coverage-guided fuzz build, an initramfs-only
+`/bin/fuzz` driver, a fixed read-only coverage view, a bounded deterministic
+corpus and mutation loop, watchdog/triage handling, and a host campaign
+runner. It runs 396 in-kernel self-tests and drives both a serial console and
+a framebuffer console.
 
 **Status:** M0 through M52 are delivered and tested under BIOS/UEFI64 with QEMU
-TCG and KVM, using four emulated CPUs; M43, M44, and M45 also have swtpm
+TCG and KVM, using four emulated CPUs; M53 is evidenced by a BIOS/KVM ordinary
+self-test cell and a BIOS/KVM `FUZZ=1` cell. M43, M44, and M45 also have swtpm
 cells, and M46 adds production-anchor, test-chain rejection, and rotation
 Secure Boot cells. Stages 1–12 are complete for the recorded scope, and Stage
-13 is **IN PROGRESS** with M43, M44, M45, M46, M47, M48, M49, M50, M51, and
-M52 complete; see [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md). M53–M54
-remain planned. For
+13 is **IN PROGRESS** with M43, M44, M45, M46, M47, M48, M49, M50, M51, M52,
+and M53 complete; see [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md). M54
+remains planned. For
 the delivered stages: Stage 6
 delivers PCI, the driver core, MSI/MSI-X, DMA, virtio, display, bridge-aware
 resource assignment, ACPI INTx routing, PCIe native hotplug, VT-d
@@ -720,8 +722,9 @@ makes the persistence check observable.
   smp-run/tlb/ABI-leak tests, 7 M50 bind-directory/bind-file/bind-
   namespace/overlay-read/overlay-copyup/overlay-whiteout/ABI-leak tests, and
   6 M51 affinity-set/affinity-delivery/MSI-affinity/bridge-PRT/fallback/ABI
-  tests, and 6 M52 coverage-collect/edge-unique/dump/module/normalize/ABI
-  tests.
+  tests, 6 M52 coverage-collect/edge-unique/dump/module/normalize/ABI tests,
+  and 7 M53 corpus-replay/coverage-feedback/syscall-bounds/parser-seed/
+  timeout/crash-triage/ABI tests.
   Pass writes `0x10` to QEMU port `0x501` (exit 33); failure or panic writes
   `0x11` (exit 35).
 - M8 adds a 64-device static PCI registry scanned through ACPI MCFG ECAM with
@@ -1689,6 +1692,50 @@ makes the persistence check observable.
   MSI-X destination updates, bridge `_PRT` resolution, root/swizzle fallback,
   and the unchanged 85-call ABI.
 
+## What M53 actually does
+
+- Adds a `FUZZ=1` build kind under `build/fuzz`. It forces `SELFTEST=1` and
+  `COVERAGE=1`, links the M52 trace-pc collector, and adds the initramfs-only
+  `/bin/fuzz` driver plus `/etc/fuzz/corpus`. The stable ABI stays at 85 and
+  the image adds no syscall and no Limine module.
+- Allocates one fixed 4 KiB coverage view at `0x700000`. The page contains the
+  view magic/version/ABI, a generation counter, the M52 unique-edge estimate,
+  a 16,384-bit hit bitmap, and a 64-record ring of first-seen edges. Only the
+  fuzz driver process receives a read-only user mapping; it is
+  instrumentation, not a stable syscall interface.
+- Defines a versioned 56-byte corpus header and 8-byte entry headers with
+  bounds of 256 KiB, 256 entries, 512 bytes per input, 16 syscall operations,
+  100,000 mutation inputs, and 32 mutation rounds. The deterministic seed
+  corpus has 19 entries covering
+  valid/invalid syscall tables, VFS paths, Ethernet/IPv4 and sockaddr inputs,
+  ELF headers, cpio archives, KFS superblocks, and boundary values; a
+  separate two-entry hang corpus provides the watchdog probe.
+- Adds `user/fuzz.c`, which parses the corpus, replays parser seeds through
+  the same kernel validators, executes syscall/path/sockaddr/ELF/boundary
+  inputs, mutates deterministically from the recorded seed, and emits
+  `[FUZZ] KEEP` records over serial when an input increases the view
+  generation. Mutations are bounded to mapped scratch buffers; `MAP_FIXED` is
+  cleared so a mutation cannot replace the driver's own image.
+- Adds the kernel-side corpus parser, parser probes, deterministic mutation,
+  edge-set checksum, TSC watchdog, crash classification, and byte-deletion
+  triage minimizer. A FUZZ image diverts to `/bin/fuzz` after all 396 kernel
+  tests pass; the driver has a 300-second kernel wait and the host runner also
+  enforces a wall-clock budget.
+- Adds `tools/fuzz-run.py` with `campaign`, `replay`, `hang-probe`, `check`,
+  and `report` commands. Each boot re-packages the current retained corpus
+  into the initramfs, parses `[FUZZ] KEEP` lines, persists new entries,
+  restarts after crashes, records timeout triage, and writes
+  `campaign.json`. `tools/make-fuzz-corpus.py` is the deterministic corpus
+  generator and validator.
+- Adds tests 390–396 for deterministic corpus replay, coverage feedback,
+  syscall bounds, parser seeds, watchdog timeout, crash triage, and the
+  unchanged 85-call ABI. The recorded BIOS/KVM fuzz cell runs all 396 tests and
+  then the driver and parser replay; the host campaign runs separately from the
+  saved corpus. No BIOS/TCG or UEFI fuzz cell is claimed.
+
+The campaign is evidence for the recorded corpus, seed, budget, and build.
+It is not a proof of security or exhaustive input-space coverage.
+
 ## What M52 actually does
 
 - Adds a separate `COVERAGE=1` build mode under `build/coverage`. Every C
@@ -1830,6 +1877,23 @@ immutable-file guarantee. The mount table remains 32 entries and the overlay
 pool four mounts; there is no dynamic remount, no mount-option
 reconfiguration, and no test claims complete container-root isolation or
 Linux overlayfs compatibility.
+
+## What M53 does not do
+
+M53 adds a deterministic, coverage-guided campaign and a host watchdog, not a
+proof of security. It does not claim exhaustive or minimal input coverage,
+optimal mutation scheduling, hardware or firmware fuzzing, signed-module
+mutation, remote network service fuzzing, filesystem journal replay, or that a
+clean campaign proves the absence of bugs. The corpus and mutation count are
+bounded, the coverage edge bitmap is a hashed estimate from M52, and serial
+`KEEP` records are the only corpus transport. The in-kernel watchdog is a
+deadline checked between inputs, while a driver that stops responding is
+bounded by the host runner's wall-clock timeout and a fresh boot. Triage
+minimization is demonstrated on a recorded synthetic `CRSH` input, not on
+every possible fault. The recorded dedicated fuzz cell is BIOS/KVM; no
+BIOS/TCG or UEFI fuzz cell is claimed. The 4 KiB view is read-only
+instrumentation and is not part of the stable ABI; no syscall, Limine module,
+persistent guest corpus, or network fuzzing service is added.
 
 ## What M52 does not do
 
@@ -2175,8 +2239,8 @@ listed in [`KERNEL_STATUS.md`](KERNEL_STATUS.md) and
 
 Stage 11 is complete for the recorded scope with M38; Stage 12 is complete for
 the recorded scope with M42. Stage 13 is **IN PROGRESS**: M43, M44, M45, M46,
-M47, M48, M49, M50, M51, and M52 are complete and evidenced, and M53–M54
-remain planned; see
+M47, M48, M49, M50, M51, M52, and M53 are complete and evidenced, and M54
+remains planned; see
 [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md).
 Live patching supports four sites, a five-byte NOP-sled
 entry only, and a `rel32` replacement; there is no patch module, general
@@ -2319,8 +2383,8 @@ are not acceptable. The current ABI is this kernel's own contract in
 
 ## Stage 13 plan
 
-Stage 13 is **IN PROGRESS**. M43, M44, M45, M46, M47, M48, M49, M50, M51, and
-M52 are implemented and evidenced; M53–M54 remain planned. The authoritative scope,
+Stage 13 is **IN PROGRESS**. M43, M44, M45, M46, M47, M48, M49, M50, M51, M52,
+and M53 are implemented and evidenced; M54 remains planned. The authoritative scope,
 tests, gates,
 evidence, and non-claims are in
 [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md).
@@ -2329,7 +2393,7 @@ evidence, and non-claims are in
 | --- | --- | --- |
 | A — Key management and attestation | M43–M46 | TPM-sealed key store (**M43 complete**), remote attestation (**M44 complete**), revocation distribution (**M45 complete**), production Secure Boot keys (**M46 complete**) |
 | B — General-purpose kernel | M47–M51 | `exec` (**M47 complete**), signals (**M48 complete**), threads and SMP user execution (**M49 complete**), bind mounts and bounded overlays (**M50 complete**), interrupt affinity and per-bridge `_PRT` (**M51 complete**) |
-| C — Assurance and automation | M52–M54 | Branch/line coverage (**M52 complete**), coverage-guided fuzzing, performance budgets and CI |
+| C — Assurance and automation | M52–M54 | Branch/line coverage (**M52 complete**), coverage-guided fuzzing (**M53 complete**), performance budgets and CI |
 
 The plan extends the ABI from 73 to a planned maximum of 85 across M44, M45,
 M47, M48, and M49, and keeps the historical M24–M42 bounds frozen at 71 and 73;
@@ -2680,12 +2744,12 @@ M5 72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13.
 ## Documentation
 
 - [`KERNEL_STATUS.md`](KERNEL_STATUS.md) — progress Roadmap, implemented /
-  partial / in-progress status, M52/M51/M50/M49/M48/M47/M46/M45/M44/M43 and
-  retained M42–M1 gates, M0–M52 test matrix, Stage 13 plan summary, Stage 1–12 history, and
+  partial / in-progress status, M53/M52/M51/M50/M49/M48/M47/M46/M45/M44/M43 and
+  retained M42–M1 gates, M0–M53 test matrix, Stage 13 plan summary, Stage 1–12 history, and
   evidence rules.
 - [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md) — in-progress M43–M54
   attestation, general-purpose kernel, and assurance milestones with tests,
-  gates, evidence, and non-claims; M43, M44, M45, M46, M47, M48, M49, M50, M51, and M52 delivered.
+  gates, evidence, and non-claims; M43, M44, M45, M46, M47, M48, M49, M50, M51, M52, and M53 delivered.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — boot flow, linker layout,
   boot snapshot, PMM, per-process page tables, VMAs, page cache, COW, reclaim,
   swap, ATA, VFS/tmpfs/initramfs/block/KFS design, PCI bridge/resource/ACPI

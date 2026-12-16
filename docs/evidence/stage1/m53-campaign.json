@@ -1,0 +1,97 @@
+{
+  "kind": "campaign",
+  "started": "2026-12-16T10:33:07.642640+00:00",
+  "budget_seconds": 900.0,
+  "seed": 5563409291858827825,
+  "corpus_start": "build/fuzz/campaign-smoke/corpus.bin",
+  "boots": [
+    {
+      "label": "boot-01",
+      "mode": "bios",
+      "accel": "kvm",
+      "rc": 0,
+      "seconds": 196.815,
+      "crash": null,
+      "driver": {
+        "inputs": 84,
+        "retained": 1,
+        "seed": 5563409291858827825,
+        "generation": 27155
+      },
+      "parser": {
+        "entries": 20,
+        "mismatches": 0
+      },
+      "boot": {
+        "status": 0,
+        "parser_mismatches": 0,
+        "abi": 85,
+        "view": 1
+      },
+      "triage": [],
+      "summary": {
+        "passed": 396,
+        "failed": 0
+      },
+      "panic": null,
+      "log": "build/fuzz/campaign-smoke/boot-01.log",
+      "new_entries": 1,
+      "corpus_entries_before": 20,
+      "corpus_entries_after": 21,
+      "corpus_bytes": 3068,
+      "corpus_checksum": "24d493b6e5afa9d6"
+    },
+    {
+      "label": "boot-02",
+      "mode": "bios",
+      "accel": "kvm",
+      "rc": 0,
+      "seconds": 193.616,
+      "crash": null,
+      "driver": {
+        "inputs": 85,
+        "retained": 1,
+        "seed": 5563409291858827825,
+        "generation": 27173
+      },
+      "parser": {
+        "entries": 21,
+        "mismatches": 0
+      },
+      "boot": {
+        "status": 0,
+        "parser_mismatches": 0,
+        "abi": 85,
+        "view": 1
+      },
+      "triage": [],
+      "summary": {
+        "passed": 396,
+        "failed": 0
+      },
+      "panic": null,
+      "log": "build/fuzz/campaign-smoke/boot-02.log",
+      "new_entries": 1,
+      "corpus_entries_before": 21,
+      "corpus_entries_after": 22,
+      "corpus_bytes": 3555,
+      "corpus_checksum": "9a9091861a06065b"
+    }
+  ],
+  "triage": [],
+  "totals": {
+    "inputs": 169,
+    "retained": 2,
+    "new_entries": 2,
+    "crashes": 0
+  },
+  "finished": "2026-12-16T10:39:39.467744+00:00",
+  "elapsed_seconds": 391.825,
+  "final_corpus": {
+    "path": "build/fuzz/campaign-smoke/corpus.bin",
+    "entries": 22,
+    "bytes": 3555,
+    "checksum": "9a9091861a06065b",
+    "seed": 5563409291858827825
+  }
+}

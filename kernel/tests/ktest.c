@@ -39,10 +39,19 @@ int ktest_failed_count(void)
     return failed_tests;
 }
 
-KERNEL_NORETURN void ktest_summary_and_exit(void)
+void ktest_print_summary(void)
 {
     kprintf("[TEST] summary: %d passed, %d failed\n", passed_tests, failed_tests);
     kprintf("[TEST] exit: %s\n", failed_tests == 0 ? "PASS" : "FAIL");
+}
 
+KERNEL_NORETURN void ktest_exit(void)
+{
     qemu_debug_exit(failed_tests == 0 ? QEMU_EXIT_PASS : QEMU_EXIT_FAIL);
+}
+
+KERNEL_NORETURN void ktest_summary_and_exit(void)
+{
+    ktest_print_summary();
+    ktest_exit();
 }

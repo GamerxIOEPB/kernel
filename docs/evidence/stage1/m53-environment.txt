@@ -1,0 +1,152 @@
+M53 coverage-guided fuzzing environment and procedure
+=====================================================
+
+Recorded: 2026-12-16T11:20:34Z
+
+Host
+----
+Model name:                              Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+Model:                                   142
+Stepping:                                9
+Microcode version:                       0xf6
+Linux 7.3.8-1-cachyos x86_64
+
+Toolchain
+---------
+QEMU emulator version 11.1.4
+gcc (GCC) 16.2.1 20261122
+GNU ld (GNU Binutils) 2.47
+NASM version 3.02 compiled on Jun 30 2026
+Python 3.14.10
+OpenSSL 4.1.1 1 Dec 2026 (Library: OpenSSL 4.1.1 1 Dec 2026)
+xorriso 1.5.8.pl02 : RockRidge filesystem manipulator, libburnia project.
+Limine 12.11.3
+
+Build
+-----
+KERNEL_BUILD_ID: m53-dev
+Timestamp: 2026-12-16T11:04:38Z (FUZZ=1 SELFTEST=1 COVERAGE=1)
+Build kind: fuzz (KERNEL_BUILD_KIND=fuzz, default directory build/fuzz)
+Evidence build directory: build/m53-final-fuzz
+
+FUZZ=1 forces SELFTEST=1 and COVERAGE=1, keeps the M52 trace-pc collector,
+and packages the initramfs-only `/bin/fuzz` driver plus `/etc/fuzz/corpus`.
+The ordinary, release, and coverage builds and flags are unchanged. The stable
+ABI stays at 85 and the fuzz image keeps the same 16 Limine module paths and
+`cmdline: m4`; it adds no syscall, Limine module, module path, or
+kernel-linked user bytes.
+
+Coverage view
+-------------
+UAPI_FUZZ_VIEW_BASE is 0x700000, UAPI_FUZZ_VIEW_SIZE is 4096 bytes, and
+UAPI_FUZZ_VIEW_MAGIC is 0x4549565a4633354d. The single physical page is mapped
+read-only only into the fuzz driver process. It contains the magic, version,
+ABI, active flag, generation counter, unique-edge estimate, bitmap length,
+result ring head/count, a 16,384-bit bitmap, and 64 first-seen
+`(from, to, sequence)` records. `fuzz_coverage_note_edge()` publishes a record
+with release stores after the M52 collector inserts a new global edge. The
+page is read-only instrumentation: it has no syscall number, write mapping,
+module path, or stable-ABI role.
+
+Corpus format
+-------------
+Little-endian container with a 56-byte header and 8-byte entry headers.
+Bounds: 256 KiB total, 256 entries, 512 bytes per input, 100,000 mutation
+inputs, 16 syscall operations per entry, and 32 mutation rounds. The header
+stores seed, flags, limits, total size, and
+a 32-bit FNV-1a checksum over the container with bytes 44-47 skipped; the
+kernel and user parsers compute the same 64-bit FNV and compare the low 32
+bits. Entry kinds are syscall, path, network, ELF, cpio, KFS, boundary, and
+hang. Flags distinguish raw Ethernet frames from sockaddr payloads and mark
+ELF seeds that are safe to execute.
+
+The deterministic seed corpus has 19 entries, 2,517 bytes, FNV checksum
+60e7692068cd6aae, seed 0x4d353346555a5a31, and expected flags 15. Categories:
+2 syscall, 4 path, 5 net, 3 ELF, 2 cpio, 2 KFS, and 1 boundary. The separate
+hang corpus has 2 entries, 143 bytes, checksum 94c8a6d956c18ef4, and a
+`watchdog-probe` entry that prints `[FUZZ] HANG begin` and spins only when the
+watchdog-probe flag is set.
+
+Ordinary cell
+-------------
+BUILD_DIR=build/m53-final-selftest TIMEOUT=900 tools/test-qemu.sh bios kvm normal
+runs all 396 tests with the M53 view inactive (`view=0`) and
+`instrumentation=off`. The seven M53 tests still build the synthetic corpus,
+exercise the edge set, bounds, parser probes, watchdog, and triage locally.
+
+Driver and campaign
+-------------------
+The driver replays parser seeds through the same kernel ELF, cpio, KFS, and
+network validators, then executes syscall, path, sockaddr, boundary, and safe
+ELF entries. `UAPI_SYS_MMAP` clears `MAP_FIXED` and `UAPI_SYS_MUNMAP` /
+`UAPI_SYS_MPROTECT` are rejected, so a mutation cannot replace the driver's
+image or unmap the view. Pointer-marked syscall arguments are replaced with
+bounded scratch addresses. Retained inputs are emitted as `[FUZZ] KEEP` only
+when the view generation advances; accept/reject/execute flags are cleared on
+KEEP so the next boot does not turn a mutation into a parser assertion.
+
+The in-kernel watchdog arms a TSC deadline and is checked between inputs.
+`FUZZ_DRIVER_WAIT_SECONDS` is 300. `tools/fuzz-run.py` is the outer bound:
+it re-packages the current corpus into the initramfs for every boot, parses
+`KEEP` records, merges new entries, records seed and checksum identity,
+enforces the wall-clock budget and per-boot timeout, records crash/timeout
+triage, restarts from the saved corpus, and writes `campaign.json`. A host
+timeout is classified as a timeout; a kernel `[FUZZ] BOOT exit status=124
+reason=timeout` is classified the same way. Triage minimization uses
+deterministic greedy byte deletion while the `CRSH` marker and trailing 0x5a
+remain.
+
+Cells
+-----
+Ordinary self-test: bios/kvm (SELFTEST=1, view inactive)
+Fuzz self-test: bios/kvm (FUZZ=1 SELFTEST=1 COVERAGE=1; no BIOS/TCG or UEFI
+  fuzz cell is claimed)
+Host runner: replay, two-boot campaign, hang-probe with clean restart
+  (BIOS/KVM)
+
+Commands
+--------
+make -j4 FUZZ=1 BUILD_DIR=build/m53-final-fuzz iso
+BUILD_DIR=build/m53-final-fuzz TIMEOUT=600 \
+    tools/test-qemu.sh bios kvm fuzz
+
+python3 tools/make-fuzz-corpus.py --check \
+    --output build/m53-final-fuzz/fuzz-corpus.bin
+tools/fuzz-run.py check --corpus build/m53-final-fuzz/fuzz-corpus.bin \
+    --strict-seed
+tools/fuzz-run.py replay --corpus build/fuzz/campaign-smoke/corpus.bin \
+    --timeout 420
+tools/fuzz-run.py campaign --work build/fuzz/campaign-smoke \
+    --corpus build/fuzz/campaign-smoke/corpus.bin --budget 900 --boots 2 \
+    --boot-timeout 420
+tools/fuzz-run.py hang-probe --timeout 240 --restart-timeout 420
+
+Coverage delta
+--------------
+In the BIOS/KVM cell the test-time dump reports 23,185 PCs and 37,154 edges.
+The final dump after the 83-input driver pass reports 23,229 PCs and 37,205
+edges, so the recorded driver pass adds 44 PCs and 51 edges (with 470 lost PCs
+and 3,626 lost edges). The driver retains 1 input on that boot. The campaign
+then adds 2 inputs over two boots. These are deterministic hashed-edge records,
+not a claim of complete path coverage.
+
+Recorded runner results
+-----------------------
+Replay: PASS, entries=20 bytes=3029 checksum=28a96355c86be039.
+Campaign: PASS, 2 boots, 169 inputs, 2 new entries, 0 crashes, 391.8 s,
+  final corpus 22 entries / 3,555 bytes / checksum 9a9091861a06065b.
+Hang-probe: PASS, host timeout rc=124, `[FUZZ] TRIAGE kind=timeout
+  original=15 minimized=15`, then restart exit 0.
+
+Non-claims
+----------
+The campaign is evidence only for the recorded corpus, seed, build, host, and
+budget. It does not prove security, exhaustive or minimal input coverage,
+optimal scheduling, hardware or firmware fuzzing, signed-module mutation,
+remote network service fuzzing, filesystem journal replay, or the absence of
+bugs. Coverage is a hashed edge estimate from M52. The in-kernel deadline is
+checked between inputs and the host wall-clock timeout is the outer bound; a
+driver that stops responding requires a fresh boot. Triage minimization is
+demonstrated on a recorded synthetic `CRSH` input, not every possible fault.
+The recorded dedicated fuzz cell is BIOS/KVM; no BIOS/TCG or UEFI fuzz cell is
+claimed.

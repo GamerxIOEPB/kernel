@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Boot the hybrid ISO in QEMU and validate the kernel self-test result.
 #
-# Usage: test-qemu.sh <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|tpm|attest|tpm-require|keyseal-seal|keyseal-unseal|keyseal-fallback|keyseal-require|keyseal-tamper|keyseal-pcr|keyseal-pcr-require|microcode-require|microcode-require-ok|revocation-seed|revocation-unseal|revocation-nobundle|coverage]
+# Usage: test-qemu.sh <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|tpm|attest|tpm-require|keyseal-seal|keyseal-unseal|keyseal-fallback|keyseal-require|keyseal-tamper|keyseal-pcr|keyseal-pcr-require|microcode-require|microcode-require-ok|revocation-seed|revocation-unseal|revocation-nobundle|coverage|fuzz]
 # Environment:
 #   BUILD_DIR   build kind directory (default: build/selftest)
 #   ISO         ISO path (default: $BUILD_DIR/kernel.iso)
@@ -23,6 +23,8 @@
 #   M11_TCP_GUEST_PORT host-forwarded guest TCP port (default: 39004)
 #   M11_UDP_GUEST_PORT host-forwarded guest UDP port (default: 39005)
 #   QEMU_CPU          QEMU -cpu model/options (default: max for TCG, host for KVM)
+#   QEMU_TCG_THREAD   TCG thread mode, single or multi (default: single)
+#   QEMU_TCG_TB_SIZE  optional TCG translation-block cache size in MiB
 #
 # Exit status: 0 on PASS, 1 on failure, 2 on invalid arguments, 77 if KVM is
 # requested but unavailable.
@@ -30,7 +32,7 @@
 set -euo pipefail
 
 if [[ $# -lt 2 || $# -gt 3 ]]; then
-    echo "usage: $0 <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|secureboot-prod|secureboot-prod-release|secureboot-prod-reject|secureboot-rotation|secureboot-rotation-old|tpm|attest|tpm-require|keyseal-seal|keyseal-unseal|keyseal-fallback|keyseal-require|keyseal-tamper|keyseal-pcr|keyseal-pcr-require|microcode-require|microcode-require-ok|revocation-seed|revocation-unseal|revocation-nobundle|coverage]" >&2
+    echo "usage: $0 <bios|uefi> <tcg|kvm> [normal|panic|canary|canary-module|release|lockdown|sig-unsigned|sig-tampered|secureboot|secureboot-require|secureboot-prod|secureboot-prod-release|secureboot-prod-reject|secureboot-rotation|secureboot-rotation-old|tpm|attest|tpm-require|keyseal-seal|keyseal-unseal|keyseal-fallback|keyseal-require|keyseal-tamper|keyseal-pcr|keyseal-pcr-require|microcode-require|microcode-require-ok|revocation-seed|revocation-unseal|revocation-nobundle|coverage|fuzz]" >&2
     exit 2
 fi
 
@@ -91,7 +93,11 @@ esac
 
 case "$accel" in
     tcg)
-        accel_args=(-accel tcg,thread=single -cpu "${QEMU_CPU:-max}")
+        tcg_accel="tcg,thread=${QEMU_TCG_THREAD:-single}"
+        if [[ -n "${QEMU_TCG_TB_SIZE:-}" ]]; then
+            tcg_accel+=",tb-size=${QEMU_TCG_TB_SIZE}"
+        fi
+        accel_args=(-accel "$tcg_accel" -cpu "${QEMU_CPU:-max}")
         machine_args=(-M q35)
         ;;
     kvm)
@@ -134,6 +140,7 @@ case "$expect" in
     secureboot-rotation) log_suffix="-secureboot-rotation" ;;
     secureboot-rotation-old) log_suffix="-secureboot-rotation-old" ;;
     coverage) log_suffix="-coverage" ;;
+    fuzz) log_suffix="-fuzz" ;;
     tpm) log_suffix="-tpm" ;;
     attest) log_suffix="-attest" ;;
     tpm-require) log_suffix="-tpm-require" ;;
@@ -149,7 +156,7 @@ case "$expect" in
     revocation-seed) log_suffix="-revocation-seed" ;;
     revocation-unseal) log_suffix="-revocation-unseal" ;;
     revocation-nobundle) log_suffix="-revocation-nobundle" ;;
-    *) echo "error: expectation must be normal, panic, canary, canary-module, release, lockdown, sig-unsigned, sig-tampered, secureboot, secureboot-require, secureboot-prod, secureboot-prod-release, secureboot-prod-reject, secureboot-rotation, secureboot-rotation-old, tpm, attest, tpm-require, keyseal-seal, keyseal-unseal, keyseal-fallback, keyseal-require, keyseal-tamper, keyseal-pcr, keyseal-pcr-require, microcode-require, microcode-require-ok, revocation-seed, revocation-unseal, or revocation-nobundle" >&2
+    *) echo "error: expectation must be normal, panic, canary, canary-module, release, lockdown, sig-unsigned, sig-tampered, secureboot, secureboot-require, secureboot-prod, secureboot-prod-release, secureboot-prod-reject, secureboot-rotation, secureboot-rotation-old, tpm, attest, tpm-require, keyseal-seal, keyseal-unseal, keyseal-fallback, keyseal-require, keyseal-tamper, keyseal-pcr, keyseal-pcr-require, microcode-require, microcode-require-ok, revocation-seed, revocation-unseal, revocation-nobundle, coverage, or fuzz" >&2
        exit 2 ;;
 esac
 monitor_socket=$build_dir/logs/monitor-${mode}-${accel}${log_suffix}.sock
@@ -971,6 +978,13 @@ if [[ "$expect" == "release" || "$expect" == "secureboot-prod-release" ||
     exit 0
 fi
 
+if [[ $rc -eq 124 && "$expect" == "fuzz" ]]; then
+    # A hanging corpus input is an expected fuzz-runner outcome: the host
+    # watchdog kills QEMU and the runner re-boots from the saved corpus.
+    echo "TIMEOUT: $mode/$accel fuzz boot exceeded ${timeout_seconds}s; log: $log" >&2
+    exit 124
+fi
+
 if [[ $rc -eq 124 && "$expect" != "lockdown" &&
       "$expect" != "keyseal-require" &&
       "$expect" != "keyseal-pcr-require" &&
@@ -1453,6 +1467,27 @@ if [[ "$expect" == "coverage" ]]; then
         '^\[COVERAGE\] END version=1 '; do
         if ! grep -q "$marker" "$log"; then
             echo "FAIL: coverage evidence marker missing: $marker; log: $log" >&2
+            tail -n 100 "$log" >&2 || true
+            exit 1
+        fi
+    done
+fi
+
+if [[ "$expect" == "fuzz" ]]; then
+    for marker in \
+        '^\[TEST\] fuzz\.corpus_replay \.\.\. PASS' \
+        '^\[TEST\] fuzz\.coverage_feedback \.\.\. PASS' \
+        '^\[TEST\] fuzz\.syscall_bounds \.\.\. PASS' \
+        '^\[TEST\] fuzz\.parser_seed \.\.\. PASS' \
+        '^\[TEST\] fuzz\.timeout \.\.\. PASS' \
+        '^\[TEST\] fuzz\.crash_triage \.\.\. PASS' \
+        '^\[TEST\] syscall\.m53_table \.\.\. PASS' \
+        '^\[TEST\] summary: 396 passed, 0 failed' \
+        '^\[INFO\] \[FUZZ\] PARSER SUMMARY entries=[1-9][0-9]* mismatches=0' \
+        '^\[FUZZ\] DRIVER exit status=0' \
+        '^\[INFO\] \[FUZZ\] BOOT exit status=0 parser_mismatches=0 abi=85 view=1'; do
+        if ! grep -q "$marker" "$log"; then
+            echo "FAIL: fuzz evidence marker missing: $marker; log: $log" >&2
             tail -n 100 "$log" >&2 || true
             exit 1
         fi

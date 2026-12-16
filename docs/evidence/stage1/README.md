@@ -1,4 +1,4 @@
-# Stage 1 evidence (M0–M52; Stage 13 in progress)
+# Stage 1 evidence (M0–M53; Stage 13 in progress)
 
 This directory contains serial logs and framebuffer screenshots captured from
 this source tree. Each milestone's evidence is kept separate: M0 files retain
@@ -24,21 +24,21 @@ prefix, M42 files use the `m42-` prefix, M43 files use the `m43-` prefix,
 M44 files use the `m44-` prefix, M45 files use the `m45-` prefix, M46 files
 use the `m46-` prefix, M47 files use the `m47-` prefix, M48 files use the
 `m48-` prefix, M49 files use the `m49-` prefix, M50 files use the
-`m50-` prefix, M51 files use the `m51-` prefix, and M52 files use the
-`m52-` prefix.
+`m50-` prefix, M51 files use the `m51-` prefix, M52 files use the
+`m52-` prefix, and M53 files use the `m53-` prefix.
 M0–M48 evidence is preserved byte-for-byte, including every M0–M48 matrix,
 panic, canary, release, lockdown, signature-gate, Secure Boot, TPM,
 side-channel, microcode, RSB/BHI, exploit-probe, speculation-control,
 keyseal, attestation, revocation, exec, signal, and framebuffer artifact; M49,
-M50, M51, and M52 add only new prefixed files and leave every
+M50, M51, M52, and M53 add only new prefixed files and leave every
 `m32-final-*`, `m43-*`, `m44-*`, `m45-*`, `m46-*`, `m47-*`, `m48-*`,
-`m49-*`, `m50-*`, and `m51-*` output intact.
+`m49-*`, `m50-*`, `m51-*`, and `m52-*` output intact.
 
 Stage 13 is **IN PROGRESS** across M43–M54; M43, M44, M45, M46, M47, M48,
-M49, M50, M51, and M52 are complete and later milestones remain planned. Stage
+M49, M50, M51, M52, and M53 are complete and M54 remains planned. Stage
 13 evidence uses the `m43-` through `m54-` prefixes. M47, M48, M49, M50, M51,
-and M52 are evidenced below. Stage references inside the M39–M52 sections below
-are as-of that milestone;
+M52, and M53 are evidenced below. Stage references inside the M39–M53 sections
+below are as-of that milestone;
 the current stage state is at the top of
 [`../../../KERNEL_STATUS.md`](../../../KERNEL_STATUS.md).
 
@@ -8830,4 +8830,116 @@ report fields, instrumentation-audit counts, firmware hashes, and artifact
 hashes are in [`m52-manifest.txt`](m52-manifest.txt) and
 [`m52-environment.txt`](m52-environment.txt).
 
-Stage 13 continues with M53.
+### M53 — Coverage-guided fuzzing
+
+M53 adds a separate `FUZZ=1` build that forces `SELFTEST=1` and `COVERAGE=1`,
+links the M52 trace-pc collector, and packages the initramfs-only `/bin/fuzz`
+driver plus `/etc/fuzz/corpus`. The ordinary, release, and coverage builds and
+flags are unchanged. The stable ABI stays at 85 and the image adds no syscall,
+Limine module, module path, or kernel-linked user bytes; the 16 Limine module
+paths and `cmdline: m4` are unchanged.
+
+The kernel maps one 4 KiB read-only view at `0x700000` only into the fuzz
+driver. It carries the view magic and version, ABI, active flag, generation
+counter, unique-edge estimate, a 16,384-bit hit bitmap, and a 64-record
+first-seen edge ring. `fuzz_coverage_note_edge()` publishes a record with
+release stores after the M52 collector inserts a new global edge. The view is
+instrumentation, not a syscall or stable ABI.
+
+The corpus container is bounded to 256 KiB, 256 entries, 512 bytes per input,
+100,000 mutation inputs, 16 syscall operations per entry, and 32 mutation
+rounds. A 56-byte header and 8-byte entry
+headers carry the seed, flags, limits, total size, and a 32-bit FNV-1a
+checksum over the container with bytes 44–47 skipped; the kernel and user
+parsers compare the same 64-bit FNV low 32 bits. The deterministic 19-entry
+seed corpus (2,517 bytes, checksum `60e7692068cd6aae`, seed
+`0x4d353346555a5a31`) covers valid and invalid syscall tables, VFS paths,
+Ethernet/IPv4 and sockaddr inputs, ELF headers, cpio archives, KFS
+superblocks, and boundary values. A separate two-entry hang corpus provides
+the watchdog probe.
+
+The driver replays parser seeds through the same ELF, cpio, KFS, and network
+validators, then executes bounded syscall/path/sockaddr/ELF/boundary inputs
+and mutates deterministically from the recorded seed. `UAPI_SYS_MMAP` clears
+`MAP_FIXED`, and driver `munmap`/`mprotect` calls are rejected, so a mutation
+cannot replace the driver image or unmap the view; pointer arguments use
+bounded scratch addresses. Retained inputs are emitted as `[FUZZ] KEEP` only
+when the view generation advances, and the driver clears accept/reject/exec
+flags on KEEP. The kernel TSC watchdog is checked between inputs and
+`FUZZ_DRIVER_WAIT_SECONDS` is 300.
+
+`tools/fuzz-run.py` re-packages the retained corpus into the initramfs for
+each boot, parses KEEP records, merges new entries, records seed and checksum
+identity, enforces the wall-clock budget and per-boot timeout, classifies
+crash/timeout triage, restarts from the saved corpus, and writes
+`campaign.json`. `tools/make-fuzz-corpus.py` deterministically generates and
+validates the seed and hang corpora. Triage minimization is deterministic
+greedy byte deletion while the `CRSH` marker and trailing `0x5a` remain.
+
+The ordinary BIOS/KVM cell runs the seven M53 tests with `view=0` and
+`instrumentation=off` and reports 396/396. The evidence set is frozen at
+**396/396** in the recorded BIOS/KVM fuzz cell. That cell reports all seven M53
+PASS lines: `fuzz.corpus_replay`, `fuzz.coverage_feedback`,
+`fuzz.syscall_bounds`, `fuzz.parser_seed`, `fuzz.timeout`,
+`fuzz.crash_triage`, and `syscall.m53_table`. It reports `[FUZZ] PARSER
+SUMMARY entries=19 mismatches=0`, `[FUZZ] DRIVER exit status=0`, and
+`[INFO] [FUZZ] BOOT exit status=0 parser_mismatches=0 abi=85 view=1`; the fuzz
+image also emits the M52 coverage dump at the end of the suite. No BIOS/TCG or
+UEFI fuzz cell is claimed.
+
+In the BIOS/KVM cell, the test-time coverage dump reports 23,185 PCs and
+37,154 edges, and the final dump after the 83-input driver pass reports 23,229
+PCs and 37,205 edges. The recorded driver pass therefore adds 44 PCs and 51
+hashing-estimate edges while retaining 1 input; the two-boot campaign then
+retains 2 more inputs. These counts describe the executed paths and do not
+claim complete coverage.
+
+The host runner was exercised on the recorded BIOS/KVM host. `replay` passed
+with entries=20 bytes=3029 checksum=`28a96355c86be039`. The two-boot campaign
+passed with 169 inputs, 2 new entries, 0 crashes, and 391.8 s elapsed; its
+final corpus has 22 entries, 3,555 bytes, checksum `9a9091861a06065b`, and
+preserves seed `0x4d353346555a5a31`. `hang-probe` observed the host timeout
+(rc=124), the `[FUZZ] TRIAGE kind=timeout original=15 minimized=15` record,
+and a clean restart (exit 0). A clean campaign is evidence only for the
+recorded corpus, seed, build, host, and budget; it is not a claim of security,
+exhaustive or minimal coverage, optimal scheduling, hardware or firmware
+fuzzing, signed-module mutation, remote network service fuzzing, or the
+absence of bugs. Coverage is a hashed edge estimate from M52, and triage
+minimization is demonstrated on a recorded synthetic `CRSH` input, not every
+possible fault.
+
+### M53 artifacts
+
+```text
+build/m53-final-selftest/kernel.elf                  20,615,000 bytes
+  202320e66bd266bd500e8be22c5a8397dae3bf2cca758510e32faee0ff44acbe
+build/m53-final-selftest/kernel.iso                  26,294,272 bytes
+  fcf511a331463255c842b77377277d35413ea0fc6aa4578a65dccc964ccbd3ab
+build/m53-final-selftest/initramfs.cpio                 847,872 bytes
+  bfa76af5c1315979f0ea324d5b1aba3a2a9feddf47455561c0ee03018cc03925
+build/m53-final-fuzz/kernel.elf                      54,013,032 bytes
+  9b8766a774890f4678fde2943e60d11dcae9724e8459ad4989f3ac278f557a02
+build/m53-final-fuzz/kernel.iso                      59,807,744 bytes
+  bd3d6d4a6484e551a656d956d4c1b7f43e30cfd34b0bef5f3fc151d3581be70c
+build/m53-final-fuzz/initramfs.cpio                     930,304 bytes
+  b805b7f6531d3b365a4b222fdd32c8de96c156055f274ffa941f9f441891a712
+build/m53-final-fuzz/fuzz-corpus.bin                    2,517 bytes
+  c88c5c49f20f00b0f87f3ef78825603159d06b4f59ff3ca55c23d55fc50276d8
+build/m53-final-fuzz/user/fuzz.elf                     60,432 bytes
+  15ad7bd3f8c01202c02c33b9221d888bfc9d78b2cc4198635d9cd98f52d4d534
+```
+
+The ISO embeds the same kernel as `kernel.elf`; the ordinary initramfs retains
+the M45/M47/M48/M49/M50/M51 entries and has no fuzz driver, while the fuzz
+initramfs adds `/bin/fuzz` and `/etc/fuzz/corpus`.
+Full commands, corpus bounds, view/corpus layout, host-runner results,
+firmware hashes, and artifact hashes are in
+[`m53-manifest.txt`](m53-manifest.txt) and
+[`m53-environment.txt`](m53-environment.txt); the instrumentation audit is
+[`m53-instrumentation-audit.txt`](m53-instrumentation-audit.txt). The campaign
+JSON is
+[`m53-campaign.json`](m53-campaign.json), the retained corpus is
+[`m53-campaign-corpus.bin`](m53-campaign-corpus.bin), and the hang report is
+[`m53-hang-campaign.json`](m53-hang-campaign.json).
+
+Stage 13 continues with M54.

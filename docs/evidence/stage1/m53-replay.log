@@ -1,0 +1,5 @@
+fuzz-run: building make -j 4 FUZZ=1 BUILD_DIR=build/fuzz FUZZ_CORPUS=/home/abhinav/Projects/kernel/build/fuzz/campaign-smoke/corpus.bin iso
+fuzz-run: build ok in 0.6s
+fuzz-run: boot replay: mode=bios accel=kvm timeout=420s
+fuzz-run: boot replay: rc=0 seconds=196.3 crash=none
+fuzz-run: replay PASS: entries=20 bytes=3029 checksum=28a96355c86be039

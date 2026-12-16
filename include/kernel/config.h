@@ -17,8 +17,12 @@
 #define CONFIG_COVERAGE 0
 #endif
 
+#ifndef CONFIG_FUZZ
+#define CONFIG_FUZZ 0
+#endif
+
 #ifndef KERNEL_BUILD_ID
-#define KERNEL_BUILD_ID "m52-dev"
+#define KERNEL_BUILD_ID "m53-dev"
 #endif
 
 #ifndef KERNEL_BUILD_DATE

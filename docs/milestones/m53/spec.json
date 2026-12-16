@@ -1,0 +1,255 @@
+{
+  "milestone": "M53",
+  "replacements": [
+    {
+      "file": "README.md",
+      "old": "# x86-64 Kernel — M52 Delivered, Stage 13 In Progress",
+      "new": "# x86-64 Kernel — M53 Delivered, Stage 13 In Progress"
+    },
+    {
+      "file": "README.md",
+      "old": "delivered milestone, **M52**, boots through Limine 12.11.1",
+      "new": "delivered milestone, **M53**, boots through Limine 12.11.1"
+    },
+    {
+      "file": "README.md",
+      "old": "M52 adds a separate `COVERAGE=1` trace-pc build, a bounded\nnormalized collector, a checksummed serial dump, and a symbolized line and\nbranch report with a recorded baseline. It runs 389 in-kernel self-tests and\ndrives both a serial console and a framebuffer console.",
+      "new": "M53 adds a `FUZZ=1` coverage-guided fuzz build, an initramfs-only\n`/bin/fuzz` driver, a fixed read-only coverage view, a bounded deterministic\ncorpus and mutation loop, watchdog/triage handling, and a host campaign\nrunner. It runs 396 in-kernel self-tests and drives both a serial console and\na framebuffer console."
+    },
+    {
+      "file": "README.md",
+      "old": "**Status:** M0 through M52 are delivered and tested under BIOS/UEFI64 with QEMU\nTCG and KVM, using four emulated CPUs; M43, M44, and M45 also have swtpm\ncells, and M46 adds production-anchor, test-chain rejection, and rotation\nSecure Boot cells. Stages 1–12 are complete for the recorded scope, and Stage\n13 is **IN PROGRESS** with M43, M44, M45, M46, M47, M48, M49, M50, M51, and\nM52 complete; see [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md). M53–M54\nremain planned. For",
+      "new": "**Status:** M0 through M52 are delivered and tested under BIOS/UEFI64 with QEMU\nTCG and KVM, using four emulated CPUs; M53 is evidenced by a BIOS/KVM ordinary\nself-test cell and a BIOS/KVM `FUZZ=1` cell. M43, M44, and M45 also have swtpm\ncells, and M46 adds production-anchor, test-chain rejection, and rotation\nSecure Boot cells. Stages 1–12 are complete for the recorded scope, and Stage\n13 is **IN PROGRESS** with M43, M44, M45, M46, M47, M48, M49, M50, M51, M52,\nand M53 complete; see [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md). M54\nremains planned. For"
+    },
+    {
+      "file": "README.md",
+      "old": "  6 M51 affinity-set/affinity-delivery/MSI-affinity/bridge-PRT/fallback/ABI\n  tests, and 6 M52 coverage-collect/edge-unique/dump/module/normalize/ABI\n  tests.",
+      "new": "  6 M51 affinity-set/affinity-delivery/MSI-affinity/bridge-PRT/fallback/ABI\n  tests, 6 M52 coverage-collect/edge-unique/dump/module/normalize/ABI tests,\n  and 7 M53 corpus-replay/coverage-feedback/syscall-bounds/parser-seed/\n  timeout/crash-triage/ABI tests."
+    },
+    {
+      "file": "README.md",
+      "old": "Stage 11 is complete for the recorded scope with M38; Stage 12 is complete for\nthe recorded scope with M42. Stage 13 is **IN PROGRESS**: M43, M44, M45, M46,\nM47, M48, M49, M50, M51, and M52 are complete and evidenced, and M53–M54\nremain planned; see",
+      "new": "Stage 11 is complete for the recorded scope with M38; Stage 12 is complete for\nthe recorded scope with M42. Stage 13 is **IN PROGRESS**: M43, M44, M45, M46,\nM47, M48, M49, M50, M51, M52, and M53 are complete and evidenced, and M54\nremains planned; see"
+    },
+    {
+      "file": "README.md",
+      "old": "Stage 13 is **IN PROGRESS**. M43, M44, M45, M46, M47, M48, M49, M50, M51, and\nM52 are implemented and evidenced; M53–M54 remain planned.",
+      "new": "Stage 13 is **IN PROGRESS**. M43, M44, M45, M46, M47, M48, M49, M50, M51, M52,\nand M53 are implemented and evidenced; M54 remains planned."
+    },
+    {
+      "file": "README.md",
+      "old": "| C — Assurance and automation | M52–M54 | Branch/line coverage (**M52 complete**), coverage-guided fuzzing, performance budgets and CI |",
+      "new": "| C — Assurance and automation | M52–M54 | Branch/line coverage (**M52 complete**), coverage-guided fuzzing (**M53 complete**), performance budgets and CI |"
+    },
+    {
+      "file": "README.md",
+      "old": "  partial / in-progress status, M52/M51/M50/M49/M48/M47/M46/M45/M44/M43 and\n  retained M42–M1 gates, M0–M52 test matrix, Stage 13 plan summary, Stage 1–12 history, and",
+      "new": "  partial / in-progress status, M53/M52/M51/M50/M49/M48/M47/M46/M45/M44/M43 and\n  retained M42–M1 gates, M0–M53 test matrix, Stage 13 plan summary, Stage 1–12 history, and"
+    },
+    {
+      "file": "README.md",
+      "old": "gates, evidence, and non-claims; M43, M44, M45, M46, M47, M48, M49, M50, M51, and M52 delivered.",
+      "new": "gates, evidence, and non-claims; M43, M44, M45, M46, M47, M48, M49, M50, M51, M52, and M53 delivered."
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "# Architecture — M52 and Stage 13 In Progress",
+      "new": "# Architecture — M53 and Stage 13 In Progress"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "M19–M52 cover Stage 11, Stage 12, and M43–M52 of Stage 13 for the recorded",
+      "new": "M19–M53 cover Stage 11, Stage 12, and M43–M53 of Stage 13 for the recorded"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "and Stage 13 is **IN PROGRESS** with M43, M44, M45, M46, M47, M48, M49, M50, M51, and M52 complete.",
+      "new": "and Stage 13 is **IN PROGRESS** with M43, M44, M45, M46, M47, M48, M49, M50, M51, M52, and M53 complete."
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "Stage 13 is **IN PROGRESS** with M43, M44, M45, M46, M47, M48, M49, M50, M51, and M52 complete.",
+      "new": "Stage 13 is **IN PROGRESS** with M43, M44, M45, M46, M47, M48, M49, M50, M51, M52, and M53 complete."
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "| `kernel/tests/selftests.c` | M0–M52 test order and panic injection hook |",
+      "new": "| `kernel/tests/selftests.c` | M0–M53 test order and panic injection hook |"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "| `kernel/tests/m52_tests.c` | Six collection, edge-coalescing, dump-validation, module-range, normalization, and ABI tests; runs only the collector assertions in COVERAGE builds and checks the inactive contract otherwise |\n| `include/kernel/acpi_pci.h` | Bus-keyed route structures, bridge/root/swizzle source enum, lookup/dump API, and test-only fixture hooks |",
+      "new": "| `kernel/tests/m52_tests.c` | Six collection, edge-coalescing, dump-validation, module-range, normalization, and ABI tests; runs only the collector assertions in COVERAGE builds and checks the inactive contract otherwise |\n| `kernel/tests/m53_tests.c` | Seven deterministic-replay, coverage-feedback, syscall-bound, parser-seed, watchdog, triage-minimization, and ABI tests; loads `/bin/fuzz` for the probe in FUZZ builds and checks the inactive view otherwise |\n| `include/kernel/acpi_pci.h` | Bus-keyed route structures, bridge/root/swizzle source enum, lookup/dump API, and test-only fixture hooks |"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "| `kernel/coverage.c` | M52 trace-pc collector: range-normalized PCs and `(previous, current)` edges, per-CPU four-way bounded tables, global unique-edge bitmap, module text-range registration, merged sorted dump records, FNV checksum, and loss counters |\n| `include/kernel/coverage.h` | M52 dump version/magic, table capacities, normalized key encoding, instrumentation attributes, collector/dump API, and test hooks |",
+      "new": "| `kernel/coverage.c` | M52 trace-pc collector: range-normalized PCs and `(previous, current)` edges, per-CPU four-way bounded tables, global unique-edge bitmap, module text-range registration, merged sorted dump records, FNV checksum, and loss counters |\n| `kernel/fuzz.c` | M53 corpus parser, coverage-view allocation/publication, parser probes, deterministic mutation, edge-set checksum, watchdog, triage minimization/formatting, boot diversion, and driver launch |\n| `include/kernel/fuzz.h` | M53 view/corpus/driver constants, corpus/feedback/edgeset/watchdog/triage structures, and kernel API |\n| `include/kernel/coverage.h` | M52 dump version/magic, table capacities, normalized key encoding, instrumentation attributes, collector/dump API, and test hooks |"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "| `tools/coverage-report.py` | M52 dump parser/checksum verifier, ELF trace-pc block and direct-branch reconstruction, `addr2line` symbolization, per-subsystem line/branch report, JSON baseline writer, and tolerance gate |\n| `tools/instrumentation-exceptions.txt` | Documented canary exceptions for bootstrap guard machinery, the M30 rotation test, and the pre-bootstrap M52 sanitizer callback |",
+      "new": "| `tools/coverage-report.py` | M52 dump parser/checksum verifier, ELF trace-pc block and direct-branch reconstruction, `addr2line` symbolization, per-subsystem line/branch report, JSON baseline writer, and tolerance gate |\n| `tools/fuzz-run.py` | M53 host campaign runner: corpus packaging, boot/replay/campaign/hang-probe commands, `KEEP` merge, wall-clock budget, crash/timeout triage, restart, and JSON report |\n| `tools/make-fuzz-corpus.py` | M53 deterministic seed and hang corpus generator/validator with the shared FNV checksum and bounded container layout |\n| `uapi/fuzz.h` | M53 shared read-only view and versioned corpus/entry/syscall-op layout; no syscall and no stable ABI change |\n| `tools/instrumentation-exceptions.txt` | Documented canary exceptions for bootstrap guard machinery, the M30 rotation test, and the pre-bootstrap M52 sanitizer callback |"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "M12–M52 module paths,",
+      "new": "M12–M53 module paths,"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "M52 coverage markers and the 389-test coverage gate,",
+      "new": "M52 coverage markers and the 389-test coverage gate; M53 fuzz markers and the 396-test fuzz gate,"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "| `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland; 85 calls with `spec_info`/`spec_control`, `attest_quote`/`attest_log`, `revocation_apply`, `execve`, the five signal calls, and clone/futex/set_tid_address, frozen M24–M41 bounds at 71, pinned M42/M43 bounds at 73, the M44 bound at 75, the M45/M46 bound at 76, the M47 bound at 77, the M48 bound at 82, and the M49/M50/M51/M52 bound at 85; M50 adds only `MS_RDONLY`/`MS_BIND`/`MS_REC` semantics for `mount`/`umount`, and M51 and M52 add no syscall |",
+      "new": "| `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland; 85 calls with `spec_info`/`spec_control`, `attest_quote`/`attest_log`, `revocation_apply`, `execve`, the five signal calls, and clone/futex/set_tid_address, frozen M24–M41 bounds at 71, pinned M42/M43 bounds at 73, the M44 bound at 75, the M45/M46 bound at 76, the M47 bound at 77, the M48 bound at 82, and the M49/M50/M51/M52/M53 bound at 85; M50 adds only `MS_RDONLY`/`MS_BIND`/`MS_REC` semantics for `mount`/`umount`, and M51, M52, and M53 add no syscall |"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "## Ownership boundary after M52",
+      "new": "## Ownership boundary after M53"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "- the M52 trace-pc collector's per-CPU bounded PC/edge tables, last-PC state,\n  eviction and recursion counters, the hashed global unique-edge bitmap, the\n  dump staging/index buffers, and the registered kernel/module range table;\n  the collector observes only in-kernel and loaded-module text and has no\n  user-space or on-disk profile interface;\n- the speculation feature/capability snapshot, the derived vulnerability and",
+      "new": "- the M52 trace-pc collector's per-CPU bounded PC/edge tables, last-PC state,\n  eviction and recursion counters, the hashed global unique-edge bitmap, the\n  dump staging/index buffers, and the registered kernel/module range table;\n  the collector observes only in-kernel and loaded-module text and has no\n  user-space or on-disk profile interface;\n- the M53 fuzz coverage page (view metadata, generation, unique-edge estimate,\n  hit bitmap, and first-seen edge ring), corpus/parser scratch buffers, the\n  driver process, watchdog/triage state, and the read-only view mapping; the\n  page is mapped only into `/bin/fuzz`, has no syscall or write mapping, and\n  is instrumentation rather than stable ABI state;\n- the speculation feature/capability snapshot, the derived vulnerability and"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "Stage 13 has now closed the\nexecution, mount, and IRQ portions in M47–M51, and the coverage portion in\nM52; the fuzzing and CI portions remain in M53–M54.",
+      "new": "Stage 13 has now closed the\nexecution, mount, IRQ, and coverage portions in M47–M52, and the fuzzing\nportion in M53; the CI portion remains in M54."
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "M19–M52 security",
+      "new": "M19–M53 security"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "old": "| C — Assurance and automation | M52–M54 | **M52 complete:** coverage instrumentation tables, normalized PC/edge records, the global unique-edge estimate, dump staging/checksum state, and registered module text ranges. Fuzz corpus/coverage feedback and watchdog state in FUZZ builds only, and performance-budget records; CI artifacts remain host-side |",
+      "new": "| C — Assurance and automation | M52–M54 | **M52 complete:** coverage instrumentation tables, normalized PC/edge records, the global unique-edge estimate, dump staging/checksum state, and registered module text ranges. **M53 complete:** the read-only fuzz coverage view, first-seen edge ring, bounded corpus/parser buffers, driver process, and watchdog/triage state in FUZZ builds only. Performance-budget records and CI artifacts remain host-side |"
+    },
+    {
+      "file": "docs/TESTING.md",
+      "old": "# Testing — M52 and Stage 13",
+      "new": "# Testing — M53 and Stage 13"
+    },
+    {
+      "file": "docs/TESTING.md",
+      "old": "M52 self-test suite is 389 tests (383 retained plus 6 new coverage-collect,\nedge-unique, dump, module, normalization, and ABI checks).",
+      "new": "M53 self-test suite is 396 tests (389 retained plus 7 new corpus-replay,\ncoverage-feedback, syscall-bound, parser-seed, timeout, crash-triage, and ABI\nchecks)."
+    },
+    {
+      "file": "docs/TESTING.md",
+      "old": "and M52 (tests 384–389) are delivered and evidenced; M53–M54 remain planned. The authoritative",
+      "new": "M52 (tests 384–389), and M53 (tests 390–396) are delivered and evidenced;\nM54 remains planned. The authoritative"
+    },
+    {
+      "file": "docs/TESTING.md",
+      "old": "| 390–396 | M53 | Fuzzing: corpus replay, feedback, bounds, parser seeds, timeout, triage, ABI |",
+      "new": "| 390–396 | M53 | Fuzzing: corpus replay, feedback, bounds, parser seeds, timeout, triage, ABI — **COMPLETE** |"
+    },
+    {
+      "file": "docs/TESTING.md",
+      "old": "the delivered M51 tests and `m51-*` evidence are frozen at 383/383, and\nthe delivered M52 tests and `m52-*` evidence are frozen at 389/389.",
+      "new": "the delivered M51 tests and `m51-*` evidence are frozen at 383/383, the\ndelivered M52 tests and `m52-*` evidence are frozen at 389/389, and the\ndelivered M53 tests and `m53-*` evidence are frozen at 396/396."
+    },
+    {
+      "file": "docs/STAGE13_PLAN.md",
+      "old": "Stage 13 is **IN PROGRESS**. M43, M44, M45, M46, M47, M48, M49, M50, M51, and\nM52 are complete and evidenced in separate commits; M53–M54 remain planned.",
+      "new": "Stage 13 is **IN PROGRESS**. M43, M44, M45, M46, M47, M48, M49, M50, M51, M52,\nand M53 are complete and evidenced in separate commits; M54 remains planned."
+    },
+    {
+      "file": "docs/STAGE13_PLAN.md",
+      "old": "tests. M43–M52 deliver 61 of the new tests, so the suite currently stands at\n389.",
+      "new": "tests. M43–M53 deliver 68 of the new tests, so the suite currently stands at\n396."
+    },
+    {
+      "file": "docs/STAGE13_PLAN.md",
+      "old": "### M53 — Coverage-guided fuzzing\n\n**Scope**",
+      "new": "### M53 — Coverage-guided fuzzing\n\n**Status:** COMPLETE (evidence `m53-*`, tests 390–396; committed separately\nafter M52).\n\n**Scope**"
+    }
+  ],
+  "insertions": [
+    {
+      "file": "README.md",
+      "anchor": "## What M52 actually does",
+      "position": "before",
+      "markdown_file": "readme-what.md"
+    },
+    {
+      "file": "README.md",
+      "anchor": "## What M52 does not do",
+      "position": "before",
+      "markdown_file": "readme-not.md"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "anchor": "## Ownership boundary after M53",
+      "position": "before",
+      "markdown_file": "architecture-fuzz.md"
+    },
+    {
+      "file": "docs/TESTING.md",
+      "anchor": "## M52 test cases",
+      "position": "before",
+      "markdown_file": "testing-m53.md"
+    }
+  ],
+  "checks": [
+    {
+      "file": "README.md",
+      "present": "# x86-64 Kernel — M53 Delivered"
+    },
+    {
+      "file": "README.md",
+      "present": "It runs 396 in-kernel self-tests"
+    },
+    {
+      "file": "README.md",
+      "present": "## What M53 actually does"
+    },
+    {
+      "file": "README.md",
+      "present": "## What M53 does not do"
+    },
+    {
+      "file": "README.md",
+      "present": "coverage-guided fuzzing (**M53 complete**)"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "present": "# Architecture — M53 and Stage 13 In Progress"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "present": "## Ownership boundary after M53"
+    },
+    {
+      "file": "docs/ARCHITECTURE.md",
+      "present": "## Coverage-guided fuzzing ownership"
+    },
+    {
+      "file": "docs/TESTING.md",
+      "present": "# Testing — M53 and Stage 13"
+    },
+    {
+      "file": "docs/TESTING.md",
+      "present": "M53 adds tests 390–396"
+    },
+    {
+      "file": "docs/TESTING.md",
+      "present": "| 390 | `fuzz.corpus_replay` |"
+    },
+    {
+      "file": "docs/STAGE13_PLAN.md",
+      "present": "**Status:** COMPLETE (evidence `m53-*`, tests 390–396"
+    },
+    {
+      "file": "docs/STAGE13_PLAN.md",
+      "present": "M43–M53 deliver 68 of the new tests"
+    }
+  ]
+}

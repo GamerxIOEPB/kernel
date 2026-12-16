@@ -2,6 +2,7 @@
 #define KERNEL_KFS_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #define KFS_BLOCK_SIZE 4096u
@@ -47,6 +48,12 @@ bool kfs_mount(struct block_device *device,
 void kfs_unmount(struct vfs_superblock *superblock);
 bool kfs_fsck(struct block_device *device, struct kfs_fsck_report *report);
 bool kfs_superblock_magic(struct block_device *device, char magic[8]);
+
+/*
+ * Validate a serialized KFS superblock without a block device. Used by the
+ * M53 parser seeds and the FUZZ=1 boot replay.
+ */
+bool kfs_validate_superblock(const void *data, size_t size);
 
 /* Versions used by the VFS while it already owns the VFS lock. */
 bool kfs_is_formatted_locked(struct block_device *device);

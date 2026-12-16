@@ -1,0 +1,11 @@
+fuzz-run: building make -j 4 FUZZ=1 BUILD_DIR=build/fuzz FUZZ_CORPUS=/home/abhinav/Projects/kernel/build/fuzz/campaign-smoke/corpus.bin iso
+fuzz-run: build ok in 0.6s
+fuzz-run: boot boot-01: mode=bios accel=kvm timeout=420s
+fuzz-run: boot boot-01: rc=0 seconds=196.8 crash=none
+fuzz-run: boot-01: retained 1 new inputs (corpus entries=21)
+fuzz-run: building make -j 4 FUZZ=1 BUILD_DIR=build/fuzz FUZZ_CORPUS=/home/abhinav/Projects/kernel/build/fuzz/campaign-smoke/corpus.bin iso
+fuzz-run: build ok in 0.6s
+fuzz-run: boot boot-02: mode=bios accel=kvm timeout=420s
+fuzz-run: boot boot-02: rc=0 seconds=193.6 crash=none
+fuzz-run: boot-02: retained 1 new inputs (corpus entries=22)
+fuzz-run: campaign complete: boots=2 inputs=169 new_entries=2 crashes=0 elapsed=391.8s

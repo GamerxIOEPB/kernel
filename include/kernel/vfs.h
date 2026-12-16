@@ -242,6 +242,9 @@ void vfs_dentry_put(struct vfs_dentry *dentry);
 int vfs_unpack_cpio_in_ns(struct mnt_namespace *ns, const void *data,
                           size_t size);
 
+/* Validate a newc cpio image without creating files. */
+bool vfs_cpio_validate(const void *data, size_t size);
+
 int vfs_open(const char *path, uint32_t flags, uint32_t mode,
              struct vfs_cred cred, struct vfs_file **result);
 void vfs_file_ref(struct vfs_file *file);

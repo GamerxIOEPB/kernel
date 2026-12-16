@@ -5,6 +5,7 @@
 #include <kernel/build_info.h>
 #include <kernel/coverage.h>
 #include <kernel/fb.h>
+#include <kernel/fuzz.h>
 #include <kernel/log.h>
 #include <kernel/percpu.h>
 #include <kernel/printf.h>
@@ -217,6 +218,7 @@ bool coverage_record_edge(struct coverage_cpu *cpu, uint64_t from, uint64_t to)
         if ((old & mask) == 0u) {
             is_new = true;
             __atomic_add_fetch(&global_unique_edges, 1u, __ATOMIC_RELAXED);
+            fuzz_coverage_note_edge(from, to, (uint32_t)mixed);
         }
     }
 

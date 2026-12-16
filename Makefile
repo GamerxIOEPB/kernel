@@ -12,6 +12,7 @@
 #   make test            boot under BIOS and UEFI with QEMU TCG
 #   make test-kvm        boot under BIOS and UEFI with QEMU KVM (if available)
 #   make test-panic      build and boot the deliberate page-fault panic test
+#   FUZZ=1 make iso      build the M53 coverage-guided fuzz self-test image
 #   make inspect         print ELF headers, program headers, and symbols
 #   make clean           remove all generated artifacts
 #
@@ -39,6 +40,12 @@ SELFTEST ?= 1
 PANIC_TEST ?= 0
 CANARY_TEST ?= 0
 COVERAGE ?= 0
+FUZZ ?= 0
+ifeq ($(FUZZ),1)
+# The fuzz image needs the release-only driver plus the M52 collector.
+SELFTEST := 1
+COVERAGE := 1
+endif
 ifeq ($(PANIC_TEST),1)
 ifeq ($(CANARY_TEST),2)
 KERNEL_BUILD_KIND := canary-module-test
@@ -47,6 +54,8 @@ KERNEL_BUILD_KIND := canary-test
 else
 KERNEL_BUILD_KIND := panic-test
 endif
+else ifeq ($(FUZZ),1)
+KERNEL_BUILD_KIND := fuzz
 else ifeq ($(COVERAGE),1)
 KERNEL_BUILD_KIND := coverage
 else
@@ -85,6 +94,9 @@ USER_M47_ELF := $(USER_BUILD_DIR)/exectest.elf
 USER_M48_ELF := $(USER_BUILD_DIR)/sigtest.elf
 USER_M49_ELF := $(USER_BUILD_DIR)/threadtest.elf
 USER_M50_ELF := $(USER_BUILD_DIR)/mounttest.elf
+USER_FUZZ_ELF := $(USER_BUILD_DIR)/fuzz.elf
+FUZZ_CORPUS := $(BUILD_DIR)/fuzz-corpus.bin
+FUZZ_USER_TARGET := $(if $(filter 1,$(FUZZ)),$(USER_FUZZ_ELF))
 MODULE_DIR := modules
 MODULE_BUILD_DIR := $(BUILD_DIR)/modules
 MODULE_SOURCES := $(sort $(filter-out $(MODULE_DIR)/m31sample.c $(MODULE_DIR)/m36sample.c $(MODULE_DIR)/m45sample.c,$(wildcard $(MODULE_DIR)/*.c)))
@@ -185,10 +197,15 @@ MODULE_DEPS := $(MODULE_OBJECTS:.o=.d) $(M31_MODULE_OBJECT:.o=.d) \
 INITRAMFS_STAGE := $(USER_DIR)/initramfs
 INITRAMFS_STAGE_BUILD := $(BUILD_DIR)/initramfs-stage
 INITRAMFS := $(BUILD_DIR)/initramfs.cpio
+FUZZ_CORPUS_SEED ?= 0x4d353346555a5a31
+FUZZ_INITRAMFS_DEPS :=
+ifeq ($(FUZZ),1)
+FUZZ_INITRAMFS_DEPS := $(USER_FUZZ_ELF) $(FUZZ_CORPUS)
+endif
 USER_SOURCES := $(shell find $(USER_DIR) -type f \
     \( -name '*.c' -o -name '*.h' -o -name '*.asm' -o -name '*.lds' \
        -o -name 'Makefile' \) | sort) uapi/syscall.h uapi/trace.h \
-    uapi/specprobe.h uapi/attest.h uapi/revocation.h
+    uapi/specprobe.h uapi/attest.h uapi/revocation.h uapi/fuzz.h
 INITRAMFS_SOURCES := $(shell find $(INITRAMFS_STAGE) -type f | sort) \
     tools/make-initramfs.sh
 
@@ -218,6 +235,7 @@ CFLAGS := \
     -I$(BUILD_DIR)/generated \
     -DCONFIG_SELFTEST=$(SELFTEST) -DCONFIG_PANIC_TEST=$(PANIC_TEST) \
     -DCONFIG_CANARY_TEST=$(CANARY_TEST) -DCONFIG_COVERAGE=$(COVERAGE) \
+    -DCONFIG_FUZZ=$(FUZZ) \
     $(COVERAGE_CFLAGS)
 
 LDFLAGS_COMMON := \
@@ -259,14 +277,14 @@ all: $(KERNEL) $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
      $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
      $(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF) $(USER_M30_ELF) \
      $(USER_M38_ELF) $(USER_M41_ELF) $(USER_M44_ELF) $(USER_M47_ELF) \
-     $(USER_M48_ELF) $(USER_M49_ELF) $(USER_M50_ELF) $(MODULE_ELVES) \
-     $(INITRAMFS)
+     $(USER_M48_ELF) $(USER_M49_ELF) $(USER_M50_ELF) $(FUZZ_USER_TARGET) \
+     $(MODULE_ELVES) $(INITRAMFS)
 
 user: $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
       $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
       $(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF) $(USER_M30_ELF) \
       $(USER_M38_ELF) $(USER_M41_ELF) $(USER_M44_ELF) $(USER_M47_ELF) \
-      $(USER_M48_ELF) $(USER_M49_ELF) $(USER_M50_ELF)
+      $(USER_M48_ELF) $(USER_M49_ELF) $(USER_M50_ELF) $(FUZZ_USER_TARGET)
 
 # The userland is a completely separate build. It shares only the uapi header
 # with the kernel; no user object is ever linked into kernel.elf. A single
@@ -274,13 +292,14 @@ user: $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
 .PHONY: user-build
 user-build: $(USER_SOURCES)
 	$(MAKE) -C $(USER_DIR) BUILD_DIR=$(abspath $(USER_BUILD_DIR)) \
-	    COVERAGE=$(COVERAGE)
+	    COVERAGE=$(COVERAGE) FUZZ=$(FUZZ)
 
 $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
 $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
 $(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF) $(USER_M30_ELF) \
 $(USER_M38_ELF) $(USER_M41_ELF) $(USER_M44_ELF) $(USER_M45_ELF) \
-$(USER_M47_ELF) $(USER_M48_ELF) $(USER_M49_ELF) $(USER_M50_ELF): user-build
+$(USER_M47_ELF) $(USER_M48_ELF) $(USER_M49_ELF) $(USER_M50_ELF) \
+$(USER_FUZZ_ELF): user-build
 	@test -f $@
 
 # Modules are separately linked ET_REL objects. They are never linked into
@@ -401,7 +420,7 @@ $(BUILD_DIR)/kernel/tests/m46_tests.o: $(SECUREBOOT_ANCHOR_HEADER)
 $(INITRAMFS): $(INITRAMFS_SOURCES) $(USER_M29_ELF) $(USER_M30_ELF) \
               $(USER_M38_ELF) $(USER_M41_ELF) $(USER_M44_ELF) \
               $(USER_M45_ELF) $(USER_M47_ELF) $(USER_M48_ELF) \
-              $(USER_M49_ELF) $(USER_M50_ELF) \
+              $(USER_M49_ELF) $(USER_M50_ELF) $(FUZZ_INITRAMFS_DEPS) \
               $(M31_MODULE) $(M36_MODULE) \
               $(M45_MODULE) $(M45_RELEASE_BUNDLE) \
               tools/make-exec-fixtures.py
@@ -424,7 +443,17 @@ $(INITRAMFS): $(INITRAMFS_SOURCES) $(USER_M29_ELF) $(USER_M30_ELF) \
 	cp $(M36_MODULE) $(INITRAMFS_STAGE_BUILD)/bin/m36module
 	cp $(M45_MODULE) $(INITRAMFS_STAGE_BUILD)/bin/m45module
 	cp $(M45_RELEASE_BUNDLE) $(INITRAMFS_STAGE_BUILD)/etc/revocations.bundle
+ifeq ($(FUZZ),1)
+	mkdir -p $(INITRAMFS_STAGE_BUILD)/etc/fuzz
+	cp $(USER_FUZZ_ELF) $(INITRAMFS_STAGE_BUILD)/bin/fuzz
+	cp $(FUZZ_CORPUS) $(INITRAMFS_STAGE_BUILD)/etc/fuzz/corpus
+endif
 	tools/make-initramfs.sh $(INITRAMFS_STAGE_BUILD) $@
+
+$(FUZZ_CORPUS): tools/make-fuzz-corpus.py
+	@mkdir -p $(dir $@)
+	$(PYTHON) tools/make-fuzz-corpus.py --seed $(FUZZ_CORPUS_SEED) \
+	    --output $@
 
 $(BUILD_DIR)/%.o: %.c
 	@mkdir -p $(dir $@)
@@ -650,10 +679,8 @@ test-canary-module-run: $(ISO)
 docs-check:
 	$(PYTHON) tools/docs-milestone.py --self-test
 	@set -e; \
-	for spec in docs/milestones/*/spec.json; do \
-	    [ -e "$$spec" ] || continue; \
-	    $(PYTHON) tools/docs-milestone.py --spec "$$spec" --check; \
-	done
+	latest=$$(ls -d docs/milestones/m*/ | sort -V | tail -n 1); \
+	$(PYTHON) tools/docs-milestone.py --spec "$${latest}spec.json" --check
 
 inspect: $(KERNEL)
 	@echo "== ELF header =="

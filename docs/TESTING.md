@@ -1,4 +1,4 @@
-# Testing — M52 and Stage 13
+# Testing — M53 and Stage 13
 
 ## Tested environment
 
@@ -195,8 +195,9 @@ make BUILD_DIR=build/m32-release SELFTEST=0 iso
 The build is strict: all warnings are errors. Self-test, panic-test,
 canary-test, module-canary-test, and release builds use separate object
 directories and ISO paths, so switching modes cannot reuse a stale image. The
-M52 self-test suite is 389 tests (383 retained plus 6 new coverage-collect,
-edge-unique, dump, module, normalization, and ABI checks).
+M53 self-test suite is 396 tests (389 retained plus 7 new corpus-replay,
+coverage-feedback, syscall-bound, parser-seed, timeout, crash-triage, and ABI
+checks).
 The kernel is
 a static ET_DYN/PIE executable linked at virtual address 0 and relocated by
 Limine through PT_DYNAMIC and the `.rela.dyn` R_X86_64_RELATIVE table; with
@@ -473,7 +474,10 @@ The harness boots with:
 ```
 
 The M20 harness defaults to four CPUs; `SMP_CPUS` overrides the count. TCG uses
-`-M q35 -accel tcg,thread=single -cpu max`. KVM uses
+`-M q35 -accel tcg,thread=single -cpu max`; `QEMU_TCG_THREAD=multi` selects
+multi-threaded TCG, and `QEMU_TCG_TB_SIZE=<MiB>` optionally enlarges the TCG
+translation-block cache, both as QEMU tuning without changing guest behavior.
+KVM uses
 `-M q35,kernel-irqchip=split -accel kvm -cpu host` because VT-d interrupt
 remapping requires a split irqchip, and is skipped with exit 77 if `/dev/kvm`
 is not readable and writable. The KVM `-cpu host` exposes Intel VMX/EPT on this
@@ -11218,6 +11222,62 @@ atomic-exec marker, and no `[TEST]` marker.
 | Full matrix | **PASS** | 356/356 in four ordinary cells and the Secure Boot cell; two release cells idle at the M47 banner with ABI 77; artifacts and hashes in [`evidence/stage1/m47-manifest.txt`](evidence/stage1/m47-manifest.txt). |
 | Unsupported exec features | **NOT CLAIMED** | No shebang, dynamic linking/interpreter, `execveat`, `fexecve`, setuid transition, POSIX `ARG_MAX`, or exec from a multi-threaded process. |
 
+## M53 test cases
+
+M53 adds tests 390–396. Tests 1–389 keep their behavior in ordinary self-test
+and coverage builds; the retained live-ABI bound checks remain at the 85-call
+table and release builds still omit the test suite. The seven M53 tests run in
+the ordinary self-test cell with the fuzz view inactive and in the separate
+`FUZZ=1` build with the collector and view active. M53 keeps the ABI at 85 and
+adds no syscall, no Limine module (16), no module path, and no kernel-linked
+user bytes. The driver and corpus are initramfs-only.
+
+| # | Test | Coverage |
+| --- | --- | --- |
+| 390 | `fuzz.corpus_replay` | Builds a two-entry corpus, parses the 56-byte header and entry table, requires deterministic entry views, and compares two independent edge-set checksums and two identical seeded mutations byte-for-byte. Corrupt magic, trailing data, a zero entry count, and a resealed checksum change must all be rejected. |
+| 391 | `fuzz.coverage_feedback` | Adds a fixed input's edges to a 4,096-bit edge set, requires the first pass to retain new edges and the duplicate pass to add none, and checks the exact edge count. In `FUZZ=1` builds it snapshots the live view before and after publishing a synthetic edge and requires generation, unique-edge, and retain transitions; ordinary builds require an inactive view and failed snapshots. |
+| 392 | `fuzz.syscall_bounds` | Invokes syscall numbers 0, 86, and `UINT64_MAX`, invalid pointer arguments for `open`, `write`, and `mmap`, and invalid socket arguments. It checks the syscall call/unknown counters and `user_range_valid()` for mapped and unmapped ranges. In `FUZZ=1` builds it loads `/bin/fuzz` into a probe process, maps the read-only view, starts it, waits, and requires exit status 0. |
+| 393 | `fuzz.parser_seed` | Replays the loaded ELF module and initramfs cpio module through the parser probe; a corrupted ELF magic and a zeroed cpio header must be rejected. It builds a valid KFS superblock and rejects a checksum change, builds a valid IPv4 loopback frame and rejects a bad IP checksum, accepts `/etc/motd`, rejects a missing path, and rejects an unsupported boundary probe. |
+| 394 | `fuzz.timeout` | Rejects a zero-millisecond arm, arms a 2 ms watchdog, spins until the TSC deadline expires, and requires the armed/expired state transitions and at least one check. A 60-second watchdog must not expire immediately, and a timeout triage record must format with `kind=timeout`. |
+| 395 | `fuzz.crash_triage` | Builds a synthetic input containing `CRSH` with a trailing `0x5a`, minimizes it twice, and requires identical minimized bytes, a minimized size between 5 and the original, the trailing marker, an unchanged checksum between the two runs, and a formatted `[FUZZ] TRIAGE kind=fault ... data=` line. Inputs without the trigger and `NULL` input must be rejected. |
+| 396 | `syscall.m53_table` | Pins `UAPI_SYSCALL_MAX == UAPI_SYSCALL_M53_MAX == 85`, `UAPI_SYSCALL_M53_MAX == UAPI_SYSCALL_M52_MAX`, the live call count, validity of 85, invalidity of 0 and 86, `UAPI_FUZZ_ABI == 85`, the `fuzz=1` boot protocol, and the view-active contract for `CONFIG_FUZZ`. The harness separately enforces 16 Limine module paths. |
+
+The fuzz cell is independent of the ordinary and coverage cells:
+
+```bash
+make -j8 FUZZ=1 BUILD_DIR=build/m53-final-fuzz iso
+BUILD_DIR=build/m53-final-fuzz TIMEOUT=600 \
+    tools/test-qemu.sh bios kvm fuzz
+```
+
+The recorded dedicated fuzz cell is BIOS/KVM; no BIOS/TCG or UEFI fuzz cell is
+claimed.
+
+A successful fuzz boot reports all seven M53 PASS lines, `[TEST] summary: 396
+passed, 0 failed`, `[FUZZ] PARSER SUMMARY entries=19 mismatches=0`, `[FUZZ]
+DRIVER exit status=0`, and `[FUZZ] BOOT exit status=0 parser_mismatches=0
+abi=85 view=1`. The parser summary is printed before the driver starts; the
+boot line is printed after the driver exits and the final coverage dump.
+
+The host runner is exercised separately:
+
+```bash
+python3 tools/make-fuzz-corpus.py --check --output build/fuzz/fuzz-corpus.bin
+tools/fuzz-run.py check --corpus build/fuzz/fuzz-corpus.bin --strict-seed
+tools/fuzz-run.py replay --corpus build/fuzz/fuzz-corpus.bin --timeout 420
+tools/fuzz-run.py campaign --budget 900 --boots 2 --boot-timeout 420
+tools/fuzz-run.py hang-probe --timeout 240 --restart-timeout 420
+```
+
+`replay` requires a clean driver and boot line. `campaign` rebuilds the ISO
+with the retained corpus each boot, merges `KEEP` records, records each seed
+and corpus checksum, and stops at the wall-clock budget. `hang-probe` boots a
+corpus whose `HANG` entry spins after printing `[FUZZ] HANG begin`, requires
+the host timeout and triage record, then requires a clean re-boot from the
+saved seed corpus. Timeout is a classified campaign outcome, not a harness
+pass: `campaign` exits nonzero when it records a crash, and `hang-probe`
+exits zero only when both the timeout and the restart are observed.
+
 ## M52 test cases
 
 M52 adds tests 384–389. Tests 1–383 keep their behavior and the ordinary build
@@ -12379,7 +12439,8 @@ sections.
 Stage 13 is **IN PROGRESS**. M43 (tests 329–334), M44 (tests 335–340), M45
 (tests 341–345), M46 (tests 346–350), M47 (tests 351–356), M48 (tests
 357–363), M49 (tests 364–370), M50 (tests 371–377), M51 (tests 378–383),
-and M52 (tests 384–389) are delivered and evidenced; M53–M54 remain planned. The authoritative
+M52 (tests 384–389), and M53 (tests 390–396) are delivered and evidenced;
+M54 remains planned. The authoritative
 milestone scope, gates, and non-claims are in
 [`STAGE13_PLAN.md`](STAGE13_PLAN.md); this section is the test-index summary.
 
@@ -12395,7 +12456,7 @@ milestone scope, gates, and non-claims are in
 | 371–377 | M50 | Mounts: bind dir/file/namespace, overlay read/copy-up/whiteout, ABI — **COMPLETE** |
 | 378–383 | M51 | IRQ: affinity set/delivery, MSI affinity, bridge `_PRT`, fallback, ABI — **COMPLETE** |
 | 384–389 | M52 | Coverage: collect, edge uniqueness, dump, module, normalization, ABI — **COMPLETE** |
-| 390–396 | M53 | Fuzzing: corpus replay, feedback, bounds, parser seeds, timeout, triage, ABI |
+| 390–396 | M53 | Fuzzing: corpus replay, feedback, bounds, parser seeds, timeout, triage, ABI — **COMPLETE** |
 | 397–403 | M54 | Performance/CI: getpid, fork, VFS, futex, report, CI contract, ABI |
 
 The planned Stage 13 suite ends at 403 tests. Each milestone must add its tests
@@ -12408,5 +12469,6 @@ evidence are frozen at 350/350, the delivered M47 tests and `m47-*` evidence
 are frozen at 356/356, the delivered M48 tests and `m48-*` evidence are frozen at
 363/363, the delivered M49 tests and `m49-*` evidence are frozen at
 370/370, the delivered M50 tests and `m50-*` evidence are frozen at 377/377,
-the delivered M51 tests and `m51-*` evidence are frozen at 383/383, and
-the delivered M52 tests and `m52-*` evidence are frozen at 389/389.
+the delivered M51 tests and `m51-*` evidence are frozen at 383/383, the
+delivered M52 tests and `m52-*` evidence are frozen at 389/389, and the
+delivered M53 tests and `m53-*` evidence are frozen at 396/396.

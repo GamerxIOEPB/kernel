@@ -1,0 +1,66 @@
+{
+  "kind": "hang-probe",
+  "started": "2026-12-16T10:56:58.184759+00:00",
+  "boots": [
+    {
+      "label": "hang",
+      "mode": "bios",
+      "accel": "kvm",
+      "rc": 124,
+      "seconds": 240.159,
+      "crash": "timeout",
+      "driver": null,
+      "parser": {
+        "entries": 2,
+        "mismatches": 0
+      },
+      "boot": null,
+      "triage": [],
+      "summary": {
+        "passed": 396,
+        "failed": 0
+      },
+      "panic": null,
+      "log": "build/fuzz/campaign-hang/hang.log",
+      "new_entries": 0,
+      "corpus_entries_before": 2,
+      "corpus_entries_after": 2,
+      "corpus_bytes": 143,
+      "corpus_checksum": "94c8a6d956c18ef4"
+    },
+    {
+      "label": "restart",
+      "rc": 0,
+      "seconds": 197.026,
+      "crash": null,
+      "boot": {
+        "status": 0,
+        "parser_mismatches": 0,
+        "abi": 85,
+        "view": 1
+      },
+      "log": "build/fuzz/campaign-hang/restart.log"
+    }
+  ],
+  "triage": [
+    {
+      "kind": "timeout",
+      "original_size": 15,
+      "minimized_size": 15,
+      "checksum": 6778374173967533611,
+      "data": "7761746368646f672d70726f626500",
+      "panic": null
+    }
+  ],
+  "totals": {
+    "inputs": 0,
+    "retained": 0,
+    "new_entries": 0,
+    "crashes": 1
+  },
+  "finished": "2026-12-16T11:04:16.785204+00:00",
+  "result": {
+    "timeout_triaged": true,
+    "restart_healthy": true
+  }
+}

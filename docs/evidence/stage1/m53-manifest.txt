@@ -1,0 +1,159 @@
+M53 coverage-guided fuzzing manifest
+====================================
+
+Frozen builds
+-------------
+Self-test: m53-dev (2026-12-16T11:22:05Z), SELFTEST=1
+Fuzz:      m53-dev (2026-12-16T11:04:38Z), FUZZ=1 SELFTEST=1 COVERAGE=1
+Fuzz evidence directory: build/m53-final-fuzz
+
+Ordinary self-test build
+------------------------
+make -j4 SELFTEST=1 BUILD_DIR=build/m53-final-selftest iso
+
+build/m53-final-selftest/kernel.elf
+  20615000 bytes
+  202320e66bd266bd500e8be22c5a8397dae3bf2cca758510e32faee0ff44acbe
+build/m53-final-selftest/kernel.iso
+  26294272 bytes
+  fcf511a331463255c842b77377277d35413ea0fc6aa4578a65dccc964ccbd3ab
+build/m53-final-selftest/initramfs.cpio
+  847872 bytes
+  bfa76af5c1315979f0ea324d5b1aba3a2a9feddf47455561c0ee03018cc03925
+
+The ordinary initramfs has no `/bin/fuzz` or `/etc/fuzz/corpus`; the fuzz
+driver is initramfs-only and only the FUZZ=1 build packages it.
+
+Fuzz build
+----------
+make -j4 FUZZ=1 BUILD_DIR=build/m53-final-fuzz iso
+
+build/m53-final-fuzz/kernel.elf
+  54013032 bytes
+  9b8766a774890f4678fde2943e60d11dcae9724e8459ad4989f3ac278f557a02
+build/m53-final-fuzz/kernel.iso
+  59807744 bytes
+  bd3d6d4a6484e551a656d956d4c1b7f43e30cfd34b0bef5f3fc151d3581be70c
+build/m53-final-fuzz/initramfs.cpio
+  930304 bytes
+  b805b7f6531d3b365a4b222fdd32c8de96c156055f274ffa941f9f441891a712
+build/m53-final-fuzz/fuzz-corpus.bin
+  2517 bytes
+  c88c5c49f20f00b0f87f3ef78825603159d06b4f59ff3ca55c23d55fc50276d8
+build/m53-final-fuzz/user/fuzz.elf
+  60432 bytes
+  15ad7bd3f8c01202c02c33b9221d888bfc9d78b2cc4198635d9cd98f52d4d534
+
+Extracted kernel from kernel.iso matches build/m53-final-fuzz/kernel.elf.
+
+The initramfs retains the M45/M47/M48/M49/M50/M51 entries and adds `/bin/fuzz`
+and `/etc/fuzz/corpus`. The packed corpus hash matches the generated seed
+corpus. The fuzz image keeps 16 Limine module paths and `cmdline: m4`, ABI 85,
+and no kernel-linked user bytes.
+
+Seed corpus
+-----------
+19 entries, 2517 bytes, FNV-1a checksum 60e7692068cd6aae, seed
+0x4d353346555a5a31, expected flags 15.
+Categories: 2 syscall, 4 path, 5 net, 3 ELF, 2 cpio, 2 KFS, 1 boundary.
+
+Hang corpus
+-----------
+2 entries, 143 bytes, FNV-1a checksum 94c8a6d956c18ef4.
+
+Kernel cells
+------------
+BUILD_DIR=build/m53-final-selftest TIMEOUT=900 tools/test-qemu.sh bios kvm normal
+  log: build/m53-final-selftest/logs/bios-kvm.log
+  PASS: 396/396, seven M53 tests, view=0, instrumentation=off
+
+BUILD_DIR=build/m53-final-fuzz TIMEOUT=600 tools/test-qemu.sh bios kvm fuzz
+  log: build/m53-final-fuzz/logs/bios-kvm-fuzz.log
+  PASS: 396/396, seven M53 tests, parser entries=19 mismatches=0,
+  driver exit status=0, boot status=0, ABI 85, view 1
+
+The recorded dedicated fuzz cell is BIOS/KVM; no BIOS/TCG or UEFI fuzz cell is
+claimed.
+
+Coverage delta
+--------------
+BIOS/KVM test-time dump: pcs=23185 edges=37154 lost_pcs=451 lost_edges=3521.
+Final dump after the 83-input driver pass: pcs=23229 edges=37205 lost_pcs=470
+lost_edges=3626. Driver pass delta: +44 PCs, +51 edges; retained 1 input on
+that boot. Campaign added 2 inputs over two boots. The counts are hashed-edge
+estimates from the M52 collector.
+
+Host runner
+-----------
+python3 tools/make-fuzz-corpus.py --check \
+    --output build/m53-final-fuzz/fuzz-corpus.bin
+tools/fuzz-run.py check --corpus build/m53-final-fuzz/fuzz-corpus.bin \
+    --strict-seed
+  PASS
+
+tools/fuzz-run.py replay --corpus build/fuzz/campaign-smoke/corpus.bin \
+    --timeout 420
+  PASS: entries=20 bytes=3029 checksum=28a96355c86be039
+
+tools/fuzz-run.py campaign --work build/fuzz/campaign-smoke \
+    --corpus build/fuzz/campaign-smoke/corpus.bin --budget 900 --boots 2 \
+    --boot-timeout 420
+  PASS: boots=2 inputs=169 new_entries=2 crashes=0 elapsed=391.8s
+  final: 22 entries, 3555 bytes, checksum 9a9091861a06065b, seed
+  0x4d353346555a5a31
+
+tools/fuzz-run.py hang-probe --timeout 240 --restart-timeout 420
+  PASS: timeout_triaged=True restart_healthy=True
+  triage: kind=timeout original=15 minimized=15
+  checksum=5e119f65da04462b data=7761746368646f672d70726f626500
+
+Evidence artifacts
+------------------
+m53-bios-kvm-normal.log     serial log, BIOS/KVM ordinary self-test cell
+m53-bios-kvm.log            serial log, BIOS/KVM fuzz cell
+m53-seed-corpus.bin         generated 19-entry seed corpus
+m53-campaign-corpus.bin     retained 22-entry campaign corpus
+m53-campaign.json           campaign report with per-boot corpus identity
+m53-campaign.log            campaign console output
+m53-hang-campaign.json      hang-probe report and timeout triage
+m53-hang.log                hang-probe console output
+m53-replay.log              replay console output
+m53-instrumentation-audit.txt  fuzz build ENDBR64/stack-canary audit
+m53-environment.txt         host, toolchain, layout, and procedure
+m53-manifest.txt            this manifest
+
+The campaign corpus preserves the seed 0x4d353346555a5a31; KEEP records only
+carry new inputs. Host-runner JSON is the authoritative per-boot record for
+corpus entry count, byte count, checksum, seed, inputs, retained count, new
+entries, crashes, and elapsed time.
+
+Evidence hashes (SHA-256)
+-------------------------
+ffacd8350a89f2df1013ca40e2502d7560481b09f4d7dd5ee0b328fdeefdcabf  m53-bios-kvm.log
+c319c9f2802620c210f45a7faee9e041581b3464aedc859d16fc4c52febde41f  m53-bios-kvm-normal.log
+c88c5c49f20f00b0f87f3ef78825603159d06b4f59ff3ca55c23d55fc50276d8  m53-seed-corpus.bin
+558b54f038dacceb4208173b5cd5f94c2aea2e79c943bc676483c90d475bcf41  m53-campaign-corpus.bin
+204cedee775eb32a6b8b85b58f17a0718195af5fa2ba902d4edee4cd609741ee  m53-campaign.json
+9afd8f95e3b13b747cb9b394211ebaa2282645a656f6134d0d8a5ea189b224ff  m53-campaign-boot-01.log
+c5baa54352e9c5aab0a97e011b710283ff5223ce39b4129f739fcf0d8bf99852  m53-campaign-boot-02.log
+ff6444e09526506328a5f8adc7219a9819aa6ba56cce59e5134826e123c6c871  m53-campaign.log
+2a05b7b1aadc8f338b413ca9e71d94ded95c8980e35d0f04fdcca03fc860e769  m53-hang-campaign.json
+4689e539fe82ef09c4a86aa0276d7ca324551ff2edc08bfb97a89d00f425e44b  m53-hang-boot.log
+55f8610481f040707c35fd337a09ec2472d78f0bd387937d2a50cb4fa908002f  m53-hang-restart.log
+e1e7d89cf539f688850750301e199d98cd0d873f0f3232236711a1fb02dd136a  m53-hang.log
+920dcbc5754261c39b40379eadfc504be00e532c3ff659d373ba2ede3b28c05a  m53-replay.log
+2d87d2518a908371fffe855a96ac709c439fda4cf32d4c2ee8398a3a191cce45  m53-instrumentation-audit.txt
+
+The campaign JSON records build-relative log paths; the committed copies above
+are m53-campaign-boot-01.log, m53-campaign-boot-02.log, m53-hang-boot.log, and
+m53-hang-restart.log. The recorded dedicated fuzz cell is BIOS/KVM; no
+BIOS/TCG or UEFI fuzz cell is claimed.
+
+Non-claims
+----------
+The campaign is evidence only for the recorded corpus, seed, build, host, and
+budget. It does not prove security, exhaustive or minimal coverage, optimal
+scheduling, hardware or firmware fuzzing, signed-module mutation, remote
+network service fuzzing, journal replay, or the absence of bugs. Coverage is a
+hashed edge estimate. Triage minimization is demonstrated on a recorded
+synthetic CRSH input, not every possible fault.

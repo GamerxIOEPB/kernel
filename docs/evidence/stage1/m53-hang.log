@@ -1,0 +1,10 @@
+fuzz-run: building make -j 4 FUZZ=1 BUILD_DIR=build/fuzz FUZZ_CORPUS=/home/abhinav/Projects/kernel/build/fuzz/campaign-hang/hang-corpus.bin iso
+fuzz-run: build ok in 0.6s
+fuzz-run: boot hang: mode=bios accel=kvm timeout=240s
+fuzz-run: boot hang: rc=124 seconds=240.2 crash=timeout
+fuzz-run: triage: [FUZZ] TRIAGE kind=timeout original=15 minimized=15 checksum=5e119f65da04462b data=7761746368646f672d70726f626500
+fuzz-run: building make -j 4 FUZZ=1 BUILD_DIR=build/fuzz FUZZ_CORPUS=/home/abhinav/Projects/kernel/build/fuzz/campaign-hang/seed-corpus.bin iso
+fuzz-run: build ok in 0.6s
+fuzz-run: boot restart: mode=bios accel=kvm timeout=420s
+fuzz-run: boot restart: rc=0 seconds=197.0 crash=none
+fuzz-run: hang-probe: timeout_triaged=True restart_healthy=True
