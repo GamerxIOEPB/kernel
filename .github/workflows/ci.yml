@@ -64,7 +64,7 @@ jobs:
           path: build/ci/artifacts/ci-logs
           if-no-files-found: ignore
       - name: Required local parity note
-        run: echo "required local parity: tools/ci-local.sh required (make ci)"
+        run: 'echo "required local parity: tools/ci-local.sh required (make ci)"'
 
   docs:
     name: docs
