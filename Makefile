@@ -94,6 +94,7 @@ USER_M47_ELF := $(USER_BUILD_DIR)/exectest.elf
 USER_M48_ELF := $(USER_BUILD_DIR)/sigtest.elf
 USER_M49_ELF := $(USER_BUILD_DIR)/threadtest.elf
 USER_M50_ELF := $(USER_BUILD_DIR)/mounttest.elf
+USER_M54_ELF := $(USER_BUILD_DIR)/perfprobe.elf
 USER_FUZZ_ELF := $(USER_BUILD_DIR)/fuzz.elf
 FUZZ_CORPUS := $(BUILD_DIR)/fuzz-corpus.bin
 FUZZ_USER_TARGET := $(if $(filter 1,$(FUZZ)),$(USER_FUZZ_ELF))
@@ -271,20 +272,23 @@ DEPS          := $(BASE_OBJECTS:.o=.d)
         test-kvm test-bios-kvm \
         test-uefi-kvm test-panic test-panic-run test-panic-kvm inspect \
         test-canary test-canary-run test-canary-module \
-        test-canary-module-run instrumentation-audit docs-check clean FORCE
+        test-canary-module-run instrumentation-audit docs-check \
+        ci clean FORCE
 
 all: $(KERNEL) $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
      $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
      $(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF) $(USER_M30_ELF) \
      $(USER_M38_ELF) $(USER_M41_ELF) $(USER_M44_ELF) $(USER_M47_ELF) \
-     $(USER_M48_ELF) $(USER_M49_ELF) $(USER_M50_ELF) $(FUZZ_USER_TARGET) \
+     $(USER_M48_ELF) $(USER_M49_ELF) $(USER_M50_ELF) $(USER_M54_ELF) \
+     $(FUZZ_USER_TARGET) \
      $(MODULE_ELVES) $(INITRAMFS)
 
 user: $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
       $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
       $(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF) $(USER_M30_ELF) \
       $(USER_M38_ELF) $(USER_M41_ELF) $(USER_M44_ELF) $(USER_M47_ELF) \
-      $(USER_M48_ELF) $(USER_M49_ELF) $(USER_M50_ELF) $(FUZZ_USER_TARGET)
+      $(USER_M48_ELF) $(USER_M49_ELF) $(USER_M50_ELF) $(USER_M54_ELF) \
+      $(FUZZ_USER_TARGET)
 
 # The userland is a completely separate build. It shares only the uapi header
 # with the kernel; no user object is ever linked into kernel.elf. A single
@@ -299,7 +303,7 @@ $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
 $(USER_M17_ELF) $(USER_M20_ELF) $(USER_M29_ELF) $(USER_M30_ELF) \
 $(USER_M38_ELF) $(USER_M41_ELF) $(USER_M44_ELF) $(USER_M45_ELF) \
 $(USER_M47_ELF) $(USER_M48_ELF) $(USER_M49_ELF) $(USER_M50_ELF) \
-$(USER_FUZZ_ELF): user-build
+$(USER_M54_ELF) $(USER_FUZZ_ELF): user-build
 	@test -f $@
 
 # Modules are separately linked ET_REL objects. They are never linked into
@@ -420,7 +424,8 @@ $(BUILD_DIR)/kernel/tests/m46_tests.o: $(SECUREBOOT_ANCHOR_HEADER)
 $(INITRAMFS): $(INITRAMFS_SOURCES) $(USER_M29_ELF) $(USER_M30_ELF) \
               $(USER_M38_ELF) $(USER_M41_ELF) $(USER_M44_ELF) \
               $(USER_M45_ELF) $(USER_M47_ELF) $(USER_M48_ELF) \
-              $(USER_M49_ELF) $(USER_M50_ELF) $(FUZZ_INITRAMFS_DEPS) \
+              $(USER_M49_ELF) $(USER_M50_ELF) $(USER_M54_ELF) \
+              $(FUZZ_INITRAMFS_DEPS) \
               $(M31_MODULE) $(M36_MODULE) \
               $(M45_MODULE) $(M45_RELEASE_BUNDLE) \
               tools/make-exec-fixtures.py
@@ -433,6 +438,7 @@ $(INITRAMFS): $(INITRAMFS_SOURCES) $(USER_M29_ELF) $(USER_M30_ELF) \
 	cp $(USER_M48_ELF) $(INITRAMFS_STAGE_BUILD)/bin/sigtest
 	cp $(USER_M49_ELF) $(INITRAMFS_STAGE_BUILD)/bin/threadtest
 	cp $(USER_M50_ELF) $(INITRAMFS_STAGE_BUILD)/bin/mounttest
+	cp $(USER_M54_ELF) $(INITRAMFS_STAGE_BUILD)/bin/perfprobe
 	cp $(USER_M29_ELF) $(INITRAMFS_STAGE_BUILD)/bin/m29test
 	cp $(USER_M30_ELF) $(INITRAMFS_STAGE_BUILD)/bin/m30test
 	cp $(USER_M38_ELF) $(INITRAMFS_STAGE_BUILD)/bin/m38test
@@ -678,9 +684,18 @@ test-canary-module-run: $(ISO)
 # This is a host-side check; it does not build or boot the kernel.
 docs-check:
 	$(PYTHON) tools/docs-milestone.py --self-test
+	$(PYTHON) tools/check-docs.py
+	$(PYTHON) tools/ci-contract.py --check
+	$(PYTHON) tools/perf-budget.py --self-test
+	$(PYTHON) tools/check-evidence-hashes.py --self-test
 	@set -e; \
 	latest=$$(ls -d docs/milestones/m*/ | sort -V | tail -n 1); \
 	$(PYTHON) tools/docs-milestone.py --spec "$${latest}spec.json" --check
+
+# M54 local CI parity path. The script runs the same required checks recorded
+# in docs/ci-contract.json; nightly-kvm mode is available when /dev/kvm exists.
+ci:
+	tools/ci-local.sh required
 
 inspect: $(KERNEL)
 	@echo "== ELF header =="

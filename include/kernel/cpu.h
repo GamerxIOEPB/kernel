@@ -56,14 +56,29 @@ struct cpuid_result {
     uint32_t edx;
 };
 
+/*
+ * M54 performance cells are keyed by firmware plus accelerator. The CPUID
+ * hypervisor bit and leaf 0x40000000 vendor identify the QEMU accelerator so
+ * budgets stay cell-specific.
+ */
+enum cpu_hypervisor {
+    CPU_HYPERVISOR_NONE = 0,
+    CPU_HYPERVISOR_KVM,
+    CPU_HYPERVISOR_TCG,
+    CPU_HYPERVISOR_OTHER,
+};
+
 struct cpu_info {
     char vendor[13];
     char brand[49];
+    char hypervisor_vendor[13];
     uint32_t max_basic_leaf;
     uint32_t max_extended_leaf;
     uint32_t family;
     uint32_t model;
     uint32_t stepping;
+    bool has_hypervisor;
+    enum cpu_hypervisor hypervisor;
     bool has_msr;
     bool has_tsc;
     bool has_pse;
@@ -97,6 +112,7 @@ struct cpu_controls {
 
 void cpu_detect(void);
 const struct cpu_info *cpu_get_info(void);
+const char *cpu_hypervisor_name(void);
 struct cpuid_result cpu_cpuid(uint32_t leaf, uint32_t subleaf);
 void cpu_apply_controls(void);
 void cpu_enable_user_shstk(void);

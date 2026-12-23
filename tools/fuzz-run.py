@@ -3,7 +3,7 @@
 
 The guest is the normal FUZZ=1 self-test image with two additions: the
 initramfs contains /bin/fuzz and /etc/fuzz/corpus, and the kernel diverts to
-the driver once the 396 kernel tests pass.  This tool:
+the driver once the 403 kernel tests pass.  This tool:
 
   * builds/re-packages the ISO with the current retained corpus,
   * boots one or more QEMU cells through tools/test-qemu.sh,

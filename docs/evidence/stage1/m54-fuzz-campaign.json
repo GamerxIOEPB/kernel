@@ -1,0 +1,61 @@
+{
+  "kind": "campaign",
+  "started": "2026-12-23T16:17:46.461248+00:00",
+  "budget_seconds": 900.0,
+  "seed": 1,
+  "corpus_start": "build/m54-final-fuzz/campaign/corpus.bin",
+  "boots": [
+    {
+      "label": "boot-01",
+      "mode": "bios",
+      "accel": "kvm",
+      "rc": 0,
+      "seconds": 710.509,
+      "crash": null,
+      "driver": {
+        "inputs": 219,
+        "retained": 2,
+        "seed": 1,
+        "generation": 34528
+      },
+      "parser": {
+        "entries": 19,
+        "mismatches": 0
+      },
+      "boot": {
+        "status": 0,
+        "parser_mismatches": 0,
+        "abi": 85,
+        "view": 1
+      },
+      "triage": [],
+      "summary": {
+        "passed": 403,
+        "failed": 0
+      },
+      "panic": null,
+      "log": "build/m54-final-fuzz/campaign/boot-01.log",
+      "new_entries": 2,
+      "corpus_entries_before": 19,
+      "corpus_entries_after": 21,
+      "corpus_bytes": 3012,
+      "corpus_checksum": "496370b1dd47f3b6"
+    }
+  ],
+  "triage": [],
+  "totals": {
+    "inputs": 219,
+    "retained": 2,
+    "new_entries": 2,
+    "crashes": 0
+  },
+  "finished": "2026-12-23T16:29:38.998480+00:00",
+  "elapsed_seconds": 712.537,
+  "final_corpus": {
+    "path": "build/m54-final-fuzz/campaign/corpus.bin",
+    "entries": 21,
+    "bytes": 3012,
+    "checksum": "496370b1dd47f3b6",
+    "seed": 1
+  }
+}

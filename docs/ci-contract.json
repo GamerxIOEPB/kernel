@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "milestone": "M54",
+  "timeout_seconds": 3600,
+  "jobs": [
+    {
+      "id": "build",
+      "required": true,
+      "runner": "ubuntu-latest",
+      "description": "Build the self-test and release kernels and ISOs."
+    },
+    {
+      "id": "docs",
+      "required": true,
+      "runner": "ubuntu-latest",
+      "description": "Validate documentation, links, milestone specs, and the CI contract."
+    },
+    {
+      "id": "tcg-matrix",
+      "required": true,
+      "runner": "ubuntu-latest",
+      "description": "Boot BIOS and UEFI64 TCG self-test cells."
+    },
+    {
+      "id": "coverage",
+      "required": true,
+      "runner": "ubuntu-latest",
+      "description": "Run the COVERAGE=1 cell and enforce the recorded coverage baseline."
+    },
+    {
+      "id": "fuzz-smoke",
+      "required": true,
+      "runner": "ubuntu-latest",
+      "description": "Run a bounded FUZZ=1 smoke campaign."
+    },
+    {
+      "id": "evidence-hashes",
+      "required": false,
+      "runner": "ubuntu-latest",
+      "description": "Verify frozen evidence SHA-256 manifests."
+    },
+    {
+      "id": "nightly-kvm",
+      "required": false,
+      "runner": "self-hosted",
+      "description": "Run KVM cells, the full fuzz campaign, and performance budgets when KVM is available."
+    }
+  ],
+  "required_checks": [
+    "build",
+    "docs",
+    "tcg-matrix",
+    "coverage",
+    "fuzz-smoke"
+  ],
+  "artifacts": [
+    "ci-logs",
+    "ci-coverage",
+    "ci-fuzz-corpus",
+    "ci-perf"
+  ],
+  "fuzz": {
+    "smoke": {
+      "ops": 200,
+      "seed": 1,
+      "boots": 1
+    },
+    "full": {
+      "budget_seconds": 900,
+      "boots": 2
+    }
+  },
+  "perf": {
+    "tool": "tools/perf-budget.py",
+    "baseline": "docs/perf-baseline.json",
+    "tolerance": 0.25
+  },
+  "local": {
+    "script": "tools/ci-local.sh",
+    "target": "ci",
+    "required_mode": "required",
+    "nightly_kvm_mode": "nightly-kvm"
+  },
+  "hosted_kvm": "skipped_when_/dev/kvm_is_unavailable"
+}

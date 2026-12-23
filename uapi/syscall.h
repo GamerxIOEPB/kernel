@@ -234,6 +234,9 @@
 /* M53 keeps the M52 ABI: coverage-guided fuzzing adds no syscall. */
 #define UAPI_SYSCALL_M53_MAX UAPI_SYSCALL_M52_MAX
 
+/* M54 keeps the M53 ABI: performance budgets and CI add no syscall. */
+#define UAPI_SYSCALL_M54_MAX UAPI_SYSCALL_M53_MAX
+
 /*
  * M49 thread creation. clone() accepts this kernel's thread subset of the
  * familiar flag values. The base VM/FS/FILES/SIGHAND/THREAD set is required;

@@ -1,0 +1,39 @@
+{
+  "accelerator": "tcg",
+  "baseline": "docs/perf-baseline.json",
+  "cell": "bios-tcg",
+  "extract_only": false,
+  "firmware": "bios",
+  "freq_hz": 2711919592,
+  "microbenchmarks": {},
+  "milestone": "M54",
+  "over_budget": [],
+  "phase_mode": "boot",
+  "phases": {
+    "boot_to_idle": {
+      "baseline": {
+        "median_ns": 13654111849,
+        "p95_ns": 13654111849
+      },
+      "group": "phase",
+      "limit": {
+        "median_ns": 20481167774,
+        "p95_ns": 20481167774
+      },
+      "measured": {
+        "max_ns": 13654111849,
+        "median_ns": 13654111849,
+        "min_ns": 13654111849,
+        "p95_ns": 13654111849
+      },
+      "probe": "boot_to_idle",
+      "samples": 1,
+      "status": "pass",
+      "tolerance": 0.5
+    }
+  },
+  "schema": 1,
+  "status": "pass",
+  "tolerance": 0.5,
+  "tsc_source": "limine"
+}

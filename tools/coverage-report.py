@@ -667,7 +667,7 @@ def compare_baseline(analysis, baseline_path, tolerance):
 
 def write_markdown(path, analysis, baseline_path=None, regressions=None):
     lines = [
-        "# M52 branch and line coverage",
+        "# Branch and line coverage",
         "",
         "> Coverage reflects the paths executed by the self-test suite in the",
         "> recorded COVERAGE=1 build. It is not exhaustive path coverage, MC/DC,",

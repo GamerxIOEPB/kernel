@@ -1,0 +1,239 @@
+name: M54 CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CI_CONTRACT: docs/ci-contract.json
+  CI_LOCAL: tools/ci-local.sh
+  PERF_TOOL: tools/perf-budget.py
+  PERF_BASELINE: docs/perf-baseline.json
+  CI_FUZZ_SMOKE_OPS: "200"
+  CI_FUZZ_SMOKE_SEED: "1"
+  CI_FUZZ_SMOKE_BOOTS: "1"
+  # FUZZ=1 forces COVERAGE=1 and the 403-test boot is coverage-instrumented;
+  # allow up to 50 minutes on a hosted TCG runner within the 60-minute job
+  # timeout (and the 3600 s contract timeout).
+  CI_FUZZ_SMOKE_BUDGET_SECONDS: "3000"
+  CI_FUZZ_SMOKE_BOOT_TIMEOUT: "3000"
+  CI_FUZZ_FULL_BUDGET_SECONDS: "900"
+  CI_FUZZ_FULL_BOOTS: "2"
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential nasm xorriso qemu-system-x86 ovmf python3 mtools socat
+          if ! command -v limine >/dev/null 2>&1; then
+            git clone --depth 1 --branch v12.12.0 https://github.com/limine-bootloader/limine.git /tmp/limine
+            make -C /tmp/limine
+            sudo make -C /tmp/limine install
+          fi
+          if [ ! -d /usr/share/limine ] && [ -d /usr/local/share/limine ]; then
+            sudo ln -s /usr/local/share/limine /usr/share/limine
+          fi
+          if [ ! -f /usr/share/edk2/x64/OVMF.4m.fd ]; then
+            sudo mkdir -p /usr/share/edk2/x64
+            if [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ] && [ -f /usr/share/OVMF/OVMF_VARS_4M.fd ]; then
+              sudo cat /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_VARS_4M.fd | sudo tee /usr/share/edk2/x64/OVMF.4m.fd >/dev/null
+            elif [ -f /usr/share/OVMF/OVMF.fd ]; then
+              sudo ln -sf /usr/share/OVMF/OVMF.fd /usr/share/edk2/x64/OVMF.4m.fd
+            fi
+          fi
+      - name: Build self-test and release
+        run: tools/ci-local.sh build
+      - name: Upload build logs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-logs
+          path: build/ci/artifacts/ci-logs
+          if-no-files-found: ignore
+      - name: Required local parity note
+        run: echo "required local parity: tools/ci-local.sh required (make ci)"
+
+  docs:
+    name: docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate documentation, links, and CI contract
+        run: tools/ci-local.sh docs
+
+  tcg-matrix:
+    name: tcg-matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    needs: [build]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential nasm xorriso qemu-system-x86 ovmf python3 mtools socat
+          if ! command -v limine >/dev/null 2>&1; then
+            git clone --depth 1 --branch v12.12.0 https://github.com/limine-bootloader/limine.git /tmp/limine
+            make -C /tmp/limine
+            sudo make -C /tmp/limine install
+          fi
+          if [ ! -d /usr/share/limine ] && [ -d /usr/local/share/limine ]; then
+            sudo ln -s /usr/local/share/limine /usr/share/limine
+          fi
+          if [ ! -f /usr/share/edk2/x64/OVMF.4m.fd ]; then
+            sudo mkdir -p /usr/share/edk2/x64
+            if [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ] && [ -f /usr/share/OVMF/OVMF_VARS_4M.fd ]; then
+              sudo cat /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_VARS_4M.fd | sudo tee /usr/share/edk2/x64/OVMF.4m.fd >/dev/null
+            elif [ -f /usr/share/OVMF/OVMF.fd ]; then
+              sudo ln -sf /usr/share/OVMF/OVMF.fd /usr/share/edk2/x64/OVMF.4m.fd
+            fi
+          fi
+      - name: Boot BIOS and UEFI64 TCG self-tests
+        run: tools/ci-local.sh tcg-matrix
+      - name: Upload TCG logs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-logs-tcg
+          path: build/ci/artifacts/ci-logs
+          if-no-files-found: ignore
+
+  coverage:
+    name: coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    needs: [build]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential nasm xorriso qemu-system-x86 ovmf python3 mtools socat
+          if ! command -v limine >/dev/null 2>&1; then
+            git clone --depth 1 --branch v12.12.0 https://github.com/limine-bootloader/limine.git /tmp/limine
+            make -C /tmp/limine
+            sudo make -C /tmp/limine install
+          fi
+          if [ ! -d /usr/share/limine ] && [ -d /usr/local/share/limine ]; then
+            sudo ln -s /usr/local/share/limine /usr/share/limine
+          fi
+          if [ ! -f /usr/share/edk2/x64/OVMF.4m.fd ]; then
+            sudo mkdir -p /usr/share/edk2/x64
+            if [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ] && [ -f /usr/share/OVMF/OVMF_VARS_4M.fd ]; then
+              sudo cat /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_VARS_4M.fd | sudo tee /usr/share/edk2/x64/OVMF.4m.fd >/dev/null
+            elif [ -f /usr/share/OVMF/OVMF.fd ]; then
+              sudo ln -sf /usr/share/OVMF/OVMF.fd /usr/share/edk2/x64/OVMF.4m.fd
+            fi
+          fi
+      - name: Run coverage cell and baseline gate
+        run: tools/ci-local.sh coverage
+      - name: Upload coverage artifacts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-coverage
+          path: build/ci/artifacts/ci-coverage
+          if-no-files-found: ignore
+
+  fuzz-smoke:
+    name: fuzz-smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    needs: [build]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential nasm xorriso qemu-system-x86 ovmf python3 mtools socat
+          if ! command -v limine >/dev/null 2>&1; then
+            git clone --depth 1 --branch v12.12.0 https://github.com/limine-bootloader/limine.git /tmp/limine
+            make -C /tmp/limine
+            sudo make -C /tmp/limine install
+          fi
+          if [ ! -d /usr/share/limine ] && [ -d /usr/local/share/limine ]; then
+            sudo ln -s /usr/local/share/limine /usr/share/limine
+          fi
+          if [ ! -f /usr/share/edk2/x64/OVMF.4m.fd ]; then
+            sudo mkdir -p /usr/share/edk2/x64
+            if [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ] && [ -f /usr/share/OVMF/OVMF_VARS_4M.fd ]; then
+              sudo cat /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_VARS_4M.fd | sudo tee /usr/share/edk2/x64/OVMF.4m.fd >/dev/null
+            elif [ -f /usr/share/OVMF/OVMF.fd ]; then
+              sudo ln -sf /usr/share/OVMF/OVMF.fd /usr/share/edk2/x64/OVMF.4m.fd
+            fi
+          fi
+      - name: Run fuzz smoke campaign
+        run: tools/ci-local.sh fuzz-smoke
+      - name: Upload fuzz corpus
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-fuzz-corpus
+          path: build/ci/artifacts/ci-fuzz-corpus
+          if-no-files-found: ignore
+
+  evidence-hashes:
+    name: evidence-hashes
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify frozen evidence hashes
+        run: tools/ci-local.sh evidence-hashes
+
+  nightly-kvm:
+    name: nightly-kvm
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: [self-hosted, linux, x64, kvm]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Detect KVM availability
+        id: kvm
+        run: |
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "SKIP: /dev/kvm is not readable and writable; hosted runners may skip KVM" >> "$GITHUB_STEP_SUMMARY"
+            echo "KVM unavailable (tools/test-qemu.sh exits 77); skipping nightly KVM cells" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Run KVM matrix, full fuzz campaign, and performance budgets
+        if: steps.kvm.outputs.available == 'true'
+        run: tools/ci-local.sh nightly-kvm
+      - name: Record KVM skip
+        if: steps.kvm.outputs.available != 'true'
+        run: |
+          mkdir -p build/ci/artifacts/ci-perf
+          printf 'status=skipped\nreason=/dev/kvm unavailable\nharness_exit=77\n' > build/ci/artifacts/ci-perf/kvm-skip.txt
+      - name: Run performance budget gate
+        if: steps.kvm.outputs.available == 'true'
+        run: python3 tools/perf-budget.py --self-test
+      - name: Upload perf artifacts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-perf
+          path: build/ci/artifacts/ci-perf
+          if-no-files-found: ignore
+      - name: Upload nightly logs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-logs-nightly
+          path: build/ci/artifacts/ci-logs
+          if-no-files-found: ignore

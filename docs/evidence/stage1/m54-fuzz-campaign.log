@@ -1,0 +1,6 @@
+fuzz-run: building make -j 4 FUZZ=1 BUILD_DIR=build/m54-final-fuzz FUZZ_CORPUS=/home/abhinav/Projects/kernel/build/m54-final-fuzz/campaign/corpus.bin iso
+fuzz-run: build ok in 1.9s
+fuzz-run: boot boot-01: mode=bios accel=kvm timeout=899s
+fuzz-run: boot boot-01: rc=0 seconds=710.5 crash=none
+fuzz-run: boot-01: retained 2 new inputs (corpus entries=21)
+fuzz-run: campaign complete: boots=1 inputs=219 new_entries=2 crashes=0 elapsed=712.5s

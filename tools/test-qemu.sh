@@ -556,13 +556,13 @@ if [[ "$expect" == "release" || "$expect" == "secureboot-prod-release" ||
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M52 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M54 boot complete' "$log"; then
         echo "FAIL: release idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M52 boot complete.*coverage instrumentation with normalized per-CPU PC/edge tables' "$log"; then
-        echo "FAIL: release M52 banner sentence missing; log: $log" >&2
+    if ! grep -q '^\[INFO\] kernel: M54 boot complete.*calibrated-TSC performance budgets with cell-specific baselines and a shared CI contract active' "$log"; then
+        echo "FAIL: release M54 banner sentence missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
@@ -1155,7 +1155,7 @@ if [[ "$expect" == "lockdown" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if ! grep -q '^\[INFO\] kernel: M52 boot complete' "$log"; then
+    if ! grep -q '^\[INFO\] kernel: M54 boot complete' "$log"; then
         echo "FAIL: lockdown idle banner missing; log: $log" >&2
         tail -n 100 "$log" >&2 || true
         exit 1
@@ -1301,7 +1301,7 @@ if [[ "$expect" == "secureboot-rotation-old" ]]; then
         tail -n 100 "$log" >&2 || true
         exit 1
     fi
-    if grep -q 'kernel: M52 boot complete' "$log" ||
+    if grep -q 'kernel: M54 boot complete' "$log" ||
        grep -q '^\[TEST\] exit: PASS' "$log"; then
         echo "FAIL: old-key image reached the kernel after old db entry removal; log: $log" >&2
         tail -n 100 "$log" >&2 || true
@@ -1482,7 +1482,17 @@ if [[ "$expect" == "fuzz" ]]; then
         '^\[TEST\] fuzz\.timeout \.\.\. PASS' \
         '^\[TEST\] fuzz\.crash_triage \.\.\. PASS' \
         '^\[TEST\] syscall\.m53_table \.\.\. PASS' \
-        '^\[TEST\] summary: 396 passed, 0 failed' \
+        '^\[TEST\] perf\.getpid \.\.\. PASS' \
+        '^\[TEST\] perf\.fork \.\.\. PASS' \
+        '^\[TEST\] perf\.vfs \.\.\. PASS' \
+        '^\[TEST\] perf\.futex \.\.\. PASS' \
+        '^\[TEST\] perf\.report \.\.\. PASS' \
+        '^\[TEST\] ci\.contract \.\.\. PASS' \
+        '^\[TEST\] syscall\.m54_table \.\.\. PASS' \
+        '^\[INFO\] m54: report probes=7 ' \
+        '^\[PERF\] ' \
+        '^perf: schema=1 cell=.* probes=8 ' \
+        '^\[TEST\] summary: 403 passed, 0 failed' \
         '^\[INFO\] \[FUZZ\] PARSER SUMMARY entries=[1-9][0-9]* mismatches=0' \
         '^\[FUZZ\] DRIVER exit status=0' \
         '^\[INFO\] \[FUZZ\] BOOT exit status=0 parser_mismatches=0 abi=85 view=1'; do
@@ -1580,7 +1590,38 @@ if [[ "$expect" == "secureboot-prod" || "$expect" == "secureboot-rotation" ]]; t
         '^\[INFO\] m52: module coverage ' \
         '^\[INFO\] m52: normalize ' \
         '^\[INFO\] m52: syscall table count=85 ' \
-        '^\[TEST\] summary: 389 passed, 0 failed'; do
+        '^\[TEST\] fuzz\.corpus_replay \.\.\. PASS' \
+        '^\[TEST\] fuzz\.coverage_feedback \.\.\. PASS' \
+        '^\[TEST\] fuzz\.syscall_bounds \.\.\. PASS' \
+        '^\[TEST\] fuzz\.parser_seed \.\.\. PASS' \
+        '^\[TEST\] fuzz\.timeout \.\.\. PASS' \
+        '^\[TEST\] fuzz\.crash_triage \.\.\. PASS' \
+        '^\[TEST\] syscall\.m53_table \.\.\. PASS' \
+        '^\[INFO\] m53: corpus replay ' \
+        '^\[INFO\] m53: coverage feedback ' \
+        '^\[INFO\] m53: syscall bounds ' \
+        '^\[INFO\] m53: parser seed ' \
+        '^\[INFO\] m53: watchdog ' \
+        '^\[INFO\] m53: crash triage ' \
+        '^\[INFO\] m53: syscall table count=85 ' \
+        '^\[TEST\] perf\.getpid \.\.\. PASS' \
+        '^\[TEST\] perf\.fork \.\.\. PASS' \
+        '^\[TEST\] perf\.vfs \.\.\. PASS' \
+        '^\[TEST\] perf\.futex \.\.\. PASS' \
+        '^\[TEST\] perf\.report \.\.\. PASS' \
+        '^\[TEST\] ci\.contract \.\.\. PASS' \
+        '^\[TEST\] syscall\.m54_table \.\.\. PASS' \
+        '^\[INFO\] m54: getpid ' \
+        '^\[INFO\] m54: fork ' \
+        '^\[INFO\] m54: vfs ' \
+        '^\[INFO\] m54: futex ' \
+        '^\[INFO\] m54: report probes=7 ' \
+        '^\[INFO\] m54: ci contract ' \
+        '^\[INFO\] m54: syscall table count=85 ' \
+        '^\[PERF\] ' \
+        '^perf: schema=1 cell=' \
+        '^\[INFO\] cpu: hypervisor=' \
+        '^\[TEST\] summary: 403 passed, 0 failed'; do
         if ! grep -q "$marker" "$log"; then
             echo "FAIL: production Secure Boot evidence marker missing: $marker; log: $log" >&2
             tail -n 100 "$log" >&2 || true
@@ -1949,6 +1990,23 @@ for marker in \
     '^\[INFO\] m52: module coverage ' \
     '^\[INFO\] m52: normalize ' \
     '^\[INFO\] m52: syscall table count=85 ' \
+    '^\[INFO\] m53: corpus replay ' \
+    '^\[INFO\] m53: coverage feedback ' \
+    '^\[INFO\] m53: syscall bounds ' \
+    '^\[INFO\] m53: parser seed ' \
+    '^\[INFO\] m53: watchdog ' \
+    '^\[INFO\] m53: crash triage ' \
+    '^\[INFO\] m53: syscall table count=85 ' \
+    '^\[INFO\] m54: getpid ' \
+    '^\[INFO\] m54: fork ' \
+    '^\[INFO\] m54: vfs ' \
+    '^\[INFO\] m54: futex ' \
+    '^\[INFO\] m54: report probes=7 ' \
+    '^\[INFO\] m54: ci contract ' \
+    '^\[INFO\] m54: syscall table count=85 ' \
+    '^\[PERF\] ' \
+    '^perf: schema=1 cell=' \
+    '^\[INFO\] cpu: hypervisor=' \
     '^\[INFO\] spec: ssbd ' \
     '^\[INFO\] microcode: vendor=' \
     '^\[INFO\] tpm: state=' \

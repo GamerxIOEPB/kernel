@@ -1,7 +1,7 @@
-# x86-64 Kernel — M53 Delivered, Stage 13 In Progress
+# x86-64 Kernel — M54 Delivered, Stage 13 Complete
 
 A freestanding monolithic x86-64 kernel built from scratch. The latest
-delivered milestone, **M53**, boots through Limine 12.11.1 under BIOS and UEFI64, owns its
+delivered milestone, **M54**, boots through Limine 12.12.0 under BIOS and UEFI64, owns its
 physical frame allocator, per-process 4-level page tables, heap, and slab
 caches, enforces W^X/NX policy and guard pages, discovers ACPI tables, brings up
 the local APIC, one I/O APIC, and the HPET, dispatches external IRQ vectors, and
@@ -217,17 +217,20 @@ source tracking and bounded legacy-GSI and MSI/MSI-X CPU affinity with real
 delivery evidence. M53 adds a `FUZZ=1` coverage-guided fuzz build, an initramfs-only
 `/bin/fuzz` driver, a fixed read-only coverage view, a bounded deterministic
 corpus and mutation loop, watchdog/triage handling, and a host campaign
-runner. It runs 396 in-kernel self-tests and drives both a serial console and
+runner. M54 adds calibrated-TSC performance probes, cell-specific TCG/KVM
+budgets, a versioned baseline, and a shared CI contract with hosted and local
+parity. It runs 403 in-kernel self-tests and drives both a serial console and
 a framebuffer console.
 
-**Status:** M0 through M52 are delivered and tested under BIOS/UEFI64 with QEMU
-TCG and KVM, using four emulated CPUs; M53 is evidenced by a BIOS/KVM ordinary
-self-test cell and a BIOS/KVM `FUZZ=1` cell. M43, M44, and M45 also have swtpm
-cells, and M46 adds production-anchor, test-chain rejection, and rotation
-Secure Boot cells. Stages 1–12 are complete for the recorded scope, and Stage
-13 is **IN PROGRESS** with M43, M44, M45, M46, M47, M48, M49, M50, M51, M52,
-and M53 complete; see [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md). M54
-remains planned. For
+**Status:** M0 through M54 are delivered and tested under BIOS/UEFI64 with QEMU
+TCG and KVM, using four emulated CPUs; M53 adds the recorded BIOS/KVM ordinary
+and `FUZZ=1` cells, and M54 adds BIOS/UEFI64 TCG/KVM self-test cells, release
+boot cells, coverage, fuzz smoke, and cell-specific performance budgets. M43,
+M44, and M45 also have swtpm cells, and M46 adds production-anchor,
+test-chain rejection, and rotation Secure Boot cells. Stages 1–12 are complete
+for the recorded scope, and Stage 13 is **COMPLETE** for the recorded scope
+with M43 through M54 complete; see
+[`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md). For
 the delivered stages: Stage 6
 delivers PCI, the driver core, MSI/MSI-X, DMA, virtio, display, bridge-aware
 resource assignment, ACPI INTx routing, PCIe native hotplug, VT-d
@@ -418,7 +421,7 @@ revocation bundle ABI in `uapi/revocation.h`.
 ## Quick start
 
 Requirements: Linux x86-64, GCC, GNU ld, NASM, GNU make, QEMU, xorriso, Limine
-12.11.1 host tools/assets in `/usr/bin/limine` and `/usr/share/limine`, and OVMF
+12.12.0 host tools/assets in `/usr/bin/limine` and `/usr/share/limine`, and OVMF
 at `/usr/share/edk2/x64/OVMF.4m.fd`.
 
 ```bash
@@ -723,8 +726,9 @@ makes the persistence check observable.
   namespace/overlay-read/overlay-copyup/overlay-whiteout/ABI-leak tests, and
   6 M51 affinity-set/affinity-delivery/MSI-affinity/bridge-PRT/fallback/ABI
   tests, 6 M52 coverage-collect/edge-unique/dump/module/normalize/ABI tests,
-  and 7 M53 corpus-replay/coverage-feedback/syscall-bounds/parser-seed/
-  timeout/crash-triage/ABI tests.
+  7 M53 corpus-replay/coverage-feedback/syscall-bounds/parser-seed/
+  timeout/crash-triage/ABI tests, and 7 M54 getpid/fork/VFS-futex/report/
+  CI-contract/ABI tests.
   Pass writes `0x10` to QEMU port `0x501` (exit 33); failure or panic writes
   `0x11` (exit 35).
 - M8 adds a 64-device static PCI registry scanned through ACPI MCFG ECAM with
@@ -1692,6 +1696,49 @@ makes the persistence check observable.
   MSI-X destination updates, bridge `_PRT` resolution, root/swizzle fallback,
   and the unchanged 85-call ABI.
 
+## What M54 actually does
+
+- Adds calibrated-TSC performance probes in `kernel/perf.c` and
+  `include/kernel/perf.h` for boot-to-idle, self-test duration, `getpid`
+  round-trip, `fork`+`waitpid`, futex wake, VFS open/stat/read, tmpfs
+  write/read, loopback TCP round-trip, and a virtio-blk read. Each probe reports
+  sample count, min/median/p95/max nanoseconds, TSC source and frequency, and a
+  firmware-accelerator cell identity such as `bios-kvm` or `uefi-tcg`.
+- Adds the initramfs-only `/bin/perfprobe` user helper for the `getpid`,
+  `fork`, and futex round-trip probes. It writes bounded TSC sample pairs to
+  `/perfprobe.out`, which the kernel validates, records, and removes; the VFS,
+  tmpfs, TCP, and block probes run in the kernel.
+- Emits deterministic `[PERF] {...}` JSON lines with alphabetically ordered
+  keys and one aggregate `perf:` line per report. Release boots report
+  boot-to-idle timing before idle; self-test builds report self-test duration
+  after the suite and keep boot/self-test phase budgets separate from
+  microbenchmark budgets.
+- Adds `tools/perf-budget.py` and the versioned `docs/perf-baseline.json`.
+  Budgets are cell-specific, with documented TCG and KVM tolerances; missing
+  baselines, missing cells, malformed reports, or missing probe budgets fail
+  closed, while an over-budget measurement exits with status 2. The tool also
+  provides synthetic under-budget/over-budget checks, JSON/report output, and
+  baseline extraction.
+- Adds `docs/ci-contract.json`, the generated `include/kernel/ci_contract.h`,
+  and `tools/ci-contract.py` to keep job IDs, required checks, timeout, artifact
+  names, fuzz smoke/full limits, performance settings, and local parity in one
+  contract. Adds `.github/workflows/ci.yml` with build, documentation, TCG
+  matrix, coverage, fuzz smoke, evidence-hash, and nightly KVM jobs. Hosted
+  runners record the `/dev/kvm` limitation; KVM, the full fuzz campaign, and
+  performance budgets run when KVM is available.
+- Adds `tools/ci-local.sh` and `make ci` as the local parity path for the
+  required checks, plus `tools/check-docs.py` for local links/code fences and
+  `tools/check-evidence-hashes.py` for frozen evidence SHA-256 manifests. CI
+  uploads logs, coverage, fuzz corpus, and perf JSON artifacts.
+- Adds tests 397–403 for `getpid`, `fork`, VFS/tmpfs, futex, deterministic
+  report/budget checks, the CI contract, and the unchanged 85-call ABI. The
+  ordinary BIOS/UEFI TCG/KVM matrix, release boot cells, coverage cell, and
+  fuzz smoke campaign are recorded in `m54-*` evidence with cell-specific
+  budgets.
+
+Budgets are regression alarms for the recorded tree and host cell, not a
+universal performance guarantee or a benchmark for other systems.
+
 ## What M53 actually does
 
 - Adds a `FUZZ=1` build kind under `build/fuzz`. It forces `SELFTEST=1` and
@@ -1877,6 +1924,32 @@ immutable-file guarantee. The mount table remains 32 entries and the overlay
 pool four mounts; there is no dynamic remount, no mount-option
 reconfiguration, and no test claims complete container-root isolation or
 Linux overlayfs compatibility.
+
+## What M54 does not do
+
+M54 adds bounded performance probes, recorded budgets, and a CI contract, not a
+universal performance guarantee, hardware certification, or a proof that no
+regression exists outside the measured probes. A budget is a regression alarm
+for the recorded tree and host cell, and TCG and KVM baselines are kept
+separate because their timing characteristics differ. The probes are bounded
+to a small fixed sample count and measure the recorded boot, VFS, loopback,
+futex, and virtio-blk paths; they do not claim scheduler fairness, network
+throughput, filesystem throughput, or multi-host benchmarking.
+
+Hosted CI runners may not expose `/dev/kvm`, so the workflow records that
+limitation and skips KVM cells there. KVM, the full fuzz campaign, and the
+performance budget gate run on a self-hosted or nightly runner only when KVM is
+available; a skipped hosted KVM cell is not evidence of KVM coverage. The
+synthetic over-budget failure demonstrates the budget tool's failure path, not
+a real regression in the kernel. CI logs and uploaded artifacts are evidence
+only for the recorded run, commit, runner, and configuration.
+
+M54 keeps the ABI at 85 and adds no syscall, Limine module, module path, or
+kernel-linked user bytes. `/bin/perfprobe` is an initramfs-only helper, and
+`/perfprobe.out` is a transient probe file removed during the test. The CI
+workflow, local parity script, and performance budget tool are host-side
+automation; they do not change the kernel's runtime security or isolation
+boundary.
 
 ## What M53 does not do
 
@@ -2238,9 +2311,9 @@ listed in [`KERNEL_STATUS.md`](KERNEL_STATUS.md) and
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 Stage 11 is complete for the recorded scope with M38; Stage 12 is complete for
-the recorded scope with M42. Stage 13 is **IN PROGRESS**: M43, M44, M45, M46,
-M47, M48, M49, M50, M51, M52, and M53 are complete and evidenced, and M54
-remains planned; see
+the recorded scope with M42. Stage 13 is **COMPLETE** for the recorded scope:
+M43, M44, M45, M46, M47, M48, M49, M50, M51, M52, M53, and M54 are complete
+and evidenced; see
 [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md).
 Live patching supports four sites, a five-byte NOP-sled
 entry only, and a `rel32` replacement; there is no patch module, general
@@ -2383,17 +2456,16 @@ are not acceptable. The current ABI is this kernel's own contract in
 
 ## Stage 13 plan
 
-Stage 13 is **IN PROGRESS**. M43, M44, M45, M46, M47, M48, M49, M50, M51, M52,
-and M53 are implemented and evidenced; M54 remains planned. The authoritative scope,
-tests, gates,
-evidence, and non-claims are in
+Stage 13 is **COMPLETE** for the recorded scope. M43, M44, M45, M46, M47, M48,
+M49, M50, M51, M52, M53, and M54 are implemented and evidenced. The
+authoritative scope, tests, gates, evidence, and non-claims are in
 [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md).
 
 | Workstream | Milestones | Scope |
 | --- | --- | --- |
 | A — Key management and attestation | M43–M46 | TPM-sealed key store (**M43 complete**), remote attestation (**M44 complete**), revocation distribution (**M45 complete**), production Secure Boot keys (**M46 complete**) |
 | B — General-purpose kernel | M47–M51 | `exec` (**M47 complete**), signals (**M48 complete**), threads and SMP user execution (**M49 complete**), bind mounts and bounded overlays (**M50 complete**), interrupt affinity and per-bridge `_PRT` (**M51 complete**) |
-| C — Assurance and automation | M52–M54 | Branch/line coverage (**M52 complete**), coverage-guided fuzzing (**M53 complete**), performance budgets and CI |
+| C — Assurance and automation | M52–M54 | Branch/line coverage (**M52 complete**), coverage-guided fuzzing (**M53 complete**), performance budgets and CI (**M54 complete**) |
 
 The plan extends the ABI from 73 to a planned maximum of 85 across M44, M45,
 M47, M48, and M49, and keeps the historical M24–M42 bounds frozen at 71 and 73;
@@ -2744,12 +2816,13 @@ M5 72/72, M4 67/67, M3 57/57, M2 47/47, M1 28/28, and M0 13/13.
 ## Documentation
 
 - [`KERNEL_STATUS.md`](KERNEL_STATUS.md) — progress Roadmap, implemented /
-  partial / in-progress status, M53/M52/M51/M50/M49/M48/M47/M46/M45/M44/M43 and
-  retained M42–M1 gates, M0–M53 test matrix, Stage 13 plan summary, Stage 1–12 history, and
-  evidence rules.
-- [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md) — in-progress M43–M54
+  partial / in-progress status, M54/M53/M52/M51/M50/M49/M48/M47/M46/M45/M44/M43
+  and retained M42–M1 gates, M0–M54 test matrix, Stage 13 plan summary, Stage
+  1–12 history, and evidence rules.
+- [`docs/STAGE13_PLAN.md`](docs/STAGE13_PLAN.md) — completed M43–M54
   attestation, general-purpose kernel, and assurance milestones with tests,
-  gates, evidence, and non-claims; M43, M44, M45, M46, M47, M48, M49, M50, M51, M52, and M53 delivered.
+  gates, evidence, and non-claims; M43, M44, M45, M46, M47, M48, M49, M50, M51,
+  M52, M53, and M54 delivered.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — boot flow, linker layout,
   boot snapshot, PMM, per-process page tables, VMAs, page cache, COW, reclaim,
   swap, ATA, VFS/tmpfs/initramfs/block/KFS design, PCI bridge/resource/ACPI

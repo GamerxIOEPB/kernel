@@ -1,4 +1,4 @@
-# Architecture — M53 and Stage 13 In Progress
+# Architecture — M54 and Stage 13 Complete
 
 ## Scope
 
@@ -1300,7 +1300,7 @@ balancing is added; tests 378–383 cover mask rejection, real e1000 INTx
 delivery before/after a move, e1000e MSI/MSI-X destination changes, bridge and
 fallback route selection, and the unchanged ABI.
 
-M19–M53 cover Stage 11, Stage 12, and M43–M53 of Stage 13 for the recorded
+M19–M54 cover Stage 11, Stage 12, and M43–M54 of Stage 13 for the recorded
 scope; they do not claim the following. Hardware-verified CET execution is
 absent on the recording host.
 Speculation coverage beyond retpoline, the enumerated MSR policy, RSB filling,
@@ -1534,7 +1534,7 @@ production Secure Boot key handling, M47 adds atomic ELF64 `execve`, and
 M48 adds bounded process signals, so
 Stage 11 is **COMPLETE**
 for its recorded scope and Stage 12 is **COMPLETE** for its recorded scope,
-and Stage 13 is **IN PROGRESS** with M43, M44, M45, M46, M47, M48, M49, M50, M51, M52, and M53 complete.
+and Stage 13 is **COMPLETE** for the recorded scope with M43, M44, M45, M46, M47, M48, M49, M50, M51, M52, M53, and M54 complete.
 The kernel and system are still not general-purpose or Linux-compatible.
 
 ## Boot path
@@ -1544,7 +1544,7 @@ BIOS or UEFI firmware
         |
         +-- El Torito boot image
               |
-              +-- Limine 12.11.1 (BIOS stage or BOOTX64.EFI)
+              +-- Limine 12.12.0 (BIOS stage or BOOTX64.EFI)
                     |
                     +-- reads /boot/limine/limine.conf
                     +-- loads /boot/kernel.elf at a randomized base in the
@@ -4646,7 +4646,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/lib/string.c` | Freestanding memory/string routines |
 | `kernel/lib/printf.c` | Formatter |
 | `kernel/tests/ktest.c` | Test registration, reporting, exit |
-| `kernel/tests/selftests.c` | M0–M53 test order and panic injection hook |
+| `kernel/tests/selftests.c` | M0–M54 test order and panic injection hook |
 | `kernel/tests/m0_tests.c` | Thirteen M0 boot/library tests |
 | `kernel/tests/m1_tests.c` | Fifteen M1 CPU/exception/diagnostic tests |
 | `kernel/tests/m2_tests.c` | Nineteen PMM/paging/heap/slab tests |
@@ -4701,6 +4701,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/tests/m51_tests.c` | Six legacy affinity-set, real INTx delivery, MSI/MSI-X affinity, bridge-`_PRT`, fallback, and ABI tests; builds test-only AML fixtures, validates live route restoration, and checks per-CPU delivery counters; M52 adds the separate coverage tests below |
 | `kernel/tests/m52_tests.c` | Six collection, edge-coalescing, dump-validation, module-range, normalization, and ABI tests; runs only the collector assertions in COVERAGE builds and checks the inactive contract otherwise |
 | `kernel/tests/m53_tests.c` | Seven deterministic-replay, coverage-feedback, syscall-bound, parser-seed, watchdog, triage-minimization, and ABI tests; loads `/bin/fuzz` for the probe in FUZZ builds and checks the inactive view otherwise |
+| `kernel/tests/m54_tests.c` | Seven calibrated-TSC performance-probe, user-probe parsing, VFS/tmpfs/TCP/block leak, deterministic report/budget, CI-contract, and ABI tests |
 | `include/kernel/acpi_pci.h` | Bus-keyed route structures, bridge/root/swizzle source enum, lookup/dump API, and test-only fixture hooks |
 | `include/kernel/irq.h` | GSI/MSI route and affinity structures, mask/destination/delivery APIs, and route report hook |
 | `kernel/aes_gcm.c` | AES-256-GCM key expansion, GHASH, AAD encryption/decryption, and constant-time tag comparison |
@@ -4725,6 +4726,9 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `kernel/coverage.c` | M52 trace-pc collector: range-normalized PCs and `(previous, current)` edges, per-CPU four-way bounded tables, global unique-edge bitmap, module text-range registration, merged sorted dump records, FNV checksum, and loss counters |
 | `kernel/fuzz.c` | M53 corpus parser, coverage-view allocation/publication, parser probes, deterministic mutation, edge-set checksum, watchdog, triage minimization/formatting, boot diversion, and driver launch |
 | `include/kernel/fuzz.h` | M53 view/corpus/driver constants, corpus/feedback/edgeset/watchdog/triage structures, and kernel API |
+| `kernel/perf.c` | M54 calibrated-TSC probe store, phase hooks, cell naming, statistics, synthetic budget comparison, and deterministic `[PERF]`/`perf:` report formatting |
+| `include/kernel/perf.h` | M54 probe IDs, sample/budget structures, calibrated-TSC conversion, cell/probe API, and report formatting contract |
+| `include/kernel/ci_contract.h` | M54 generated CI contract macros matching `docs/ci-contract.json` |
 | `include/kernel/coverage.h` | M52 dump version/magic, table capacities, normalized key encoding, instrumentation attributes, collector/dump API, and test hooks |
 | `kernel/arch/x86_64/instrumentation.asm` | ENDBR64 `__cyg_profile_func_enter/exit` stubs that jump to the non-instrumented callback bodies |
 | `kernel/tests/m19_livepatch_targets.asm` | Self-test-only five-byte NOP-sled patch targets; excluded from release builds |
@@ -4740,6 +4744,14 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `tools/coverage-report.py` | M52 dump parser/checksum verifier, ELF trace-pc block and direct-branch reconstruction, `addr2line` symbolization, per-subsystem line/branch report, JSON baseline writer, and tolerance gate |
 | `tools/fuzz-run.py` | M53 host campaign runner: corpus packaging, boot/replay/campaign/hang-probe commands, `KEEP` merge, wall-clock budget, crash/timeout triage, restart, and JSON report |
 | `tools/make-fuzz-corpus.py` | M53 deterministic seed and hang corpus generator/validator with the shared FNV checksum and bounded container layout |
+| `tools/perf-budget.py` | M54 performance-report validator and cell-baseline gate with TCG/KVM tolerances, fail-closed missing baseline/cell handling, synthetic checks, and JSON/report output |
+| `tools/ci-contract.py` | M54 CI contract validator, generated-header checker, and workflow consistency self-test |
+| `tools/ci-local.sh` | M54 local parity runner for required checks, TCG matrix, coverage, fuzz smoke, evidence hashes, and nightly KVM |
+| `tools/check-docs.py` | M54 active-documentation local-link and code-fence checker |
+| `tools/check-evidence-hashes.py` | M54 frozen Stage 1 evidence SHA-256 manifest verifier |
+| `docs/ci-contract.json` | M54 authoritative CI jobs, required checks, artifacts, fuzz limits, performance settings, and local parity contract |
+| `docs/perf-baseline.json` | M54 versioned cell-specific boot/self-test and microbenchmark budget baseline |
+| `.github/workflows/ci.yml` | M54 hosted required jobs, self-hosted/nightly KVM job, artifact uploads, and recorded hosted `/dev/kvm` skip |
 | `uapi/fuzz.h` | M53 shared read-only view and versioned corpus/entry/syscall-op layout; no syscall and no stable ABI change |
 | `tools/instrumentation-exceptions.txt` | Documented canary exceptions for bootstrap guard machinery, the M30 rotation test, and the pre-bootstrap M52 sanitizer callback |
 | `tools/make-initramfs.sh` | Reproducible newc cpio initramfs builder |
@@ -4760,9 +4772,9 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `tools/sign-boot-chain.sh` | M46 hierarchy/key-match check, PE signing, KMODSIG1 module signing, signed chain manifest, and PK/KEK/db enrollment-payload generator with rotation support |
 | `tools/make-exec-fixtures.py` | M47 initramfs-only exec fixture generator: copies one user ELF into the good images, sets the `execnoexec` mode, emits a non-ELF and a W\|X `PT_LOAD` image, and seeds the chroot target |
 | `tools/m11-peer.py` | Host TCP/UDP echo and DNS peer for the M11 live tests |
-| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M53 module paths, KASLR ELF/log gates, instrumentation/coverage markers, KPTI entry/transition, PCID, CET, rotation, keyring/certificate/store, speculation, M38 side-channel/nospec/probe/timing markers, M39 microcode markers and require/require-ok/denial gates, M40 RSB/BHI markers, M41 probe markers, M42 status/control markers, M43 keyseal seal/unseal/fallback/require/tamper/PCR markers, M44 attestation swtpm/bundle/verifier markers, M45 revocation seed/unseal/no-bundle markers and variant-ISO selection, M46 production-anchor/test-rejection/rotation/old-key markers and variant-ISO selection, M47 exec/leak markers and initramfs fixture checks, M48 signal/ABI/leak markers and `/bin/sigtest` checks, M49 thread/futex/SMP/TLB markers and `/bin/threadtest` checks, M50 bind/overlay/ref/leak markers and `/bin/mounttest` checks, M51 affinity/`_PRT`/MSI markers and 383-test/release gates; M52 coverage markers and the 389-test coverage gate; M53 fuzz markers and the 396-test fuzz gate, `QEMU_CPU` override, VMX capability checks, audit/lockdown/livepatch/TLS-canary/signature release markers, persistent-audit, rotation/streaming, canary, module-canary, boot-lockdown, key-lifecycle, key-store, keyseal, attestation, revocation, secureboot-anchor, speculation-policy, and unsigned/tampered signature gates, input/hotplug/AER monitor injection, result-marker validation |
+| `tools/test-qemu.sh` | QEMU boot harness, swap/KFS/virtio-blk disks, bridge/e1000/ivshmem/IOMMU/root-port/e1000e topology, M11 peer/host-forwarded ports, M12–M54 module paths, KASLR ELF/log gates, instrumentation/coverage markers, KPTI entry/transition, PCID, CET, rotation, keyring/certificate/store, speculation, M38 side-channel/nospec/probe/timing markers, M39 microcode markers and require/require-ok/denial gates, M40 RSB/BHI markers, M41 probe markers, M42 status/control markers, M43 keyseal seal/unseal/fallback/require/tamper/PCR markers, M44 attestation swtpm/bundle/verifier markers, M45 revocation seed/unseal/no-bundle markers and variant-ISO selection, M46 production-anchor/test-rejection/rotation/old-key markers and variant-ISO selection, M47 exec/leak markers and initramfs fixture checks, M48 signal/ABI/leak markers and `/bin/sigtest` checks, M49 thread/futex/SMP/TLB markers and `/bin/threadtest` checks, M50 bind/overlay/ref/leak markers and `/bin/mounttest` checks, M51 affinity/`_PRT`/MSI markers and 383-test/release gates; M52 coverage markers and the 389-test coverage gate; M53 fuzz markers and the 396-test fuzz gate; M54 perf/CI markers and the 403-test gate, `QEMU_CPU` override, VMX capability checks, audit/lockdown/livepatch/TLS-canary/signature release markers, persistent-audit, rotation/streaming, canary, module-canary, boot-lockdown, key-lifecycle, key-store, keyseal, attestation, revocation, secureboot-anchor, speculation-policy, and unsigned/tampered signature gates, input/hotplug/AER monitor injection, result-marker validation |
 | `include/` | Kernel headers and freestanding C headers |
-| `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland; 85 calls with `spec_info`/`spec_control`, `attest_quote`/`attest_log`, `revocation_apply`, `execve`, the five signal calls, and clone/futex/set_tid_address, frozen M24–M41 bounds at 71, pinned M42/M43 bounds at 73, the M44 bound at 75, the M45/M46 bound at 76, the M47 bound at 77, the M48 bound at 82, and the M49/M50/M51/M52/M53 bound at 85; M50 adds only `MS_RDONLY`/`MS_BIND`/`MS_REC` semantics for `mount`/`umount`, and M51, M52, and M53 add no syscall |
+| `uapi/syscall.h` | Shared non-Linux syscall ABI for kernel and userland; 85 calls with `spec_info`/`spec_control`, `attest_quote`/`attest_log`, `revocation_apply`, `execve`, the five signal calls, and clone/futex/set_tid_address, frozen M24–M41 bounds at 71, pinned M42/M43 bounds at 73, the M44 bound at 75, the M45/M46 bound at 76, the M47 bound at 77, the M48 bound at 82, and the M49/M50/M51/M52/M53/M54 bound at 85; M50 adds only `MS_RDONLY`/`MS_BIND`/`MS_REC` semantics for `mount`/`umount`, and M51, M52, M53, and M54 add no syscall |
 | `uapi/trace.h` | Shared tracing record/category/statistics/control ABI |
 | `uapi/spec.h` | Shared M42 192-byte speculation snapshot, SSBD policy, feature, vulnerability, and control ABI for `spec_info`/`spec_control` |
 | `uapi/specprobe.h` | Shared M41/M42 probe mode/verdict/reason/result-record ABI; no syscall |
@@ -4872,7 +4884,45 @@ marker and trailing `0x5a` remain, so a minimized record is reproducible and
 bounded by `size^2` probes. None of this state is user-writable or exported
 through the syscall table.
 
-## Ownership boundary after M53
+## Performance budgets and CI ownership
+
+`kernel/perf.c` owns the in-kernel probe store, calibrated-TSC conversion,
+cell naming, phase hooks, statistics, synthetic budget comparison, and serial
+report formatting; `include/kernel/perf.h` is its contract. The TSC frequency
+comes from the Limine boot source when available, then the recorded CPU
+frequency, then a documented 1 GHz fallback; the chosen source is included in
+every report. Cell identity combines the boot firmware name (`bios`, `uefi`,
+`sbi`, or `unknown`) with the CPUID hypervisor name (`kvm`, `tcg`, `native`, or
+`other`), so budgets are keyed by firmware and accelerator rather than by one
+global number.
+
+`user/perfprobe.c` is the initramfs-only round-trip helper. It measures
+`getpid`, `fork`+`waitpid`, and futex wake samples in user space, writes a
+bounded binary sample record to `/perfprobe.out`, and exits; the kernel test
+validates the record, converts TSC deltas to nanoseconds, records the samples,
+and unlinks the file. The VFS, tmpfs, loopback TCP, and virtio-blk probes run
+directly in the kernel with reference and descriptor leak checks around them.
+Boot-to-idle and self-test phase probes are single-sample records reported
+separately from the microbenchmarks.
+
+`tools/perf-budget.py` owns report parsing, schema and sample-count validation,
+statistics ordering, aggregate consistency, baseline lookup, and budget
+enforcement. `docs/perf-baseline.json` is the versioned cell baseline with
+separate phase and microbenchmark budgets and documented TCG/KVM tolerances.
+The tool fails closed on a missing baseline or cell and exits 2 on a measured
+over-budget result; synthetic self-tests cover both directions.
+
+`docs/ci-contract.json` is the authoritative CI contract and
+`include/kernel/ci_contract.h` is generated from it by
+`tools/ci-contract.py`. The workflow owns hosted job orchestration and artifact
+upload, while `tools/ci-local.sh` and `make ci` reproduce the required checks
+locally. `tools/check-docs.py` validates active documentation links and code
+fences, and `tools/check-evidence-hashes.py` verifies frozen Stage 1 evidence
+manifests. The performance and CI state is host-side evidence and
+instrumentation; it has no syscall, write mapping, module path, or stable-ABI
+role.
+
+## Ownership boundary after M54
 
 The kernel owns:
 
@@ -4908,6 +4958,10 @@ The kernel owns:
   driver process, watchdog/triage state, and the read-only view mapping; the
   page is mapped only into `/bin/fuzz`, has no syscall or write mapping, and
   is instrumentation rather than stable ABI state;
+- the M54 calibrated-TSC probe samples, phase timestamps, cell identity, and
+  generated CI-contract macros; the probe store is reported over serial and
+  has no syscall, write mapping, or stable-ABI role, and CI artifacts and
+  performance baselines remain host-side;
 - the speculation feature/capability snapshot, the derived vulnerability and
   control policy, each CPU's applied `IA32_SPEC_CTRL`/`IA32_TSX_CTRL` state,
   the buffer-clear and VM-entry flush decisions, the retpoline thunk text, and
@@ -5051,14 +5105,14 @@ legacy-GSI/MSI/MSI-X affinity. ACPI PCI hotplug `_PRT` reparse, dynamic
 resource rebalancing, GSI sharing/refcounting, automatic IRQ balancing or
 isolation, streaming DMA/scatter-gather, `pivot_root`, mount propagation, and
 complete container isolation remain later work. Stage 13 has now closed the
-execution, mount, IRQ, and coverage portions in M47–M52, and the fuzzing
-portion in M53; the CI portion remains in M54. M43 landed the sealed key store, M44 added nonce-bound remote
+execution, mount, IRQ, coverage, fuzzing, and performance/CI portions in
+M47–M54. M43 landed the sealed key store, M44 added nonce-bound remote
 attestation, M45 added signed revocation distribution, M46 added production
 Secure Boot key handling, M47 added atomic `execve`, M48 added the bounded
 signal engine, M49 added thread groups, futexes, and multi-CPU user execution,
 M50 added reference bind mounts and bounded overlays, and M51 added interrupt
 affinity and per-bridge `_PRT`. The
-M19–M53 security
+M19–M54 security
 controls are
 likewise scoped: hardware-verified
 CET execution on this host, CFI beyond ENDBR, targeted remote PCID shootdowns,
@@ -5142,14 +5196,14 @@ tracking, and bounded legacy-GSI/MSI/MSI-X affinity while keeping the ABI at
 85; Stage 11 is
 **COMPLETE** for
 its recorded scope and Stage 12 is **COMPLETE** for its recorded scope, and
-Stage 13 is **IN PROGRESS** with M43, M44, M45, M46, M47, M48, M49, M50, M51, M52, and M53 complete.
+Stage 13 is **COMPLETE** for the recorded scope with M43, M44, M45, M46, M47, M48, M49, M50, M51, M52, M53, and M54 complete.
 Modules
 execute in ring 0 and
 the guarded fault path is recovery, not isolation.
 
 ## Stage 13 ownership
 
-Stage 13 is **IN PROGRESS**. M43 adds the sealed key-store envelope and
+Stage 13 is **COMPLETE** for the recorded scope. M43 adds the sealed key-store envelope and
 AES-GCM data key plus the TPM PCR policy and unseal state; M44 adds the
 attestation key, quote serialization, and log retrieval; M45 adds the
 revocation bundle/serial/tombstone state and offline revocation-key anchor;
@@ -5167,14 +5221,17 @@ names, and opaque-directory state; M51 adds the bus-keyed `_PRT` table, bridge
 association and route-source state, per-GSI affinity masks/destinations, the
 MSI/MSI-X vector binding table, and per-CPU delivery counters; M52 adds the
 per-CPU trace-pc PC/edge tables, global unique-edge bitmap, dump staging
-buffers, and module text-range registry. The other
-additions below remain planned until their milestones land:
+buffers, and module text-range registry; M53 adds the read-only fuzz coverage
+view, first-seen edge ring, bounded corpus/parser buffers, driver process, and
+watchdog/triage state in FUZZ builds only; M54 adds the calibrated-TSC probe
+records, phase timing, cell identity, and generated CI-contract macros. All
+Stage 13 additions are complete for the recorded scope:
 
 | Workstream | Milestones | New state the kernel owns or would own |
 | --- | --- | --- |
 | A — Key management and attestation | M43–M46 | **M43 complete:** the sealed key-store envelope and AES-GCM data key, TPM PCR policy and unseal state. **M44 complete:** the endorsement-hierarchy attestation key and public area, quote serialization/scratch state, and TCG2/kernel log chunk cursors. **M45 complete:** the revoking serial and per-slot tombstones in the authenticated store trailer, the compiled-in offline revocation-key fingerprint, bundle parse/apply scratch state, and the boot/syscall apply paths. **M46 complete:** the compiled production-anchor subject/fingerprint, bounded UEFI `db` read/parse state, observed-anchor classification, and the production policy/denial decision |
 | B — General-purpose kernel | M47–M51 | **M47 complete:** the staged exec address space, bounded argv/env vectors, close-on-exec descriptor rule, and immutable private image pages. **M48 complete:** per-process dispositions, blocked masks, pending bits, frame cookie/active frame, and the fixed restorer page. **M49 complete:** the shared thread group and per-thread records, the futex waiter table, clear-tid join words, and per-thread FS/SSP restore. **M50 complete:** bind views over referenced superblocks/dentry trees, read-only mount state, the bounded overlay layer stack and upper/work binding, copy-up state, whiteout names, and opaque-directory state. **M51 complete:** the bus-keyed bridge/root `_PRT` table, bridge association and route-source state, per-GSI affinity masks/destinations, MSI/MSI-X bindings, and per-CPU delivery counters |
-| C — Assurance and automation | M52–M54 | **M52 complete:** coverage instrumentation tables, normalized PC/edge records, the global unique-edge estimate, dump staging/checksum state, and registered module text ranges. **M53 complete:** the read-only fuzz coverage view, first-seen edge ring, bounded corpus/parser buffers, driver process, and watchdog/triage state in FUZZ builds only. Performance-budget records and CI artifacts remain host-side |
+| C — Assurance and automation | M52–M54 | **M52 complete:** coverage instrumentation tables, normalized PC/edge records, the global unique-edge estimate, dump staging/checksum state, and registered module text ranges. **M53 complete:** the read-only fuzz coverage view, first-seen edge ring, bounded corpus/parser buffers, driver process, and watchdog/triage state in FUZZ builds only. **M54 complete:** calibrated-TSC probe records, cell identity, phase timing, and generated CI-contract macros; performance baselines and CI artifacts remain host-side |
 
 The detailed scope, test ranges, gates, evidence, and non-claims are in
 [`STAGE13_PLAN.md`](STAGE13_PLAN.md). A planned row does not change the

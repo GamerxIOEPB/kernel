@@ -1,0 +1,24 @@
+M54 synthetic over-budget and fail-closed budget check
+Recorded: 2026-12-22T15:27:03Z
+
+The synthetic log is derived from the recorded bios-kvm self-test [PERF]
+records with only the getpid min/median/p95/max values multiplied by 100.
+It preserves the schema, key order, sample counts, statistics ordering,
+cell/TSC identity, and aggregate line.
+
+$ python3 tools/perf-budget.py --log docs/evidence/stage1/m54-over-budget.log --baseline docs/perf-baseline.json --report docs/evidence/stage1/m54-over-budget.md --json docs/evidence/stage1/m54-over-budget.json
+perf-budget: over budget: microbenchmark:getpid
+perf-budget: cell=bios-kvm phase=selftest status=regression checks=8 over=1
+exit=2
+
+$ python3 tools/perf-budget.py --log docs/evidence/stage1/m54-over-budget.log --baseline /tmp/opencode/m54-missing-baseline.json
+perf-budget: error: missing baseline /tmp/opencode/m54-missing-baseline.json (fail closed until recorded)
+exit=1
+
+$ python3 tools/perf-budget.py --log docs/evidence/stage1/m54-over-budget.log --baseline /tmp/opencode/m54-missing-cell-baseline.json
+perf-budget: error: baseline /tmp/opencode/m54-missing-cell-baseline.json has no cell 'bios-kvm'
+exit=1
+
+$ python3 tools/perf-budget.py --self-test
+perf-budget: self-test PASS (under, over-median, over-p95, extract-only, missing baseline, missing cell, malformed, tolerance, update-baseline, boot phase)
+exit=0

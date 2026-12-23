@@ -1,0 +1,191 @@
+{
+  "build_id": "m54-dev",
+  "cells": {
+    "bios-kvm": {
+      "accelerator": "kvm",
+      "firmware": "bios",
+      "microbenchmarks": {
+        "block": {
+          "median_ns": 33171,
+          "p95_ns": 90361
+        },
+        "fork": {
+          "median_ns": 33940829,
+          "p95_ns": 41501795
+        },
+        "futex": {
+          "median_ns": 54427,
+          "p95_ns": 20280001
+        },
+        "getpid": {
+          "median_ns": 17023,
+          "p95_ns": 25106
+        },
+        "tcp": {
+          "median_ns": 17370,
+          "p95_ns": 20039
+        },
+        "tmpfs": {
+          "median_ns": 49512,
+          "p95_ns": 68942
+        },
+        "vfs": {
+          "median_ns": 30394,
+          "p95_ns": 62065
+        }
+      },
+      "phases": {
+        "boot_to_idle": {
+          "median_ns": 4119602441,
+          "p95_ns": 4119602441
+        },
+        "selftest": {
+          "median_ns": 91768015009,
+          "p95_ns": 91768015009
+        }
+      },
+      "tolerance": 0.25
+    },
+    "bios-tcg": {
+      "accelerator": "tcg",
+      "firmware": "bios",
+      "microbenchmarks": {
+        "block": {
+          "median_ns": 118111,
+          "p95_ns": 5937893
+        },
+        "fork": {
+          "median_ns": 134078969,
+          "p95_ns": 139476758
+        },
+        "futex": {
+          "median_ns": 20149857,
+          "p95_ns": 46113195
+        },
+        "getpid": {
+          "median_ns": 93547,
+          "p95_ns": 132488
+        },
+        "tcp": {
+          "median_ns": 175551,
+          "p95_ns": 807613
+        },
+        "tmpfs": {
+          "median_ns": 689595,
+          "p95_ns": 1029696
+        },
+        "vfs": {
+          "median_ns": 228840,
+          "p95_ns": 561481
+        }
+      },
+      "phases": {
+        "boot_to_idle": {
+          "median_ns": 13654111849,
+          "p95_ns": 13654111849
+        },
+        "selftest": {
+          "median_ns": 245113984256,
+          "p95_ns": 245113984256
+        }
+      },
+      "tolerance": 0.5
+    },
+    "uefi-kvm": {
+      "accelerator": "kvm",
+      "firmware": "uefi",
+      "microbenchmarks": {
+        "block": {
+          "median_ns": 33484,
+          "p95_ns": 94574
+        },
+        "fork": {
+          "median_ns": 32804140,
+          "p95_ns": 43880918
+        },
+        "futex": {
+          "median_ns": 10000946,
+          "p95_ns": 10199562
+        },
+        "getpid": {
+          "median_ns": 18689,
+          "p95_ns": 55394
+        },
+        "tcp": {
+          "median_ns": 17312,
+          "p95_ns": 21313
+        },
+        "tmpfs": {
+          "median_ns": 272682,
+          "p95_ns": 381345
+        },
+        "vfs": {
+          "median_ns": 131213,
+          "p95_ns": 174583
+        }
+      },
+      "phases": {
+        "boot_to_idle": {
+          "median_ns": 4333978841,
+          "p95_ns": 4333978841
+        },
+        "selftest": {
+          "median_ns": 147106638642,
+          "p95_ns": 147106638642
+        }
+      },
+      "tolerance": 0.25
+    },
+    "uefi-tcg": {
+      "accelerator": "tcg",
+      "firmware": "uefi",
+      "microbenchmarks": {
+        "block": {
+          "median_ns": 67804,
+          "p95_ns": 716771
+        },
+        "fork": {
+          "median_ns": 176503331,
+          "p95_ns": 247719200
+        },
+        "futex": {
+          "median_ns": 10016003,
+          "p95_ns": 70330719
+        },
+        "getpid": {
+          "median_ns": 171651,
+          "p95_ns": 751026
+        },
+        "tcp": {
+          "median_ns": 351977,
+          "p95_ns": 697418
+        },
+        "tmpfs": {
+          "median_ns": 1565673,
+          "p95_ns": 2078113
+        },
+        "vfs": {
+          "median_ns": 752192,
+          "p95_ns": 1001415
+        }
+      },
+      "phases": {
+        "boot_to_idle": {
+          "median_ns": 19326076949,
+          "p95_ns": 19326076949
+        },
+        "selftest": {
+          "median_ns": 172118619434,
+          "p95_ns": 172118619434
+        }
+      },
+      "tolerance": 0.5
+    }
+  },
+  "milestone": "M54",
+  "schema": 1,
+  "tolerances": {
+    "kvm": 0.25,
+    "tcg": 0.5
+  }
+}

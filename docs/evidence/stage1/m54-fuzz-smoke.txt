@@ -1,0 +1,44 @@
+M54 bounded fuzz-smoke cell
+===========================
+
+Recorded: 2026-12-23 UTC
+Build:    m54-dev (2026-12-23T16:17:46Z), FUZZ=1 SELFTEST=1 COVERAGE=1
+Mode:     BIOS/KVM, one boot, budget 900 s
+
+The frozen fuzz build was repackaged by tools/fuzz-run.py before the boot with
+the generated 19-entry seed corpus at build/m54-final-fuzz/campaign/corpus.bin:
+
+python3 tools/fuzz-run.py campaign --mode bios --accel kvm \
+    --build-dir build/m54-final-fuzz \
+    --work build/m54-final-fuzz/campaign \
+    --seed 1 --max-inputs 200 --max-mutations 4 \
+    --budget 900 --boots 1 --boot-timeout 900 --min-boot-seconds 30
+
+The recorded clean run completed with exit 0:
+
+boot-01: rc=0 seconds=710.5 crash=none
+403 passed, 0 failed; all seven M54 tests PASS
+[FUZZ] PARSER SUMMARY entries=19 mismatches=0
+[FUZZ] DRIVER inputs=219 retained=2 seed=0000000000000001 generation=00000000000086e0
+[FUZZ] DRIVER exit status=0
+[INFO] [FUZZ] BOOT exit status=0 parser_mismatches=0 abi=85 view=1
+totals: inputs=219 retained=2 new_entries=2 crashes=0 elapsed=712.5 s
+final corpus: 21 entries, 3,012 bytes, checksum 496370b1dd47f3b6, seed 1
+
+An earlier smoke attempt on 2026-12-22 UTC under unrelated host load stopped
+during the 403-test boot before the fuzz driver: 402 passed, 1 failed
+(user.m16_program at the CPU-quota timing margin). The recorded rerun on the
+frozen 2026-12-23T16:17:46Z build passed all 403 tests and completed the driver
+pass cleanly. M16 test code was not changed; the failure is documented as a
+timing flake under host load rather than a clean rerun result.
+
+The final corpus is docs/evidence/stage1/m54-fuzz-corpus.bin. The generated seed
+corpus is docs/evidence/stage1/m54-fuzz-seed-corpus.bin (19 entries, 2,517
+bytes, checksum e81d43cd6ae394fc, seed 1, max_inputs=200, max_mutations=4).
+The campaign JSON is docs/evidence/stage1/m54-fuzz-campaign.json; the boot log
+is docs/evidence/stage1/m54-fuzz-boot-01.log; the runner console output is
+docs/evidence/stage1/m54-fuzz-campaign.log.
+
+This is evidence only for the recorded build, seed, corpus, budget, and
+BIOS/KVM host cell. It does not prove security, exhaustive input coverage, or
+the absence of bugs, and no BIOS/TCG or UEFI fuzz cell is claimed.

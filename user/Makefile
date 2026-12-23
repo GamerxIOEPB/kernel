@@ -28,7 +28,7 @@ LDFLAGS := \
 
 ASMFLAGS := -f elf64 -g -F dwarf
 
-PROGRAMS    := init m6test m7test m11test m13test m14test m15test m16test m17test m20test m29test m30test m38test specprobe attestprobe revocationctl exectest sigtest threadtest mounttest
+PROGRAMS    := init m6test m7test m11test m13test m14test m15test m16test m17test m20test m29test m30test m38test specprobe attestprobe revocationctl exectest sigtest threadtest mounttest perfprobe
 ifeq ($(FUZZ),1)
 PROGRAMS += fuzz
 endif

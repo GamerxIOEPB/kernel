@@ -86,6 +86,7 @@ void cpu_detect(void)
 
     detected_cpu.has_msr = (leaf1.edx & (1u << 5)) != 0;
     detected_cpu.has_tsc = (leaf1.edx & (1u << 4)) != 0;
+    detected_cpu.has_hypervisor = (leaf1.ecx & (1u << 31)) != 0;
     detected_cpu.has_pse = (leaf1.edx & (1u << 3)) != 0;
     detected_cpu.has_pge = (leaf1.edx & (1u << 13)) != 0;
     detected_cpu.has_apic = (leaf1.edx & (1u << 9)) != 0;
@@ -114,6 +115,26 @@ void cpu_detect(void)
 
     detected_cpu.tsc_frequency = boot_tsc_frequency();
 
+    if (detected_cpu.has_hypervisor) {
+        struct cpuid_result hypervisor = cpu_cpuid(0x40000000u, 0);
+
+        detected_cpu.hypervisor = CPU_HYPERVISOR_OTHER;
+        memcpy(&detected_cpu.hypervisor_vendor[0], &hypervisor.ebx, 4);
+        memcpy(&detected_cpu.hypervisor_vendor[4], &hypervisor.ecx, 4);
+        memcpy(&detected_cpu.hypervisor_vendor[8], &hypervisor.edx, 4);
+        detected_cpu.hypervisor_vendor[12] = '\0';
+        if (strncmp(detected_cpu.hypervisor_vendor, "KVMKVMKVM", 9) == 0) {
+            detected_cpu.hypervisor = CPU_HYPERVISOR_KVM;
+        } else if (strncmp(detected_cpu.hypervisor_vendor, "TCGTCGTCG",
+                           9) == 0) {
+            detected_cpu.hypervisor = CPU_HYPERVISOR_TCG;
+        }
+        if (detected_cpu.hypervisor_vendor[0] == '\0') {
+            strlcpy(detected_cpu.hypervisor_vendor, "unknown",
+                    sizeof(detected_cpu.hypervisor_vendor));
+        }
+    }
+
     if (!detected_cpu.has_msr) {
         kpanic("the CPU does not report MSR support");
     }
@@ -122,6 +143,21 @@ void cpu_detect(void)
 const struct cpu_info *cpu_get_info(void)
 {
     return &detected_cpu;
+}
+
+const char *cpu_hypervisor_name(void)
+{
+    switch (detected_cpu.hypervisor) {
+    case CPU_HYPERVISOR_KVM:
+        return "kvm";
+    case CPU_HYPERVISOR_TCG:
+        return "tcg";
+    case CPU_HYPERVISOR_OTHER:
+        return "other";
+    case CPU_HYPERVISOR_NONE:
+    default:
+        return "native";
+    }
 }
 
 void cpu_apply_controls(void)
@@ -247,6 +283,8 @@ void cpu_report(void)
     const struct cpu_controls *controls = cpu_get_controls();
 
     pr_info("cpu: vendor=\"%s\" brand=\"%s\"", info->vendor, info->brand);
+    pr_info("cpu: hypervisor=%s vendor=\"%s\"",
+            cpu_hypervisor_name(), info->hypervisor_vendor);
     pr_info("cpu: family=%u model=%u stepping=%u max_basic=0x%x max_extended=0x%x",
             (unsigned int)info->family, (unsigned int)info->model,
             (unsigned int)info->stepping, (unsigned int)info->max_basic_leaf,

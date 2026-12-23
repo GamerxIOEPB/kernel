@@ -1,0 +1,39 @@
+{
+  "accelerator": "kvm",
+  "baseline": "docs/perf-baseline.json",
+  "cell": "bios-kvm",
+  "extract_only": false,
+  "firmware": "bios",
+  "freq_hz": 2712016465,
+  "microbenchmarks": {},
+  "milestone": "M54",
+  "over_budget": [],
+  "phase_mode": "boot",
+  "phases": {
+    "boot_to_idle": {
+      "baseline": {
+        "median_ns": 4119602441,
+        "p95_ns": 4119602441
+      },
+      "group": "phase",
+      "limit": {
+        "median_ns": 5149503052,
+        "p95_ns": 5149503052
+      },
+      "measured": {
+        "max_ns": 4119602441,
+        "median_ns": 4119602441,
+        "min_ns": 4119602441,
+        "p95_ns": 4119602441
+      },
+      "probe": "boot_to_idle",
+      "samples": 1,
+      "status": "pass",
+      "tolerance": 0.25
+    }
+  },
+  "schema": 1,
+  "status": "pass",
+  "tolerance": 0.25,
+  "tsc_source": "limine"
+}

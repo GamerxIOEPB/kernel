@@ -1,0 +1,39 @@
+{
+  "accelerator": "kvm",
+  "baseline": "docs/perf-baseline.json",
+  "cell": "uefi-kvm",
+  "extract_only": false,
+  "firmware": "uefi",
+  "freq_hz": 2715402900,
+  "microbenchmarks": {},
+  "milestone": "M54",
+  "over_budget": [],
+  "phase_mode": "boot",
+  "phases": {
+    "boot_to_idle": {
+      "baseline": {
+        "median_ns": 4333978841,
+        "p95_ns": 4333978841
+      },
+      "group": "phase",
+      "limit": {
+        "median_ns": 5417473552,
+        "p95_ns": 5417473552
+      },
+      "measured": {
+        "max_ns": 4333978841,
+        "median_ns": 4333978841,
+        "min_ns": 4333978841,
+        "p95_ns": 4333978841
+      },
+      "probe": "boot_to_idle",
+      "samples": 1,
+      "status": "pass",
+      "tolerance": 0.25
+    }
+  },
+  "schema": 1,
+  "status": "pass",
+  "tolerance": 0.25,
+  "tsc_source": "limine"
+}

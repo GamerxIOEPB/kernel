@@ -56,17 +56,20 @@
 #include <kernel/m51_tests.h>
 #include <kernel/m52_tests.h>
 #include <kernel/m53_tests.h>
+#include <kernel/m54_tests.h>
 #include <kernel/cet.h>
 #include <kernel/cfi.h>
 #include <kernel/fuzz.h>
 #include <kernel/module_keyring.h>
 #include <kernel/paging.h>
+#include <kernel/perf.h>
 #include <kernel/stack_protector.h>
 #include <kernel/trace.h>
 #include <kernel/tests.h>
 
 void kernel_selftests_run(void)
 {
+    perf_selftest_start();
     pr_info("selftest: starting M0 boot/library tests");
     ktest_run("boot.protocol", m0_test_boot_protocol);
     ktest_run("boot.loader", m0_test_loader_info);
@@ -570,6 +573,15 @@ void kernel_selftests_run(void)
     ktest_run("fuzz.crash_triage", m53_test_crash_triage);
     ktest_run("syscall.m53_table", m53_test_syscall_table);
 
+    pr_info("selftest: starting M54 performance-budget/CI tests");
+    ktest_run("perf.getpid", m54_test_perf_getpid);
+    ktest_run("perf.fork", m54_test_perf_fork);
+    ktest_run("perf.vfs", m54_test_perf_vfs);
+    ktest_run("perf.futex", m54_test_perf_futex);
+    ktest_run("perf.report", m54_test_perf_report);
+    ktest_run("ci.contract", m54_test_ci_contract);
+    ktest_run("syscall.m54_table", m54_test_syscall_table);
+
     paging_report_kpti();
     paging_report_pcid();
     cet_report();
@@ -579,6 +591,8 @@ void kernel_selftests_run(void)
 
     trace_report();
     coverage_report();
+    perf_selftest_finish();
+    perf_report();
 
 #if CONFIG_PANIC_TEST
     if (ktest_failed_count() == 0) {

@@ -1,0 +1,187 @@
+{
+  "accelerator": "kvm",
+  "baseline": "docs/perf-baseline.json",
+  "cell": "uefi-kvm",
+  "extract_only": false,
+  "firmware": "uefi",
+  "freq_hz": 2715446500,
+  "microbenchmarks": {
+    "block": {
+      "baseline": {
+        "median_ns": 33484,
+        "p95_ns": 94574
+      },
+      "group": "microbenchmark",
+      "limit": {
+        "median_ns": 41855,
+        "p95_ns": 118218
+      },
+      "measured": {
+        "max_ns": 94574,
+        "median_ns": 33484,
+        "min_ns": 22229,
+        "p95_ns": 94574
+      },
+      "probe": "block",
+      "samples": 8,
+      "status": "pass",
+      "tolerance": 0.25
+    },
+    "fork": {
+      "baseline": {
+        "median_ns": 32804140,
+        "p95_ns": 43880918
+      },
+      "group": "microbenchmark",
+      "limit": {
+        "median_ns": 41005175,
+        "p95_ns": 54851148
+      },
+      "measured": {
+        "max_ns": 43880918,
+        "median_ns": 32804140,
+        "min_ns": 25663650,
+        "p95_ns": 43880918
+      },
+      "probe": "fork",
+      "samples": 8,
+      "status": "pass",
+      "tolerance": 0.25
+    },
+    "futex": {
+      "baseline": {
+        "median_ns": 10000946,
+        "p95_ns": 10199562
+      },
+      "group": "microbenchmark",
+      "limit": {
+        "median_ns": 12501183,
+        "p95_ns": 12749453
+      },
+      "measured": {
+        "max_ns": 10199562,
+        "median_ns": 10000946,
+        "min_ns": 8579594,
+        "p95_ns": 10199562
+      },
+      "probe": "futex",
+      "samples": 16,
+      "status": "pass",
+      "tolerance": 0.25
+    },
+    "getpid": {
+      "baseline": {
+        "median_ns": 18689,
+        "p95_ns": 55394
+      },
+      "group": "microbenchmark",
+      "limit": {
+        "median_ns": 23362,
+        "p95_ns": 69243
+      },
+      "measured": {
+        "max_ns": 85706,
+        "median_ns": 18689,
+        "min_ns": 16859,
+        "p95_ns": 55394
+      },
+      "probe": "getpid",
+      "samples": 32,
+      "status": "pass",
+      "tolerance": 0.25
+    },
+    "tcp": {
+      "baseline": {
+        "median_ns": 17312,
+        "p95_ns": 21313
+      },
+      "group": "microbenchmark",
+      "limit": {
+        "median_ns": 21640,
+        "p95_ns": 26642
+      },
+      "measured": {
+        "max_ns": 21313,
+        "median_ns": 17312,
+        "min_ns": 17279,
+        "p95_ns": 21313
+      },
+      "probe": "tcp",
+      "samples": 8,
+      "status": "pass",
+      "tolerance": 0.25
+    },
+    "tmpfs": {
+      "baseline": {
+        "median_ns": 272682,
+        "p95_ns": 381345
+      },
+      "group": "microbenchmark",
+      "limit": {
+        "median_ns": 340853,
+        "p95_ns": 476682
+      },
+      "measured": {
+        "max_ns": 381345,
+        "median_ns": 272682,
+        "min_ns": 256673,
+        "p95_ns": 381345
+      },
+      "probe": "tmpfs",
+      "samples": 16,
+      "status": "pass",
+      "tolerance": 0.25
+    },
+    "vfs": {
+      "baseline": {
+        "median_ns": 131213,
+        "p95_ns": 174583
+      },
+      "group": "microbenchmark",
+      "limit": {
+        "median_ns": 164017,
+        "p95_ns": 218229
+      },
+      "measured": {
+        "max_ns": 174583,
+        "median_ns": 131213,
+        "min_ns": 128721,
+        "p95_ns": 174583
+      },
+      "probe": "vfs",
+      "samples": 16,
+      "status": "pass",
+      "tolerance": 0.25
+    }
+  },
+  "milestone": "M54",
+  "over_budget": [],
+  "phase_mode": "selftest",
+  "phases": {
+    "selftest": {
+      "baseline": {
+        "median_ns": 147106638642,
+        "p95_ns": 147106638642
+      },
+      "group": "phase",
+      "limit": {
+        "median_ns": 183883298303,
+        "p95_ns": 183883298303
+      },
+      "measured": {
+        "max_ns": 147106638642,
+        "median_ns": 147106638642,
+        "min_ns": 147106638642,
+        "p95_ns": 147106638642
+      },
+      "probe": "selftest",
+      "samples": 1,
+      "status": "pass",
+      "tolerance": 0.25
+    }
+  },
+  "schema": 1,
+  "status": "pass",
+  "tolerance": 0.25,
+  "tsc_source": "limine"
+}

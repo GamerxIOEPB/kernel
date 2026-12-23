@@ -1,0 +1,41 @@
+M54 performance budget checks
+Recorded: 2026-12-22T15:30:25Z
+
+Frozen baseline: docs/evidence/stage1/m54-perf-baseline.json
+Matches docs/perf-baseline.json: yes
+
+$ python3 tools/perf-budget.py --self-test
+perf-budget: self-test PASS (under, over-median, over-p95, extract-only, missing baseline, missing cell, malformed, tolerance, update-baseline, boot phase)
+exit=0
+
+$ python3 tools/perf-budget.py --log docs/evidence/stage1/m54-bios-kvm.log --baseline docs/perf-baseline.json --report docs/evidence/stage1/m54-perf-bios-kvm-selftest.md --json docs/evidence/stage1/m54-perf-bios-kvm-selftest.json
+perf-budget: cell=bios-kvm phase=selftest status=pass checks=8 over=0
+exit=0
+
+$ python3 tools/perf-budget.py --log docs/evidence/stage1/m54-bios-kvm-release.log --baseline docs/perf-baseline.json --report docs/evidence/stage1/m54-perf-bios-kvm-boot.md --json docs/evidence/stage1/m54-perf-bios-kvm-boot.json
+perf-budget: cell=bios-kvm phase=boot status=pass checks=1 over=0
+exit=0
+
+$ python3 tools/perf-budget.py --log docs/evidence/stage1/m54-uefi-kvm.log --baseline docs/perf-baseline.json --report docs/evidence/stage1/m54-perf-uefi-kvm-selftest.md --json docs/evidence/stage1/m54-perf-uefi-kvm-selftest.json
+perf-budget: cell=uefi-kvm phase=selftest status=pass checks=8 over=0
+exit=0
+
+$ python3 tools/perf-budget.py --log docs/evidence/stage1/m54-uefi-kvm-release.log --baseline docs/perf-baseline.json --report docs/evidence/stage1/m54-perf-uefi-kvm-boot.md --json docs/evidence/stage1/m54-perf-uefi-kvm-boot.json
+perf-budget: cell=uefi-kvm phase=boot status=pass checks=1 over=0
+exit=0
+
+$ python3 tools/perf-budget.py --log docs/evidence/stage1/m54-bios-tcg.log --baseline docs/perf-baseline.json --report docs/evidence/stage1/m54-perf-bios-tcg-selftest.md --json docs/evidence/stage1/m54-perf-bios-tcg-selftest.json
+perf-budget: cell=bios-tcg phase=selftest status=pass checks=8 over=0
+exit=0
+
+$ python3 tools/perf-budget.py --log docs/evidence/stage1/m54-bios-tcg-release.log --baseline docs/perf-baseline.json --report docs/evidence/stage1/m54-perf-bios-tcg-boot.md --json docs/evidence/stage1/m54-perf-bios-tcg-boot.json
+perf-budget: cell=bios-tcg phase=boot status=pass checks=1 over=0
+exit=0
+
+$ python3 tools/perf-budget.py --log docs/evidence/stage1/m54-uefi-tcg.log --baseline docs/perf-baseline.json --report docs/evidence/stage1/m54-perf-uefi-tcg-selftest.md --json docs/evidence/stage1/m54-perf-uefi-tcg-selftest.json
+perf-budget: cell=uefi-tcg phase=selftest status=pass checks=8 over=0
+exit=0
+
+$ python3 tools/perf-budget.py --log docs/evidence/stage1/m54-uefi-tcg-release.log --baseline docs/perf-baseline.json --report docs/evidence/stage1/m54-perf-uefi-tcg-boot.md --json docs/evidence/stage1/m54-perf-uefi-tcg-boot.json
+perf-budget: cell=uefi-tcg phase=boot status=pass checks=1 over=0
+exit=0
