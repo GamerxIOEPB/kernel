@@ -9,7 +9,6 @@ BITS 64
 section .text
 global _start
 extern kmain
-extern kernel_stack_top
 
 _start:
     cli
