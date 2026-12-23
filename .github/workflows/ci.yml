@@ -39,12 +39,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential nasm xorriso qemu-system-x86 ovmf python3 mtools socat
           if ! command -v limine >/dev/null 2>&1; then
-            git clone --depth 1 --branch v12.12.0 https://github.com/limine-bootloader/limine.git /tmp/limine
-            make -C /tmp/limine
-            sudo make -C /tmp/limine install
-          fi
-          if [ ! -d /usr/share/limine ] && [ -d /usr/local/share/limine ]; then
-            sudo ln -s /usr/local/share/limine /usr/share/limine
+            curl -fsSL https://github.com/Limine-Bootloader/Limine/releases/download/v12.12.0/limine-binary.tar.gz | tar -xz -C /tmp
+            make -C /tmp/limine-binary
+            sudo install -m 0755 /tmp/limine-binary/limine /usr/local/bin/limine
+            sudo install -d /usr/share/limine
+            sudo install -m 0644 /tmp/limine-binary/limine-bios.sys /tmp/limine-binary/limine-bios-cd.bin \
+              /tmp/limine-binary/limine-uefi-cd.bin /tmp/limine-binary/BOOTX64.EFI /usr/share/limine/
           fi
           if [ ! -f /usr/share/edk2/x64/OVMF.4m.fd ]; then
             sudo mkdir -p /usr/share/edk2/x64
@@ -87,12 +87,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential nasm xorriso qemu-system-x86 ovmf python3 mtools socat
           if ! command -v limine >/dev/null 2>&1; then
-            git clone --depth 1 --branch v12.12.0 https://github.com/limine-bootloader/limine.git /tmp/limine
-            make -C /tmp/limine
-            sudo make -C /tmp/limine install
-          fi
-          if [ ! -d /usr/share/limine ] && [ -d /usr/local/share/limine ]; then
-            sudo ln -s /usr/local/share/limine /usr/share/limine
+            curl -fsSL https://github.com/Limine-Bootloader/Limine/releases/download/v12.12.0/limine-binary.tar.gz | tar -xz -C /tmp
+            make -C /tmp/limine-binary
+            sudo install -m 0755 /tmp/limine-binary/limine /usr/local/bin/limine
+            sudo install -d /usr/share/limine
+            sudo install -m 0644 /tmp/limine-binary/limine-bios.sys /tmp/limine-binary/limine-bios-cd.bin \
+              /tmp/limine-binary/limine-uefi-cd.bin /tmp/limine-binary/BOOTX64.EFI /usr/share/limine/
           fi
           if [ ! -f /usr/share/edk2/x64/OVMF.4m.fd ]; then
             sudo mkdir -p /usr/share/edk2/x64
@@ -124,12 +124,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential nasm xorriso qemu-system-x86 ovmf python3 mtools socat
           if ! command -v limine >/dev/null 2>&1; then
-            git clone --depth 1 --branch v12.12.0 https://github.com/limine-bootloader/limine.git /tmp/limine
-            make -C /tmp/limine
-            sudo make -C /tmp/limine install
-          fi
-          if [ ! -d /usr/share/limine ] && [ -d /usr/local/share/limine ]; then
-            sudo ln -s /usr/local/share/limine /usr/share/limine
+            curl -fsSL https://github.com/Limine-Bootloader/Limine/releases/download/v12.12.0/limine-binary.tar.gz | tar -xz -C /tmp
+            make -C /tmp/limine-binary
+            sudo install -m 0755 /tmp/limine-binary/limine /usr/local/bin/limine
+            sudo install -d /usr/share/limine
+            sudo install -m 0644 /tmp/limine-binary/limine-bios.sys /tmp/limine-binary/limine-bios-cd.bin \
+              /tmp/limine-binary/limine-uefi-cd.bin /tmp/limine-binary/BOOTX64.EFI /usr/share/limine/
           fi
           if [ ! -f /usr/share/edk2/x64/OVMF.4m.fd ]; then
             sudo mkdir -p /usr/share/edk2/x64
@@ -161,12 +161,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential nasm xorriso qemu-system-x86 ovmf python3 mtools socat
           if ! command -v limine >/dev/null 2>&1; then
-            git clone --depth 1 --branch v12.12.0 https://github.com/limine-bootloader/limine.git /tmp/limine
-            make -C /tmp/limine
-            sudo make -C /tmp/limine install
-          fi
-          if [ ! -d /usr/share/limine ] && [ -d /usr/local/share/limine ]; then
-            sudo ln -s /usr/local/share/limine /usr/share/limine
+            curl -fsSL https://github.com/Limine-Bootloader/Limine/releases/download/v12.12.0/limine-binary.tar.gz | tar -xz -C /tmp
+            make -C /tmp/limine-binary
+            sudo install -m 0755 /tmp/limine-binary/limine /usr/local/bin/limine
+            sudo install -d /usr/share/limine
+            sudo install -m 0644 /tmp/limine-binary/limine-bios.sys /tmp/limine-binary/limine-bios-cd.bin \
+              /tmp/limine-binary/limine-uefi-cd.bin /tmp/limine-binary/BOOTX64.EFI /usr/share/limine/
           fi
           if [ ! -f /usr/share/edk2/x64/OVMF.4m.fd ]; then
             sudo mkdir -p /usr/share/edk2/x64
