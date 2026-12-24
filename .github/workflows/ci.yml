@@ -47,12 +47,19 @@ jobs:
               /tmp/limine-binary/limine-uefi-cd.bin /tmp/limine-binary/BOOTX64.EFI /usr/share/limine/
           fi
           if [ ! -f /usr/share/edk2/x64/OVMF.4m.fd ]; then
-            sudo mkdir -p /usr/share/edk2/x64
-            if [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ] && [ -f /usr/share/OVMF/OVMF_VARS_4M.fd ]; then
-              sudo cat /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_VARS_4M.fd | sudo tee /usr/share/edk2/x64/OVMF.4m.fd >/dev/null
-            elif [ -f /usr/share/OVMF/OVMF.fd ]; then
-              sudo ln -sf /usr/share/OVMF/OVMF.fd /usr/share/edk2/x64/OVMF.4m.fd
+            ovmf_src=""
+            for candidate in /usr/share/ovmf/OVMF.fd /usr/share/OVMF/OVMF.fd /usr/share/qemu/OVMF.fd; do
+              if [ -f "$candidate" ]; then
+                ovmf_src=$candidate
+                break
+              fi
+            done
+            if [ -z "$ovmf_src" ]; then
+              echo "error: no combined OVMF firmware image found (split CODE/VARS images are not combinable)" >&2
+              exit 1
             fi
+            sudo install -d /usr/share/edk2/x64
+            sudo install -m 0644 "$ovmf_src" /usr/share/edk2/x64/OVMF.4m.fd
           fi
       - name: Build self-test and release
         run: tools/ci-local.sh build
@@ -95,12 +102,19 @@ jobs:
               /tmp/limine-binary/limine-uefi-cd.bin /tmp/limine-binary/BOOTX64.EFI /usr/share/limine/
           fi
           if [ ! -f /usr/share/edk2/x64/OVMF.4m.fd ]; then
-            sudo mkdir -p /usr/share/edk2/x64
-            if [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ] && [ -f /usr/share/OVMF/OVMF_VARS_4M.fd ]; then
-              sudo cat /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_VARS_4M.fd | sudo tee /usr/share/edk2/x64/OVMF.4m.fd >/dev/null
-            elif [ -f /usr/share/OVMF/OVMF.fd ]; then
-              sudo ln -sf /usr/share/OVMF/OVMF.fd /usr/share/edk2/x64/OVMF.4m.fd
+            ovmf_src=""
+            for candidate in /usr/share/ovmf/OVMF.fd /usr/share/OVMF/OVMF.fd /usr/share/qemu/OVMF.fd; do
+              if [ -f "$candidate" ]; then
+                ovmf_src=$candidate
+                break
+              fi
+            done
+            if [ -z "$ovmf_src" ]; then
+              echo "error: no combined OVMF firmware image found (split CODE/VARS images are not combinable)" >&2
+              exit 1
             fi
+            sudo install -d /usr/share/edk2/x64
+            sudo install -m 0644 "$ovmf_src" /usr/share/edk2/x64/OVMF.4m.fd
           fi
       - name: Boot BIOS and UEFI64 TCG self-tests
         run: tools/ci-local.sh tcg-matrix
@@ -132,12 +146,19 @@ jobs:
               /tmp/limine-binary/limine-uefi-cd.bin /tmp/limine-binary/BOOTX64.EFI /usr/share/limine/
           fi
           if [ ! -f /usr/share/edk2/x64/OVMF.4m.fd ]; then
-            sudo mkdir -p /usr/share/edk2/x64
-            if [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ] && [ -f /usr/share/OVMF/OVMF_VARS_4M.fd ]; then
-              sudo cat /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_VARS_4M.fd | sudo tee /usr/share/edk2/x64/OVMF.4m.fd >/dev/null
-            elif [ -f /usr/share/OVMF/OVMF.fd ]; then
-              sudo ln -sf /usr/share/OVMF/OVMF.fd /usr/share/edk2/x64/OVMF.4m.fd
+            ovmf_src=""
+            for candidate in /usr/share/ovmf/OVMF.fd /usr/share/OVMF/OVMF.fd /usr/share/qemu/OVMF.fd; do
+              if [ -f "$candidate" ]; then
+                ovmf_src=$candidate
+                break
+              fi
+            done
+            if [ -z "$ovmf_src" ]; then
+              echo "error: no combined OVMF firmware image found (split CODE/VARS images are not combinable)" >&2
+              exit 1
             fi
+            sudo install -d /usr/share/edk2/x64
+            sudo install -m 0644 "$ovmf_src" /usr/share/edk2/x64/OVMF.4m.fd
           fi
       - name: Run coverage cell and baseline gate
         run: tools/ci-local.sh coverage
@@ -169,12 +190,19 @@ jobs:
               /tmp/limine-binary/limine-uefi-cd.bin /tmp/limine-binary/BOOTX64.EFI /usr/share/limine/
           fi
           if [ ! -f /usr/share/edk2/x64/OVMF.4m.fd ]; then
-            sudo mkdir -p /usr/share/edk2/x64
-            if [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ] && [ -f /usr/share/OVMF/OVMF_VARS_4M.fd ]; then
-              sudo cat /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_VARS_4M.fd | sudo tee /usr/share/edk2/x64/OVMF.4m.fd >/dev/null
-            elif [ -f /usr/share/OVMF/OVMF.fd ]; then
-              sudo ln -sf /usr/share/OVMF/OVMF.fd /usr/share/edk2/x64/OVMF.4m.fd
+            ovmf_src=""
+            for candidate in /usr/share/ovmf/OVMF.fd /usr/share/OVMF/OVMF.fd /usr/share/qemu/OVMF.fd; do
+              if [ -f "$candidate" ]; then
+                ovmf_src=$candidate
+                break
+              fi
+            done
+            if [ -z "$ovmf_src" ]; then
+              echo "error: no combined OVMF firmware image found (split CODE/VARS images are not combinable)" >&2
+              exit 1
             fi
+            sudo install -d /usr/share/edk2/x64
+            sudo install -m 0644 "$ovmf_src" /usr/share/edk2/x64/OVMF.4m.fd
           fi
       - name: Run fuzz smoke campaign
         run: tools/ci-local.sh fuzz-smoke
