@@ -1406,9 +1406,23 @@ static void user_thread_entry(void *argument)
 static void user_fork_thread_entry(void *argument)
 {
     struct user_process *process = argument;
+    struct user_thread *thread;
 
     if (process == NULL || !process->loaded) {
         kpanic("user: fork thread entered without a loaded process");
+    }
+    thread = user_thread_leader(process);
+    if (thread == NULL) {
+        kpanic("user: fork thread entered without a leader thread");
+    }
+    /*
+     * fork() publishes the scheduler slot before the leader metadata,
+     * live-thread count, and scheduling parameters are complete. On a remote
+     * CPU the child can be picked immediately, so it waits here until the
+     * creator releases it.
+     */
+    while (!atomic_load_acquire(&thread->ready)) {
+        sched_yield();
     }
     user_prepare_ring3(process);
     statistics.entered++;
@@ -1587,6 +1601,7 @@ long user_fork_current(struct syscall_frame *frame)
     struct user_process *parent = user_current_process();
     struct user_process *child;
     struct user_thread *parent_thread = user_current_thread();
+    struct user_thread *leader;
     uint64_t child_ssp = 0;
     uint64_t child_fs_base = parent_thread != NULL ? parent_thread->fs_base : 0;
     int thread_id;
@@ -1676,14 +1691,12 @@ long user_fork_current(struct syscall_frame *frame)
     child->shadow_stack_base = parent->shadow_stack_base;
     child->shadow_stack_top = parent->shadow_stack_top;
     user_signal_process_fork(child, parent);
-    {
-        struct user_thread *leader = user_thread_leader(child);
-
-        if (leader != NULL) {
-            leader->shadow_stack_base = child->shadow_stack_base;
-            leader->shadow_stack_top = child->shadow_stack_top;
-            leader->fs_base = child_fs_base;
-        }
+    leader = user_thread_leader(child);
+    if (leader != NULL) {
+        leader->shadow_stack_base = child->shadow_stack_base;
+        leader->shadow_stack_top = child->shadow_stack_top;
+        leader->fs_base = child_fs_base;
+        leader->ready = false;
     }
     if (child->shadow_stack_top != 0) {
         /*
@@ -1714,17 +1727,13 @@ long user_fork_current(struct syscall_frame *frame)
         return -UAPI_EAGAIN;
     }
 
-    {
-        struct user_thread *leader = user_thread_leader(child);
-
-        if (leader != NULL) {
-            leader->sched_id = thread_id;
-            leader->tid = thread_id + 1;
-        }
+    if (leader != NULL) {
+        leader->sched_id = thread_id;
+        leader->tid = thread_id + 1;
     }
     child->thread_id = thread_id;
     child->tid = thread_id + 1;
-    user_thread_publish(child, user_thread_leader(child));
+    user_thread_publish(child, leader);
 
     /*
      * Scheduling parameters are inherited across fork. The child is queued on
@@ -1737,6 +1746,9 @@ long user_fork_current(struct syscall_frame *frame)
             (void)sched_set_thread_parameters(thread_id, parent_info.nice,
                                               parent_info.slice_ns);
         }
+    }
+    if (leader != NULL) {
+        atomic_store_release(&leader->ready, true);
     }
 
     statistics.started++;
