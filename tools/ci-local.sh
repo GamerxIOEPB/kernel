@@ -55,6 +55,37 @@ log() {
     echo "ci-local[$MODE]: $*"
 }
 
+collect_artifacts() {
+    # Preserve serial logs and partial campaign output even when a QEMU stage
+    # fails, so uploaded artifacts contain the full log instead of only the
+    # tail printed by tools/test-qemu.sh.
+    set +e
+    if [[ -d "$SELFTEST_DIR/logs" ]]; then
+        for name in bios-tcg.log uefi-tcg.log; do
+            if [[ -f "$SELFTEST_DIR/logs/$name" ]]; then
+                cp "$SELFTEST_DIR/logs/$name" "$LOG_DIR/$name"
+            fi
+        done
+    fi
+    if [[ -d "$COVERAGE_DIR/logs" ]]; then
+        for name in bios-kvm-coverage.log bios-tcg-coverage.log; do
+            if [[ -f "$COVERAGE_DIR/logs/$name" ]]; then
+                cp "$COVERAGE_DIR/logs/$name" "$COV_DIR/$name"
+            fi
+        done
+    fi
+    if [[ -d "$CI_ROOT/fuzz-smoke" ]]; then
+        for name in campaign.json corpus.bin boot-01.log triage-boot-01.txt; do
+            if [[ -f "$CI_ROOT/fuzz-smoke/$name" ]]; then
+                cp "$CI_ROOT/fuzz-smoke/$name" "$FUZZ_DIR/$name"
+            fi
+        done
+    fi
+    return 0
+}
+
+trap collect_artifacts EXIT
+
 run_logged() {
     local logfile=$1
     shift
