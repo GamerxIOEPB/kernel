@@ -409,7 +409,9 @@ void m8_test_virtio_net(void)
     uint64_t irq_before;
     uint64_t deadline;
     long length = -1;
-    bool sent;
+    bool sent = false;
+    bool got_reply = false;
+    uint32_t ignored = 0;
 
     KTEST_ASSERT(virtio_net_count() >= 1);
     KTEST_ASSERT(mac != NULL);
@@ -438,11 +440,34 @@ void m8_test_virtio_net(void)
 
     irq_before = virtio_net_irq_count();
     interrupts_enable();
-    sent = virtio_net_send(0, frame, 42);
-    for (uint32_t i = 0; i < 20000u && length < 0; i++) {
-        length = virtio_net_receive(0, reply, sizeof(reply), 1000u);
-        if (length < 0) {
-            cpu_relax();
+    for (uint32_t attempt = 0; attempt < 3u && !got_reply; attempt++) {
+        if (!virtio_net_send(0, frame, 42)) {
+            continue;
+        }
+        sent = true;
+        deadline = timer_ticks() + 100u;
+        while (timer_ticks() < deadline && !got_reply) {
+            memset(reply, 0, sizeof(reply));
+            length = virtio_net_receive(0, reply, sizeof(reply), 1000u);
+            if (length < 0) {
+                cpu_relax();
+                continue;
+            }
+            if (length >= 42 && reply[12] == 0x08 &&
+                reply[13] == 0x06 && reply[20] == 0x00 &&
+                reply[21] == 0x02 && reply[28] == 10 && reply[29] == 0 &&
+                reply[30] == 2 && reply[31] == 2) {
+                got_reply = true;
+                break;
+            }
+            ignored++;
+            if (ignored <= 4u) {
+                pr_info("m8: virtio-net ignored frame length=%ld head=%02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x",
+                        length, reply[0], reply[1], reply[2], reply[3],
+                        reply[4], reply[5], reply[6], reply[7], reply[8],
+                        reply[9], reply[10], reply[11], reply[12],
+                        reply[13]);
+            }
         }
     }
     deadline = timer_ticks() + 50u;
@@ -453,6 +478,7 @@ void m8_test_virtio_net(void)
     interrupts_disable();
 
     KTEST_ASSERT(sent);
+    KTEST_ASSERT(got_reply);
     KTEST_ASSERT(length >= 42);
     KTEST_ASSERT(reply[12] == 0x08 && reply[13] == 0x06);
     KTEST_ASSERT(reply[20] == 0x00 && reply[21] == 0x02);

@@ -634,6 +634,7 @@ long container_set_limits(uint32_t id,
     }
     flags = spinlock_lock_irqsave(&container_lock);
     container->limits = *limits;
+    container->cpu_expired = false;
     spinlock_unlock_irqrestore(&container_lock, flags);
     container_put(container);
     return 0;
@@ -690,18 +691,25 @@ uint32_t container_id(const struct container *container)
 bool container_account_cpu(struct container *container, uint64_t ns)
 {
     uint64_t flags;
-    uint64_t before;
     bool within;
 
     if (container == NULL || ns == 0) {
         return true;
     }
     flags = spinlock_lock_irqsave(&container_lock);
-    before = container->cpu_ns_used;
     container->cpu_ns_used += ns;
     within = container->limits.cpu_ns == 0 ||
              container->cpu_ns_used <= container->limits.cpu_ns;
-    if (!within && before <= container->limits.cpu_ns) {
+    /*
+     * Count one hit per over-limit episode, not per accounting call. A tick
+     * can advance cpu_ns_used past a limit that was lowered since the previous
+     * tick, so the transition must be tracked separately from the "before"
+     * value; a limit update starts a fresh episode.
+     */
+    if (within) {
+        container->cpu_expired = false;
+    } else if (!container->cpu_expired) {
+        container->cpu_expired = true;
         container->cpu_limit_hits++;
         statistics.cpu_limit_hits++;
     }

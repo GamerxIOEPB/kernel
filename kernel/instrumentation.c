@@ -2,7 +2,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <kernel/cpu.h>
 #include <kernel/instrumentation.h>
+#include <kernel/io.h>
 #include <kernel/log.h>
 #include <kernel/percpu.h>
 #include <kernel/spinlock.h>
@@ -455,6 +457,14 @@ bool instrumentation_recursion_probe(uint32_t *cpu, uint64_t *suppressed_before,
         return false;
     }
 
+    /*
+     * The probe holds in_callback set across an explicit entry callback. Keep
+     * an interrupt from running instrumented handlers in that window, which
+     * would add unrelated suppressions and make the probe timing-dependent.
+     */
+    uint64_t flags = cpu_read_rflags();
+
+    interrupts_disable();
     uint64_t before =
         __atomic_load_n(&cpu_state[index].suppressed, __ATOMIC_RELAXED);
     cpu_state[index].in_callback = 1u;
@@ -462,6 +472,9 @@ bool instrumentation_recursion_probe(uint32_t *cpu, uint64_t *suppressed_before,
     cpu_state[index].in_callback = 0u;
     uint64_t after =
         __atomic_load_n(&cpu_state[index].suppressed, __ATOMIC_RELAXED);
+    if ((flags & (1ull << 9)) != 0) {
+        interrupts_enable();
+    }
 
     if (cpu != NULL) {
         *cpu = index;

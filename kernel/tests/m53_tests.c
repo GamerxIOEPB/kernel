@@ -31,6 +31,12 @@
 #define M53_KFS_GENERATION_OFFSET 56u
 #define M53_KFS_FLAGS_OFFSET 64u
 #define M53_DRIVER_MAX (128u * 1024u)
+#if CONFIG_COVERAGE
+/* Instrumented TCG boots run the FUZZ bounds probe slower than native KVM. */
+#define M53_DRIVER_WAIT_SECONDS 60u
+#else
+#define M53_DRIVER_WAIT_SECONDS 30u
+#endif
 
 static uint64_t m53_fn_bytes(uint64_t checksum, const void *data, size_t size)
 {
@@ -433,7 +439,7 @@ void m53_test_syscall_bounds(void)
                                    &error));
     KTEST_ASSERT(fuzz_map_view(&probe));
     KTEST_ASSERT(user_process_start(&probe));
-    KTEST_ASSERT(user_process_wait(&probe, 30u));
+    KTEST_ASSERT(user_process_wait(&probe, M53_DRIVER_WAIT_SECONDS));
     KTEST_ASSERT(probe.exit_status == 0);
     user_process_destroy(&probe);
 #endif

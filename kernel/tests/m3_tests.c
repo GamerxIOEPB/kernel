@@ -435,8 +435,12 @@ void m3_test_timer_interrupts(void)
             (unsigned long long)expected_ns);
     KTEST_ASSERT(elapsed_ns * 2u >= expected_ns);
 #if CONFIG_COVERAGE
-    /* Trace-pc instrumentation is deliberately not timing-neutral. */
-    KTEST_ASSERT(elapsed_ns <= expected_ns * 8u);
+    /*
+     * Trace-pc instrumentation is deliberately not timing-neutral. Hosted
+     * single-threaded TCG coverage/fuzz cells have observed ~10x the nominal
+     * tick interval, so keep a wide but still bounded ceiling.
+     */
+    KTEST_ASSERT(elapsed_ns <= expected_ns * 64u);
 #else
     KTEST_ASSERT(elapsed_ns <= expected_ns * 2u);
 #endif

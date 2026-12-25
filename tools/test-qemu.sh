@@ -347,14 +347,32 @@ qemu_args=(
 
 tpm_pid=""
 tpm_socket=""
-cleanup_tpm() {
+monitor_pid=""
+peer_pid=""
+cleanup_background() {
+    if [[ -n "${monitor_pid:-}" ]]; then
+        kill "$monitor_pid" 2>/dev/null || true
+        wait "$monitor_pid" 2>/dev/null || true
+        monitor_pid=""
+    fi
+    if [[ -n "${peer_pid:-}" ]]; then
+        kill "$peer_pid" 2>/dev/null || true
+        wait "$peer_pid" 2>/dev/null || true
+        peer_pid=""
+    fi
     if [[ -n "$tpm_pid" ]]; then
         kill "$tpm_pid" 2>/dev/null || true
         wait "$tpm_pid" 2>/dev/null || true
         tpm_pid=""
     fi
+    if [[ -n "${monitor_socket:-}" ]]; then
+        rm -f "$monitor_socket"
+        monitor_socket=""
+    fi
 }
-trap cleanup_tpm EXIT
+trap cleanup_background EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 if [[ "$expect" == "tpm" || "$expect" == "attest" ||
       "$expect" == "keyseal-seal" ||
@@ -438,8 +456,9 @@ fi
 
 # The M8/M9 input test waits for a physical 'a' key press. The M10 tests ask
 # the harness to remove and re-add the hotplug e1000 and to inject AER errors.
-# Watch the serial log and drive each request through the QEMU monitor.
-monitor_pid=""
+# Watch the serial log and drive each request through the QEMU monitor. The
+# watch loop must live at least as long as the QEMU timeout, even on slow
+# single-threaded TCG coverage/fuzz boots.
 monitor_command() {
     local command=$1
     for _ in $(seq 1 100); do
@@ -454,13 +473,16 @@ monitor_command() {
 }
 if [[ "$expect" != "release" && "$expect" != keyseal-* && "$expect" != revocation-* ]] &&
    command -v socat >/dev/null 2>&1; then
+    monitor_ticks=$(((timeout_seconds + 60) * 10))
     (
+        trap - EXIT INT TERM
         input_sent=0
         remove_sent=0
         add_sent=0
         correctable_sent=0
         uncorrectable_sent=0
-        for _ in $(seq 1 7200); do
+        while [[ $monitor_ticks -gt 0 ]]; do
+            monitor_ticks=$((monitor_ticks - 1))
             if [[ $input_sent -eq 0 ]] &&
                grep -q 'm8: input waiting' "$log" 2>/dev/null; then
                 monitor_command 'sendkey a' && input_sent=1
@@ -485,13 +507,12 @@ if [[ "$expect" != "release" && "$expect" != keyseal-* && "$expect" != revocatio
                 monitor_command 'pcie_aer_inject_error rp0 0x10000' &&
                     uncorrectable_sent=1
             fi
-            sleep 0.05
+            sleep 0.1
         done
     ) &
     monitor_pid=$!
 fi
 
-peer_pid=""
 peer_log="$build_dir/logs/m11-peer-${mode}-${accel}.log"
 if [[ "$expect" != "release" && "$expect" != keyseal-* && "$expect" != revocation-* ]]; then
     if ! command -v python3 >/dev/null 2>&1; then
@@ -530,18 +551,9 @@ timeout --foreground "$timeout_seconds" \
 rc=$?
 set -e
 
-# Stop swtpm before inspecting its log so buffered records are flushed.
-cleanup_tpm
-
-if [[ -n "$monitor_pid" ]]; then
-    kill "$monitor_pid" 2>/dev/null || true
-    wait "$monitor_pid" 2>/dev/null || true
-fi
-if [[ -n "$peer_pid" ]]; then
-    kill "$peer_pid" 2>/dev/null || true
-    wait "$peer_pid" 2>/dev/null || true
-fi
-rm -f "$monitor_socket"
+# Stop swtpm before inspecting its log so buffered records are flushed, and
+# tear down the monitor watcher and M11 peer on every path.
+cleanup_background
 
 if [[ "$expect" == "release" || "$expect" == "secureboot-prod-release" ||
       "$expect" == "sig-unsigned" ||

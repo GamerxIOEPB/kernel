@@ -15,10 +15,16 @@
 #include <kernel/vm.h>
 
 #define M47_ELF_CAPACITY (128u * 1024u)
+#if CONFIG_COVERAGE
+/* Instrumented TCG boots run user scenarios far slower than native KVM. */
+#define M47_USER_WAIT_SECONDS 60u
+#else
 #define M47_USER_WAIT_SECONDS 5u
+#endif
 
 static uint8_t m47_elf[M47_ELF_CAPACITY];
 static struct user_process m47_process;
+static bool m47_process_live;
 
 struct m47_leak_snapshot {
     bool valid;
@@ -87,6 +93,11 @@ static bool m47_run(const char *mode, int expected_status)
     bool ok;
 
     m47_capture_baseline();
+    if (m47_process_live) {
+        pr_error("m47: previous user scenario is still live; skipping %s",
+                 mode);
+        return false;
+    }
     length = m47_read_program("/bin/exectest");
     if (length <= 0) {
         pr_error("m47: cannot read /bin/exectest");
@@ -105,7 +116,17 @@ static bool m47_run(const char *mode, int expected_status)
     }
     if (!user_process_wait(&m47_process, M47_USER_WAIT_SECONDS)) {
         pr_error("m47: %s timed out", mode);
-        user_process_destroy(&m47_process);
+        if (m47_process.completed) {
+            user_process_destroy(&m47_process);
+        } else {
+            /*
+             * The scheduler thread is still live. Unmapping its address
+             * space or releasing its slot here would free state out from
+             * under it; leave it intact and fail subsequent scenarios so the
+             * run still reaches the test summary.
+             */
+            m47_process_live = true;
+        }
         return false;
     }
     ok = m47_process.exit_status == expected_status;

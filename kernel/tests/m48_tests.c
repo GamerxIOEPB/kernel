@@ -16,10 +16,16 @@
 #include <kernel/vm.h>
 
 #define M48_ELF_CAPACITY (128u * 1024u)
+#if CONFIG_COVERAGE
+/* Instrumented TCG boots run user scenarios far slower than native KVM. */
+#define M48_USER_WAIT_SECONDS 60u
+#else
 #define M48_USER_WAIT_SECONDS 10u
+#endif
 
 static uint8_t m48_elf[M48_ELF_CAPACITY];
 static struct user_process m48_process;
+static bool m48_process_live;
 
 struct m48_leak_snapshot {
     bool valid;
@@ -82,6 +88,11 @@ static bool m48_run(const char *mode, int expected_status)
     bool ok;
 
     m48_capture_baseline();
+    if (m48_process_live) {
+        pr_error("m48: previous user scenario is still live; skipping %s",
+                 mode);
+        return false;
+    }
     length = m48_read_program("/bin/sigtest");
     if (length <= 0) {
         pr_error("m48: cannot read /bin/sigtest");
@@ -100,7 +111,17 @@ static bool m48_run(const char *mode, int expected_status)
     }
     if (!user_process_wait(&m48_process, M48_USER_WAIT_SECONDS)) {
         pr_error("m48: %s timed out", mode);
-        user_process_destroy(&m48_process);
+        if (m48_process.completed) {
+            user_process_destroy(&m48_process);
+        } else {
+            /*
+             * The scheduler thread is still live. Unmapping its address
+             * space or releasing its slot here would free state out from
+             * under it; leave it intact and fail subsequent scenarios so the
+             * run still reaches the test summary.
+             */
+            m48_process_live = true;
+        }
         return false;
     }
     ok = m48_process.exit_status == expected_status;

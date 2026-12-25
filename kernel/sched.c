@@ -1267,6 +1267,17 @@ void sched_irq_exit(void)
     }
 
     /*
+     * A fresh thread starts executing before sched_thread_bootstrap() has
+     * completed the handoff, so switch_from still names the outgoing thread.
+     * Taking a reschedule here would overwrite switch_from and leave the
+     * outgoing thread's on_cpu flag set forever. Leave any pending work for
+     * the next interrupt after the handoff is published.
+     */
+    if (cpu_states[cpu].switch_from >= 0) {
+        return;
+    }
+
+    /*
      * A container CPU-quota breach is recorded by sched_tick(). Terminate the
      * offending task before the normal preemption path; user_exit_current()
      * switches away permanently and never returns.

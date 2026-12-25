@@ -619,7 +619,8 @@ bool fuzz_init(void)
     return true;
 }
 
-void fuzz_coverage_note_edge(uint64_t from, uint64_t to, uint32_t mixed)
+COVERAGE_API void fuzz_coverage_note_edge(uint64_t from, uint64_t to,
+                                          uint32_t mixed)
 {
     (void)from;
     (void)to;

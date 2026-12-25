@@ -664,7 +664,16 @@ void m15_test_overhead(void)
     KTEST_ASSERT(stats.overwritten >=
                  M15_OVERHEAD_EVENTS - UAPI_TRACE_RING_CAPACITY);
     KTEST_ASSERT(stats.cpu_ring_count[bsp] == UAPI_TRACE_RING_CAPACITY);
+#if CONFIG_COVERAGE
+    /*
+     * Trace-pc plus fuzz edge accounting is not timing-neutral under
+     * single-threaded TCG; keep a bounded ceiling that still catches a
+     * pathological per-event cost.
+     */
+    KTEST_ASSERT(ns_per_event < 2000000ull);
+#else
     KTEST_ASSERT(ns_per_event < 100000ull);
+#endif
 
     /*
      * trace_snapshot() merges every per-CPU ring. A scheduler or IRQ
