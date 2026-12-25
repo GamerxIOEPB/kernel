@@ -1,0 +1,119 @@
+{
+  "build_id": "m54-dev",
+  "schema": 1,
+  "subsystems": {
+    "arch": {
+      "branch_percent": 13.63,
+      "branches_covered": 113,
+      "branches_total": 829,
+      "line_percent": 49.14,
+      "lines_covered": 400,
+      "lines_total": 814
+    },
+    "core": {
+      "branch_percent": 27.76,
+      "branches_covered": 2263,
+      "branches_total": 8151,
+      "line_percent": 77.59,
+      "lines_covered": 4575,
+      "lines_total": 5896
+    },
+    "crypto": {
+      "branch_percent": 53.33,
+      "branches_covered": 40,
+      "branches_total": 75,
+      "line_percent": 95.65,
+      "lines_covered": 66,
+      "lines_total": 69
+    },
+    "debug": {
+      "branch_percent": 20.0,
+      "branches_covered": 17,
+      "branches_total": 85,
+      "line_percent": 50.0,
+      "lines_covered": 49,
+      "lines_total": 98
+    },
+    "drivers": {
+      "branch_percent": 27.75,
+      "branches_covered": 179,
+      "branches_total": 645,
+      "line_percent": 72.7,
+      "lines_covered": 498,
+      "lines_total": 685
+    },
+    "fs": {
+      "branch_percent": 24.3,
+      "branches_covered": 383,
+      "branches_total": 1576,
+      "line_percent": 69.55,
+      "lines_covered": 820,
+      "lines_total": 1179
+    },
+    "lib": {
+      "branch_percent": 34.57,
+      "branches_covered": 112,
+      "branches_total": 324,
+      "line_percent": 78.31,
+      "lines_covered": 130,
+      "lines_total": 166
+    },
+    "mm": {
+      "branch_percent": 38.65,
+      "branches_covered": 434,
+      "branches_total": 1123,
+      "line_percent": 76.46,
+      "lines_covered": 734,
+      "lines_total": 960
+    },
+    "namespaces": {
+      "branch_percent": 40.89,
+      "branches_covered": 211,
+      "branches_total": 516,
+      "line_percent": 90.32,
+      "lines_covered": 429,
+      "lines_total": 475
+    },
+    "net": {
+      "branch_percent": 42.26,
+      "branches_covered": 620,
+      "branches_total": 1467,
+      "line_percent": 81.16,
+      "lines_covered": 1004,
+      "lines_total": 1237
+    },
+    "sched": {
+      "branch_percent": 40.31,
+      "branches_covered": 158,
+      "branches_total": 392,
+      "line_percent": 85.8,
+      "lines_covered": 302,
+      "lines_total": 352
+    },
+    "security": {
+      "branch_percent": 22.15,
+      "branches_covered": 566,
+      "branches_total": 2555,
+      "line_percent": 57.82,
+      "lines_covered": 1117,
+      "lines_total": 1932
+    },
+    "tests": {
+      "branch_percent": 19.14,
+      "branches_covered": 3005,
+      "branches_total": 15698,
+      "line_percent": 80.32,
+      "lines_covered": 8436,
+      "lines_total": 10503
+    }
+  },
+  "tolerance": 0.5,
+  "totals": {
+    "branch_percent": 24.23,
+    "branches_covered": 8101,
+    "branches_total": 33436,
+    "line_percent": 76.17,
+    "lines_covered": 18560,
+    "lines_total": 24366
+  }
+}

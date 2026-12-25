@@ -11280,7 +11280,14 @@ local run recorded 18,739/24,368 lines (76.90%) and 7,779/32,250 branches
 percentage-point CI tolerance (`CI_COVERAGE_TOLERANCE`) for this variance,
 while the recorded frozen evidence gate remains 0.5. Hosted CI runners may skip KVM when `/dev/kvm` is
 unavailable; KVM cells, the full fuzz campaign, and the performance budget
-gate run on the self-hosted or nightly job when KVM is available. The fuzz
+gate run on the self-hosted or nightly job when KVM is available. Hosted
+coverage runs under TCG when KVM is unavailable; the emulated CPU lacks
+host-only arch paths such as PCID/INVPCID, so the BIOS/TCG coverage cell
+records 400/814 arch lines (49.14%) versus 522/813 (64.21%) in the BIOS/KVM
+cell. `docs/coverage-baseline-tcg.json` records the TCG cell baseline
+(`build_id m54-dev`, tolerance 0.5), and `tools/ci-local.sh` selects it when
+`accel_auto` falls back to TCG while keeping `docs/coverage-baseline.json` for
+KVM and the frozen KVM evidence. The fuzz
 smoke env budget is 3000 s because `FUZZ=1` forces `COVERAGE=1` across the
 403-test boot, within the 3600 s contract timeout.
 

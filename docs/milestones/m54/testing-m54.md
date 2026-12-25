@@ -44,4 +44,6 @@ The recorded matrix is BIOS/UEFI64 with QEMU TCG and KVM for the self-test
 cells, with release boot cells and the dedicated coverage and fuzz smoke cells.
 Hosted CI runners may skip KVM when `/dev/kvm` is unavailable; KVM cells, the
 full fuzz campaign, and the performance budget gate run on the self-hosted or
-nightly job when KVM is available.
+nightly job when KVM is available. When hosted coverage runs under TCG, it
+gates against `docs/coverage-baseline-tcg.json` because emulated TCG CPUs lack
+host-only arch paths; the BIOS/KVM baseline remains `docs/coverage-baseline.json`.

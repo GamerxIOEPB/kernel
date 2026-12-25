@@ -156,6 +156,12 @@ stage_coverage() {
         make -j"$JOBS" COVERAGE=1 SELFTEST=1 BUILD_DIR="$COVERAGE_DIR" iso
     local accel
     accel=$(accel_auto)
+    local baseline=docs/coverage-baseline.json
+    if [[ "$accel" == "tcg" ]]; then
+        # Emulated TCG CPUs lack host-only arch paths such as PCID/INVPCID,
+        # so the hosted coverage cell uses its own recorded baseline.
+        baseline=docs/coverage-baseline-tcg.json
+    fi
     local timeout=${CI_COVERAGE_TIMEOUT:-5400}
     run_logged "$LOG_DIR/coverage-run.log" \
         env BUILD_DIR="$COVERAGE_DIR" TIMEOUT="$timeout" \
@@ -169,7 +175,7 @@ stage_coverage() {
         --module-dir "$COVERAGE_DIR/modules" \
         --report "$COV_DIR/coverage-report.md" \
         --json "$COV_DIR/coverage.json" \
-        --baseline docs/coverage-baseline.json \
+        --baseline "$baseline" \
         --tolerance "$COVERAGE_TOLERANCE"
     log "coverage PASS (bios/$accel)"
 }
