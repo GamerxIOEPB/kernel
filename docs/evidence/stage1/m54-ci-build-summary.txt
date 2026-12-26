@@ -1,0 +1,7 @@
+build stage PASS
+selftest_dir=build/ci/selftest
+release_dir=build/ci/release
+e283d277d6d6b6057991494423a5faf6470d9716aed12d6b5d238289e35ae01f  build/ci/selftest/kernel.elf
+e98cfcbc8078d6bbb202cc4df768d380ffceaccd6bb264c3a96025f2c81b7ac8  build/ci/selftest/kernel.iso
+5292857c17c82a0ae26d200c0b3d26527f8ed8f30c94a274645f214e0aa2bcda  build/ci/release/kernel.elf
+3db673e015ed6656ad267b4a97832f521d8ef1e9952d24108858f95f75c18d28  build/ci/release/kernel.iso

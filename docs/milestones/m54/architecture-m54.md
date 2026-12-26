@@ -28,10 +28,12 @@ over-budget result; synthetic self-tests cover both directions.
 
 `docs/ci-contract.json` is the authoritative CI contract and
 `include/kernel/ci_contract.h` is generated from it by
-`tools/ci-contract.py`. The workflow owns hosted job orchestration and artifact
-upload, while `tools/ci-local.sh` and `make ci` reproduce the required checks
-locally. `tools/check-docs.py` validates active documentation links and code
-fences, and `tools/check-evidence-hashes.py` verifies frozen Stage 1 evidence
-manifests. The performance and CI state is host-side evidence and
-instrumentation; it has no syscall, write mapping, module path, or stable-ABI
-role.
+`tools/ci-contract.py`. The workflows own hosted job orchestration and artifact
+upload: `ci.yml` carries the required push/PR checks plus the self-hosted
+nightly KVM job, while `nightly-fuzz.yml` runs the scheduled/manual fuzz smoke
+campaign. `tools/ci-local.sh` and `make ci` reproduce the required checks
+locally and expose `nightly-fuzz`/`nightly-kvm` modes. `tools/check-docs.py`
+validates active documentation links and code fences, and
+`tools/check-evidence-hashes.py` verifies frozen Stage 1 evidence manifests.
+The performance and CI state is host-side evidence and instrumentation; it has
+no syscall, write mapping, module path, or stable-ABI role.

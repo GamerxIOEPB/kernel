@@ -1,0 +1,107 @@
+M54 hosted CI run evidence
+===========================
+
+Workflow: M54 CI
+Run: 51984878277 (attempt 1)
+URL: https://github.com/GamerxIOEPB/kernel/actions/runs/51984878277
+Event: push on main
+Commit: a708312607cfb61e2e5664438075a19d2f8728b0
+Commit title: M54: stabilize hosted TCG coverage run
+Created: 2026-12-26T17:47:07Z
+Updated: 2026-12-26T18:31:18Z
+Status: completed (success)
+
+Job results
+-----------
+- build: success (started 2026-12-26T17:47:15Z, completed 2026-12-26T17:48:02Z)
+  https://github.com/GamerxIOEPB/kernel/actions/runs/51984878277/job/160729543060
+- docs: success (started 2026-12-26T17:47:14Z, completed 2026-12-26T17:47:19Z)
+  https://github.com/GamerxIOEPB/kernel/actions/runs/51984878277/job/160729543215
+- tcg-matrix: success (started 2026-12-26T17:48:08Z, completed 2026-12-26T17:52:25Z)
+  https://github.com/GamerxIOEPB/kernel/actions/runs/51984878277/job/160729884343
+- coverage: success (started 2026-12-26T17:48:09Z, completed 2026-12-26T18:15:23Z)
+  https://github.com/GamerxIOEPB/kernel/actions/runs/51984878277/job/160729884377
+- fuzz-smoke: success (started 2026-12-26T17:48:09Z, completed 2026-12-26T18:31:17Z)
+  https://github.com/GamerxIOEPB/kernel/actions/runs/51984878277/job/160729884407
+- evidence-hashes: success (started 2026-12-26T17:47:14Z, completed 2026-12-26T17:47:20Z)
+  https://github.com/GamerxIOEPB/kernel/actions/runs/51984878277/job/160729543386
+- nightly-kvm: skipped (started 2026-12-26T17:47:08Z, completed 2026-12-26T17:47:08Z)
+  https://github.com/GamerxIOEPB/kernel/actions/runs/51984878277/job/160729544719
+
+Hosted runner limitation and KVM policy
+---------------------------------------
+The nightly-kvm job is gated to schedule/workflow_dispatch only; this push
+run skipped it. Hosted ubuntu-latest runners do not expose /dev/kvm, so no
+KVM cell or KVM performance-budget gate ran in this hosted run. Hosted
+TCG and coverage cells are BIOS/TCG and UEFI/TCG only; KVM cells, the full
+fuzz campaign, and per-cell KVM performance budgets remain self-hosted
+nightly responsibilities and are recorded in the frozen m54-* evidence.
+Because host /dev/kvm was unavailable, coverage selected the BIOS/TCG
+baseline docs/coverage-baseline-tcg.json and ran under TCG.
+
+Hosted job results
+-------------------
+- build: PASS. Self-test and release kernels/ISOs built. Uploaded
+  ci-logs/build-summary.txt:
+
+    build stage PASS
+    selftest_dir=build/ci/selftest
+    release_dir=build/ci/release
+    e283d277d6d6b6057991494423a5faf6470d9716aed12d6b5d238289e35ae01f  build/ci/selftest/kernel.elf
+    e98cfcbc8078d6bbb202cc4df768d380ffceaccd6bb264c3a96025f2c81b7ac8  build/ci/selftest/kernel.iso
+    5292857c17c82a0ae26d200c0b3d26527f8ed8f30c94a274645f214e0aa2bcda  build/ci/release/kernel.elf
+    3db673e015ed6656ad267b4a97832f521d8ef1e9952d24108858f95f75c18d28  build/ci/release/kernel.iso
+
+- docs: PASS. Hosted docs job ran tools/check-docs.py, ci-contract --check,
+  ci-contract --self-test, perf-budget --self-test, evidence-hashes
+  --self-test, and make docs-check. Recorded excerpts:
+    check-docs: PASS files=12
+    ci-contract: PASS schema=1 jobs=7 required=5 artifacts=4 timeout=3600
+    ci-contract: self-test PASS (render, header, workflow, duplicate job, required mismatch, stale header, missing job)
+    perf-budget: self-test PASS (under, over-median, over-p95, extract-only, missing baseline, missing cell, malformed, tolerance, update-baseline, boot phase)
+    check-evidence-hashes: PASS manifest=m54-manifest.txt entries=1
+    docs-milestone: self-test PASS
+
+- tcg-matrix: PASS (BIOS and UEFI64 TCG, both 403 passed, 0 failed):
+    bios-tcg: cell=bios-tcg source=limine freq_hz=2596132637
+      selftest_ns=92200237925 (92.20 s), probes=7 + aggregate
+    uefi-tcg: cell=uefi-tcg source=limine freq_hz=2604531800
+      selftest_ns=99755572118 (99.76 s), probes=7 + aggregate
+  Full hosted logs are frozen as m54-ci-bios-tcg.log and
+  m54-ci-uefi-tcg.log. Hosted TCG measurements report cell identity and
+  TSC source; performance budgets are enforced against the cell-specific
+  baseline in the self-hosted nightly-KVM path.
+
+- coverage: PASS (BIOS/TCG fallback, 403 passed, 0 failed):
+    lines=18585/24380 (76.23%)
+    branches=8132/33469 (24.30%)
+    blocks observed=23139/38439 (60.20%)
+    dump pcs=23139 edges=37190 lost_pcs=350 lost_edges=3311
+    baseline=docs/coverage-baseline-tcg.json regression_gate=PASS
+    coverage cell aggregate: cell=bios-tcg source=limine freq_hz=2596135237
+      selftest_ns=1455271349303 (1455.27 s), probes=7 + aggregate
+  Full hosted coverage log, report, and JSON are frozen as
+  m54-ci-bios-tcg-coverage.log, m54-ci-coverage-report.md, and
+  m54-ci-coverage.json.
+
+- fuzz-smoke: PASS (hosted BIOS/TCG, FUZZ=1, 403 passed, 0 failed):
+    seed=1 budget_seconds=3000 boots=1
+    boot-01 rc=0 seconds=2547.205 crash=none
+    driver inputs=219 retained=5 generation=33867 (0x844b)
+    parser entries=19 mismatches=0
+    boot status=0 abi=85 view=1 summary=403 passed, 0 failed
+    corpus entries=19->24 bytes=3130 checksum=a68b172c511130c6
+    campaign elapsed_seconds=2549.402 crashes=0
+  Full hosted fuzz log and campaign JSON are frozen as
+  m54-ci-fuzz-boot-01.log and m54-ci-fuzz-campaign.json. After this run,
+  the fuzz-smoke job was moved out of push CI into the scheduled/manual
+  Nightly Fuzz workflow; this run remains the hosted green evidence for
+  the commit that still contained the push-CI fuzz job.
+
+- evidence-hashes: PASS. Frozen manifest verified before this hosted
+  evidence follow-up was added.
+
+Artifact list and SHA-256 hashes are in m54-ci-artifacts.txt. The full
+uploaded artifact payloads are represented by the frozen log, report, and
+JSON copies above; the uploaded ZIP metadata and every extracted member
+hash are recorded in m54-ci-artifacts.txt.

@@ -1,0 +1,61 @@
+{
+  "kind": "campaign",
+  "started": "2026-12-26T17:48:45.423321+00:00",
+  "budget_seconds": 3000.0,
+  "seed": 1,
+  "corpus_start": "build/ci/fuzz-smoke/corpus.bin",
+  "boots": [
+    {
+      "label": "boot-01",
+      "mode": "bios",
+      "accel": "tcg",
+      "rc": 0,
+      "seconds": 2547.205,
+      "crash": null,
+      "driver": {
+        "inputs": 219,
+        "retained": 5,
+        "seed": 1,
+        "generation": 33867
+      },
+      "parser": {
+        "entries": 19,
+        "mismatches": 0
+      },
+      "boot": {
+        "status": 0,
+        "parser_mismatches": 0,
+        "abi": 85,
+        "view": 1
+      },
+      "triage": [],
+      "summary": {
+        "passed": 403,
+        "failed": 0
+      },
+      "panic": null,
+      "log": "build/ci/fuzz-smoke/boot-01.log",
+      "new_entries": 5,
+      "corpus_entries_before": 19,
+      "corpus_entries_after": 24,
+      "corpus_bytes": 3130,
+      "corpus_checksum": "a68b172c511130c6"
+    }
+  ],
+  "triage": [],
+  "totals": {
+    "inputs": 219,
+    "retained": 5,
+    "new_entries": 5,
+    "crashes": 0
+  },
+  "finished": "2026-12-26T18:31:14.824829+00:00",
+  "elapsed_seconds": 2549.402,
+  "final_corpus": {
+    "path": "build/ci/fuzz-smoke/corpus.bin",
+    "entries": 24,
+    "bytes": 3130,
+    "checksum": "a68b172c511130c6",
+    "seed": 1
+  }
+}

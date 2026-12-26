@@ -7,42 +7,49 @@
       "id": "build",
       "required": true,
       "runner": "ubuntu-latest",
+      "workflow": "ci.yml",
       "description": "Build the self-test and release kernels and ISOs."
     },
     {
       "id": "docs",
       "required": true,
       "runner": "ubuntu-latest",
+      "workflow": "ci.yml",
       "description": "Validate documentation, links, milestone specs, and the CI contract."
     },
     {
       "id": "tcg-matrix",
       "required": true,
       "runner": "ubuntu-latest",
+      "workflow": "ci.yml",
       "description": "Boot BIOS and UEFI64 TCG self-test cells."
     },
     {
       "id": "coverage",
       "required": true,
       "runner": "ubuntu-latest",
+      "workflow": "ci.yml",
       "description": "Run the COVERAGE=1 cell and enforce the recorded coverage baseline."
     },
     {
       "id": "fuzz-smoke",
-      "required": true,
+      "required": false,
       "runner": "ubuntu-latest",
-      "description": "Run a bounded FUZZ=1 smoke campaign."
+      "workflow": "nightly-fuzz.yml",
+      "description": "Run the scheduled/manual nightly bounded FUZZ=1 smoke campaign."
     },
     {
       "id": "evidence-hashes",
       "required": false,
       "runner": "ubuntu-latest",
+      "workflow": "ci.yml",
       "description": "Verify frozen evidence SHA-256 manifests."
     },
     {
       "id": "nightly-kvm",
       "required": false,
       "runner": "self-hosted",
+      "workflow": "ci.yml",
       "description": "Run KVM cells, the full fuzz campaign, and performance budgets when KVM is available."
     }
   ],
@@ -50,8 +57,7 @@
     "build",
     "docs",
     "tcg-matrix",
-    "coverage",
-    "fuzz-smoke"
+    "coverage"
   ],
   "artifacts": [
     "ci-logs",
@@ -79,6 +85,7 @@
     "script": "tools/ci-local.sh",
     "target": "ci",
     "required_mode": "required",
+    "nightly_fuzz_mode": "nightly-fuzz",
     "nightly_kvm_mode": "nightly-kvm"
   },
   "hosted_kvm": "skipped_when_/dev/kvm_is_unavailable"

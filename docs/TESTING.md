@@ -11237,7 +11237,7 @@ path, and no kernel-linked user bytes. `/bin/perfprobe` is initramfs-only.
 | 399 | `perf.vfs` | Runs 16 open/stat/read samples against `/bin/hello` and 16 tmpfs write/read/compare samples against `/m54-perf.tmp`, checks VFS reference and descriptor deltas, requires the temporary file to be removed, and validates both probe records and stats. |
 | 400 | `perf.futex` | Runs `perf-futex` for 16 wait/wake rounds in the four-CPU matrix, validates the 16-sample record and stats, requires the wake count to advance by at least twice the sample count with no rejected futex operations or active waiters, and checks the sanity bound (5 s; 20 s in coverage builds). |
 | 401 | `perf.report` | Runs the loopback TCP and virtio-blk read probes (8 samples each), verifies all 7 microbenchmarks are available, requires deterministic `[PERF]` JSON lines with the recorded alphabetical key order and `perf:` aggregate, checks cell/TSC source/frequency and budget pass/over-median/over-p95/empty/missing paths, and rejects invalid probe IDs and buffers. |
-| 402 | `ci.contract` | Pins schema 1, milestone M54, timeout 3600, 7 jobs, 5 required checks, 4 artifacts, fuzz smoke ops=200/seed=1/boots=1, full fuzz budget=900/boots=2, performance tolerance 0.25, job/artifact names, required-check ordering, local script/target/modes, perf tool/baseline paths, and the hosted `/dev/kvm` skip contract. |
+| 402 | `ci.contract` | Pins schema 1, milestone M54, timeout 3600, 7 jobs, 4 required checks (build, docs, tcg-matrix, coverage), 4 artifacts, fuzz smoke ops=200/seed=1/boots=1, full fuzz budget=900/boots=2, performance tolerance 0.25, job/artifact names, required-check ordering, local script/target/modes (required, nightly-fuzz, nightly-kvm), perf tool/baseline paths, and the hosted `/dev/kvm` skip contract. |
 | 403 | `syscall.m54_table` | Pins `UAPI_SYSCALL_MAX == UAPI_SYSCALL_M54_MAX == UAPI_SYSCALL_M53_MAX == 85`, the historical M48–M52 bounds, mount/clone/futex/set_tid_address numbers, live call count and invalid-call rejection, and the fuzz-view contract. It also checks zero VFS reference/inode/dentry/mount/superblock/descriptor/socket leaks and removal of both probe files. |
 
 A successful M54 self-test boot reports all seven M54 PASS lines,
@@ -11260,6 +11260,7 @@ The CI contract and local parity are checked with:
 python3 tools/ci-contract.py --check
 python3 tools/ci-contract.py --self-test
 tools/ci-local.sh required
+tools/ci-local.sh nightly-fuzz
 make ci
 ```
 
@@ -11280,15 +11281,21 @@ local run recorded 18,739/24,368 lines (76.90%) and 7,779/32,250 branches
 percentage-point CI tolerance (`CI_COVERAGE_TOLERANCE`) for this variance,
 while the recorded frozen evidence gate remains 0.5. Hosted CI runners may skip KVM when `/dev/kvm` is
 unavailable; KVM cells, the full fuzz campaign, and the performance budget
-gate run on the self-hosted or nightly job when KVM is available. Hosted
-coverage runs under TCG when KVM is unavailable; the emulated CPU lacks
-host-only arch paths such as PCID/INVPCID, so the BIOS/TCG coverage cell
-records 398/813 arch lines (48.95%) versus 522/813 (64.21%) in the BIOS/KVM
-cell. `docs/coverage-baseline-tcg.json` records the complete BIOS/TCG cell
-baseline (`build_id m54-dev`, tolerance 0.5; 403/403 tests, 18,498/24,406
-lines or 75.79%, and 7,691/32,322 branches or 23.79%), and `tools/ci-local.sh`
-selects it when `accel_auto` falls back to TCG while keeping
-`docs/coverage-baseline.json` for KVM and the frozen KVM evidence. The fuzz
+gate run on the self-hosted or nightly job when KVM is available. The hosted
+`fuzz-smoke` job was subsequently moved out of push/PR CI into
+`.github/workflows/nightly-fuzz.yml`, scheduled daily at 03:17 UTC and
+available via `workflow_dispatch`; required push/PR checks are build, docs,
+tcg-matrix, and coverage. Hosted coverage runs under TCG when KVM is
+unavailable; the emulated CPU lacks host-only arch paths such as PCID/INVPCID,
+so the BIOS/TCG coverage cell records 398/813 arch lines (48.95%) versus
+522/813 (64.21%) in the BIOS/KVM cell. `docs/coverage-baseline-tcg.json`
+records the complete BIOS/TCG cell baseline (`build_id m54-dev`, tolerance
+0.5; 403/403 tests, 18,498/24,406 lines or 75.79%, and 7,691/32,322 branches
+or 23.79%), and `tools/ci-local.sh` selects it when `accel_auto` falls back to
+TCG while keeping `docs/coverage-baseline.json` for KVM and the frozen KVM
+evidence. The hosted run on `a708312` passed coverage at 403/403 with
+18,585/24,380 lines (76.23%) and 8,132/33,469 branches (24.30%); see
+`docs/evidence/stage1/m54-ci-run.txt` and `m54-ci-artifacts.txt`. The fuzz
 smoke env budget is 3000 s because `FUZZ=1` forces `COVERAGE=1` across the
 403-test boot, within the 3600 s contract timeout.
 

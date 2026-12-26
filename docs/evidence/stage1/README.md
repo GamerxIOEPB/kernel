@@ -8974,14 +8974,18 @@ an over-budget measurement exits 2. Effective limits are
 microbenchmarks. The test suite forces a synthetic over-budget path through
 the deterministic report and budget helpers. `docs/ci-contract.json` is the
 authoritative CI contract with matching generated `include/kernel/ci_contract.h`;
-it pins seven jobs, the five required checks (build, docs, tcg-matrix,
-coverage, fuzz-smoke), timeout, artifact names, fuzz smoke/full bounds,
-performance paths/tolerance, and local parity. `.github/workflows/ci.yml` runs
-build, docs, BIOS/UEFI TCG matrix, coverage, fuzz smoke, and evidence-hash jobs
-on hosted runners, and runs KVM cells, the full fuzz campaign, and performance
-budgets only on the self-hosted daily/manual `nightly-kvm` job when `/dev/kvm`
-is available; a hosted push skips that job and is not KVM coverage.
-`tools/ci-local.sh` and `make ci` reproduce the required checks locally, and CI
+it pins seven jobs, the four required push/PR checks (build, docs, tcg-matrix,
+coverage), per-job workflow ownership, timeout, artifact names, fuzz
+smoke/full bounds, performance paths/tolerance, and local parity.
+`.github/workflows/ci.yml` runs build, docs, BIOS/UEFI TCG matrix, coverage,
+and evidence-hash jobs on hosted runners, and runs KVM cells, the full fuzz
+campaign, and performance budgets only on the self-hosted daily/manual
+`nightly-kvm` job when `/dev/kvm` is available; a hosted push skips that job
+and is not KVM coverage. The bounded hosted `fuzz-smoke` campaign lives in
+`.github/workflows/nightly-fuzz.yml`, triggered by the daily `17 3 * * *` cron
+and `workflow_dispatch`, so it is no longer a required push/PR job.
+`tools/ci-local.sh` and `make ci` reproduce the four required checks locally;
+`tools/ci-local.sh nightly-fuzz` runs the scheduled campaign locally, and CI
 uploads logs, coverage, fuzz corpus, and performance JSON artifacts.
 
 The evidence set is frozen at **403/403** in the four ordinary self-test cells
@@ -9057,11 +9061,46 @@ not proof of security, exhaustive coverage, or the absence of bugs.
 Local parity passed with `tools/ci-local.sh required` and `make ci` (exit 0,
 403/403 in both TCG cells, coverage gate PASS, and a BIOS/KVM fuzz-smoke
 403/403 campaign); the full output is in
-[`m54-make-ci.txt`](m54-make-ci.txt). Hosted CI run results and the uploaded
-artifact list are recorded in the follow-up `m54-ci-*` evidence after the
-implementation commit is pushed. Hosted runners may lack `/dev/kvm` and skip
-KVM; KVM cells, the full fuzz campaign, and performance budgets remain
-self-hosted/nightly responsibilities when KVM is available.
+[`m54-make-ci.txt`](m54-make-ci.txt). That frozen output was captured before
+the fuzz-smoke job moved out of push CI; current `required` mode runs docs,
+build, tcg-matrix, and coverage, while `nightly-fuzz` runs the bounded smoke
+campaign locally.
+
+Hosted CI run
+[51984878277](https://github.com/GamerxIOEPB/kernel/actions/runs/51984878277)
+on commit `a708312607cfb61e2e5664438075a19d2f8728b0` completed `success`:
+`build`, `docs`, `tcg-matrix`, `coverage`, and `fuzz-smoke` all passed, the
+`evidence-hashes` job passed, and the push-only `nightly-kvm` job was skipped.
+Hosted runners have no `/dev/kvm`, so the TCG matrix and coverage cells ran
+under TCG and no hosted KVM or KVM performance-budget gate is claimed; KVM
+cells, the full fuzz campaign, and cell-specific KVM budgets remain
+self-hosted/nightly responsibilities. The hosted docs job ran
+`tools/perf-budget.py --self-test` (PASS) and the CI contract checks
+(PASS schema=1 jobs=7 required=5 at that commit); both TCG self-test cells
+passed 403/403 and emitted cell-specific `[PERF]` aggregates (`bios-tcg`
+`selftest_ns=92200237925`, `uefi-tcg` `selftest_ns=99755572118`), with full
+logs in [`m54-ci-bios-tcg.log`](m54-ci-bios-tcg.log) and
+[`m54-ci-uefi-tcg.log`](m54-ci-uefi-tcg.log). Hosted coverage fell back to
+`docs/coverage-baseline-tcg.json` and passed at 403/403 with 18,585/24,380
+lines (76.23%) and 8,132/33,469 branches (24.30%); see
+[`m54-ci-coverage-report.md`](m54-ci-coverage-report.md),
+[`m54-ci-coverage.json`](m54-ci-coverage.json), and
+[`m54-ci-bios-tcg-coverage.log`](m54-ci-bios-tcg-coverage.log). The hosted
+`fuzz-smoke` job passed 403/403 with driver `inputs=219 retained=5 seed=1
+generation=0x844b`, parser `entries=19 mismatches=0`, and a 24-entry,
+3,130-byte final corpus (`a68b172c511130c6`); see
+[`m54-ci-fuzz-smoke.txt`](m54-ci-fuzz-smoke.txt),
+[`m54-ci-fuzz-campaign.json`](m54-ci-fuzz-campaign.json), and
+[`m54-ci-fuzz-boot-01.log`](m54-ci-fuzz-boot-01.log). The run URL, job URLs
+and results, per-cell measurements, and artifact metadata are in
+[`m54-ci-run.txt`](m54-ci-run.txt) and
+[`m54-ci-artifacts.txt`](m54-ci-artifacts.txt); upstream job logs for the
+build are [`m54-ci-build-selftest.log`](m54-ci-build-selftest.log),
+[`m54-ci-build-release.log`](m54-ci-build-release.log), and
+[`m54-ci-build-summary.txt`](m54-ci-build-summary.txt). All `m54-ci-*` files
+are hashed in [`m54-manifest.txt`](m54-manifest.txt). After that green run,
+the hosted fuzz-smoke job was moved to `.github/workflows/nightly-fuzz.yml`;
+the run remains the recorded push-CI green evidence for `a708312`.
 
 ### M54 artifacts
 
@@ -9103,7 +9142,7 @@ The self-test, release, coverage, and fuzz ISOs embed their respective
 M45/M47/M48/M49/M50 entries and add `/bin/perfprobe`, while the fuzz
 initramfs also adds the M53 `/bin/fuzz` and `/etc/fuzz/corpus` entries. Full commands, cell logs,
 perf reports, synthetic over-budget and fail-closed evidence, coverage
-notes, fuzz-smoke details, firmware hashes, and artifact hashes are in
-[`m54-manifest.txt`](m54-manifest.txt) and
+notes, fuzz-smoke details, firmware hashes, hosted CI logs/URLs, and artifact
+hashes are in [`m54-manifest.txt`](m54-manifest.txt) and
 [`m54-environment.txt`](m54-environment.txt). Stage 13 is complete for the
 recorded scope.

@@ -39,7 +39,16 @@ EXPECTED_JOB_IDS = [
     "evidence-hashes",
     "nightly-kvm",
 ]
-EXPECTED_REQUIRED = ["build", "docs", "tcg-matrix", "coverage", "fuzz-smoke"]
+EXPECTED_JOB_WORKFLOWS = {
+    "build": "ci.yml",
+    "docs": "ci.yml",
+    "tcg-matrix": "ci.yml",
+    "coverage": "ci.yml",
+    "fuzz-smoke": "nightly-fuzz.yml",
+    "evidence-hashes": "ci.yml",
+    "nightly-kvm": "ci.yml",
+}
+EXPECTED_REQUIRED = ["build", "docs", "tcg-matrix", "coverage"]
 EXPECTED_ARTIFACTS = [
     "ci-logs",
     "ci-coverage",
@@ -91,6 +100,12 @@ def validate_contract(contract: dict) -> dict:
             fail(f"job {job_id} must declare boolean required")
         if not isinstance(job.get("runner"), str) or not job["runner"]:
             fail(f"job {job_id} must declare a runner")
+        workflow = job.get("workflow")
+        if not isinstance(workflow, str) or not workflow:
+            fail(f"job {job_id} must declare a workflow")
+        if workflow != EXPECTED_JOB_WORKFLOWS.get(job_id):
+            fail(f"job {job_id} workflow {workflow!r} != "
+                 f"{EXPECTED_JOB_WORKFLOWS.get(job_id)!r}")
         job_ids.append(job_id)
         if job["required"]:
             required_from_jobs.append(job_id)
@@ -138,7 +153,8 @@ def validate_contract(contract: dict) -> dict:
     local = contract.get("local")
     if not isinstance(local, dict):
         fail("missing local object")
-    for key in ("script", "target", "required_mode", "nightly_kvm_mode"):
+    for key in ("script", "target", "required_mode", "nightly_fuzz_mode",
+                "nightly_kvm_mode"):
         if not isinstance(local.get(key), str) or not local[key]:
             fail(f"local.{key} must be a non-empty string")
     hosted = contract.get("hosted_kvm")
@@ -232,6 +248,8 @@ def render_header(contract: dict) -> str:
         f"#define CI_CONTRACT_LOCAL_TARGET {c_string(local['target'])}",
         f"#define CI_CONTRACT_LOCAL_REQUIRED_MODE "
         f"{c_string(local['required_mode'])}",
+        f"#define CI_CONTRACT_LOCAL_NIGHTLY_FUZZ_MODE "
+        f"{c_string(local['nightly_fuzz_mode'])}",
         f"#define CI_CONTRACT_LOCAL_NIGHTLY_MODE "
         f"{c_string(local['nightly_kvm_mode'])}",
         f"#define CI_CONTRACT_PERF_TOOL {c_string(perf['tool'])}",
@@ -244,40 +262,84 @@ def render_header(contract: dict) -> str:
     return "\n".join(lines)
 
 
-def check_workflow(contract: dict, workflow_path: Path) -> None:
-    try:
-        text = workflow_path.read_text(encoding="utf-8")
-    except OSError as error:
-        fail(f"cannot read workflow {workflow_path}: {error}")
+def workflow_has_job(text: str, job_id: str) -> bool:
+    return re.search(rf"^  {re.escape(job_id)}:\s*$", text,
+                     re.MULTILINE) is not None
+
+
+def check_workflows(contract: dict, root: Path) -> None:
+    workflow_dir = root / ".github" / "workflows"
+    paths = sorted(set(workflow_dir.glob("*.yml")) |
+                   set(workflow_dir.glob("*.yaml")))
+    if not paths:
+        fail(f"no workflows found in {workflow_dir}")
+    workflows: dict[str, str] = {}
+    for path in paths:
+        try:
+            workflows[path.name] = path.read_text(encoding="utf-8")
+        except OSError as error:
+            fail(f"cannot read workflow {path}: {error}")
+
     for job in contract["jobs"]:
         job_id = job["id"]
-        if not re.search(rf"^  {re.escape(job_id)}:\s*$", text, re.MULTILINE):
-            fail(f"workflow is missing job {job_id!r}")
+        workflow = job["workflow"]
+        if workflow not in workflows:
+            fail(f"workflow {workflow!r} for job {job_id!r} is missing")
+        if not workflow_has_job(workflows[workflow], job_id):
+            fail(f"workflow {workflow!r} is missing job {job_id!r}")
+        for name, text in workflows.items():
+            if name != workflow and workflow_has_job(text, job_id):
+                fail(f"job {job_id!r} must only be defined in {workflow!r}, "
+                     f"found in {name!r}")
+
+    combined = "\n".join(workflows.values())
+    ci_text = workflows.get("ci.yml", "")
     for artifact in contract["artifacts"]:
-        if not re.search(rf"\bname:\s*{re.escape(artifact)}\b", text):
-            fail(f"workflow is missing artifact {artifact!r}")
+        if not any(re.search(rf"\bname:\s*{re.escape(artifact)}\b", text)
+                   for text in workflows.values()):
+            fail(f"workflows are missing artifact {artifact!r}")
     for check in contract["required_checks"]:
-        if check not in text:
-            fail(f"workflow is missing required check reference {check!r}")
+        if not workflow_has_job(ci_text, check):
+            fail(f"required check {check!r} is not a ci.yml job")
     local = contract["local"]
     for value in (local["script"], local["target"], local["required_mode"],
-                  local["nightly_kvm_mode"]):
-        if value not in text:
-            fail(f"workflow does not reference local parity value {value!r}")
-    if "/dev/kvm" not in text or "77" not in text:
-        fail("workflow does not record the hosted /dev/kvm skip path")
+                  local["nightly_fuzz_mode"], local["nightly_kvm_mode"]):
+        if value not in combined:
+            fail(f"workflows do not reference local parity value {value!r}")
+    if "/dev/kvm" not in ci_text or "77" not in ci_text:
+        fail("ci.yml does not record the hosted /dev/kvm skip path")
     perf = contract["perf"]
     for value in (perf["tool"], perf["baseline"]):
-        if value not in text:
-            fail(f"workflow does not reference perf value {value!r}")
+        if value not in ci_text:
+            fail(f"ci.yml does not reference perf value {value!r}")
+
+    fuzz_job = next(job for job in contract["jobs"]
+                    if job["id"] == "fuzz-smoke")
+    fuzz_text = workflows[fuzz_job["workflow"]]
     smoke = contract["fuzz"]["smoke"]
-    if str(smoke["ops"]) not in text or str(smoke["seed"]) not in text:
-        fail("workflow does not reference the fuzz smoke limits")
-    if str(smoke["boots"]) not in text:
-        fail("workflow does not reference the fuzz smoke boot count")
+    for key in ("ops", "seed", "boots"):
+        if str(smoke[key]) not in fuzz_text:
+            fail(f"nightly fuzz workflow does not reference fuzz.smoke.{key}")
     full = contract["fuzz"]["full"]
-    if str(full["budget_seconds"]) not in text or str(full["boots"]) not in text:
-        fail("workflow does not reference the full fuzz limits")
+    if str(full["budget_seconds"]) not in ci_text or \
+            str(full["boots"]) not in ci_text:
+        fail("ci.yml does not reference the full fuzz limits")
+
+    nightly_workflows = sorted({job["workflow"] for job in contract["jobs"]
+                                if job["workflow"] != "ci.yml"})
+    for name in nightly_workflows:
+        text = workflows[name]
+        if not re.search(r"^on:\s*$", text, re.MULTILINE):
+            fail(f"nightly workflow {name!r} is missing on:")
+        if not re.search(r"^\s+schedule:\s*$", text, re.MULTILINE):
+            fail(f"nightly workflow {name!r} is missing schedule:")
+        if not re.search(r"^\s+workflow_dispatch:\s*$", text, re.MULTILINE):
+            fail(f"nightly workflow {name!r} is missing workflow_dispatch:")
+        if re.search(r"^\s+(push|pull_request):", text, re.MULTILINE):
+            fail(f"nightly workflow {name!r} must not run on push/pull_request")
+        if not re.search(r"^\s+- cron:\s*['\"]?[^'\"\n]+['\"]?\s*$", text,
+                         re.MULTILINE):
+            fail(f"nightly workflow {name!r} is missing a cron schedule")
 
 
 def check_tree(root: Path) -> None:
@@ -290,7 +352,7 @@ def check_tree(root: Path) -> None:
         fail(f"cannot read {header_path}: {error}")
     if actual != expected:
         fail(f"{header_path} is stale; run tools/ci-contract.py --generate")
-    check_workflow(contract, root / ".github" / "workflows" / "ci.yml")
+    check_workflows(contract, root)
 
 
 def self_test() -> int:
@@ -305,9 +367,14 @@ def self_test() -> int:
         header = render_header(contract)
         (root / "include" / "kernel" / "ci_contract.h").write_text(
             header, encoding="utf-8")
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        (root / ".github" / "workflows" / "ci.yml").write_text(
-            workflow, encoding="utf-8")
+        workflows = {}
+        for path in sorted(WORKFLOW.parent.glob("*.yml")):
+            content = path.read_text(encoding="utf-8")
+            workflows[path.name] = content
+            (root / ".github" / "workflows" / path.name).write_text(
+                content, encoding="utf-8")
+        workflow = workflows["ci.yml"]
+        nightly_workflow = workflows["nightly-fuzz.yml"]
         check_tree(root)
 
         broken = json.loads(json.dumps(contract))
@@ -350,8 +417,47 @@ def self_test() -> int:
         else:
             raise AssertionError("workflow missing job did not fail")
 
+        (root / ".github" / "workflows" / "ci.yml").write_text(
+            workflow, encoding="utf-8")
+        nightly_path = root / ".github" / "workflows" / "nightly-fuzz.yml"
+        nightly_path.write_text(
+            nightly_workflow.replace("  fuzz-smoke:\n", "  nightly-fuzz:\n"),
+            encoding="utf-8")
+        try:
+            check_tree(root)
+        except ContractError:
+            pass
+        else:
+            raise AssertionError("nightly workflow missing job did not fail")
+
+        nightly_path.write_text(nightly_workflow, encoding="utf-8")
+        (root / ".github" / "workflows" / "ci.yml").write_text(
+            workflow.replace("  evidence-hashes:\n",
+                             "  fuzz-smoke:\n    runs-on: ubuntu-latest\n"
+                             "  evidence-hashes:\n"),
+            encoding="utf-8")
+        try:
+            check_tree(root)
+        except ContractError:
+            pass
+        else:
+            raise AssertionError("fuzz job in push workflow did not fail")
+
+        (root / ".github" / "workflows" / "ci.yml").write_text(
+            workflow, encoding="utf-8")
+        nightly_path.write_text(
+            nightly_workflow.replace("  workflow_dispatch:\n", "  push:\n"),
+            encoding="utf-8")
+        try:
+            check_tree(root)
+        except ContractError:
+            pass
+        else:
+            raise AssertionError("nightly push trigger did not fail")
+
     print("ci-contract: self-test PASS (render, header, workflow, "
-          "duplicate job, required mismatch, stale header, missing job)")
+          "duplicate job, required mismatch, stale header, missing job, "
+          "nightly job/trigger)")
     return 0
 
 

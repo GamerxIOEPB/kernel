@@ -22,14 +22,17 @@
   provides synthetic under-budget/over-budget checks, JSON/report output, and
   baseline extraction.
 - Adds `docs/ci-contract.json`, the generated `include/kernel/ci_contract.h`,
-  and `tools/ci-contract.py` to keep job IDs, required checks, timeout, artifact
-  names, fuzz smoke/full limits, performance settings, and local parity in one
-  contract. Adds `.github/workflows/ci.yml` with build, documentation, TCG
-  matrix, coverage, fuzz smoke, evidence-hash, and nightly KVM jobs. Hosted
-  runners record the `/dev/kvm` limitation; KVM, the full fuzz campaign, and
-  performance budgets run when KVM is available.
+  and `tools/ci-contract.py` to keep job IDs, per-job workflows, required
+  checks, timeout, artifact names, fuzz smoke/full limits, performance
+  settings, and local parity in one contract. Adds `.github/workflows/ci.yml`
+  with build, documentation, TCG matrix, coverage, evidence-hash, and nightly
+  KVM jobs, plus `.github/workflows/nightly-fuzz.yml` for the scheduled/manual
+  hosted fuzz smoke campaign. Hosted runners record the `/dev/kvm` limitation;
+  KVM, the full fuzz campaign, and performance budgets run when KVM is
+  available.
 - Adds `tools/ci-local.sh` and `make ci` as the local parity path for the
-  required checks, plus `tools/check-docs.py` for local links/code fences and
+  required checks, with `nightly-fuzz` and `nightly-kvm` modes, plus
+  `tools/check-docs.py` for local links/code fences and
   `tools/check-evidence-hashes.py` for frozen evidence SHA-256 manifests. CI
   uploads logs, coverage, fuzz corpus, and perf JSON artifacts.
 - Adds tests 397–403 for `getpid`, `fork`, VFS/tmpfs, futex, deterministic

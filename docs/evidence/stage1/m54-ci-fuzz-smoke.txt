@@ -1,0 +1,16 @@
+M54 hosted fuzz-smoke cell
+==========================
+Run: https://github.com/GamerxIOEPB/kernel/actions/runs/51984878277 (commit a708312607cfb61e2e5664438075a19d2f8728b0)
+Job: https://github.com/GamerxIOEPB/kernel/actions/runs/51984878277/job/160729884407
+Result: PASS 403/403, BIOS/TCG hosted cell, FUZZ=1
+Artifact: ci-fuzz-corpus
+Campaign JSON: m54-ci-fuzz-campaign.json (sha256 9034faaac8b26612b2d5af911c8c69bdb26d4d6bd73232b54909b8b3ba9fa35a)
+Fuzz log: m54-ci-fuzz-boot-01.log (sha256 ead66627c87b6b9b99052f4954fbd492adf96e3b555c8c94edc408f61a95dd36)
+Seed: 1, max_inputs=200, max_mutations=4, budget=3000 s, boots=1
+Driver: inputs=219 retained=5 seed=1 generation=33867 (0x844b), exit status=0
+Parser: entries=19 mismatches=0
+Boot: status=0 parser_mismatches=0 abi=85 view=1
+Summary: 403 passed, 0 failed; crashes=0; elapsed=2549.402 s
+Corpus: 19 -> 24 entries, 3130 bytes, checksum a68b172c511130c6
+This job was later moved from push CI to the nightly scheduled/manual fuzz
+workflow; this file freezes the hosted run that completed on main.

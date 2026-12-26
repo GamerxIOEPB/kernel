@@ -1,0 +1,152 @@
+{
+  "baseline": "docs/coverage-baseline-tcg.json",
+  "blocks": 38439,
+  "build_id": "m54-dev",
+  "checksum": "0x44a9068a8bcb666f",
+  "dump_edges": 37190,
+  "dump_pcs": 23139,
+  "lost_edges": 3311,
+  "lost_pcs": 350,
+  "observed_edges": 37190,
+  "observed_pcs": 23139,
+  "range_details": [
+    {
+      "blocks": 38439,
+      "elf": "build/ci/coverage/kernel.elf",
+      "id": 0,
+      "name": "kernel",
+      "observed_pcs": 23106,
+      "relocatable": false
+    }
+  ],
+  "ranges": [
+    {
+      "edges": 58873,
+      "end": 18446744071800733712,
+      "hits": 33860626477,
+      "id": 0,
+      "name": "kernel",
+      "pcs": 36664,
+      "start": 18446744071752372224
+    }
+  ],
+  "regressions": [],
+  "runtime_base": "0xffffffff8b57d000",
+  "schema": 1,
+  "subsystems": {
+    "arch": {
+      "branch_percent": 13.99,
+      "branches_covered": 116,
+      "branches_total": 829,
+      "line_percent": 49.26,
+      "lines_covered": 401,
+      "lines_total": 814
+    },
+    "core": {
+      "branch_percent": 27.81,
+      "branches_covered": 2267,
+      "branches_total": 8151,
+      "line_percent": 77.56,
+      "lines_covered": 4573,
+      "lines_total": 5896
+    },
+    "crypto": {
+      "branch_percent": 53.33,
+      "branches_covered": 40,
+      "branches_total": 75,
+      "line_percent": 95.65,
+      "lines_covered": 66,
+      "lines_total": 69
+    },
+    "debug": {
+      "branch_percent": 18.82,
+      "branches_covered": 16,
+      "branches_total": 85,
+      "line_percent": 51.02,
+      "lines_covered": 50,
+      "lines_total": 98
+    },
+    "drivers": {
+      "branch_percent": 27.75,
+      "branches_covered": 179,
+      "branches_total": 645,
+      "line_percent": 73.14,
+      "lines_covered": 501,
+      "lines_total": 685
+    },
+    "fs": {
+      "branch_percent": 24.18,
+      "branches_covered": 381,
+      "branches_total": 1576,
+      "line_percent": 69.55,
+      "lines_covered": 820,
+      "lines_total": 1179
+    },
+    "lib": {
+      "branch_percent": 34.88,
+      "branches_covered": 113,
+      "branches_total": 324,
+      "line_percent": 78.31,
+      "lines_covered": 130,
+      "lines_total": 166
+    },
+    "mm": {
+      "branch_percent": 38.02,
+      "branches_covered": 427,
+      "branches_total": 1123,
+      "line_percent": 76.67,
+      "lines_covered": 736,
+      "lines_total": 960
+    },
+    "namespaces": {
+      "branch_percent": 41.09,
+      "branches_covered": 212,
+      "branches_total": 516,
+      "line_percent": 90.53,
+      "lines_covered": 430,
+      "lines_total": 475
+    },
+    "net": {
+      "branch_percent": 41.79,
+      "branches_covered": 613,
+      "branches_total": 1467,
+      "line_percent": 81.49,
+      "lines_covered": 1008,
+      "lines_total": 1237
+    },
+    "sched": {
+      "branch_percent": 39.27,
+      "branches_covered": 161,
+      "branches_total": 410,
+      "line_percent": 86.24,
+      "lines_covered": 307,
+      "lines_total": 356
+    },
+    "security": {
+      "branch_percent": 22.5,
+      "branches_covered": 575,
+      "branches_total": 2555,
+      "line_percent": 57.97,
+      "lines_covered": 1120,
+      "lines_total": 1932
+    },
+    "tests": {
+      "branch_percent": 19.3,
+      "branches_covered": 3032,
+      "branches_total": 15713,
+      "line_percent": 80.31,
+      "lines_covered": 8443,
+      "lines_total": 10513
+    }
+  },
+  "tolerance": 0.5,
+  "totals": {
+    "branch_percent": 24.3,
+    "branches_covered": 8132,
+    "branches_total": 33469,
+    "line_percent": 76.23,
+    "lines_covered": 18585,
+    "lines_total": 24380
+  },
+  "unresolved_ranges": []
+}

@@ -869,7 +869,7 @@ void m54_test_ci_contract(void)
     static const char *const jobs[] = CI_CONTRACT_JOB_NAMES;
     static const char *const artifacts[] = CI_CONTRACT_ARTIFACT_NAMES;
     static const char *const expected_required[] = {
-        "build", "docs", "tcg-matrix", "coverage", "fuzz-smoke",
+        "build", "docs", "tcg-matrix", "coverage",
     };
     uint32_t required_count = 0u;
 
@@ -877,7 +877,7 @@ void m54_test_ci_contract(void)
     KTEST_ASSERT(strcmp(CI_CONTRACT_MILESTONE, "M54") == 0);
     KTEST_ASSERT(CI_CONTRACT_TIMEOUT_SECONDS == 3600u);
     KTEST_ASSERT(CI_CONTRACT_JOB_COUNT == 7u);
-    KTEST_ASSERT(CI_CONTRACT_REQUIRED_COUNT == 5u);
+    KTEST_ASSERT(CI_CONTRACT_REQUIRED_COUNT == 4u);
     KTEST_ASSERT(CI_CONTRACT_ARTIFACT_COUNT == 4u);
     KTEST_ASSERT(CI_CONTRACT_FUZZ_SMOKE_OPS == 200u);
     KTEST_ASSERT(CI_CONTRACT_FUZZ_SMOKE_SEED == 1u);
@@ -889,7 +889,7 @@ void m54_test_ci_contract(void)
                  (uint32_t)(sizeof(jobs) / sizeof(jobs[0])));
     KTEST_ASSERT(CI_CONTRACT_ARTIFACT_COUNT ==
                  (uint32_t)(sizeof(artifacts) / sizeof(artifacts[0])));
-    KTEST_ASSERT(CI_CONTRACT_REQUIRED_CHECKS == 0x1fu);
+    KTEST_ASSERT(CI_CONTRACT_REQUIRED_CHECKS == 0x0fu);
     KTEST_ASSERT(strcmp(CI_CONTRACT_JOB_BUILD, "build") == 0);
     KTEST_ASSERT(strcmp(CI_CONTRACT_JOB_DOCS, "docs") == 0);
     KTEST_ASSERT(strcmp(CI_CONTRACT_JOB_TCG_MATRIX, "tcg-matrix") == 0);
@@ -906,6 +906,8 @@ void m54_test_ci_contract(void)
     KTEST_ASSERT(strcmp(CI_CONTRACT_LOCAL_SCRIPT, "tools/ci-local.sh") == 0);
     KTEST_ASSERT(strcmp(CI_CONTRACT_LOCAL_TARGET, "ci") == 0);
     KTEST_ASSERT(strcmp(CI_CONTRACT_LOCAL_REQUIRED_MODE, "required") == 0);
+    KTEST_ASSERT(strcmp(CI_CONTRACT_LOCAL_NIGHTLY_FUZZ_MODE,
+                        "nightly-fuzz") == 0);
     KTEST_ASSERT(strcmp(CI_CONTRACT_LOCAL_NIGHTLY_MODE,
                         "nightly-kvm") == 0);
     KTEST_ASSERT(strcmp(CI_CONTRACT_PERF_TOOL, "tools/perf-budget.py") == 0);

@@ -1,0 +1,44 @@
+M54 hosted CI uploaded artifacts
+================================
+
+Run: https://github.com/GamerxIOEPB/kernel/actions/runs/51984878277 (commit a708312607cfb61e2e5664438075a19d2f8728b0)
+
+GitHub Actions artifact metadata (API digest):
+- ci-coverage: id=17927712624 bytes=662303 created=2026-12-26T18:15:20Z expires=2027-03-26T17:47:08Z
+  api_digest=sha256:523e26a86c117889cb1d94e6fe2d5fcd997336fc8dd333ddab7c2d9ee9895fe5
+- ci-fuzz-corpus: id=17927623617 bytes=984227 created=2026-12-26T18:31:15Z expires=2027-03-26T17:47:08Z
+  api_digest=sha256:96c48b8e62229312b1c6e39f4cb6e0eeb7cf77d6470c076a8a32acaba3f66b92
+- ci-logs: id=17926282394 bytes=15237 created=2026-12-26T17:48:00Z expires=2027-03-26T17:47:08Z
+  api_digest=sha256:b20e7138f04a14c69c8e775a4325a8d571bcbcc75e1b6c50d8d4ba28702c7027
+- ci-logs-tcg: id=17926925563 bytes=109400 created=2026-12-26T17:52:23Z expires=2027-03-26T17:47:08Z
+  api_digest=sha256:66a1f0563617dc8a60a9b0ef284e3f147cfcd44aa6212877d5c4cd0796422bde
+
+Extracted artifact file sizes and SHA-256 hashes:
+5becf24e026dd6aa55017f04e179b0dfee844d417d31fe064eefb2d0c376ca44   3992494  ci-coverage/bios-tcg-coverage.log
+434f5a29ca0bc9c12c86517850c377290b89ba9e9d8fdb06c8dbaa1d3bf5c7a7      2842  ci-coverage/coverage-report.md
+1c662a9300cdd0cb47963ed22486dee33631732d80feb75945cc0ff7b29d5d55      3554  ci-coverage/coverage.json
+ead66627c87b6b9b99052f4954fbd492adf96e3b555c8c94edc408f61a95dd36   5966012  ci-fuzz-corpus/boot-01.log
+9034faaac8b26612b2d5af911c8c69bdb26d4d6bd73232b54909b8b3ba9fa35a      1316  ci-fuzz-corpus/campaign.json
+3317aad9bd57e30ce0625ab1860ce8ff848880391e58bdcb1e3539b6cc9e3d61      3130  ci-fuzz-corpus/corpus.bin
+817de9d9fe0b1a288a357c34e334a49d34abd50360315c9e94e98ede3b95b313    127877  ci-logs/build-release.log
+23b6c3488589f11625f418eef9aa724332395a4213a4b1ad676a773b0d116958    181823  ci-logs/build-selftest.log
+6b13e7d0e186639c582dbd6a5db217fda372e61ab80303e03d9a538e609e5ced       455  ci-logs/build-summary.txt
+9dd7f552afac78a7547fb8de27d54fe67dac5148e1fff38c62eb61cfdcbc6ea9    110937  ci-logs-tcg/bios-tcg.log
+24ae4527fc5fb42742731a1bc4df8e356d790a6d48abdeef9f301c2bf1815d25      1942  ci-logs-tcg/tcg-bios-tcg-run.log
+9dd7f552afac78a7547fb8de27d54fe67dac5148e1fff38c62eb61cfdcbc6ea9    110937  ci-logs-tcg/tcg-bios-tcg.log
+c779952c8903f284877de1baf3136ad37418fc2fc4e771e05d2bd823f1d584d3    181823  ci-logs-tcg/tcg-matrix-build.log
+9f2b17cbdf169e581081cccf0aa2921e3d372de2b087accb3dec3e8da06c65b3      1942  ci-logs-tcg/tcg-uefi-tcg-run.log
+01f78189112ab2ac6a4baa72fe0a566ad3f0e1d7243cded3d938f3c2e6be3f6d    123564  ci-logs-tcg/tcg-uefi-tcg.log
+01f78189112ab2ac6a4baa72fe0a566ad3f0e1d7243cded3d938f3c2e6be3f6d    123564  ci-logs-tcg/uefi-tcg.log
+
+Frozen evidence copies (all listed in m54-manifest.txt):
+23b6c3488589f11625f418eef9aa724332395a4213a4b1ad676a773b0d116958    181823  m54-ci-build-selftest.log  <- ci-logs/build-selftest.log
+817de9d9fe0b1a288a357c34e334a49d34abd50360315c9e94e98ede3b95b313    127877  m54-ci-build-release.log  <- ci-logs/build-release.log
+6b13e7d0e186639c582dbd6a5db217fda372e61ab80303e03d9a538e609e5ced       455  m54-ci-build-summary.txt  <- ci-logs/build-summary.txt
+9dd7f552afac78a7547fb8de27d54fe67dac5148e1fff38c62eb61cfdcbc6ea9    110937  m54-ci-bios-tcg.log  <- ci-logs-tcg/tcg-bios-tcg.log
+01f78189112ab2ac6a4baa72fe0a566ad3f0e1d7243cded3d938f3c2e6be3f6d    123564  m54-ci-uefi-tcg.log  <- ci-logs-tcg/tcg-uefi-tcg.log
+5becf24e026dd6aa55017f04e179b0dfee844d417d31fe064eefb2d0c376ca44   3992494  m54-ci-bios-tcg-coverage.log  <- ci-coverage/bios-tcg-coverage.log
+434f5a29ca0bc9c12c86517850c377290b89ba9e9d8fdb06c8dbaa1d3bf5c7a7      2842  m54-ci-coverage-report.md  <- ci-coverage/coverage-report.md
+1c662a9300cdd0cb47963ed22486dee33631732d80feb75945cc0ff7b29d5d55      3554  m54-ci-coverage.json  <- ci-coverage/coverage.json
+9034faaac8b26612b2d5af911c8c69bdb26d4d6bd73232b54909b8b3ba9fa35a      1316  m54-ci-fuzz-campaign.json  <- ci-fuzz-corpus/campaign.json
+ead66627c87b6b9b99052f4954fbd492adf96e3b555c8c94edc408f61a95dd36   5966012  m54-ci-fuzz-boot-01.log  <- ci-fuzz-corpus/boot-01.log

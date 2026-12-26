@@ -16,14 +16,6 @@ env:
   CI_LOCAL: tools/ci-local.sh
   PERF_TOOL: tools/perf-budget.py
   PERF_BASELINE: docs/perf-baseline.json
-  CI_FUZZ_SMOKE_OPS: "200"
-  CI_FUZZ_SMOKE_SEED: "1"
-  CI_FUZZ_SMOKE_BOOTS: "1"
-  # FUZZ=1 forces COVERAGE=1 and the 403-test boot is coverage-instrumented;
-  # allow up to 50 minutes on a hosted TCG runner within the 60-minute job
-  # timeout (and the 3600 s contract timeout).
-  CI_FUZZ_SMOKE_BUDGET_SECONDS: "3000"
-  CI_FUZZ_SMOKE_BOOT_TIMEOUT: "3000"
   CI_FUZZ_FULL_BUDGET_SECONDS: "900"
   CI_FUZZ_FULL_BOOTS: "2"
 
@@ -168,50 +160,6 @@ jobs:
         with:
           name: ci-coverage
           path: build/ci/artifacts/ci-coverage
-          if-no-files-found: ignore
-
-  fuzz-smoke:
-    name: fuzz-smoke
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    needs: [build]
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install runtime dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential nasm xorriso qemu-system-x86 ovmf python3 mtools socat
-          if ! command -v limine >/dev/null 2>&1; then
-            curl -fsSL https://github.com/Limine-Bootloader/Limine/releases/download/v12.12.0/limine-binary.tar.gz | tar -xz -C /tmp
-            make -C /tmp/limine-binary
-            sudo install -m 0755 /tmp/limine-binary/limine /usr/local/bin/limine
-            sudo install -d /usr/share/limine
-            sudo install -m 0644 /tmp/limine-binary/limine-bios.sys /tmp/limine-binary/limine-bios-cd.bin \
-              /tmp/limine-binary/limine-uefi-cd.bin /tmp/limine-binary/BOOTX64.EFI /usr/share/limine/
-          fi
-          if [ ! -f /usr/share/edk2/x64/OVMF.4m.fd ]; then
-            ovmf_src=""
-            for candidate in /usr/share/ovmf/OVMF.fd /usr/share/OVMF/OVMF.fd /usr/share/qemu/OVMF.fd; do
-              if [ -f "$candidate" ]; then
-                ovmf_src=$candidate
-                break
-              fi
-            done
-            if [ -z "$ovmf_src" ]; then
-              echo "error: no combined OVMF firmware image found (split CODE/VARS images are not combinable)" >&2
-              exit 1
-            fi
-            sudo install -d /usr/share/edk2/x64
-            sudo install -m 0644 "$ovmf_src" /usr/share/edk2/x64/OVMF.4m.fd
-          fi
-      - name: Run fuzz smoke campaign
-        run: tools/ci-local.sh fuzz-smoke
-      - name: Upload fuzz corpus
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ci-fuzz-corpus
-          path: build/ci/artifacts/ci-fuzz-corpus
           if-no-files-found: ignore
 
   evidence-hashes:

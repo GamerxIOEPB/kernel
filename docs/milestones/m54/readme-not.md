@@ -13,9 +13,11 @@ Hosted CI runners may not expose `/dev/kvm`, so the workflow records that
 limitation and skips KVM cells there. KVM, the full fuzz campaign, and the
 performance budget gate run on a self-hosted or nightly runner only when KVM is
 available; a skipped hosted KVM cell is not evidence of KVM coverage. The
-synthetic over-budget failure demonstrates the budget tool's failure path, not
-a real regression in the kernel. CI logs and uploaded artifacts are evidence
-only for the recorded run, commit, runner, and configuration.
+hosted fuzz smoke campaign runs from its own nightly cron workflow rather than
+push/PR CI, so a push run does not claim fuzz coverage. The synthetic
+over-budget failure demonstrates the budget tool's failure path, not a real
+regression in the kernel. CI logs and uploaded artifacts are evidence only for
+the recorded run, commit, runner, and configuration.
 
 M54 keeps the ABI at 85 and adds no syscall, Limine module, module path, or
 kernel-linked user bytes. `/bin/perfprobe` is an initramfs-only helper, and

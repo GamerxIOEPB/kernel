@@ -2,15 +2,17 @@
 # Local parity runner for the M54 CI contract.
 #
 # Usage:
-#   tools/ci-local.sh required       # all five required checks (make ci)
+#   tools/ci-local.sh required       # all four required checks (make ci)
+#   tools/ci-local.sh nightly-fuzz   # scheduled bounded FUZZ=1 smoke campaign
 #   tools/ci-local.sh nightly-kvm    # KVM matrix, perf budgets, full fuzz
 #   tools/ci-local.sh <stage>        # build|docs|tcg-matrix|coverage|fuzz-smoke|evidence-hashes
 #
 # The contract lives in docs/ci-contract.json and is checked by
 # tools/ci-contract.py.  Artifacts are collected under build/ci/artifacts by
 # default (override CI_ROOT or CI_ARTIFACT_ROOT).  The required mode runs the
-# same checks as the hosted CI jobs; nightly-kvm exits 77 when /dev/kvm is not
-# readable and writable, matching tools/test-qemu.sh.
+# same checks as the hosted push/PR CI jobs; nightly-fuzz runs the scheduled
+# fuzz workflow locally, and nightly-kvm exits 77 when /dev/kvm is not readable
+# and writable, matching tools/test-qemu.sh.
 
 set -euo pipefail
 
@@ -45,7 +47,7 @@ FUZZ_DIR_BUILD=$CI_ROOT/fuzz
 MODE=${1:-required}
 
 if [[ $# -gt 1 ]]; then
-    echo "usage: $0 [required|nightly-kvm|build|docs|tcg-matrix|coverage|fuzz-smoke|evidence-hashes]" >&2
+    echo "usage: $0 [required|nightly-fuzz|nightly-kvm|build|docs|tcg-matrix|coverage|fuzz-smoke|evidence-hashes]" >&2
     exit 2
 fi
 
@@ -262,7 +264,7 @@ case "$MODE" in
     docs) stage_docs ;;
     tcg-matrix) stage_tcg_matrix ;;
     coverage) stage_coverage ;;
-    fuzz-smoke) stage_fuzz_smoke ;;
+    fuzz-smoke | nightly-fuzz) stage_fuzz_smoke ;;
     evidence-hashes) stage_evidence_hashes ;;
     nightly-kvm) stage_nightly_kvm ;;
     required)
@@ -270,8 +272,7 @@ case "$MODE" in
         stage_build
         stage_tcg_matrix
         stage_coverage
-        stage_fuzz_smoke
-        log "required PASS (docs, build, tcg-matrix, coverage, fuzz-smoke)"
+        log "required PASS (docs, build, tcg-matrix, coverage)"
         ;;
     *)
         echo "error: unknown mode '$MODE'" >&2

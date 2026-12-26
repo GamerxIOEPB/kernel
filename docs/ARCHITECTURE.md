@@ -4753,6 +4753,7 @@ The linker uses `-nostdlib -static -pie -z noexecstack
 | `docs/perf-baseline.json` | M54 versioned cell-specific boot/self-test and microbenchmark budget baseline |
 | `.github/workflows/ci.yml` | M54 hosted required jobs, self-hosted/nightly KVM job, artifact uploads, and recorded hosted `/dev/kvm` skip |
 | `uapi/fuzz.h` | M53 shared read-only view and versioned corpus/entry/syscall-op layout; no syscall and no stable ABI change |
+| `.github/workflows/nightly-fuzz.yml` | M54 scheduled/manual nightly fuzz-smoke workflow with bounded `FUZZ=1` campaign and corpus artifact upload |
 | `tools/instrumentation-exceptions.txt` | Documented canary exceptions for bootstrap guard machinery, the M30 rotation test, and the pre-bootstrap M52 sanitizer callback |
 | `tools/make-initramfs.sh` | Reproducible newc cpio initramfs builder |
 | `tools/make-iso.sh` | Installs the kernel and sixteen modules into the hybrid ISO |
@@ -4914,13 +4915,15 @@ over-budget result; synthetic self-tests cover both directions.
 
 `docs/ci-contract.json` is the authoritative CI contract and
 `include/kernel/ci_contract.h` is generated from it by
-`tools/ci-contract.py`. The workflow owns hosted job orchestration and artifact
-upload, while `tools/ci-local.sh` and `make ci` reproduce the required checks
-locally. `tools/check-docs.py` validates active documentation links and code
-fences, and `tools/check-evidence-hashes.py` verifies frozen Stage 1 evidence
-manifests. The performance and CI state is host-side evidence and
-instrumentation; it has no syscall, write mapping, module path, or stable-ABI
-role.
+`tools/ci-contract.py`. The workflows own hosted job orchestration and artifact
+upload: `ci.yml` carries the required push/PR checks plus the self-hosted
+nightly KVM job, while `nightly-fuzz.yml` runs the scheduled/manual fuzz smoke
+campaign. `tools/ci-local.sh` and `make ci` reproduce the required checks
+locally and expose `nightly-fuzz`/`nightly-kvm` modes. `tools/check-docs.py`
+validates active documentation links and code fences, and
+`tools/check-evidence-hashes.py` verifies frozen Stage 1 evidence manifests.
+The performance and CI state is host-side evidence and instrumentation; it has
+no syscall, write mapping, module path, or stable-ABI role.
 
 ## Ownership boundary after M54
 
