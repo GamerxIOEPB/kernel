@@ -19,17 +19,28 @@
 #include <kernel/vm.h>
 
 #define M49_ELF_CAPACITY (128u * 1024u)
+#if CONFIG_COVERAGE
+/*
+ * The futex ping-pong deliberately forces 128 blocking rounds with 32 yields
+ * per round. Instrumented TCG boots run user scenarios far slower than
+ * native KVM, and user_process_wait() bounds wall-clock TSC time, so give
+ * the thread scenarios a wider budget to finish under coverage TCG.
+ */
+#define M49_USER_WAIT_SECONDS 240u
+#else
 /*
  * The futex ping-pong deliberately forces 128 blocking rounds with 32 yields
  * per round. TCG is an order of magnitude slower than KVM, so use the same
  * 60-second scenario bound as the M6 fork tests instead of a tight 15 seconds.
  */
 #define M49_USER_WAIT_SECONDS 60u
+#endif
 #define M49_TLB_MIN_MAPS 60u
 #define M49_MAX_REPORT_CPUS 8u
 
 static uint8_t m49_elf[M49_ELF_CAPACITY];
 static struct user_process m49_process;
+static bool m49_process_live;
 
 struct m49_leak_snapshot {
     bool valid;
@@ -101,6 +112,11 @@ static bool m49_run(const char *mode, struct m49_run_result *result)
         return false;
     }
     memset(result, 0, sizeof(*result));
+    if (m49_process_live) {
+        pr_error("m49: previous user scenario is still live; skipping %s",
+                 mode);
+        return false;
+    }
     m49_capture_baseline();
     length = m49_read_program("/bin/threadtest");
     if (length <= 0) {
@@ -120,7 +136,17 @@ static bool m49_run(const char *mode, struct m49_run_result *result)
     }
     if (!user_process_wait(&m49_process, M49_USER_WAIT_SECONDS)) {
         pr_error("m49: %s timed out", mode);
-        user_process_destroy(&m49_process);
+        if (m49_process.completed) {
+            user_process_destroy(&m49_process);
+        } else {
+            /*
+             * The scheduler thread is still live. Unmapping its address
+             * space or releasing its slot here would free state out from
+             * under it; leave it intact and fail subsequent scenarios so the
+             * run still reaches the test summary.
+             */
+            m49_process_live = true;
+        }
         return false;
     }
     result->completed = true;

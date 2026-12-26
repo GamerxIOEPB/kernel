@@ -17,8 +17,12 @@
 
 #define M48_ELF_CAPACITY (128u * 1024u)
 #if CONFIG_COVERAGE
-/* Instrumented TCG boots run user scenarios far slower than native KVM. */
-#define M48_USER_WAIT_SECONDS 60u
+/*
+ * Instrumented TCG boots run user scenarios far slower than native KVM.
+ * user_process_wait() bounds wall-clock TSC time, so the multi-fork signal
+ * scenario needs a wider budget to finish under coverage TCG.
+ */
+#define M48_USER_WAIT_SECONDS 240u
 #else
 #define M48_USER_WAIT_SECONDS 10u
 #endif

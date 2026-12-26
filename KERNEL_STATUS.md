@@ -1258,11 +1258,12 @@ adequacy, or user-space coverage. Details are in
 [`m54-coverage.json`](docs/evidence/stage1/m54-coverage.json).
 Hosted CI coverage runs under TCG when `/dev/kvm` is unavailable; its
 emulated CPU lacks host-only arch paths such as PCID/INVPCID, so
-`docs/coverage-baseline-tcg.json` records the BIOS/TCG baseline (`build_id
-m54-dev`, tolerance 0.5) while `docs/coverage-baseline.json` remains the
-BIOS/KVM baseline used by the frozen evidence. `tools/ci-local.sh` selects the
-TCG baseline when it falls back to TCG; both cells retain the 3.0 pp
-lossy-collector CI tolerance.
+`docs/coverage-baseline-tcg.json` records the complete BIOS/TCG baseline
+(403/403 tests, 18,498/24,406 lines or 75.79%, 7,691/32,322 branches or
+23.79%, `build_id m54-dev`, tolerance 0.5) while `docs/coverage-baseline.json`
+remains the BIOS/KVM baseline used by the frozen evidence. `tools/ci-local.sh`
+selects the TCG baseline when it falls back to TCG; both cells retain the
+3.0 pp lossy-collector CI tolerance.
 
 The recorded fuzz-smoke campaign passed all 403 tests, parser
 `entries=19 mismatches=0`, driver `inputs=219 retained=2 seed=1 generation=0x86e0`,

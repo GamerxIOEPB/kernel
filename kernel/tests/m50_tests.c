@@ -16,10 +16,20 @@
 #include <kernel/vm.h>
 
 #define M50_ELF_CAPACITY (256u * 1024u)
+#if CONFIG_COVERAGE
+/*
+ * Instrumented TCG boots run user scenarios far slower than native KVM.
+ * user_process_wait() bounds wall-clock TSC time, so give the mount and
+ * overlay scenarios a wider budget to finish under coverage TCG.
+ */
+#define M50_USER_WAIT_SECONDS 240u
+#else
 #define M50_USER_WAIT_SECONDS 60u
+#endif
 
 static uint8_t m50_elf[M50_ELF_CAPACITY];
 static struct user_process m50_process;
+static bool m50_process_live;
 
 struct m50_leak_snapshot {
     bool valid;
@@ -102,6 +112,11 @@ static bool m50_run(const char *mode)
     long length;
 
     m50_capture_baseline();
+    if (m50_process_live) {
+        pr_error("m50: previous user scenario is still live; skipping %s",
+                 mode);
+        return false;
+    }
     length = m50_read_program("/bin/mounttest");
     if (length <= 0) {
         pr_error("m50: cannot read /bin/mounttest");
@@ -120,7 +135,17 @@ static bool m50_run(const char *mode)
     }
     if (!user_process_wait(&m50_process, M50_USER_WAIT_SECONDS)) {
         pr_error("m50: %s timed out", mode);
-        user_process_destroy(&m50_process);
+        if (m50_process.completed) {
+            user_process_destroy(&m50_process);
+        } else {
+            /*
+             * The scheduler thread is still live. Unmapping its address
+             * space or releasing its slot here would free state out from
+             * under it; leave it intact and fail subsequent scenarios so the
+             * run still reaches the test summary.
+             */
+            m50_process_live = true;
+        }
         return false;
     }
     if (m50_process.exit_status != 0 || m50_process.exit_signal != 0) {

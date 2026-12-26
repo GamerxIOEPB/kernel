@@ -698,6 +698,23 @@ static void sched_schedule(bool preempted)
 
     next_entity = eevdf_pick(&cpu_state->rq);
     /*
+     * A wait-loop yielder (sched_yield_idle) must not hide other runnable
+     * work behind the idle thread when it wins the EEVDF pick. Under
+     * single-threaded TCG that can leave a runnable waiter queued while this
+     * CPU parks on idle and the wakeup is delayed. Choose another queued
+     * entity now; when none exists the next_id branch below still parks on
+     * idle and marks the yielder yielded_idle.
+     */
+    if (!preempted && idle_on_yield && old != NULL && !old->is_idle &&
+        next_entity != NULL && next_entity == &old->ee) {
+        struct eevdf_entity *other =
+            eevdf_pick_except(&cpu_state->rq, &old->ee);
+
+        if (other != NULL) {
+            next_entity = other;
+        }
+    }
+    /*
      * A wait-loop yield parks its thread on idle when it was the only
      * runnable entity. When idle next runs, EEVDF may pick that same waiter
      * again because its virtual runtime is low; the thread it waits for then

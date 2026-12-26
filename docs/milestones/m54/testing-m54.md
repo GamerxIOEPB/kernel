@@ -9,10 +9,10 @@ path, and no kernel-linked user bytes. `/bin/perfprobe` is initramfs-only.
 
 | # | Test | Coverage |
 | --- | --- | --- |
-| 397 | `perf.getpid` | Loads `/bin/perfprobe` in `perf-getpid` mode, collects 32 TSC sample pairs from `/perfprobe.out`, validates monotonic sample ordering and the 5-second bound, requires the file to be unlinked, checks process load/start/exit counters, and verifies the deterministic report line carries the current cell identity. |
-| 398 | `perf.fork` | Runs `perf-fork` for 8 fork/exit samples, validates the sample record and stats ordering, requires exact `forks`/`waits`/`reaps` deltas of 8 with no leaked or zombie children, and checks the bounded 5-second sample limit. |
+| 397 | `perf.getpid` | Loads `/bin/perfprobe` in `perf-getpid` mode, collects 32 TSC sample pairs from `/perfprobe.out`, validates monotonic sample ordering and the sanity bound (5 s; 20 s in coverage builds), requires the file to be unlinked, checks process load/start/exit counters, and verifies the deterministic report line carries the current cell identity. |
+| 398 | `perf.fork` | Runs `perf-fork` for 8 fork/exit samples, validates the sample record and stats ordering, requires exact `forks`/`waits`/`reaps` deltas of 8 with no leaked or zombie children, and checks the bounded sample limit (5 s; 20 s in coverage builds where instrumented TCG fork latency is higher). |
 | 399 | `perf.vfs` | Runs 16 open/stat/read samples against `/bin/hello` and 16 tmpfs write/read/compare samples against `/m54-perf.tmp`, checks VFS reference and descriptor deltas, requires the temporary file to be removed, and validates both probe records and stats. |
-| 400 | `perf.futex` | Runs `perf-futex` for 16 wait/wake rounds in the four-CPU matrix, validates the 16-sample record and stats, requires the wake count to advance by at least twice the sample count with no rejected futex operations or active waiters, and checks the 5-second bound. |
+| 400 | `perf.futex` | Runs `perf-futex` for 16 wait/wake rounds in the four-CPU matrix, validates the 16-sample record and stats, requires the wake count to advance by at least twice the sample count with no rejected futex operations or active waiters, and checks the sanity bound (5 s; 20 s in coverage builds). |
 | 401 | `perf.report` | Runs the loopback TCP and virtio-blk read probes (8 samples each), verifies all 7 microbenchmarks are available, requires deterministic `[PERF]` JSON lines with the recorded alphabetical key order and `perf:` aggregate, checks cell/TSC source/frequency and budget pass/over-median/over-p95/empty/missing paths, and rejects invalid probe IDs and buffers. |
 | 402 | `ci.contract` | Pins schema 1, milestone M54, timeout 3600, 7 jobs, 5 required checks, 4 artifacts, fuzz smoke ops=200/seed=1/boots=1, full fuzz budget=900/boots=2, performance tolerance 0.25, job/artifact names, required-check ordering, local script/target/modes, perf tool/baseline paths, and the hosted `/dev/kvm` skip contract. |
 | 403 | `syscall.m54_table` | Pins `UAPI_SYSCALL_MAX == UAPI_SYSCALL_M54_MAX == UAPI_SYSCALL_M53_MAX == 85`, the historical M48–M52 bounds, mount/clone/futex/set_tid_address numbers, live call count and invalid-call rejection, and the fuzz-view contract. It also checks zero VFS reference/inode/dentry/mount/superblock/descriptor/socket leaks and removal of both probe files. |
@@ -47,3 +47,6 @@ full fuzz campaign, and the performance budget gate run on the self-hosted or
 nightly job when KVM is available. When hosted coverage runs under TCG, it
 gates against `docs/coverage-baseline-tcg.json` because emulated TCG CPUs lack
 host-only arch paths; the BIOS/KVM baseline remains `docs/coverage-baseline.json`.
+The TCG baseline was rolled forward from a complete BIOS/TCG coverage rerun
+(403/403 tests, 18,498/24,406 lines or 75.79%, and 7,691/32,322 branches or
+23.79%, `build_id m54-dev`, tolerance 0.5).

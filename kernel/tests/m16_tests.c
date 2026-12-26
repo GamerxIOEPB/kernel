@@ -404,10 +404,26 @@ void m16_test_user_program(void)
                                                 "/m16test", &error));
     KTEST_ASSERT(error == NULL);
     KTEST_ASSERT(user_process_start(&process));
-    KTEST_ASSERT(user_process_wait(&process, M16_USER_WAIT_SECONDS));
-    KTEST_ASSERT(process.exit_status == UAPI_CONTAINER_EXIT_CPU);
+    if (!user_process_wait(&process, M16_USER_WAIT_SECONDS)) {
+        pr_error("m16: ring-3 container workload timed out");
+        /*
+         * Only tear down a completed group. Unmapping a still-live address
+         * space would free state out from under its scheduler slot and leak
+         * breakage into later tests.
+         */
+        if (process.completed) {
+            user_process_destroy(&process);
+        }
+        KTEST_ASSERT(false);
+    }
 
     after = *syscall_get_stats();
+    containers_after = *container_get_stats();
+    pid = process.pid;
+    exit_status = process.exit_status;
+    user_process_destroy(&process);
+
+    KTEST_ASSERT(exit_status == UAPI_CONTAINER_EXIT_CPU);
     KTEST_ASSERT(after.container_creates >= before.container_creates + 3u);
     KTEST_ASSERT(after.container_enters >= before.container_enters + 1u);
     KTEST_ASSERT(after.container_infos > before.container_infos);
@@ -416,7 +432,6 @@ void m16_test_user_program(void)
     KTEST_ASSERT(after.seccomps >= before.seccomps + 2u);
     KTEST_ASSERT(after.capgets > before.capgets);
 
-    containers_after = *container_get_stats();
     KTEST_ASSERT(containers_after.created >= containers_before.created + 3u);
     KTEST_ASSERT(containers_after.destroyed >=
                  containers_before.destroyed + 3u);
@@ -435,10 +450,6 @@ void m16_test_user_program(void)
                  containers_before.pid_limit_hits);
     KTEST_ASSERT(containers_after.seccomp_denials >
                  containers_before.seccomp_denials);
-
-    pid = process.pid;
-    exit_status = process.exit_status;
-    user_process_destroy(&process);
     KTEST_ASSERT(container_get_stats()->created ==
                  container_get_stats()->destroyed);
 

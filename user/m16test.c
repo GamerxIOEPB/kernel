@@ -10,6 +10,13 @@
 #define M16_MEMORY_TOUCH_PAGES 512u
 #define M16_MEMORY_SLACK_PAGES 128u
 #define M16_MESSAGE_WAIT 2000000u
+/*
+ * Leave several timer-tick periods between arming the quota and destroying
+ * the named container. Under slow instrumented TCG the two syscalls can span
+ * more than one 10 ms tick; a 1 ms grace let the quota terminate the task
+ * before container_destroy ran.
+ */
+#define M16_CPU_QUOTA_GRACE_NS 250000000ull
 #define M16_IPC_KEY_MEMORY 0x4D313601
 #define M16_IPC_KEY_PID 0x4D313602
 #define M16_HOST_PATH_MOTD "/etc/motd"
@@ -548,7 +555,7 @@ int user_main(long argc, char **argv)
      * UAPI_CONTAINER_EXIT_CPU.
      */
     limits = info.limits;
-    limits.cpu_ns = info.cpu_ns_used + 1000000ull;
+    limits.cpu_ns = info.cpu_ns_used + M16_CPU_QUOTA_GRACE_NS;
     if (user_container_limits(main_id, &limits) != 0) {
         return 102;
     }

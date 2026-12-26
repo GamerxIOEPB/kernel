@@ -32,8 +32,12 @@
 #define M53_KFS_FLAGS_OFFSET 64u
 #define M53_DRIVER_MAX (128u * 1024u)
 #if CONFIG_COVERAGE
-/* Instrumented TCG boots run the FUZZ bounds probe slower than native KVM. */
-#define M53_DRIVER_WAIT_SECONDS 60u
+/*
+ * Instrumented TCG boots run the FUZZ bounds probe slower than native KVM.
+ * user_process_wait() bounds wall-clock TSC time, so give the probe a wider
+ * budget to finish under coverage TCG.
+ */
+#define M53_DRIVER_WAIT_SECONDS 240u
 #else
 #define M53_DRIVER_WAIT_SECONDS 30u
 #endif

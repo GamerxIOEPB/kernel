@@ -25,7 +25,16 @@
 #include <kernel/vm.h>
 
 #define M54_ELF_CAPACITY (256u * 1024u)
+#if CONFIG_COVERAGE
+/*
+ * Instrumented TCG boots run the perf probe scenarios far slower than native
+ * KVM. user_process_wait() bounds wall-clock TSC time, so give the fork and
+ * futex samples a wider budget to finish under coverage TCG.
+ */
+#define M54_USER_WAIT_SECONDS 240u
+#else
 #define M54_USER_WAIT_SECONDS 60u
+#endif
 #define M54_PROBE_PATH "/perfprobe.out"
 #define M54_TMPFS_PATH "/m54-perf.tmp"
 #define M54_FILE_MAGIC 0x4d353450u
@@ -39,7 +48,16 @@
 #define M54_TCP_SAMPLES 8u
 #define M54_BLOCK_SAMPLES 8u
 #define M54_TCP_PORT 39540u
+#if CONFIG_COVERAGE
+/*
+ * Instrumented TCG fork+waitpid samples can exceed several seconds; keep the
+ * sanity bound well above the observed latency while still rejecting runaway
+ * samples. The scenario itself is bounded by M54_USER_WAIT_SECONDS.
+ */
+#define M54_SAMPLE_BOUND_NS (20ull * 1000000000ull)
+#else
 #define M54_SAMPLE_BOUND_NS (5ull * 1000000000ull)
+#endif
 #define M54_TMPFS_DATA_SIZE 512u
 
 struct m54_probe_header {
@@ -78,6 +96,7 @@ static uint8_t m54_file_buffer[sizeof(struct m54_probe_header) +
                               M54_FILE_MAX_SAMPLES *
                                   sizeof(struct m54_probe_sample)];
 static struct user_process m54_process;
+static bool m54_process_live;
 static struct m54_baseline m54_before;
 
 static struct vfs_cred m54_root_cred(void)
@@ -185,6 +204,11 @@ static bool m54_run_user(const char *mode, struct m54_run_result *result)
         return false;
     }
     memset(result, 0, sizeof(*result));
+    if (m54_process_live) {
+        pr_error("m54: previous user scenario is still live; skipping %s",
+                 mode);
+        return false;
+    }
     length = m54_read_program();
     if (length <= 0) {
         pr_error("m54: cannot read /bin/perfprobe");
@@ -203,7 +227,17 @@ static bool m54_run_user(const char *mode, struct m54_run_result *result)
     }
     if (!user_process_wait(&m54_process, M54_USER_WAIT_SECONDS)) {
         pr_error("m54: %s timed out", mode);
-        user_process_destroy(&m54_process);
+        if (m54_process.completed) {
+            user_process_destroy(&m54_process);
+        } else {
+            /*
+             * The scheduler thread is still live. Unmapping its address
+             * space or releasing its slot here would free state out from
+             * under it; leave it intact and fail subsequent scenarios so the
+             * run still reaches the test summary.
+             */
+            m54_process_live = true;
+        }
         return false;
     }
     result->completed = true;

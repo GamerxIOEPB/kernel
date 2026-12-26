@@ -9026,10 +9026,15 @@ subsystems can exceed a strict gate (an intermediate local CI run lost one
 branch each in crypto and debug), `tools/ci-local.sh` uses a 3.0 pp CI
 tolerance (`CI_COVERAGE_TOLERANCE`); a clean local run recorded 18,739/24,368
 lines (76.90%) and 7,779/32,250 branches (24.12%) and passes at 0.5 as well,
-while the recorded evidence gate stays at 0.5 pp.
-Coverage remains a lossy, hashed, instrumentation-non-neutral trace-pc
-estimate and does not claim exhaustive path coverage, MC/DC, proof of test
-adequacy, or user-space coverage.
+while the recorded evidence gate stays at 0.5 pp. When hosted CI falls back
+to BIOS/TCG coverage because `/dev/kvm` is unavailable, emulated CPUs lack
+host-only arch paths such as PCID/INVPCID; `docs/coverage-baseline-tcg.json`
+was rolled forward from a complete BIOS/TCG coverage rerun (403/403 tests,
+18,498/24,406 lines or 75.79%, 7,691/32,322 branches or 23.79%, `build_id
+m54-dev`, tolerance 0.5), while `docs/coverage-baseline.json` remains the
+BIOS/KVM baseline for the frozen evidence. Coverage remains a lossy, hashed,
+instrumentation-non-neutral trace-pc estimate and does not claim exhaustive
+path coverage, MC/DC, proof of test adequacy, or user-space coverage.
 
 The recorded fuzz-smoke cell is a BIOS/KVM `FUZZ=1` campaign over the frozen
 2026-12-23T16:17:46Z fuzz build (seed 1, max_inputs=200, max_mutations=4,
