@@ -1,4 +1,7 @@
-# Stage 11 Completion Plan — M33 through M38
+# Stage 11 completion plan: M33 through M38
+
+> **Archival record.** This completed plan is retained for historical scope and gate detail. It was written against the original monolithic documentation layout (`README.md`, `KERNEL_STATUS.md`, `docs/ARCHITECTURE.md`, and `docs/TESTING.md`); those files have been split up, and the technical detail remains in the current [architecture](../architecture/README.md), [testing](../testing/README.md), and [status](../status/README.md) sections. Current documentation starts at the [documentation index](../README.md) and the [plans index](README.md).
+
 
 Stage 11 is **COMPLETE (M38)**. Every milestone below has code, executable
 self-tests, reproducible evidence, and documentation, and each milestone was

@@ -1540,14 +1540,17 @@ bool user_process_wait(struct user_process *process, uint32_t timeout_seconds)
             break;
         }
         /*
-         * Do not spin here. TCG can run with a single host thread, so a busy
-         * kernel wait on the BSP starves a user thread scheduled on another
-         * CPU. Halt until the next interrupt and re-check the completion
-         * flag and deadline on every wakeup; the periodic timer bounds the
-         * wakeup latency even when the exiting thread cannot send an IPI.
+         * Do not spin and do not halt with work queued. TCG can run with a
+         * single host thread, so a busy kernel wait on the BSP starves a
+         * user thread scheduled on another CPU. Yielding through the
+         * scheduler hands this CPU to a queued init thread immediately, and
+         * parks on the idle thread only when nothing else is runnable.
+         * A plain halt() here depends on the next LAPIC timer interrupt to
+         * wake the CPU; when both vCPUs are halted with a populated run
+         * queue, that wakeup can be lost and the boot thread never observes
+         * the completed init process.
          */
-        interrupts_enable();
-        halt();
+        sched_yield_idle();
     }
 
     user_restore_interrupts(interrupts_were_enabled);

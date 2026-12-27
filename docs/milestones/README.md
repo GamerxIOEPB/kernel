@@ -1,64 +1,90 @@
 # Milestone documentation workflow
 
-The main documents are long and mostly append-only, but every milestone also
-changes a few exact sentences and counts. Reading a whole document to find
-those locations wastes context and invites stale numbers. This directory keeps
-each milestone's documentation change small and reviewable. Only the
-active milestone spec is retained in the tree; earlier specs remain in git
-history.
+Every milestone changes a few exact sentences, counts, and sections across the
+documentation. Reading whole pages to locate those spots wastes context and
+invites stale numbers. This directory keeps each milestone's documentation
+change small and reviewable: fragment files hold new prose, and a `spec.json`
+lists target files, anchors, exact replacements, and final assertions. The
+tool validates every rule before writing anything.
+
+## Retained records
+
+Three milestone records are retained in the tree:
+
+| Directory | Contents | Use |
+| --- | --- | --- |
+| `docs/milestones/m52/` | Coverage fragments and spec targeting the original monolithic `README.md`, `docs/ARCHITECTURE.md`, and `docs/TESTING.md` | Archival provenance; not runnable against the current split layout |
+| `docs/milestones/m53/` | Fuzzing fragments and spec targeting the original monolithic layout | Archival provenance; not runnable against the current split layout |
+| `docs/milestones/m54/` | Performance/CI fragments and a checks-only spec for the current split documentation | Current spec validated by `make docs-check` |
+
+The monoliths named by the M52 and M53 specs were split into
+[architecture](../architecture/README.md),
+[testing](../testing/README.md), [status](../status/README.md), and
+[plans](../plans/README.md). Their historical spec text is kept unchanged as a
+record of how those milestones were documented. The M54 spec no longer applies
+old replacements or inserts fragments; it only checks the current M54 state,
+links, and counts in the split pages.
 
 ## Layout
 
-```
-docs/milestones/m52/
-    spec.json               # anchors, replacements, checks
+```text
+docs/milestones/m54/
+    spec.json               # anchors, replacements, checks (checks-only here)
     readme-what.md          # one fragment per new section or paragraph
     readme-not.md
-    testing-m52.md
+    architecture-m54.md
+    testing-m54.md
 ```
 
-The fragments contain only the new prose. `spec.json` names the target file and
-anchor for each fragment, plus the exact old/new strings for count updates.
-Nothing is duplicated in the spec when a fragment file is used.
+A fragment contains only the new prose. A spec names the target file and anchor
+for each fragment, plus exact old/new strings for count updates. Nothing is
+duplicated in the spec when a fragment file is used. A spec may contain only
+`checks` when it validates an already-updated tree, as M54 does.
 
 ## Workflow
 
-1. List the headings you may anchor on, without reading the document:
+1. List headings on the current split pages without reading whole documents:
 
    ```sh
-   tools/docs-milestone.py --anchors README.md docs/ARCHITECTURE.md \
-       docs/TESTING.md docs/STAGE13_PLAN.md
+   tools/docs-milestone.py --anchors README.md docs/status/README.md \
+       docs/status/milestone-notes.md docs/testing/build-and-run.md
    ```
 
-2. Create the fragment files and `spec.json`. Use `markdown_file` for
-   insertions and `body_file` for section bodies; keep `markdown`/`body` only
-   for very short text.
+2. Create any fragment files and `spec.json`. Target the current split pages
+   rather than historical monolith names. Use `markdown_file` for insertions
+   and `body_file` for section bodies; keep `markdown`/`body` only for very
+   short text.
 
 3. Validate every rule without writing:
 
    ```sh
-   tools/docs-milestone.py --spec docs/milestones/m52/spec.json --check
+   tools/docs-milestone.py --spec docs/milestones/m54/spec.json --check
    ```
 
-   The command fails if an anchor is missing, ambiguous, or a replacement does
-   not match exactly the declared number of times. It also fails if a required
-   `present` check is missing or an `absent` check is still present.
+   An insertion or replacement spec fails if an anchor is missing, ambiguous,
+   or a replacement does not match exactly the declared number of times. It
+   also fails if a required `present` check is missing or an `absent` check is
+   still present. A checks-only spec verifies its assertions directly.
 
-4. Apply and re-check:
+4. For a spec with edits, apply and re-check:
 
    ```sh
-   tools/docs-milestone.py --spec docs/milestones/m52/spec.json --apply
-   tools/docs-milestone.py --spec docs/milestones/m52/spec.json --check
+   tools/docs-milestone.py --spec docs/milestones/m54/spec.json --apply
+   tools/docs-milestone.py --spec docs/milestones/m54/spec.json --check
    ```
 
-5. Run the tool's own fixture test after changing it:
+5. Run the host-side checks after changing documentation or the tool:
 
    ```sh
    tools/docs-milestone.py --self-test
+   make docs-check
    ```
 
-   `make docs-check` runs the fixture test and checks every spec under
-   `docs/milestones/*/spec.json`.
+   `make docs-check` runs the tool's fixture test, checks local links and
+   anchors, validates the CI contract, runs the performance-budget and evidence
+   hash self-tests, and checks only the newest spec under
+   `docs/milestones/m*/spec.json` (currently `m54`). The retained M52 and M53
+   specs are archival and are not checked by that target.
 
 ## Spec rules
 

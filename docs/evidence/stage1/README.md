@@ -40,8 +40,8 @@ M45, M46, M47, M48, M49, M50, M51, M52, M53, and M54 are complete. Stage
 13 evidence uses the `m43-` through `m54-` prefixes. M47, M48, M49, M50, M51,
 M52, M53, and M54 are evidenced below. Stage references inside the M39–M54
 sections below are as-of that milestone;
-the current stage state is at the top of
-[`../../../KERNEL_STATUS.md`](../../../KERNEL_STATUS.md).
+the current stage state is in the
+[status overview](../../status/README.md).
 
 ## M0 (unchanged)
 
@@ -71,8 +71,8 @@ injection builds and therefore have their own build timestamps:
   `kpanic("intentional M0 failure-path verification")` after `boot_report()`,
   producing the panic banner, QEMU status 35, and harness exit 1.
 
-Both injections were removed before the final M0 build. See
-[`../../TESTING.md`](../../TESTING.md) for the procedure.
+Both injections were removed before the final M0 build. See the
+[testing overview](../../testing/README.md) for the procedure.
 
 ### M0 release idle
 
@@ -5669,9 +5669,9 @@ new `m15-` files were added.
   diagnostics from different CPUs are not character-interleaved. AP startup
   and report ordering can still vary between boots.
 
-The full matrix, M26 gate, and limitations are summarized in
-[`../../../KERNEL_STATUS.md`](../../../KERNEL_STATUS.md). Test procedures are in
-[`../../TESTING.md`](../../TESTING.md).
+The full matrix, M26 gate, and limitations are summarized in the
+[status overview](../../status/README.md). Test procedures are in the
+[testing overview](../../testing/README.md).
 
 ## M26
 

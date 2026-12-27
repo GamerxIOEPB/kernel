@@ -1,4 +1,6 @@
-# Stage 13 Plan — Attestation, General-Purpose Kernel, and Assurance (M43–M54)
+# Stage 13 plan: attestation, general-purpose kernel, and assurance (M43–M54)
+
+See the [documentation index](../README.md) and the [plans index](README.md) for the rest of the current documentation.
 
 Stage 13 is **COMPLETE** for the recorded scope. M43, M44, M45, M46, M47, M48,
 M49, M50, M51, M52, M53, and M54 are complete and evidenced in separate
@@ -22,8 +24,9 @@ Stage 13 has three workstreams:
 Every claimed capability must have an executable test, a named gate, and
 recorded evidence. A feature that cannot be exercised on the available
 hardware or firmware must report that limitation explicitly, not substitute a
-software-only success. Stage 13 is a delivery plan, not a claim that any item
-below already exists.
+software-only success. Stage 13 was a delivery plan; every item below is now
+complete for the recorded scope, and this page is retained as the authoritative
+record of scope, tests, gates, and non-claims.
 
 ## Milestone split
 
@@ -40,7 +43,7 @@ below already exists.
 | M51 | B | Interrupt affinity and per-bridge `_PRT` | Per-bridge routes resolve; affinity moves delivery to the selected CPU; MSI affinity follows |
 | M52 | C | Branch and line coverage | Coverage build emits a valid symbolized report; baseline is recorded and regression-gated |
 | M53 | C | Coverage-guided fuzzing | Corpus replay is deterministic; new-edge feedback works; a bounded campaign completes without an unexplained panic |
-| M54 | C | Performance budgets and CI | Budgets are recorded and enforced; required CI checks build, boot, cover, and fuzz the tree |
+| M54 | C | Performance budgets and CI | Budgets are recorded and enforced; required CI checks build, boot, check documentation, and cover the tree, with nightly fuzz smoke and KVM jobs documented separately |
 
 Stage 13 ends at 403 in-kernel tests: the retained 328 plus 75 new tests.
 M43–M54 deliver all 75 new tests, so the suite stands at 403. Each milestone
@@ -695,14 +698,18 @@ after M53).
   Separate TCG and KVM budgets with documented tolerances; a missing baseline
   fails closed until one is recorded. Boot and self-test budgets are reported
   separately from microbenchmarks.
-- Add `.github/workflows/ci.yml` with jobs for build (self-test and release),
-  documentation/link checks, the BIOS/UEFI TCG self-test matrix, coverage, a
-  fuzz smoke campaign, and artifact/evidence hash checks. KVM, the full fuzz
-  campaign, and performance budgets run on a self-hosted or nightly job when
-  the runner exposes KVM; the hosted-runner limitation is recorded.
+- Add `.github/workflows/ci.yml` with required push/PR jobs for build
+  (self-test and release), documentation/link checks, the BIOS/UEFI TCG
+  self-test matrix, and coverage, plus non-required evidence-hash and nightly
+  KVM jobs. Add `.github/workflows/nightly-fuzz.yml` for the scheduled/manual
+  fuzz smoke campaign. KVM, the full fuzz campaign, and performance budgets run
+  on a self-hosted or nightly job when the runner exposes KVM; the
+  hosted-runner limitation is recorded.
 - Add `tools/ci-local.sh` and a `make ci` convenience path that run the same
-  checks locally. CI uploads logs, coverage, fuzz corpus, and perf JSON;
-  required checks are build, docs, TCG matrix, coverage, and fuzz smoke.
+  required checks locally. CI uploads logs, coverage, fuzz corpus, and perf
+  JSON; required checks are build, docs, TCG matrix, and coverage. The hosted
+  fuzz smoke campaign runs in its own nightly workflow, while the full fuzz
+  campaign and KVM performance budgets run when `/dev/kvm` is available.
 - Keep the ABI at 85.
 
 **Tests (397–403)**

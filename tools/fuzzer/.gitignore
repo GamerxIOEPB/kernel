@@ -1,0 +1,6 @@
+# Generated campaign state. findings/ is intentionally kept: it holds the
+# reproducers, which are the point of the harness.
+build/
+logs/
+*.pyc
+__pycache__/

@@ -1,0 +1,21 @@
+{
+  "kind": "kernel-panic",
+  "signature": "panic-3e62bd7e7f3d",
+  "seed": "0x000000005eed2026",
+  "start": 40000,
+  "count": 2000,
+  "deterministic": false,
+  "resolved": true,
+  "resolution": "fixed in kernel/sched.c: a new thread now completes the on_cpu handoff with interrupts disabled before enabling them; verified 12/12 runs of this window and a clean 80000-op campaign",
+  "elapsed_seconds": 52.92,
+  "panic_detail": "detail: ring-3 init process did not exit",
+  "panic_lines": [
+    "detail: ring-3 init process did not exit",
+    "[TRACE] current stack"
+  ],
+  "last_batch": [
+    41536,
+    256
+  ],
+  "log": "log.txt"
+}

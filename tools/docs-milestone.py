@@ -3,47 +3,51 @@
 
 Every milestone touches the same handful of documentation locations: status
 paragraphs, ABI/test counts, ownership tables, and one new section per
-document.  Editing those by hand means re-reading large files and invites
+document.  Editing those by hand means re-reading large pages and invites
 half-updated counts.  This tool keeps that work out of the model's context:
 the milestone author writes the new prose once in small fragment files, lists
 the exact anchors/replacements in a spec, and the tool validates every rule
-before writing anything.
+before writing anything.  A spec may also contain only ``checks`` to validate
+the current split documentation, as the retained M54 spec does.
 
 Typical layout::
 
-    docs/milestones/m49/
+    docs/milestones/m54/
         spec.json
         readme-what.md
-        architecture-threads.md
-        testing-threads.md
+        readme-not.md
+        architecture-m54.md
+        testing-m54.md
 
 Usage::
 
-    tools/docs-milestone.py --spec docs/milestones/m49/spec.json --check
-    tools/docs-milestone.py --spec docs/milestones/m49/spec.json --apply
-    tools/docs-milestone.py --anchors README.md docs/ARCHITECTURE.md
+    tools/docs-milestone.py --spec docs/milestones/m54/spec.json --check
+    tools/docs-milestone.py --spec docs/milestones/m54/spec.json --apply
+    tools/docs-milestone.py --anchors README.md docs/status/README.md
     tools/docs-milestone.py --self-test
 
 Spec format (JSON, UTF-8).  Every ``markdown``/``body`` key may instead be a
 ``markdown_file``/``body_file`` path relative to the spec directory::
 
     {
-      "milestone": "M49",
+      "milestone": "M54",
       "replacements": [
         {"file": "README.md", "old": "exact text", "new": "new text",
          "count": 1}
       ],
       "insertions": [
-        {"file": "README.md", "anchor": "## What M48 actually does",
-         "position": "before", "markdown_file": "readme-what.md"}
+        {"file": "docs/status/milestone-notes.md",
+         "anchor": "## What M53 actually does",
+         "position": "before", "markdown_file": "what-m54.md"}
       ],
       "sections": [
-        {"file": "docs/STAGE13_PLAN.md", "heading": "## ABI progression",
+        {"file": "docs/plans/stage13.md", "heading": "## ABI progression",
          "body_file": "abi.md"}
       ],
       "checks": [
-        {"file": "README.md", "absent": "M49\u2013M54 remain planned"},
-        {"file": "README.md", "present": "M50\u2013M54 remain planned"}
+        {"file": "docs/status/README.md", "absent": "M54 remains planned"},
+        {"file": "docs/status/README.md",
+         "present": "| Latest milestone | M54: performance budgets and CI automation |"}
       ]
     }
 

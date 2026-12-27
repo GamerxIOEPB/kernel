@@ -1,18 +1,30 @@
-# M25 module-signing test key
+# Committed test key fixtures
 
-`m25-test-key.json` is an RSA-2048 key pair used only to sign the M25 module
-fixtures. It is committed deliberately so the signed ET_REL modules are
-byte-for-byte reproducible, and it is not a production trust anchor. Anyone
-with this repository can sign a module that the recorded test kernel accepts;
-the M25 claim is signature-verification mechanism evidence, not supply-chain
-authenticity.
+The JSON files in this directory are RSA-2048 test keys committed so the
+signed module and certificate fixtures are reproducible. They are **not**
+production trust anchors. Anyone with this repository can sign material that
+the recorded test kernels accept, and the tests demonstrate the verification
+mechanism rather than supply-chain authenticity.
 
-- Key id: 1
-- Algorithm: RSA-2048 PKCS#1 v1.5 with SHA-256
-- SHA-256(modulus, big-endian): `f79e1d4f438de3644c8631c582b3b3ae3496f309b1de5db5b46e103257aa81f5`
+| File | Key id | Use |
+| --- | ---: | --- |
+| `m25-test-key.json` | 1 | M25 module-signature boot anchor; root of the M36 test certificate chain; input to the per-build M45 revocation fixture generator |
+| `m31-test-key.json` | 2 | M31 key-rotation and revocation fixture and `/bin/m31module`; intermediate issuer of the M36 test certificate chain |
 
-The public modulus and fingerprint are embedded in
-`include/kernel/module_signature_key.h`. `tools/sign-module.py` appends the
-320-byte trailer to each module at build time. Key provisioning, rotation,
-revocation, multiple trusted keys, and a real secure-boot chain are deferred
-and not claimed.
+Both keys use RSA-2048 with public exponent 65537 and RSASSA-PKCS1-v1_5 with
+SHA-256.
+
+Other fixture keys are generated per build under the ignored `build/` tree and
+are never committed:
+
+- M36 leaf (id 3), short-window (id 4), and grandchild (id 5) keys, with their
+  certificate chain rooted at the M25 key and issued through the M31 key.
+- M45 per-build evidence key (id 100), module keys (ids 6 and 7), and
+  alternate signing key (id 101).
+- M34/M46 Secure Boot test keys and the throwaway M46 production-hierarchy keys
+  created by `tools/make-prod-key-hierarchy.sh`.
+
+The production Secure Boot anchor is supplied by the operator through
+`SECUREBOOT_KEY_DIR/release.crt` and is never committed. Private key material
+must stay under the ignored `build/` tree; only public moduli, fingerprints,
+certificates, signatures, and signed fixtures may be tracked.

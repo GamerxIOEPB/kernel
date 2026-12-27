@@ -71,8 +71,8 @@ struct pid_namespace {
 /*
  * The initial user namespace is the identity mapping. Every other user
  * namespace maps a single id (usually 0) to one id in its parent. This is the
- * subset of Linux's uid_map model that M13 implements; see the limitations in
- * KERNEL_STATUS.md.
+ * subset of Linux's uid_map model that M13 implements; see the current limits
+ * in docs/status/limitations.md.
  */
 struct user_namespace {
     struct ns_common common;

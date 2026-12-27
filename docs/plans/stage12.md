@@ -1,4 +1,7 @@
-# Stage 12 Plan — Security Verification (M39–M42)
+# Stage 12 plan: security verification (M39–M42)
+
+> **Archival record.** This completed plan is retained for historical scope and gate detail. It was written against the original monolithic documentation layout; those files have been split up, and the technical detail remains in the current [architecture](../architecture/README.md), [testing](../testing/README.md), and [status](../status/README.md) sections. Current documentation starts at the [documentation index](../README.md) and the [plans index](README.md).
+
 
 Stage 12 is **COMPLETE** for the recorded scope. M39–M42 are implemented and
 recorded. M38 closed Stage 11 at commit `9eedf8b` with 309 passing self-tests,
@@ -174,8 +177,7 @@ milestone is committed separately after its tests, evidence, and docs pass.
 - Evidence: the full six-cell positive matrix, both TPM cells, `tpm=require`
   denial, release idle, host audit, and a ring-3 `/bin/specprobe` info/control
   run. This is the only Stage 12 ABI change and must be called out in
-  `KERNEL_STATUS.md`, `README.md`, `docs/ARCHITECTURE.md`, and
-  `docs/TESTING.md`.
+  the status, root README, architecture, and testing documents.
 
 ## Stage 12 test inventory
 

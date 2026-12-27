@@ -169,7 +169,14 @@ static uint64_t sched_build_initial_context(uint64_t stack_top,
     *--stack = 0; /* r13 */
     *--stack = 0; /* r14 */
     *--stack = 0; /* r15 */
-    *--stack = SCHED_IRQ_FLAG; /* IF=1: the new thread runs preemptible */
+    /*
+     * IF=0 until the trampoline has completed the handoff. If interrupts were
+     * enabled here, an IRQ could preempt the new thread before
+     * sched_complete_switch() and a nested sched_schedule() would overwrite
+     * switch_from, leaving the outgoing thread's on_cpu flag set forever.
+     * sched_thread_bootstrap() enables interrupts after the handoff.
+     */
+    *--stack = 0;
 
     return (uint64_t)(uintptr_t)stack;
 }
@@ -769,9 +776,25 @@ static void sched_schedule(bool preempted)
          */
         if (!preempted && idle_on_yield && !old->is_idle &&
             cpu_state->idle >= 0) {
-            old->yielded_idle = true;
-            next_id = cpu_state->idle;
-            next = &threads[next_id];
+            /*
+             * Park on idle only when the yielder is genuinely alone. If
+             * another entity is queued, the yielder winning the pick must
+             * not hide it: parking here leaves runnable work behind and,
+             * under single-threaded TCG, both vCPUs can end up halted with
+             * a populated run queue.
+             */
+            struct eevdf_entity *other =
+                eevdf_pick_except(&cpu_state->rq, &old->ee);
+
+            if (other == NULL) {
+                old->yielded_idle = true;
+                next_id = cpu_state->idle;
+                next = &threads[next_id];
+            } else {
+                next_entity = other;
+                next = container_of(next_entity, struct thread, ee);
+                next_id = next->id;
+            }
         } else {
             /*
              * The current thread won the pick again, or idle had nothing to
@@ -1327,10 +1350,13 @@ void sched_thread_bootstrap(struct thread *thread)
     /*
      * The stack switch is complete. Clear the outgoing thread's on_cpu flag
      * before this thread runs any work, so a finished slot can be retired
-     * without racing its final instrumented instructions.
+     * without racing its final instrumented instructions. New threads start
+     * with interrupts disabled (see sched_build_initial_context()); enable
+     * them only after the handoff is published.
      */
     sched_complete_switch();
     atomic_store_release(&thread->started, true);
+    interrupts_enable();
     thread->entry(thread->argument);
     sched_exit();
 }

@@ -47,7 +47,9 @@ domain; no warranty is provided.
 
 The ISO build uses host-installed tools and bootloader assets:
 
-- Limine 12.9.4 (`/usr/bin/limine`, `/usr/share/limine/*`);
+- Limine 12.12.0 (`/usr/bin/limine`, `/usr/share/limine/*`); current
+  builds require 12.12.0, while the frozen M1 evidence environment records
+  the version used for those historical runs;
 - OVMF (`/usr/share/edk2/x64/OVMF.4m.fd`);
 - `xorriso`, NASM, GCC, GNU ld, GNU make, QEMU, and Python 3.
 

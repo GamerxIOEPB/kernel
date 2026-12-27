@@ -263,9 +263,10 @@ static const struct kmod_kernel_export kernel_exports[] = {
     {"kmod_syscalls", (uint64_t)(uintptr_t)kmod_syscalls,
      KMOD_EXPORT_VERSION},
     /*
-     * Modules are compiled with the same -fstack-protector-strong flags as the
-     * kernel. These two symbols let an instrumented module install and verify
-     * the global canary and route corruption to the kernel's panic path.
+     * Modules are compiled with the same stack-protector flags as the kernel
+     * (-fstack-protector-all). These two symbols let an instrumented module
+     * install and verify the guard and route corruption to the kernel's panic
+     * path.
      */
     {"__stack_chk_guard", (uint64_t)(uintptr_t)&__stack_chk_guard,
      KMOD_EXPORT_VERSION},
