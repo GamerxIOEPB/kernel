@@ -19,6 +19,7 @@ CFLAGS := \
     -ffreestanding -fstack-protector-all \
     -mstack-protector-guard=tls \
     -mstack-protector-guard-reg=fs \
+    -mstack-protector-guard-offset=0x28 \
     -finstrument-functions \
     -fPIE \
     -fno-omit-frame-pointer -fno-asynchronous-unwind-tables -fno-unwind-tables \
