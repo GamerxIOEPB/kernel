@@ -439,7 +439,7 @@ portable toolchain jobs in `.github/workflows/portable.yml`:
 
 - `portable-linux` (ubuntu-latest): builds the self-test ISO, runs
   `make verify`, and boots BIOS and UEFI64 TCG self-test cells;
-- `portable-macos` (macos-latest): installs Homebrew's `x86_64-elf-gcc`,
+- `portable-macos` (pinned `macos-15`): installs Homebrew's `x86_64-elf-gcc`,
   `x86_64-elf-binutils`, `xorriso`, `qemu`, `nasm`, `openssl@3`, and `python`,
   prepares Limine with `bash tools/setup-limine.sh`, builds a release ISO, runs
   `make verify`, and boots a BIOS/TCG release smoke cell;
