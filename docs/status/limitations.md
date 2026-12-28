@@ -515,12 +515,31 @@ see the [status overview](README.md); for milestone scope, see the
   so KVM cells, the full fuzz campaign, and performance budgets remain on the
   optional self-hosted/nightly KVM runner; `fuzz-smoke` is a bounded scheduled
   workflow job and `evidence-hashes` checks frozen manifests.
-- **Build portability:** ISO creation depends on host-installed Limine 12.12.0
-  assets, `xorriso`, `nasm`, and OVMF. Only Linux/QEMU has been exercised;
-  native macOS and Windows are not supported. Build timestamps make links
-  non-reproducible. TPM evidence cells require `swtpm`/`swtpm_setup` in
-  addition to QEMU; where those tools are absent, TPM cells are unavailable
-  rather than run.
+- **Build portability:** the kernel, separate userland, and modules are
+  x86-64 ELF images built with GNU GCC/binutils semantics (including
+  GCC-specific flags such as `-mindirect-branch=*` and
+  `-mstack-protector-guard=tls`), so Clang/LLD is not a drop-in target
+  toolchain. `mk/toolchain.mk` and `tools/lib/host.sh` select native tools on
+  Linux and an `x86_64-elf-` cross toolchain by default on macOS and
+  Windows/MSYS2, with explicit `TARGET_*`, `CC`/`LD`/binutils, and host-tool
+  overrides. ISO creation still depends on host-installed or
+  `tools/setup-limine.sh`-prepared Limine 12.12.0 assets/utility, `xorriso`,
+  `nasm`, and (for UEFI cells) OVMF/edk2 firmware. GNU `cpio` is optional;
+  the repository's Python newc writer matches the tested GNU archive layout,
+  but host toolchain versions and object/link layout can still differ across
+  Linux, macOS, and Windows. Build timestamps and relinked `build_info.o`
+  make links non-reproducible, and the frozen M54 hashes/coverage/performance
+  evidence and baselines were recorded only on the Linux x86-64 host described
+  in the environment record. Portable QEMU TCG cells are supported across
+  hosts; KVM and `/dev/kvm` remain Linux-specific. TPM evidence cells require
+  `swtpm`/`swtpm_setup` on a Unix-like host (Unix socket) in addition to QEMU;
+  where those tools are absent, TPM cells are unavailable rather than run.
+  Secure Boot and production-key image tooling requires additional host
+  tools (`clang`, `lld-link`, `mtools`, `b2sum`, `mkfs.fat`, EFI signing
+  utilities) and remains specialized. macOS and Windows compute-verify/TCG
+  smoke paths are defined in `.github/workflows/portable.yml`; results there
+  apply only to the commit and runner that produced them, and are not claimed
+  as part of the frozen M54 Linux evidence until the corresponding job runs.
 - **Historical environment flake:** M1, M3, M4, M5, M6, and M7 UEFI/KVM
   attempts stalled inside Limine before kernel entry. The M1 stall produced a
   183-byte terminal-escape-only log; the M3 stalls ended at

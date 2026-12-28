@@ -7,11 +7,11 @@
     },
     {
       "file": "README.md",
-      "present": "403-test in-kernel self-test suite"
+      "present": "bash tools/setup-limine.sh"
     },
     {
       "file": "README.md",
-      "present": "tools/fuzzer/             deterministic syscall fuzzer (guest, host, findings)"
+      "present": "**Windows** with MSYS2 UCRT64"
     },
     {
       "file": "README.md",

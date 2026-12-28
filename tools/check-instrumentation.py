@@ -64,29 +64,35 @@ def c_objects(build_dir):
     return sorted(objects)
 
 
+def tool_command(name, default):
+    return os.environ.get(name) or default
+
+
 def disassemble(obj):
+    objdump = tool_command("OBJDUMP", "objdump")
     result = subprocess.run(
-        ["objdump", "-dr", "--no-show-raw-insn", obj],
+        [objdump, "-dr", "--no-show-raw-insn", obj],
         check=False,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
     )
     if result.returncode != 0:
-        fail(f"objdump failed for {obj}: {result.stderr.strip()}")
+        fail(f"{objdump} failed for {obj}: {result.stderr.strip()}")
     return result.stdout.splitlines()
 
 
 def run_nm(obj):
+    nm = tool_command("NM", "nm")
     result = subprocess.run(
-        ["nm", "--defined-only", obj],
+        [nm, "--defined-only", obj],
         check=False,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
     )
     if result.returncode != 0:
-        fail(f"nm failed for {obj}: {result.stderr.strip()}")
+        fail(f"{nm} failed for {obj}: {result.stderr.strip()}")
     return result.stdout.splitlines()
 
 

@@ -38,7 +38,13 @@ ifeq ($(FUZZ),1)
 	cp $(USER_FUZZ_ELF) $(INITRAMFS_STAGE_BUILD)/bin/fuzz
 	cp $(FUZZ_CORPUS) $(INITRAMFS_STAGE_BUILD)/etc/fuzz/corpus
 endif
-	tools/make-initramfs.sh $(INITRAMFS_STAGE_BUILD) $@
+	find $(INITRAMFS_STAGE_BUILD) -type d -exec chmod 0755 {} +
+	find $(INITRAMFS_STAGE_BUILD) -type f -exec chmod 0644 {} +
+	@for file in $(INITRAMFS_EXECUTABLES); do \
+	    chmod 0755 "$(INITRAMFS_STAGE_BUILD)/$$file"; \
+	done
+	INITRAMFS_EXECUTABLES="$(INITRAMFS_EXECUTABLES)" \
+	    bash tools/make-initramfs.sh $(INITRAMFS_STAGE_BUILD) $@
 
 $(FUZZ_CORPUS): tools/make-fuzz-corpus.py
 	@mkdir -p $(dir $@)
@@ -63,14 +69,14 @@ prod-sb-check: $(SECUREBOOT_ANCHOR_HEADER)
 	            echo "error: run tools/make-prod-key-hierarchy.sh $(SECUREBOOT_KEY_DIR)" >&2; \
 	            exit 1; }; \
 	    done; \
-	    subject=$$(openssl x509 -in "$(SECUREBOOT_KEY_DIR)/release.crt" \
+	    subject=$$($(OPENSSL) x509 -in "$(SECUREBOOT_KEY_DIR)/release.crt" \
 	        -noout -subject); \
 	    case "$$subject" in \
 	        *[Tt][Ee][Ss][Tt]*) \
 	            echo "error: PROD_SB=1 refuses a test certificate: $$subject" >&2; \
 	            exit 1 ;; \
 	    esac; \
-	    openssl verify -CAfile "$(SECUREBOOT_KEY_DIR)/root.crt" \
+	    $(OPENSSL) verify -CAfile "$(SECUREBOOT_KEY_DIR)/root.crt" \
 	        -untrusted "$(SECUREBOOT_KEY_DIR)/intermediate.crt" \
 	        "$(SECUREBOOT_KEY_DIR)/release.crt" >/dev/null || { \
 	        echo "error: release certificate does not chain to the offline root" >&2; \
@@ -82,23 +88,23 @@ prod-sb-check: $(SECUREBOOT_ANCHOR_HEADER)
 	fi
 
 secureboot-iso: $(ISO) prod-sb-check
-	$(SECUREBOOT_IMAGE_ENV) tools/make-secureboot-image.sh \
+	$(SECUREBOOT_IMAGE_ENV) bash tools/make-secureboot-image.sh \
 	    $(KERNEL) $(SECUREBOOT_ISO)
 
 prod-secureboot-iso: $(ISO) prod-sb-check
 	$(SECUREBOOT_IMAGE_ENV) \
-	    tools/make-secureboot-image.sh $(KERNEL) $(PROD_SECUREBOOT_ISO)
+	    bash tools/make-secureboot-image.sh $(KERNEL) $(PROD_SECUREBOOT_ISO)
 
 prod-release-iso: $(ISO) prod-sb-check
 	$(SECUREBOOT_IMAGE_ENV) \
 	    SECUREBOOT_EXTRA_CMDLINE="secureboot=production" \
-	    tools/make-secureboot-image.sh $(KERNEL) $(PROD_RELEASE_ISO)
+	    bash tools/make-secureboot-image.sh $(KERNEL) $(PROD_RELEASE_ISO)
 
 prod-rotation-iso: $(ISO) prod-sb-check
 	$(SECUREBOOT_IMAGE_ENV) \
 	    SECUREBOOT_DB_CERTS="$(SECUREBOOT_KEY_DIR)/release-old.crt $(SECUREBOOT_KEY_DIR)/release.crt" \
 	    SECUREBOOT_ROTATION_OLD_CERT="$(SECUREBOOT_KEY_DIR)/release-old.crt" \
-	    tools/make-secureboot-image.sh $(KERNEL) $(PROD_ROTATION_ISO)
+	    bash tools/make-secureboot-image.sh $(KERNEL) $(PROD_ROTATION_ISO)
 
 prod-old-reject-iso: $(ISO) prod-sb-check
 	$(SECUREBOOT_IMAGE_ENV) \
@@ -108,7 +114,7 @@ prod-old-reject-iso: $(ISO) prod-sb-check
 	    SECUREBOOT_BOOTSTRAP_CERT="$(SECUREBOOT_KEY_DIR)/release-old.crt" \
 	    SECUREBOOT_DB_CERTS="$(SECUREBOOT_KEY_DIR)/release.crt" \
 	    SECUREBOOT_ROTATION_OLD_CERT= \
-	    tools/make-secureboot-image.sh $(KERNEL) $(PROD_OLD_REJECT_ISO)
+	    bash tools/make-secureboot-image.sh $(KERNEL) $(PROD_OLD_REJECT_ISO)
 
 prod-reject-iso: $(ISO) prod-sb-check $(SECUREBOOT_TEST_STAMP)
 	BUILD_DIR=$(BUILD_DIR) \
@@ -125,39 +131,39 @@ prod-reject-iso: $(ISO) prod-sb-check $(SECUREBOOT_TEST_STAMP)
 	SECUREBOOT_DB_CERTS=$(SECUREBOOT_TEST_CERT) \
 	SECUREBOOT_CHAIN_DIR= \
 	SECUREBOOT_MODULE_KEY= \
-	tools/make-secureboot-image.sh $(KERNEL) $(PROD_REJECT_ISO)
+	bash tools/make-secureboot-image.sh $(KERNEL) $(PROD_REJECT_ISO)
 
 require-iso: $(ISO)
-	BUILD_DIR=$(BUILD_DIR) ISO_VARIANT=require tools/make-variant-iso.sh \
+	BUILD_DIR=$(BUILD_DIR) ISO_VARIANT=require bash tools/make-variant-iso.sh \
 	    $(KERNEL) $(REQUIRE_ISO) secureboot=require
 
 tpm-require-iso: $(ISO)
-	BUILD_DIR=$(BUILD_DIR) ISO_VARIANT=tpm-require tools/make-variant-iso.sh \
+	BUILD_DIR=$(BUILD_DIR) ISO_VARIANT=tpm-require bash tools/make-variant-iso.sh \
 	    $(KERNEL) $(TPM_REQUIRE_ISO) tpm=require
 
 keyseal-require-iso: $(ISO)
 	BUILD_DIR=$(BUILD_DIR) ISO_VARIANT=keyseal-require \
-	    tools/make-variant-iso.sh $(KERNEL) $(KEYSEAL_REQUIRE_ISO) \
+	    bash tools/make-variant-iso.sh $(KERNEL) $(KEYSEAL_REQUIRE_ISO) \
 	    keyseal=require
 
 keyseal-pcr-iso: $(ISO)
 	BUILD_DIR=$(BUILD_DIR) ISO_VARIANT=keyseal-pcr \
-	    tools/make-variant-iso.sh $(KERNEL) $(KEYSEAL_PCR_ISO) \
+	    bash tools/make-variant-iso.sh $(KERNEL) $(KEYSEAL_PCR_ISO) \
 	    m43pcr=mismatch
 
 keyseal-pcr-require-iso: $(ISO)
 	BUILD_DIR=$(BUILD_DIR) ISO_VARIANT=keyseal-pcr-require \
-	    tools/make-variant-iso.sh $(KERNEL) $(KEYSEAL_PCR_REQUIRE_ISO) \
+	    bash tools/make-variant-iso.sh $(KERNEL) $(KEYSEAL_PCR_REQUIRE_ISO) \
 	    keyseal=require m43pcr=mismatch
 
 revocation-seed-iso: $(ISO)
 	BUILD_DIR=$(BUILD_DIR) ISO_VARIANT=revocation-seed \
-	    tools/make-variant-iso.sh $(KERNEL) $(REVOCATION_SEED_ISO) \
+	    bash tools/make-variant-iso.sh $(KERNEL) $(REVOCATION_SEED_ISO) \
 	    revocation=seed
 
 microcode-require-iso: $(ISO)
 	BUILD_DIR=$(BUILD_DIR) ISO_VARIANT=microcode-require \
-	    tools/make-variant-iso.sh $(KERNEL) $(MICROCODE_REQUIRE_ISO) \
+	    bash tools/make-variant-iso.sh $(KERNEL) $(MICROCODE_REQUIRE_ISO) \
 	    microcode=require
 
 $(ISO): $(KERNEL) $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) \
@@ -179,4 +185,4 @@ $(ISO): $(KERNEL) $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) \
 	    MODULE_ELVES="$(abspath $(MODULE_ELVES))" \
 	    INITRAMFS=$(abspath $(INITRAMFS)) LIMINE=$(LIMINE) \
 	    LIMINE_DIR=$(LIMINE_DIR) LIMINE_CONF=$(abspath $(LIMINE_CONF)) \
-	    tools/make-iso.sh $(KERNEL) $@
+	    bash tools/make-iso.sh $(KERNEL) $@

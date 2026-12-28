@@ -69,12 +69,23 @@ $(M45_KEY_STAMP): $(M45_REVOCATION_TOOL) certs/m25-test-key.json | $(BUILD_DIR)/
 	    "M45 per-build TEST-ONLY alternate signing key; not committed."
 	@touch $@
 
-$(M45_PUBLIC_KEY_HEADER) $(M45_FIXTURE_HEADER) $(M45_RELEASE_BUNDLE) &: \
-        $(M45_KEY_STAMP) $(M45_REVOCATION_TOOL) certs/m25-test-key.json
+# GNU Make 3.81 (macOS /usr/bin/make) has no grouped targets, so a stamp
+# drives the three generated outputs. The stamp is touched before the
+# generator writes the outputs so they stay newer than the stamp.
+$(M45_FIXTURE_STAMP): $(M45_KEY_STAMP) $(M45_REVOCATION_TOOL) certs/m25-test-key.json
+	@mkdir -p $(dir $@)
+	@touch $@
 	$(PYTHON) $(M45_REVOCATION_TOOL) fixtures $(M45_REVOCATION_KEY) \
 	    $(M45_MODULE_A_KEY) $(M45_MODULE_B_KEY) $(M45_ALTERNATE_KEY) \
 	    certs/m25-test-key.json $(M45_PUBLIC_KEY_HEADER) \
 	    $(M45_FIXTURE_HEADER) $(M45_RELEASE_BUNDLE)
+
+$(M45_PUBLIC_KEY_HEADER) $(M45_FIXTURE_HEADER) $(M45_RELEASE_BUNDLE): \
+        $(M45_FIXTURE_STAMP)
+	@if [ ! -f $@ ]; then \
+	    rm -f $(M45_FIXTURE_STAMP); \
+	    $(MAKE) $(M45_FIXTURE_STAMP); \
+	fi
 
 $(BUILD_DIR)/kernel/revocation.o: $(M45_PUBLIC_KEY_HEADER)
 $(BUILD_DIR)/kernel/tests/m45_tests.o: $(M45_FIXTURE_HEADER)
@@ -91,7 +102,7 @@ $(SECUREBOOT_ANCHOR_STAMP):
 
 $(SECUREBOOT_TEST_STAMP):
 	@mkdir -p $(SECUREBOOT_TEST_DIR)
-	openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 \
+	$(OPENSSL) req -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 \
 	    -subj "/CN=Kernel M34 Test Secure Boot/" \
 	    -keyout $(SECUREBOOT_TEST_KEY) -out $(SECUREBOOT_TEST_CERT) \
 	    -addext "basicConstraints=critical,CA:TRUE" \

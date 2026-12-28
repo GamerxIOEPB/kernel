@@ -14,6 +14,8 @@ if [[ $# -lt 2 || $# -gt 3 ]]; then
     exit 2
 fi
 
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/host.sh"
+
 source_dir=$1
 kind=$2
 out_dir=${3:-build/m25-signature-gate-$kind}
@@ -44,9 +46,10 @@ mkdir -p "$out_dir"
 cp "$source_dir/modules/m12sample.elf" "$out_dir/m12sample.elf"
 
 if [[ "$kind" == "unsigned" ]]; then
-    python3 tools/sign-module.py strip "$out_dir/m12sample.elf"
+    "$PYTHON" "$(host_path "$HOST_TOOLS_DIR/sign-module.py")" strip \
+        "$(host_path "$out_dir/m12sample.elf")"
 else
-    python3 - "$out_dir/m12sample.elf" <<'PY'
+    "$PYTHON" - "$(host_path "$out_dir/m12sample.elf")" <<'PY'
 import sys
 
 path = sys.argv[1]
@@ -78,6 +81,7 @@ USER_M20_ELF="$source_dir/user/m20test.elf" \
 MODULE_ELVES="$out_dir/m12sample.elf $source_dir/modules/m12fault.elf $source_dir/modules/m12undef.elf $source_dir/modules/m12badver.elf $source_dir/modules/m12fail.elf" \
 INITRAMFS="$source_dir/initramfs.cpio" \
 LIMINE_CONF="${LIMINE_CONF:-limine.conf}" \
-tools/make-iso.sh "$source_dir/kernel.elf" "$out_dir/kernel.iso"
+bash "$HOST_TOOLS_DIR/make-iso.sh" \
+    "$source_dir/kernel.elf" "$out_dir/kernel.iso"
 
 echo "built $kind signature gate ISO: $out_dir/kernel.iso"

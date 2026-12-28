@@ -36,6 +36,8 @@ if [[ $# -lt 2 || $# -gt 3 ]]; then
     exit 2
 fi
 
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/host.sh"
+
 mode=$1
 accel=$2
 expect=${3:-normal}
@@ -64,9 +66,9 @@ case "$expect" in
         secureboot_cell=1 ;;
 esac
 timeout_seconds=${TIMEOUT:-180}
-ovmf_fd=${OVMF_FD:-/usr/share/edk2/x64/OVMF.4m.fd}
-ovmf_code=${OVMF_CODE:-/usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd}
-ovmf_vars=${OVMF_VARS:-/usr/share/edk2/x64/OVMF_VARS.4m.fd}
+ovmf_fd=${OVMF_FD:-}
+ovmf_code=${OVMF_CODE:-}
+ovmf_vars=${OVMF_VARS:-}
 smp_cpus=${SMP_CPUS:-4}
 swap_image=${SWAP_IMAGE:-$build_dir/swap-${mode}-${accel}-${expect}.img}
 swap_size=${SWAP_SIZE:-16M}
@@ -74,7 +76,7 @@ kfs_image=${KFS_IMAGE:-$build_dir/kfs-${mode}-${accel}.img}
 kfs_size=${KFS_SIZE:-16M}
 virtio_blk_image=${VIRTIO_BLK_IMAGE:-$build_dir/virtio-blk-${mode}-${accel}.img}
 virtio_blk_size=${VIRTIO_BLK_SIZE:-16M}
-m11_peer=${M11_PEER:-tools/m11-peer.py}
+m11_peer=${M11_PEER:-$HOST_TOOLS_DIR/m11-peer.py}
 m11_tcp_echo_port=${M11_TCP_ECHO_PORT:-39001}
 m11_udp_echo_port=${M11_UDP_ECHO_PORT:-39002}
 m11_dns_port=${M11_DNS_PORT:-39003}
@@ -159,7 +161,10 @@ case "$expect" in
     *) echo "error: expectation must be normal, panic, canary, canary-module, release, lockdown, sig-unsigned, sig-tampered, secureboot, secureboot-require, secureboot-prod, secureboot-prod-release, secureboot-prod-reject, secureboot-rotation, secureboot-rotation-old, tpm, attest, tpm-require, keyseal-seal, keyseal-unseal, keyseal-fallback, keyseal-require, keyseal-tamper, keyseal-pcr, keyseal-pcr-require, microcode-require, microcode-require-ok, revocation-seed, revocation-unseal, revocation-nobundle, coverage, or fuzz" >&2
        exit 2 ;;
 esac
-monitor_socket=$build_dir/logs/monitor-${mode}-${accel}${log_suffix}.sock
+monitor_socket=""
+monitor_endpoint=""
+monitor_client=""
+monitor_port=""
 
 # The keyseal seal/unseal pair shares one persistent disk set and one swtpm
 # state directory. The fallback and require-denial cells get fresh media and
@@ -218,7 +223,8 @@ if [[ "${KASLR_ELF_GATE:-1}" == "1" ]]; then
         echo "FAIL: kernel ELF not found for KASLR gate: $kernel_elf" >&2
         exit 1
     fi
-    if ! "${PYTHON:-python3}" tools/check-kaslr.py "$kernel_elf"; then
+    if ! "$PYTHON" "$(host_path "$HOST_TOOLS_DIR/check-kaslr.py")" \
+            "$(host_path "$kernel_elf")"; then
         echo "FAIL: KASLR ELF gate rejected $kernel_elf" >&2
         exit 1
     fi
@@ -227,11 +233,23 @@ fi
 mkdir -p "$build_dir/logs"
 log="$build_dir/logs/${mode}-${accel}${log_suffix}.log"
 
+if ! qemu_resolved=$(command -v "$QEMU" 2>/dev/null || true); then
+    qemu_resolved=""
+fi
+if [[ -z "$qemu_resolved" && -f "$QEMU" ]]; then
+    qemu_resolved=$QEMU
+fi
+if [[ -z "$qemu_resolved" ]]; then
+    echo "error: QEMU binary not found: $QEMU (set QEMU)" >&2
+    exit 1
+fi
+qemu_exe=$(host_path "$qemu_resolved")
+
 # The M6 swap backend writes a fresh header and expects blank slots. Recreate
 # the image for every boot so evidence never depends on a previous run.
 mkdir -p "$(dirname "$swap_image")"
 rm -f "$swap_image"
-truncate -s "$swap_size" "$swap_image"
+host_truncate "$swap_image" "$swap_size"
 
 # The KFS image is deliberately persistent. Release evidence boots the same
 # image twice and expects the on-disk counter to advance. The boot-lockdown
@@ -248,7 +266,7 @@ case "$expect" in
         ;;
 esac
 if [[ ! -f "$kfs_image" ]]; then
-    truncate -s "$kfs_size" "$kfs_image"
+    host_truncate "$kfs_image" "$kfs_size"
 fi
 
 # The virtio-blk image is fresh for self-test runs so the block tests always
@@ -258,12 +276,12 @@ mkdir -p "$(dirname "$virtio_blk_image")"
 case "$expect" in
     release)
         if [[ ! -f "$virtio_blk_image" ]]; then
-            truncate -s "$virtio_blk_size" "$virtio_blk_image"
+            host_truncate "$virtio_blk_image" "$virtio_blk_size"
         fi
         ;;
     keyseal-seal|keyseal-fallback|keyseal-require|revocation-seed|revocation-nobundle)
         rm -f "$virtio_blk_image"
-        truncate -s "$virtio_blk_size" "$virtio_blk_image"
+        host_truncate "$virtio_blk_image" "$virtio_blk_size"
         ;;
     keyseal-unseal|keyseal-tamper|keyseal-pcr|keyseal-pcr-require|revocation-unseal)
         if [[ ! -f "$virtio_blk_image" ]]; then
@@ -273,16 +291,16 @@ case "$expect" in
         ;;
     *)
         rm -f "$virtio_blk_image"
-        truncate -s "$virtio_blk_size" "$virtio_blk_image"
+        host_truncate "$virtio_blk_image" "$virtio_blk_size"
         ;;
 esac
 
 if [[ "$expect" == "keyseal-tamper" ]]; then
-    if ! command -v python3 >/dev/null 2>&1; then
-        echo "error: python3 is required to tamper with the sealed envelope" >&2
+    if ! host_command_exists "$PYTHON"; then
+        echo "error: Python is required to tamper with the sealed envelope (set PYTHON)" >&2
         exit 1
     fi
-    python3 - "$virtio_blk_image" <<'PY'
+    "$PYTHON" - "$(host_path "$virtio_blk_image")" <<'PY'
 import struct
 import sys
 from pathlib import Path
@@ -305,23 +323,57 @@ print(f"tamper: envelope offset={offset} size={size} tag_flipped=1")
 PY
 fi
 
-rm -f "$monitor_socket" "$log"
+if [[ -n "$monitor_socket" ]]; then
+    rm -f "$monitor_socket"
+fi
+rm -f "$log"
+
+# Cells that only idle (release and keyseal/revocation restart cells) do not
+# need input/hotplug monitor commands.  Other cells need a live HMP monitor:
+# TCP on Windows where Unix sockets are not portable, Unix socket elsewhere.
+monitor_needed=1
+case "$expect" in
+    release|keyseal-*|revocation-*) monitor_needed=0 ;;
+esac
+monitor_args=(-monitor none)
+if [[ "$monitor_needed" -eq 1 ]]; then
+    if [[ "$HOST_OS" == "windows" ]]; then
+        monitor_port=$("$PYTHON" \
+            "$(host_path "$HOST_TOOLS_DIR/qemu-monitor.py")" free-port)
+        if ! [[ "$monitor_port" =~ ^[0-9]+$ ]]; then
+            echo "error: could not allocate a QEMU monitor TCP port" >&2
+            exit 1
+        fi
+        monitor_endpoint="tcp:127.0.0.1:$monitor_port"
+        monitor_client=python
+        monitor_args=(-monitor "tcp:127.0.0.1:${monitor_port},server=on,wait=off")
+    else
+        monitor_socket=$build_dir/logs/monitor-${mode}-${accel}${log_suffix}.sock
+        monitor_endpoint="unix:$monitor_socket"
+        if host_command_exists "$SOCAT"; then
+            monitor_client=socat
+        else
+            monitor_client=python
+        fi
+        monitor_args=(-monitor "unix:$monitor_socket,server=on,wait=off")
+    fi
+fi
 
 qemu_args=(
     "${machine_args[@]}"
     -m 512M
     -smp "$smp_cpus"
     -display none
-    -monitor "unix:$monitor_socket,server=on,wait=off"
+    "${monitor_args[@]}"
     -serial stdio
     -no-reboot
     -device isa-debug-exit,iobase=0x501,iosize=4
     -device piix3-ide,id=ide
-    -drive id=swap,if=none,format=raw,file="$swap_image"
+    -drive "id=swap,if=none,format=raw,file=$(host_path "$swap_image")"
     -device ide-hd,drive=swap,bus=ide.0,unit=0
-    -drive id=kfs,if=none,format=raw,file="$kfs_image"
+    -drive "id=kfs,if=none,format=raw,file=$(host_path "$kfs_image")"
     -device ide-hd,drive=kfs,bus=ide.0,unit=1
-    -drive id=vblk,if=none,format=raw,file="$virtio_blk_image"
+    -drive "id=vblk,if=none,format=raw,file=$(host_path "$virtio_blk_image")"
     -device virtio-blk-pci,drive=vblk,addr=3.0
     -device pci-bridge,chassis_nr=1,id=br0,addr=4.0
     -device virtio-keyboard-pci,addr=5.0
@@ -341,7 +393,7 @@ qemu_args=(
     -device e1000,id=hot0,netdev=net2,bus=rp0,addr=0
     -netdev user,id=net3
     -device e1000e,id=eth3,netdev=net3,addr=8.0
-    -cdrom "$iso"
+    -cdrom "$(host_path "$iso")"
     -boot order=d
 )
 
@@ -382,8 +434,8 @@ if [[ "$expect" == "tpm" || "$expect" == "attest" ||
       "$expect" == "keyseal-pcr-require" ||
       "$expect" == "revocation-seed" ||
       "$expect" == "revocation-unseal" ]]; then
-    if ! command -v swtpm >/dev/null 2>&1; then
-        echo "error: swtpm is required for the $expect expectation" >&2
+    if ! host_command_exists "$SWTPM"; then
+        echo "error: swtpm is required for the $expect expectation (set SWTPM)" >&2
         exit 1
     fi
     if [[ "$expect" == "tpm" ]]; then
@@ -400,13 +452,15 @@ if [[ "$expect" == "tpm" || "$expect" == "attest" ||
     fi
     mkdir -p "$tpm_dir/state"
     tpm_socket="$tpm_dir/swtpm.sock"
-    swtpm socket --tpm2 \
-        --tpmstate "dir=$tpm_dir/state" \
-        --ctrl "type=unixio,path=$tpm_socket" \
-        --log "file=$tpm_dir/swtpm.log,level=5" &
+    "$SWTPM" socket --tpm2 \
+        --tpmstate "dir=$(host_path "$tpm_dir/state")" \
+        --ctrl "type=unixio,path=$(host_path "$tpm_socket")" \
+        --log "file=$(host_path "$tpm_dir/swtpm.log"),level=5" &
     tpm_pid=$!
-    for _ in $(seq 1 100); do
-        if [[ -S "$tpm_socket" ]]; then
+    tpm_ready=0
+    for ((attempt = 0; attempt < 100; attempt++)); do
+        if [[ -S "$tpm_socket" || ( "$HOST_OS" == "windows" && -e "$tpm_socket" ) ]]; then
+            tpm_ready=1
             break
         fi
         if ! kill -0 "$tpm_pid" 2>/dev/null; then
@@ -416,41 +470,85 @@ if [[ "$expect" == "tpm" || "$expect" == "attest" ||
         fi
         sleep 0.05
     done
-    if [[ ! -S "$tpm_socket" ]]; then
+    if [[ "$tpm_ready" -ne 1 ]]; then
         echo "error: swtpm socket did not appear: $tpm_socket" >&2
         cat "$tpm_dir/swtpm.log" >&2 2>/dev/null || true
         exit 1
     fi
     qemu_args+=(
-        -chardev "socket,id=chrtpm,path=$tpm_socket"
+        -chardev "socket,id=chrtpm,path=$(host_path "$tpm_socket")"
         -tpmdev "emulator,id=tpm0,chardev=chrtpm"
         -device "tpm-crb,tpmdev=tpm0"
     )
 fi
 
+ovmf_uefi_help() {
+    echo "error: $1" >&2
+    echo "hint: install OVMF/edk2 firmware or set OVMF_FD (combined image) or OVMF_CODE/OVMF_VARS (split images)" >&2
+    exit 1
+}
+
 if [[ "$mode" == "uefi" ]]; then
     if [[ "$secureboot_cell" -eq 1 ]]; then
+        if [[ -z "$ovmf_code" && -z "$ovmf_vars" ]]; then
+            ovmf_pair=$(host_find_ovmf_split secureboot || true)
+            if [[ -z "$ovmf_pair" ]]; then
+                ovmf_uefi_help "split OVMF Secure Boot firmware not found"
+            fi
+            ovmf_code=${ovmf_pair%%|*}
+            ovmf_vars=${ovmf_pair#*|}
+        fi
         if [[ ! -f "$ovmf_code" || ! -f "$ovmf_vars" ]]; then
-            echo "error: split OVMF Secure Boot firmware not found: $ovmf_code or $ovmf_vars" >&2
-            exit 1
+            ovmf_uefi_help "split OVMF Secure Boot firmware not found: ${ovmf_code:-<unset>} or ${ovmf_vars:-<unset>}"
         fi
         # Always start from the pristine variable store so the bootstrap sees
         # SetupMode=1 and the enrollment sequence is reproducible.
         firmware_vars="$build_dir/ovmf-vars-secureboot-${accel}.fd"
         cp "$ovmf_vars" "$firmware_vars"
         qemu_args+=(
-            -drive "if=pflash,format=raw,unit=0,readonly=on,file=$ovmf_code"
-            -drive "if=pflash,format=raw,unit=1,file=$firmware_vars"
+            -drive "if=pflash,format=raw,unit=0,readonly=on,file=$(host_path "$ovmf_code")"
+            -drive "if=pflash,format=raw,unit=1,file=$(host_path "$firmware_vars")"
             -global driver=cfi.pflash01,property=secure,value=on
         )
     else
-        if [[ ! -f "$ovmf_fd" ]]; then
-            echo "error: OVMF firmware image not found: $ovmf_fd" >&2
-            exit 1
+        if [[ -z "$ovmf_fd" ]]; then
+            if [[ -n "$ovmf_code" && -n "$ovmf_vars" ]]; then
+                ovmf_split=1
+            else
+                ovmf_fd=$(host_find_ovmf_combined || true)
+                if [[ -n "$ovmf_fd" ]]; then
+                    ovmf_split=0
+                else
+                    ovmf_pair=$(host_find_ovmf_split plain || true)
+                    if [[ -z "$ovmf_pair" ]]; then
+                        ovmf_uefi_help "OVMF firmware image not found"
+                    fi
+                    ovmf_code=${ovmf_pair%%|*}
+                    ovmf_vars=${ovmf_pair#*|}
+                    ovmf_split=1
+                fi
+            fi
+        else
+            if [[ ! -f "$ovmf_fd" ]]; then
+                ovmf_uefi_help "OVMF firmware image not found: $ovmf_fd"
+            fi
+            ovmf_split=0
         fi
-        firmware_copy="$build_dir/ovmf-${accel}.fd"
-        cp "$ovmf_fd" "$firmware_copy"
-        qemu_args+=(-drive "if=pflash,format=raw,file=$firmware_copy")
+        if [[ "$ovmf_split" -eq 1 ]]; then
+            if [[ ! -f "$ovmf_code" || ! -f "$ovmf_vars" ]]; then
+                ovmf_uefi_help "split OVMF firmware image not found: ${ovmf_code:-<unset>} or ${ovmf_vars:-<unset>}"
+            fi
+            firmware_vars="$build_dir/ovmf-vars-${accel}.fd"
+            cp "$ovmf_vars" "$firmware_vars"
+            qemu_args+=(
+                -drive "if=pflash,format=raw,unit=0,readonly=on,file=$(host_path "$ovmf_code")"
+                -drive "if=pflash,format=raw,unit=1,file=$(host_path "$firmware_vars")"
+            )
+        else
+            firmware_copy="$build_dir/ovmf-${accel}.fd"
+            cp "$ovmf_fd" "$firmware_copy"
+            qemu_args+=(-drive "if=pflash,format=raw,file=$(host_path "$firmware_copy")")
+        fi
     fi
 fi
 
@@ -461,18 +559,26 @@ fi
 # single-threaded TCG coverage/fuzz boots.
 monitor_command() {
     local command=$1
-    for _ in $(seq 1 100); do
-        if [[ -S "$monitor_socket" ]]; then
-            { sleep 0.1; printf '%s\n' "$command"; sleep 0.3; } \
-                | socat - "UNIX-CONNECT:$monitor_socket" \
-                    >/dev/null 2>&1 && return 0
+    local attempt
+    for ((attempt = 0; attempt < 100; attempt++)); do
+        if [[ "$monitor_client" == "socat" ]]; then
+            if [[ -S "$monitor_socket" ]]; then
+                { sleep 0.1; printf '%s\n' "$command"; sleep 0.3; } \
+                    | "$SOCAT" - "UNIX-CONNECT:$monitor_socket" \
+                        >/dev/null 2>&1 && return 0
+            fi
+        else
+            if "$PYTHON" "$(host_path "$HOST_TOOLS_DIR/qemu-monitor.py")" \
+                    command "$monitor_endpoint" "$command" \
+                    >/dev/null 2>&1; then
+                return 0
+            fi
         fi
-        sleep 0.05
+        sleep 0.1
     done
     return 1
 }
-if [[ "$expect" != "release" && "$expect" != keyseal-* && "$expect" != revocation-* ]] &&
-   command -v socat >/dev/null 2>&1; then
+if [[ "$monitor_needed" -eq 1 ]]; then
     monitor_ticks=$(((timeout_seconds + 60) * 10))
     (
         trap - EXIT INT TERM
@@ -515,12 +621,12 @@ fi
 
 peer_log="$build_dir/logs/m11-peer-${mode}-${accel}.log"
 if [[ "$expect" != "release" && "$expect" != keyseal-* && "$expect" != revocation-* ]]; then
-    if ! command -v python3 >/dev/null 2>&1; then
-        echo "error: python3 is required for the M11 network peer" >&2
+    if ! host_command_exists "$PYTHON"; then
+        echo "error: Python is required for the M11 network peer (set PYTHON)" >&2
         exit 1
     fi
     rm -f "$peer_log"
-    python3 "$m11_peer" \
+    "$PYTHON" "$(host_path "$m11_peer")" \
         --duration "$((timeout_seconds + 15))" \
         --tcp-echo-port "$m11_tcp_echo_port" \
         --udp-echo-port "$m11_udp_echo_port" \
@@ -529,8 +635,10 @@ if [[ "$expect" != "release" && "$expect" != keyseal-* && "$expect" != revocatio
         --udp-guest-port "$m11_udp_guest_port" \
         >"$peer_log" 2>&1 &
     peer_pid=$!
-    for _ in $(seq 1 100); do
+    peer_ready=0
+    for ((attempt = 0; attempt < 100; attempt++)); do
         if grep -q 'm11-peer: ready' "$peer_log" 2>/dev/null; then
+            peer_ready=1
             break
         fi
         if ! kill -0 "$peer_pid" 2>/dev/null; then
@@ -540,13 +648,18 @@ if [[ "$expect" != "release" && "$expect" != keyseal-* && "$expect" != revocatio
         fi
         sleep 0.05
     done
+    if [[ "$peer_ready" -ne 1 ]]; then
+        echo "error: M11 network peer did not become ready" >&2
+        cat "$peer_log" >&2 || true
+        exit 1
+    fi
 fi
 
 echo "boot: mode=$mode accel=$accel expect=$expect smp=$smp_cpus iso=$iso"
 echo "disks: swap=$swap_image kfs=$kfs_image virtio_blk=$virtio_blk_image"
 set +e
-timeout --foreground "$timeout_seconds" \
-    qemu-system-x86_64 "${accel_args[@]}" "${qemu_args[@]}" \
+"$PYTHON" "$(host_path "$HOST_TOOLS_DIR/run-with-timeout.py")" \
+    "$timeout_seconds" -- "$qemu_exe" "${accel_args[@]}" "${qemu_args[@]}" \
     >"$log" 2>&1
 rc=$?
 set -e
@@ -1749,11 +1862,11 @@ if [[ "$expect" == "attest" ]]; then
         exit 1
     fi
 
-    if ! command -v python3 >/dev/null 2>&1; then
-        echo "error: python3 is required for the attestation verifier" >&2
+    if ! host_command_exists "$PYTHON"; then
+        echo "error: Python is required for the attestation verifier (set PYTHON)" >&2
         exit 1
     fi
-    bundle_info=$(python3 - "$kfs_image" <<'PY'
+    bundle_info=$("$PYTHON" - "$(host_path "$kfs_image")" <<'PY'
 import struct
 import sys
 from pathlib import Path
@@ -1784,23 +1897,25 @@ PY
         echo "FAIL: attestation bundle header could not be decoded" >&2
         exit 1
     fi
-    wrong_nonce=$(python3 - "$nonce" <<'PY'
+    wrong_nonce=$("$PYTHON" - "$nonce" <<'PY'
 import sys
 value = bytes.fromhex(sys.argv[1])
 first = bytes([value[0] ^ 0x01])
 print((first + value[1:]).hex())
 PY
 )
-    zero_pcr=$(printf '00%.0s' $(seq 1 32))
+    zero_pcr=$(printf '00%.0s' {1..32})
     verify_prefix="$build_dir/logs/m44-${mode}-${accel}-verify"
     mkdir -p "$build_dir/logs"
-    if ! python3 tools/verify-quote.py --image "$kfs_image" --nonce "$nonce" \
+    if ! "$PYTHON" "$(host_path "$HOST_TOOLS_DIR/verify-quote.py")" \
+            --image "$(host_path "$kfs_image")" --nonce "$nonce" \
             >"$verify_prefix-success.txt" 2>&1; then
         echo "FAIL: host verifier rejected a fresh quote; log: $verify_prefix-success.txt" >&2
         cat "$verify_prefix-success.txt" >&2 || true
         exit 1
     fi
-    if python3 tools/verify-quote.py --image "$kfs_image" \
+    if "$PYTHON" "$(host_path "$HOST_TOOLS_DIR/verify-quote.py")" \
+            --image "$(host_path "$kfs_image")" \
             --nonce "$wrong_nonce" >"$verify_prefix-nonce.txt" 2>&1; then
         echo "FAIL: host verifier accepted a replayed nonce; log: $verify_prefix-nonce.txt" >&2
         cat "$verify_prefix-nonce.txt" >&2 || true
@@ -1811,7 +1926,8 @@ PY
         cat "$verify_prefix-nonce.txt" >&2 || true
         exit 1
     fi
-    if python3 tools/verify-quote.py --image "$kfs_image" \
+    if "$PYTHON" "$(host_path "$HOST_TOOLS_DIR/verify-quote.py")" \
+            --image "$(host_path "$kfs_image")" \
             --pcr-override "${pcr_index}=${zero_pcr}" \
             >"$verify_prefix-pcr.txt" 2>&1; then
         echo "FAIL: host verifier accepted an altered PCR value; log: $verify_prefix-pcr.txt" >&2

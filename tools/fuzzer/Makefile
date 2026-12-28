@@ -11,7 +11,8 @@
 # KERNEL_BUILD_DIR selects the kernel build. When empty, campaign.py uses the
 # newest release build under the project's build/ directory.
 
-PYTHON ?= python3
+include ../../mk/toolchain.mk
+
 OPS ?= 2000
 SEED ?= 1
 CHUNK ?= 2000
@@ -52,7 +53,7 @@ triage:
 	$(PYTHON) tools/selftest_triage.py
 
 check: triage
-	python3 -c "import ast; ast.parse(open('tools/campaign.py').read())"
+	$(PYTHON) -c "import ast; ast.parse(open('tools/campaign.py').read())"
 	bash -n tools/fuzziso.sh
 	$(CC) -fsyntax-only -std=gnu17 -I../.. -I../../user/include \
 		-Iguest -Wall -Wextra -Werror guest/fuzzsys.c guest/fuzzops.c

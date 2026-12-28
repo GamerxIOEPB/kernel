@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -44,7 +45,7 @@ DISK_DIR = BUILD / "disks"
 
 GUEST_SOURCES = ["fuzzsys.c", "fuzzops.c"]
 
-BOOT_DONE_MARKER = "M50 boot complete"
+BOOT_DONE_RE = re.compile(r"kernel: M\d+ boot complete")
 PANIC_BANNER = "*** KERNEL PANIC ***"
 
 
@@ -86,6 +87,179 @@ def log(message: str) -> None:
     print(message, flush=True)
 
 
+def host_os_name() -> str:
+    configured = os.environ.get("HOST_OS", "").strip().lower()
+    if configured:
+        return configured
+    if os.environ.get("OS") == "Windows_NT":
+        return "windows"
+    if os.name == "nt" or sys.platform.startswith(("cygwin", "msys")):
+        return "windows"
+    if sys.platform == "darwin":
+        return "macos"
+    if sys.platform.startswith("linux"):
+        return "linux"
+    return sys.platform
+
+
+def target_tool(name: str, default: str) -> str:
+    for variable in (f"TARGET_{name}", name):
+        value = os.environ.get(variable, "").strip()
+        if value:
+            return value
+    prefix = os.environ.get("TARGET_PREFIX")
+    if prefix is None:
+        prefix = "x86_64-elf-" if host_os_name() in ("macos", "windows") else ""
+    return prefix + default
+
+
+def subprocess_path(path) -> str:
+    text = str(path)
+    if host_os_name() == "windows":
+        return text.replace("\\", "/")
+    return text
+
+
+def windows_native_path(value: str) -> str:
+    if host_os_name() != "windows":
+        return value
+    cygpath = shutil.which("cygpath")
+    if cygpath:
+        try:
+            result = subprocess.run(
+                [cygpath, "-m", value],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if result.returncode == 0 and result.stdout.strip():
+                return result.stdout.strip()
+        except OSError:
+            pass
+    return subprocess_path(value)
+
+
+def resolve_executable(value: str) -> str:
+    raw = value.strip()
+    if not raw:
+        return value
+    if os.path.exists(raw):
+        return subprocess_path(raw)
+    native = windows_native_path(raw)
+    if native != raw and os.path.exists(native):
+        return native
+    if host_os_name() == "windows" and os.path.exists(raw + ".exe"):
+        return subprocess_path(raw + ".exe")
+    found = shutil.which(raw)
+    if found:
+        return subprocess_path(found)
+    if host_os_name() == "windows" and not raw.lower().endswith(".exe"):
+        found = shutil.which(raw + ".exe")
+        if found:
+            return subprocess_path(found)
+    return native
+
+
+def tool_argv(name: str, default: str) -> list[str]:
+    value = target_tool(name, default)
+    if os.path.exists(value):
+        return [subprocess_path(value)]
+    native = windows_native_path(value)
+    if os.path.exists(native):
+        return [native]
+    parts = shlex.split(value) or [value]
+    parts[0] = resolve_executable(parts[0])
+    return parts
+
+
+def host_tool(name: str, env_var: str = "") -> str:
+    value = os.environ.get(env_var, "").strip() if env_var else ""
+    return resolve_executable(value or name)
+
+
+def posix_shell_path(path) -> str:
+    if host_os_name() != "windows":
+        return str(path)
+    cygpath = shutil.which("cygpath")
+    if cygpath:
+        try:
+            result = subprocess.run(
+                [cygpath, "-u", str(path)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if result.returncode == 0 and result.stdout.strip():
+                return result.stdout.strip()
+        except OSError:
+            pass
+    text = str(path).replace("\\", "/")
+    if len(text) > 1 and text[1] == ":":
+        return "/" + text[0].lower() + text[2:]
+    return text
+
+
+def shell_script_command(script: Path, args: list[str]) -> list[str]:
+    bash = resolve_executable(os.environ.get("BASH", "").strip() or "bash")
+    if host_os_name() == "windows":
+        return [bash, posix_shell_path(script), *args]
+    return [bash, str(script), *args]
+
+
+def popen_options() -> dict:
+    if os.name == "nt":
+        flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        return {"creationflags": flags} if flags else {}
+    return {"start_new_session": True}
+
+
+def signal_process_tree(process: subprocess.Popen, force: bool) -> None:
+    if process.poll() is not None:
+        return
+    if os.name == "nt":
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+        except OSError:
+            pass
+        try:
+            if force:
+                process.kill()
+            else:
+                process.terminate()
+        except OSError:
+            pass
+        return
+    signum = signal.SIGKILL if force else signal.SIGTERM
+    try:
+        os.killpg(os.getpgid(process.pid), signum)
+        return
+    except OSError:
+        pass
+    try:
+        process.send_signal(signum)
+    except OSError:
+        pass
+
+
+def stop_process(process: subprocess.Popen) -> None:
+    signal_process_tree(process, False)
+    try:
+        process.wait(timeout=3)
+        return
+    except subprocess.TimeoutExpired:
+        pass
+    signal_process_tree(process, True)
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
+
+
 def run_command(cmd: list[str], log_path: Path, timeout: float | None = None) -> int:
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with log_path.open("wb") as sink:
@@ -94,12 +268,12 @@ def run_command(cmd: list[str], log_path: Path, timeout: float | None = None) ->
             cwd=str(KERNEL_REPO),
             stdout=sink,
             stderr=subprocess.STDOUT,
-            start_new_session=True,
+            **popen_options(),
         )
         try:
             return process.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
-            process.kill()
+            stop_process(process)
             return -1
 
 
@@ -139,7 +313,10 @@ def kernel_is_selftest(elf: Path) -> bool:
             pass
     try:
         result = subprocess.run(
-            ["nm", str(elf)], capture_output=True, text=True, check=False
+            tool_argv("NM", "nm") + [subprocess_path(elf)],
+            capture_output=True,
+            text=True,
+            check=False,
         )
     except OSError:
         return False
@@ -245,11 +422,11 @@ def build_kernel(force: bool = False) -> None:
     started = time.time()
     rc = run_command(
         [
-            "make",
+            host_tool("make", "MAKE"),
             "-C",
-            str(KERNEL_REPO),
+            subprocess_path(KERNEL_REPO),
             "SELFTEST=0",
-            f"BUILD_DIR={target}",
+            f"BUILD_DIR={subprocess_path(target)}",
             "iso",
         ],
         LOG_DIR / "kernel-build.log",
@@ -313,16 +490,16 @@ def build_guest(force: bool = False) -> Path:
         ):
             continue
         cmd = (
-            ["gcc"]
+            tool_argv("CC", "gcc")
             + GUEST_CFLAGS
             + [
-                f"-I{KERNEL_REPO}",
-                f"-I{KERNEL_REPO / 'user' / 'include'}",
-                f"-I{PROJECT / 'guest'}",
+                f"-I{subprocess_path(KERNEL_REPO)}",
+                f"-I{subprocess_path(KERNEL_REPO / 'user' / 'include')}",
+                f"-I{subprocess_path(PROJECT / 'guest')}",
                 "-c",
-                str(PROJECT / "guest" / source),
+                subprocess_path(PROJECT / "guest" / source),
                 "-o",
-                str(obj),
+                subprocess_path(obj),
             ]
         )
         result = subprocess.run(cmd, capture_output=True, text=True)
@@ -339,8 +516,7 @@ def build_guest(force: bool = False) -> Path:
             )
 
     elf = GUEST_BUILD / "fuzzsys.elf"
-    cmd = [
-        "ld",
+    cmd = tool_argv("LD", "ld") + [
         "-m",
         "elf_x86_64",
         "-nostdlib",
@@ -350,10 +526,13 @@ def build_guest(force: bool = False) -> Path:
         "noexecstack",
         "--build-id=none",
         "-T",
-        str(KERNEL_REPO / "user" / "user.lds"),
+        subprocess_path(KERNEL_REPO / "user" / "user.lds"),
         "-o",
-        str(elf),
-    ] + [str(obj) for obj in objects] + [str(start_obj), str(entry_obj)]
+        subprocess_path(elf),
+    ] + [subprocess_path(obj) for obj in objects] + [
+        subprocess_path(start_obj),
+        subprocess_path(entry_obj),
+    ]
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
         raise SystemExit(f"guest link failed:\n{result.stderr}")
@@ -397,8 +576,9 @@ def qemu_argv(accel: str, iso: Path, swap: Path, kfs: Path) -> list[str]:
         machine = ["-M", "q35,kernel-irqchip=split", "-accel", "kvm", "-cpu", "host"]
     else:
         machine = ["-M", "q35", "-accel", "tcg,thread=single", "-cpu", "max"]
+    qemu = host_tool("qemu-system-x86_64", "QEMU")
     return [
-        "qemu-system-x86_64",
+        qemu,
         *machine,
         "-m",
         "512M",
@@ -413,11 +593,11 @@ def qemu_argv(accel: str, iso: Path, swap: Path, kfs: Path) -> list[str]:
         "-device",
         "piix3-ide,id=ide",
         "-drive",
-        f"id=swap,if=none,format=raw,file={swap}",
+        f"id=swap,if=none,format=raw,file={subprocess_path(swap)}",
         "-device",
         "ide-hd,drive=swap,bus=ide.0,unit=0",
         "-drive",
-        f"id=kfs,if=none,format=raw,file={kfs}",
+        f"id=kfs,if=none,format=raw,file={subprocess_path(kfs)}",
         "-device",
         "ide-hd,drive=kfs,bus=ide.0,unit=1",
         "-no-reboot",
@@ -428,7 +608,7 @@ def qemu_argv(accel: str, iso: Path, swap: Path, kfs: Path) -> list[str]:
         "-device",
         "virtio-net-pci,netdev=net0",
         "-cdrom",
-        str(iso),
+        subprocess_path(iso),
         "-boot",
         "order=d",
     ]
@@ -438,20 +618,26 @@ def build_iso(seed: int, start: int, count: int, aggressive: bool) -> Path:
     ISO_DIR.mkdir(parents=True, exist_ok=True)
     name = f"f_{seed:016x}_{start:08x}_{count:08x}{'_a' if aggressive else ''}"
     iso = ISO_DIR / f"{name}.iso"
+    windows_host = host_os_name() == "windows"
+    iso_arg = posix_shell_path(iso) if windows_host else str(iso)
     cmd = [
-        str(PROJECT / "tools" / "fuzziso.sh"),
-        str(iso),
-        f"{seed:016x}",
-        f"{start:08x}",
-        f"{count:08x}",
+        *shell_script_command(
+            PROJECT / "tools" / "fuzziso.sh",
+            [
+                iso_arg,
+                f"{seed:016x}",
+                f"{start:08x}",
+                f"{count:08x}",
+            ]
+            + (["a"] if aggressive else []),
+        )
     ]
-    if aggressive:
-        cmd.append("a")
     env = dict(os.environ)
-    env["KERNEL_REPO"] = str(KERNEL_REPO)
-    env["BUILD_DIR"] = str(BUILD)
-    env["ISO_ROOT"] = str(kernel_build() / "iso_root")
-    env["GUEST_ELF"] = str(GUEST_BUILD / "fuzzsys.elf")
+    env_path = posix_shell_path if windows_host else str
+    env["KERNEL_REPO"] = env_path(KERNEL_REPO)
+    env["BUILD_DIR"] = env_path(BUILD)
+    env["ISO_ROOT"] = env_path(kernel_build() / "iso_root")
+    env["GUEST_ELF"] = env_path(GUEST_BUILD / "fuzzsys.elf")
     result = subprocess.run(cmd, capture_output=True, text=True, env=env)
     if result.returncode != 0:
         raise SystemExit(f"ISO build failed:\n{result.stderr}")
@@ -542,7 +728,7 @@ def parse_log(text: str) -> dict:
         if match:
             last_batch = (int(match.group(1)), int(match.group(2)))
     boot_line = next((line for line in lines if line.startswith("[FUZZ] boot")), "")
-    done = "[FUZZ] done" in text or BOOT_DONE_MARKER in text
+    done = "[FUZZ] done" in text or BOOT_DONE_RE.search(text) is not None
     abort_match = re.search(r"\[FUZZ\] ABORT reason=(\S+)", text)
     faults, exits = parse_fault_lines(lines)
     exception_lines = [
@@ -594,23 +780,12 @@ def run_once(
             qemu_argv(accel, iso, swap, kfs),
             stdout=sink,
             stderr=subprocess.STDOUT,
-            start_new_session=True,
+            **popen_options(),
         )
         timed_out = False
 
         def stop() -> None:
-            try:
-                os.killpg(os.getpgid(process.pid), signal.SIGTERM)
-            except OSError:
-                pass
-            try:
-                process.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                try:
-                    os.killpg(os.getpgid(process.pid), signal.SIGKILL)
-                except OSError:
-                    pass
-                process.wait()
+            stop_process(process)
 
         while True:
             if process.poll() is not None:
@@ -635,7 +810,7 @@ def run_once(
                             break
                     stop()
                     break
-                if BOOT_DONE_MARKER in tail:
+                if BOOT_DONE_RE.search(tail):
                     stop()
                     break
             time.sleep(0.05)
@@ -765,8 +940,10 @@ def write_finding(
         "#!/bin/sh\n"
         "# Replay this finding: one boot of the minimized window.\n"
         "set -eu\n"
-        f"cd {PROJECT}\n"
-        f'exec python3 tools/campaign.py replay --seed 0x{seed:016x} '
+        f"cd {shlex.quote(str(PROJECT))}\n"
+        "if command -v python3 >/dev/null 2>&1; then PY=python3; "
+        "else PY=python; fi\n"
+        f'exec "$PY" tools/campaign.py replay --seed 0x{seed:016x} '
         f"--start {start} --count {count}\n"
     )
     (target / "repro.sh").write_text(repro)
@@ -811,8 +988,10 @@ def write_user_finding(
         "#!/bin/sh\n"
         "# Replay this finding: the single operation that killed the runner.\n"
         "set -eu\n"
-        f"cd {PROJECT}\n"
-        f'exec python3 tools/campaign.py replay --seed 0x{seed:016x} '
+        f"cd {shlex.quote(str(PROJECT))}\n"
+        "if command -v python3 >/dev/null 2>&1; then PY=python3; "
+        "else PY=python; fi\n"
+        f'exec "$PY" tools/campaign.py replay --seed 0x{seed:016x} '
         f"--start {fault['op']} --count 1\n"
     )
     (target / "repro.sh").write_text(repro)

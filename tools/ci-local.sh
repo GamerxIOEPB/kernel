@@ -18,6 +18,7 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$ROOT"
+source "$ROOT/tools/lib/host.sh"
 
 CI_ROOT=${CI_ROOT:-build/ci}
 ARTIFACT_ROOT=${CI_ARTIFACT_ROOT:-$CI_ROOT/artifacts}
@@ -25,7 +26,7 @@ LOG_DIR=$ARTIFACT_ROOT/ci-logs
 COV_DIR=$ARTIFACT_ROOT/ci-coverage
 FUZZ_DIR=$ARTIFACT_ROOT/ci-fuzz-corpus
 PERF_DIR=$ARTIFACT_ROOT/ci-perf
-JOBS=${CI_JOBS:-$(nproc 2>/dev/null || echo 4)}
+JOBS=${CI_JOBS:-$(host_cpu_count)}
 FUZZ_SMOKE_OPS=${CI_FUZZ_SMOKE_OPS:-200}
 FUZZ_SMOKE_SEED=${CI_FUZZ_SMOKE_SEED:-1}
 FUZZ_SMOKE_BOOTS=${CI_FUZZ_SMOKE_BOOTS:-1}
@@ -112,11 +113,11 @@ accel_auto() {
 }
 
 stage_docs() {
-    run_logged "$LOG_DIR/docs.log" python3 tools/check-docs.py
-    run_logged "$LOG_DIR/ci-contract-check.log" python3 tools/ci-contract.py --check
-    run_logged "$LOG_DIR/ci-contract-selftest.log" python3 tools/ci-contract.py --self-test
-    run_logged "$LOG_DIR/perf-budget-selftest.log" python3 tools/perf-budget.py --self-test
-    run_logged "$LOG_DIR/evidence-selftest.log" python3 tools/check-evidence-hashes.py --self-test
+    run_logged "$LOG_DIR/docs.log" "$PYTHON" tools/check-docs.py
+    run_logged "$LOG_DIR/ci-contract-check.log" "$PYTHON" tools/ci-contract.py --check
+    run_logged "$LOG_DIR/ci-contract-selftest.log" "$PYTHON" tools/ci-contract.py --self-test
+    run_logged "$LOG_DIR/perf-budget-selftest.log" "$PYTHON" tools/perf-budget.py --self-test
+    run_logged "$LOG_DIR/evidence-selftest.log" "$PYTHON" tools/check-evidence-hashes.py --self-test
     run_logged "$LOG_DIR/docs-check.log" make docs-check
 }
 
@@ -129,12 +130,25 @@ stage_build() {
     test -f "$SELFTEST_DIR/kernel.iso"
     test -f "$RELEASE_DIR/kernel.elf"
     test -f "$RELEASE_DIR/kernel.iso"
+    for kind in selftest release; do
+        if [[ "$kind" == "selftest" ]]; then
+            dir=$SELFTEST_DIR
+        else
+            dir=$RELEASE_DIR
+        fi
+        run_logged "$LOG_DIR/verify-${kind}-elf.log" \
+            "$PYTHON" tools/verify-elf.py all --build-dir "$dir"
+        run_logged "$LOG_DIR/verify-${kind}-iso.log" \
+            "$PYTHON" tools/verify-iso.py "$dir/kernel.iso" --build-dir "$dir"
+    done
     {
         echo "build stage PASS"
         echo "selftest_dir=$SELFTEST_DIR"
         echo "release_dir=$RELEASE_DIR"
-        sha256sum "$SELFTEST_DIR/kernel.elf" "$SELFTEST_DIR/kernel.iso" \
-            "$RELEASE_DIR/kernel.elf" "$RELEASE_DIR/kernel.iso"
+        for file in "$SELFTEST_DIR/kernel.elf" "$SELFTEST_DIR/kernel.iso" \
+                    "$RELEASE_DIR/kernel.elf" "$RELEASE_DIR/kernel.iso"; do
+            printf '%s  %s\n' "$(host_hash "$file" sha256)" "$file"
+        done
     } > "$LOG_DIR/build-summary.txt"
     log "build PASS"
 }
@@ -146,7 +160,7 @@ stage_tcg_matrix() {
     for firmware in bios uefi; do
         run_logged "$LOG_DIR/tcg-${firmware}-tcg-run.log" \
             env BUILD_DIR="$SELFTEST_DIR" TIMEOUT="$timeout" \
-            tools/test-qemu.sh "$firmware" tcg normal
+            bash "$ROOT/tools/test-qemu.sh" "$firmware" tcg normal
         cp "$SELFTEST_DIR/logs/${firmware}-tcg.log" \
             "$LOG_DIR/tcg-${firmware}-tcg.log"
     done
@@ -156,6 +170,11 @@ stage_tcg_matrix() {
 stage_coverage() {
     run_logged "$LOG_DIR/coverage-build.log" \
         make -j"$JOBS" COVERAGE=1 SELFTEST=1 BUILD_DIR="$COVERAGE_DIR" iso
+    run_logged "$LOG_DIR/verify-coverage-elf.log" \
+        "$PYTHON" tools/verify-elf.py all --build-dir "$COVERAGE_DIR"
+    run_logged "$LOG_DIR/verify-coverage-iso.log" \
+        "$PYTHON" tools/verify-iso.py "$COVERAGE_DIR/kernel.iso" \
+        --build-dir "$COVERAGE_DIR"
     local accel
     accel=$(accel_auto)
     local baseline=docs/coverage-baseline.json
@@ -167,11 +186,11 @@ stage_coverage() {
     local timeout=${CI_COVERAGE_TIMEOUT:-5400}
     run_logged "$LOG_DIR/coverage-run.log" \
         env BUILD_DIR="$COVERAGE_DIR" TIMEOUT="$timeout" \
-        tools/test-qemu.sh bios "$accel" coverage
+        bash "$ROOT/tools/test-qemu.sh" bios "$accel" coverage
     cp "$COVERAGE_DIR/logs/bios-${accel}-coverage.log" \
         "$COV_DIR/bios-${accel}-coverage.log"
     run_logged "$LOG_DIR/coverage-report.log" \
-        python3 tools/coverage-report.py \
+        "$PYTHON" tools/coverage-report.py \
         --log "$COVERAGE_DIR/logs/bios-${accel}-coverage.log" \
         --kernel "$COVERAGE_DIR/kernel.elf" \
         --module-dir "$COVERAGE_DIR/modules" \
@@ -185,11 +204,16 @@ stage_coverage() {
 stage_fuzz_smoke() {
     run_logged "$LOG_DIR/fuzz-build.log" \
         make -j"$JOBS" FUZZ=1 BUILD_DIR="$FUZZ_DIR_BUILD" iso
+    run_logged "$LOG_DIR/verify-fuzz-elf.log" \
+        "$PYTHON" tools/verify-elf.py all --build-dir "$FUZZ_DIR_BUILD"
+    run_logged "$LOG_DIR/verify-fuzz-iso.log" \
+        "$PYTHON" tools/verify-iso.py "$FUZZ_DIR_BUILD/kernel.iso" \
+        --build-dir "$FUZZ_DIR_BUILD"
     local accel
     accel=$(accel_auto)
     local work=$CI_ROOT/fuzz-smoke
     run_logged "$LOG_DIR/fuzz-smoke.log" \
-        python3 tools/fuzz-run.py campaign \
+        "$PYTHON" tools/fuzz-run.py campaign \
         --mode bios --accel "$accel" \
         --build-dir "$FUZZ_DIR_BUILD" --work "$work" \
         --seed "$FUZZ_SMOKE_SEED" --max-inputs "$FUZZ_SMOKE_OPS" \
@@ -204,7 +228,7 @@ stage_fuzz_smoke() {
 
 stage_evidence_hashes() {
     run_logged "$LOG_DIR/evidence-hashes.log" \
-        python3 tools/check-evidence-hashes.py \
+        "$PYTHON" tools/check-evidence-hashes.py \
         --manifest docs/evidence/stage1/m54-manifest.txt \
         --require-prefix m54-
     log "evidence-hashes PASS"
@@ -215,7 +239,7 @@ run_perf_cell() {
     local phase=$2
     local logfile=$3
     run_logged "$LOG_DIR/perf-${cell}-${phase}.log" \
-        python3 tools/perf-budget.py --log "$logfile" \
+        "$PYTHON" tools/perf-budget.py --log "$logfile" \
         --baseline docs/perf-baseline.json \
         --report "$PERF_DIR/${cell}-${phase}.md" \
         --json "$PERF_DIR/${cell}-${phase}.json"
@@ -231,7 +255,7 @@ stage_nightly_kvm() {
     for firmware in bios uefi; do
         run_logged "$LOG_DIR/kvm-${firmware}-kvm-run.log" \
             env BUILD_DIR="$SELFTEST_DIR" TIMEOUT="$timeout" \
-            tools/test-qemu.sh "$firmware" kvm normal
+            bash "$ROOT/tools/test-qemu.sh" "$firmware" kvm normal
         cp "$SELFTEST_DIR/logs/${firmware}-kvm.log" \
             "$LOG_DIR/kvm-${firmware}-kvm.log"
         run_perf_cell "${firmware}-kvm" selftest \
@@ -239,7 +263,7 @@ stage_nightly_kvm() {
 
         run_logged "$LOG_DIR/kvm-${firmware}-release-run.log" \
             env BUILD_DIR="$RELEASE_DIR" TIMEOUT=120 \
-            tools/test-qemu.sh "$firmware" kvm release
+            bash "$ROOT/tools/test-qemu.sh" "$firmware" kvm release
         cp "$RELEASE_DIR/logs/${firmware}-kvm-release.log" \
             "$LOG_DIR/kvm-${firmware}-release.log"
         run_perf_cell "${firmware}-kvm" boot \
@@ -248,7 +272,7 @@ stage_nightly_kvm() {
 
     local work=$CI_ROOT/fuzz-full
     run_logged "$LOG_DIR/fuzz-full.log" \
-        python3 tools/fuzz-run.py campaign \
+        "$PYTHON" tools/fuzz-run.py campaign \
         --mode bios --accel kvm \
         --build-dir "$FUZZ_DIR_BUILD" --work "$work" \
         --seed 1 --max-inputs 64 --max-mutations 4 \

@@ -1,13 +1,6 @@
-# Build configuration: host tools, feature switches, and artifact paths.
+# Build configuration: feature switches and artifact paths.
+# Host/target tool selection lives in mk/toolchain.mk.
 
-CC       ?= gcc
-LD       ?= ld
-NASM     ?= nasm
-NM       ?= nm
-XORRISO  ?= xorriso
-LIMINE   ?= limine
-PYTHON   ?= python3
-LIMINE_DIR ?= /usr/share/limine
 LIMINE_CONF ?= limine.conf
 MODULE_SIGN_KEY ?= certs/m25-test-key.json
 M31_MODULE_SIGN_KEY ?= certs/m31-test-key.json
@@ -108,6 +101,7 @@ M45_MODULE_A_KEY := $(BUILD_DIR)/generated/m45-module-a-key.json
 M45_MODULE_B_KEY := $(BUILD_DIR)/generated/m45-module-b-key.json
 M45_ALTERNATE_KEY := $(BUILD_DIR)/generated/m45-alternate-key.json
 M45_KEY_STAMP := $(BUILD_DIR)/generated/m45-keys.stamp
+M45_FIXTURE_STAMP := $(BUILD_DIR)/generated/m45-fixtures.stamp
 M45_PUBLIC_KEY_HEADER := $(BUILD_DIR)/generated/m45_revocation_key.h
 M45_FIXTURE_HEADER := $(BUILD_DIR)/generated/m45_revocation_fixtures.h
 M45_RELEASE_BUNDLE := $(BUILD_DIR)/generated/revocations.bundle
@@ -187,6 +181,16 @@ MODULE_DEPS := $(MODULE_OBJECTS:.o=.d) $(M31_MODULE_OBJECT:.o=.d) \
 INITRAMFS_STAGE := $(USER_DIR)/initramfs
 INITRAMFS_STAGE_BUILD := $(BUILD_DIR)/initramfs-stage
 INITRAMFS := $(BUILD_DIR)/initramfs.cpio
+# Execute permission is explicit rather than inferred from file content:
+# /bin/execnoexec is intentionally mode 0644 and must fail execve with EACCES.
+INITRAMFS_EXECUTABLES := \
+    bin/exectest bin/exectarget bin/execmutable bin/execbad bin/execwx \
+    mnt/exectarget bin/sigtest bin/threadtest bin/mounttest bin/perfprobe \
+    bin/m29test bin/m30test bin/m38test bin/specprobe bin/attestprobe \
+    bin/revocationctl
+ifeq ($(FUZZ),1)
+INITRAMFS_EXECUTABLES += bin/fuzz
+endif
 FUZZ_CORPUS_SEED ?= 0x4d353346555a5a31
 FUZZ_INITRAMFS_DEPS :=
 ifeq ($(FUZZ),1)

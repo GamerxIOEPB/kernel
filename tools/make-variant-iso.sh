@@ -36,6 +36,8 @@ for token in "$@"; do
         fail "token contains unsupported characters: $token"
 done
 
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/host.sh"
+
 mkdir -p "$build_dir"
 awk -v tokens="$tokens" '
     /^[[:space:]]*cmdline:/ {
@@ -63,4 +65,4 @@ grep -q '^[[:space:]]*kaslr:[[:space:]]*yes[[:space:]]*$' "$variant_conf" ||
     fail "variant configuration does not enable KASLR"
 
 LIMINE_CONF=$variant_conf BUILD_DIR=$build_dir \
-    "$(dirname "$0")/make-iso.sh" "$kernel" "$iso"
+    bash "$(dirname "$0")/make-iso.sh" "$kernel" "$iso"

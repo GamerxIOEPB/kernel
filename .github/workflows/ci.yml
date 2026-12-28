@@ -54,7 +54,7 @@ jobs:
             sudo install -m 0644 "$ovmf_src" /usr/share/edk2/x64/OVMF.4m.fd
           fi
       - name: Build self-test and release
-        run: tools/ci-local.sh build
+        run: bash tools/ci-local.sh build
       - name: Upload build logs
         uses: actions/upload-artifact@v4
         if: always()
@@ -72,7 +72,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Validate documentation, links, and CI contract
-        run: tools/ci-local.sh docs
+        run: bash tools/ci-local.sh docs
 
   tcg-matrix:
     name: tcg-matrix
@@ -109,7 +109,7 @@ jobs:
             sudo install -m 0644 "$ovmf_src" /usr/share/edk2/x64/OVMF.4m.fd
           fi
       - name: Boot BIOS and UEFI64 TCG self-tests
-        run: tools/ci-local.sh tcg-matrix
+        run: bash tools/ci-local.sh tcg-matrix
       - name: Upload TCG logs
         uses: actions/upload-artifact@v4
         if: always()
@@ -153,7 +153,7 @@ jobs:
             sudo install -m 0644 "$ovmf_src" /usr/share/edk2/x64/OVMF.4m.fd
           fi
       - name: Run coverage cell and baseline gate
-        run: tools/ci-local.sh coverage
+        run: bash tools/ci-local.sh coverage
       - name: Upload coverage artifacts
         uses: actions/upload-artifact@v4
         if: always()
@@ -169,7 +169,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Verify frozen evidence hashes
-        run: tools/ci-local.sh evidence-hashes
+        run: bash tools/ci-local.sh evidence-hashes
 
   nightly-kvm:
     name: nightly-kvm
@@ -190,7 +190,7 @@ jobs:
           fi
       - name: Run KVM matrix, full fuzz campaign, and performance budgets
         if: steps.kvm.outputs.available == 'true'
-        run: tools/ci-local.sh nightly-kvm
+        run: bash tools/ci-local.sh nightly-kvm
       - name: Record KVM skip
         if: steps.kvm.outputs.available != 'true'
         run: |

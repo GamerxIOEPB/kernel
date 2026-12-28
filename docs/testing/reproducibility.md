@@ -12,14 +12,32 @@ between runs, and where the frozen records live. For host dependencies see
   regenerated at link time and `make` relinks on each invocation, so final ELF
   and ISO hashes change between links even with identical sources. Hashes in
   manifests identify the recorded evidence only.
+- The target must be GNU GCC/binutils for x86-64 ELF (native on Linux, or an
+  `x86_64-elf-` cross toolchain on macOS/MSYS2, selected by
+  `mk/toolchain.mk`/`tools/lib/host.sh` or overridden with `TARGET_*`/`CC`/
+  `LD`/binutils variables). Different GCC/binutils versions, host OSes,
+  assemblers, and linker builds can change object layout, instruction
+  selection, and build metadata even with identical sources.
 - The build consumes the host's GCC/binutils/NASM, Limine 12.12.0 host utility
-  and assets, xorriso, cpio, OVMF, QEMU, and (for selected cells) swtpm and
-  OpenSSL. These host assets are not vendored. The Limine protocol header and
-  the font are vendored and pinned.
+  and assets, xorriso, optional cpio, OVMF, QEMU, and (for selected cells)
+  swtpm and OpenSSL. These host assets are not vendored. The Limine protocol
+  header and the font are vendored and pinned. `bash tools/setup-limine.sh`
+  prepares pinned Limine 12.12.0 assets and utility under `build/limine` by
+  default (compiling the host utility with `HOST_CC` on Linux/macOS, or using
+  the bundled `limine.exe` on Windows); system Linux assets remain a fallback.
+- `tools/make-initramfs.sh` uses GNU `cpio --reproducible` when available and
+  it passes its probe; otherwise (including on Windows/MSYS2) it uses
+  `tools/make-newc-cpio.py`, which emits the same tested newc layout (uppercase
+  hex fields, normalized directory/regular-file link counts) and honors
+  `INITRAMFS_EXECUTABLES`. This parity was verified on the recorded Linux host
+  with GNU cpio 2.15, not on every host/tool version.
 - KVM results depend on host CPU features and the host kernel. TCG `-cpu max`
   provides a software CPU model independent of the host. Both accelerators are
   recorded in the ordinary matrix; guest topology defaults to four CPUs with a
-  static limit of eight.
+  static limit of eight. Portable QEMU TCG runs on Linux, macOS, and
+  Windows/MSYS2, but TCG emulation speed and instruction-level timing differ
+  by host hardware and QEMU build; release/coverage/perf timings are not
+  portable reproducibility guarantees.
 - QEMU UEFI/KVM runs have historically shown occasional pre-kernel
   Limine/OVMF stalls that are not kernel test failures. If a run stalls before
   the kernel banner, retry before treating it as a regression.
@@ -30,10 +48,18 @@ between runs, and where the frozen records live. For host dependencies see
   compares against `docs/coverage-baseline-tcg.json` instead of the KVM
   baseline `docs/coverage-baseline.json`.
 - Performance budgets in `docs/perf-baseline.json` are regression alarms for
-  the recorded tree, host, and cells, not universal performance guarantees.
+  the recorded tree, host, and cells, not universal performance guarantees
+  across hosts, toolchains, or accelerators.
 - The M53 fuzz smoke campaign is evidence only for its recorded build, seed,
   corpus, budget, and BIOS/KVM host cell; it is not a security or
   absence-of-bugs proof.
+- The portable workflow jobs (`portable-linux`, `portable-macos`,
+  `portable-windows` in `.github/workflows/portable.yml`) exercise the build,
+  `make verify`, and TCG smoke/self-test paths on their respective hosted
+  runners and upload logs under `portable-<host>-artifacts`. A pass applies
+  only to that commit, runner image, package versions, and configuration;
+  frozen M54 evidence was not collected on macOS or Windows, and those hosts
+  are unverified until their jobs run successfully.
 
 ## Reproducing the M54 evidence
 
@@ -49,45 +75,55 @@ artifact hashes; they are not required to be present in a fresh checkout.
 
 ### Ordinary self-test matrix
 
+Prepare the pinned Limine assets if needed (`bash tools/setup-limine.sh`).
 Use one build for all four cells so the four logs share one build ID, and do
 not run `make` between boots. `TIMEOUT=1200` matches the recorded M54 cell
-timeout.
+timeout. The exact recorded hashes require the recorded Linux host/toolchain
+from [environment](environment.md); substitute tool overrides only for
+portability checks, not for matching frozen hashes.
 
 ```bash
-make -j"$(nproc)" BUILD_DIR=build/m54-selftest SELFTEST=1 iso
+bash tools/setup-limine.sh
+make -j4 BUILD_DIR=build/m54-selftest SELFTEST=1 iso
+make verify SELFTEST=1 BUILD_DIR=build/m54-selftest
 
-BUILD_DIR=build/m54-selftest TIMEOUT=1200 tools/test-qemu.sh bios kvm
-BUILD_DIR=build/m54-selftest TIMEOUT=1200 tools/test-qemu.sh uefi kvm
-BUILD_DIR=build/m54-selftest TIMEOUT=1200 tools/test-qemu.sh bios tcg
-BUILD_DIR=build/m54-selftest TIMEOUT=1200 tools/test-qemu.sh uefi tcg
+BUILD_DIR=build/m54-selftest TIMEOUT=1200 bash tools/test-qemu.sh bios kvm
+BUILD_DIR=build/m54-selftest TIMEOUT=1200 bash tools/test-qemu.sh uefi kvm
+BUILD_DIR=build/m54-selftest TIMEOUT=1200 bash tools/test-qemu.sh bios tcg
+BUILD_DIR=build/m54-selftest TIMEOUT=1200 bash tools/test-qemu.sh uefi tcg
 ```
 
 Each passing cell reports `[TEST] summary: 403 passed, 0 failed` and
 `[TEST] exit: PASS`, eight `[PERF] JSON` records (single-sample `selftest`
-plus seven microbenchmarks), and one `perf:` aggregate.
+plus seven microbenchmarks), and one `perf:` aggregate. KVM cells return exit
+`77` when `/dev/kvm` is unavailable; use the TCG cells on macOS/Windows/MSYS2.
 
 ### Release cells
 
 ```bash
-make -j"$(nproc)" BUILD_DIR=build/m54-release SELFTEST=0 iso
+make -j4 BUILD_DIR=build/m54-release SELFTEST=0 iso
+make verify SELFTEST=0 BUILD_DIR=build/m54-release
 
-BUILD_DIR=build/m54-release TIMEOUT=600 tools/test-qemu.sh bios kvm release
-BUILD_DIR=build/m54-release TIMEOUT=600 tools/test-qemu.sh uefi kvm release
-BUILD_DIR=build/m54-release TIMEOUT=600 tools/test-qemu.sh bios tcg release
-BUILD_DIR=build/m54-release TIMEOUT=600 tools/test-qemu.sh uefi tcg release
+BUILD_DIR=build/m54-release TIMEOUT=600 bash tools/test-qemu.sh bios kvm release
+BUILD_DIR=build/m54-release TIMEOUT=600 bash tools/test-qemu.sh uefi kvm release
+BUILD_DIR=build/m54-release TIMEOUT=600 bash tools/test-qemu.sh bios tcg release
+BUILD_DIR=build/m54-release TIMEOUT=600 bash tools/test-qemu.sh uefi tcg release
 ```
 
 Release cells require the M54 idle banner, ABI 85, a boot-to-idle `[PERF]`
 record and aggregate, and no `[TEST]` marker; the harness expects timeout exit
-`124` after idle.
+`124` after idle. Release/idle cells use `-monitor none` and skip the M11
+host peer.
 
 ### Coverage cell
 
 ```bash
-make -j"$(nproc)" COVERAGE=1 SELFTEST=1 BUILD_DIR=build/m54-coverage iso
+source tools/lib/host.sh
+make -j"$(host_cpu_count)" COVERAGE=1 SELFTEST=1 BUILD_DIR=build/m54-coverage iso
+make verify SELFTEST=1 COVERAGE=1 BUILD_DIR=build/m54-coverage
 BUILD_DIR=build/m54-coverage TIMEOUT=5400 \
-    tools/test-qemu.sh bios kvm coverage
-python3 tools/coverage-report.py \
+    bash tools/test-qemu.sh bios kvm coverage
+"$PYTHON" tools/coverage-report.py \
     --log build/m54-coverage/logs/bios-kvm-coverage.log \
     --kernel build/m54-coverage/kernel.elf \
     --module-dir build/m54-coverage/modules \
@@ -97,7 +133,8 @@ python3 tools/coverage-report.py \
     --json build/m54-coverage/coverage.json
 ```
 
-On hosts without KVM, run `tools/test-qemu.sh bios tcg coverage` and use
+On hosts without KVM, run `bash tools/test-qemu.sh bios tcg coverage` with a
+larger timeout (TCG coverage is much slower) and use
 `--baseline docs/coverage-baseline-tcg.json`. The frozen M54 BIOS/KVM run
 passed 403/403 with 18,728/24,368 lines (76.85%) and 7,761/32,250 branch
 outcomes (24.07%). The clean local `make ci` rerun recorded 18,739/24,368 lines
@@ -122,7 +159,8 @@ coverage-guided kernel fuzzer is separate from the user-facing black-box
 ### Evidence hash checks
 
 ```bash
-python3 tools/check-evidence-hashes.py --manifest \
+source tools/lib/host.sh
+"$PYTHON" tools/check-evidence-hashes.py --manifest \
     docs/evidence/stage1/m54-manifest.txt --require-prefix m54-
 make docs-check
 ```

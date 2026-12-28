@@ -23,6 +23,8 @@ if [[ $# -lt 4 || $# -gt 5 ]]; then
     exit 2
 fi
 
+source "$(cd "$(dirname "$0")" && pwd)/../../lib/host.sh"
+
 iso_out=$1
 seed=$2
 start=$3
@@ -33,12 +35,11 @@ project=$(cd "$here/.." && pwd)
 kernel_repo=${KERNEL_REPO:-$project/../..}
 build_dir=${BUILD_DIR:-$project/build}
 kernel_build=${KERNEL_BUILD_DIR:-$kernel_repo/build/release}
-if [[ "$kernel_build" != /* ]]; then
+if ! host_is_abs_path "$kernel_build"; then
     kernel_build=$kernel_repo/$kernel_build
 fi
 iso_root=${ISO_ROOT:-$kernel_build/iso_root}
-limine=${LIMINE:-limine}
-limine_dir=${LIMINE_DIR:-/usr/share/limine}
+limine=$LIMINE
 guest_elf=${GUEST_ELF:-$build_dir/guest/fuzzsys.elf}
 
 for value in "$seed" "$start" "$count"; do
@@ -96,16 +97,31 @@ awk -v module="$module" '
     }
 ' "$kernel_repo/limine.conf" >"$boot_dir/limine/limine.conf"
 
+if ! limine_resolved=$(command -v "$limine" 2>/dev/null || true); then
+    limine_resolved=""
+fi
+if [[ -z "$limine_resolved" && -f "$limine" ]]; then
+    limine_resolved=$limine
+fi
+if [[ -z "$limine_resolved" ]]; then
+    echo "fuzziso: Limine host utility '$limine' not found" >&2
+    exit 1
+fi
+if ! host_command_exists "$XORRISO"; then
+    echo "fuzziso: xorriso not found (set XORRISO)" >&2
+    exit 1
+fi
+
 mkdir -p "$(dirname "$iso_out")"
 rm -f "$iso_out"
 
-xorriso -as mkisofs -R -r -J \
+"$XORRISO" -as mkisofs -R -r -J \
     -b boot/limine/limine-bios-cd.bin \
     -no-emul-boot -boot-load-size 4 -boot-info-table \
     --efi-boot boot/limine/limine-uefi-cd.bin \
     -efi-boot-part --efi-boot-image --protective-msdos-label \
-    "$iso_root" -o "$iso_out" >/dev/null
+    "$(host_path "$iso_root")" -o "$(host_path "$iso_out")" >/dev/null
 
-"$limine" bios-install "$iso_out" >/dev/null
+"$(host_path "$limine_resolved")" bios-install "$(host_path "$iso_out")" >/dev/null
 
 echo "$iso_out"

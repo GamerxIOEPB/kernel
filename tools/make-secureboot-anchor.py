@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -26,10 +27,20 @@ class AnchorError(Exception):
     pass
 
 
+def openssl_path(path: Path) -> str:
+    text = str(path)
+    return text.replace("\\", "/") if os.name == "nt" else text
+
+
+def openssl_command() -> str:
+    return os.environ.get("OPENSSL") or "openssl"
+
+
 def openssl_cert_der(cert: Path) -> bytes:
     try:
         return subprocess.run(
-            ["openssl", "x509", "-in", str(cert), "-outform", "DER"],
+            [openssl_command(), "x509", "-in", openssl_path(cert),
+             "-outform", "DER"],
             check=True, capture_output=True).stdout
     except (OSError, subprocess.CalledProcessError) as error:
         raise AnchorError(f"could not read certificate {cert}: {error}")
@@ -38,7 +49,8 @@ def openssl_cert_der(cert: Path) -> bytes:
 def openssl_subject(cert: Path) -> str:
     try:
         output = subprocess.run(
-            ["openssl", "x509", "-in", str(cert), "-noout", "-subject"],
+            [openssl_command(), "x509", "-in", openssl_path(cert),
+             "-noout", "-subject"],
             check=True, capture_output=True, text=True).stdout.strip()
     except (OSError, subprocess.CalledProcessError) as error:
         raise AnchorError(f"could not read certificate subject: {error}")

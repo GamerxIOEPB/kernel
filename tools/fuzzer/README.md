@@ -9,10 +9,12 @@ and turns anything that panics the kernel into a single-operation repro.
 
 Run it from the repository root:
 
-```
+```bash
+bash tools/setup-limine.sh    # prepare pinned Limine 12.12.0 in build/limine
 make fuzz                       # campaign: 2000 ops, newest release build
 make fuzz FUZZ_OPS=20000 FUZZ_SEED=7
 make fuzz FUZZ_AGGRESSIVE=1     # also fuzz seccomp and lockdown_set
+make fuzz FUZZ_ACCEL=tcg        # force portable TCG (auto uses KVM if usable)
 make fuzz-run FUZZ_START=0 FUZZ_COUNT=200
 make fuzz-check                 # host-side self-test of the harness
 make fuzz-report                # rebuild findings/index.md
@@ -20,15 +22,23 @@ make fuzz-report                # rebuild findings/index.md
 
 Or from this directory (`tools/fuzzer`):
 
-```
+```bash
 make build                 # guest build against the selected kernel
 make fuzz                  # campaign: 2000 ops, bisect any panic
 make fuzz OPS=20000 SEED=7 # bigger campaign, different seed
 make fuzz AGGRESSIVE=1     # also fuzz seccomp and lockdown_set
+make fuzz ACCEL=tcg        # force portable TCG
 make run START=0 COUNT=200 # one boot, one window, verbose result
 make triage                # host-side self-test of the parsing/bisection logic
 make report                # rebuild findings/index.md
 ```
+
+`ACCEL=auto` (`FUZZ_ACCEL=auto` from the repository root) uses KVM only when
+`/dev/kvm` is readable and writable on Linux, otherwise it uses QEMU TCG;
+`ACCEL=tcg` and `ACCEL=kvm` force the choice. TCG works on Linux, macOS, and
+Windows/MSYS2 (KVM is Linux-only). TCG boot and campaign times are much
+slower than the recorded KVM measurement, so size `FUZZ_OPS`/`--timeout`
+accordingly.
 
 ## Which kernel build is used
 
@@ -147,7 +157,28 @@ tools/campaign.py   build, boot, parse, bisect, dedupe, report
 
 ## Requirements
 
-`gcc`, `ld`, `nasm`, `qemu-system-x86_64`, `limine`, `xorriso`, and `nm`
-(part of binutils; used only when a build has no `kernel.map`). The fuzzer
-selects an existing release build under `build/` and builds `build/release`
-if none exists, so a separate kernel checkout is not needed.
+The fuzzer uses the same host/target configuration layer as the kernel build:
+`mk/toolchain.mk` from its `Makefile` and `tools/lib/host.sh` from
+`tools/fuzziso.sh`. It needs:
+
+- GNU GCC/binutils x86-64 ELF target tools (`gcc`, `ld`, `nm`, plus `objdump`
+  where needed), selected as on Linux natively or with the `x86_64-elf-` cross
+  prefix on macOS and Windows/MSYS2. Explicit `TARGET_CC`/`TARGET_LD`/
+  `TARGET_NM`/`TARGET_OBJDUMP`/`TARGET_READELF`/`TARGET_SIZE`, plain
+  `CC`/`LD`/`NM`/binutils variables, or `TARGET_PREFIX` override the platform
+  default. The guest is compiled with the same target toolchain as the kernel
+  and userland.
+- GNU make, NASM, Python 3, `xorriso`, `qemu-system-x86_64`, and Limine 12.12.0
+  assets/utility. Run `bash tools/setup-limine.sh` from the repository root to
+  populate `build/limine` (it installs `limine.exe` on Windows/MSYS2), or set
+  `LIMINE`/`LIMINE_DIR` to another installation. A Linux system install in
+  `/usr/share/limine` remains a fallback.
+- `bash`. On Windows use an MSYS2 UCRT64 shell; `tools/fuzziso.sh` converts
+  paths for QEMU using `cygpath -m` when available, and `campaign.py` converts
+  shell/process paths for Windows. `socat` is not required (the campaign uses
+  `-monitor none`), and neither `cpio` nor `swtpm` is needed for fuzzing.
+
+The fuzzer selects an existing release build under `build/` and builds
+`build/release` if none exists, so a separate kernel checkout is not needed.
+On Windows/macOS use `tools/fuzzer/tools/campaign.py ... --accel tcg` or
+`make fuzz ACCEL=tcg`; `auto` falls back to TCG when KVM is unavailable.

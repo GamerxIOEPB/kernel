@@ -1,35 +1,56 @@
 # Build and run
 
 This page covers the current M54 build targets, artifact layout, QEMU harness,
-ISO layout, and result contract. Install host dependencies from
+ISO layout, and result contract for Linux, macOS, and Windows/MSYS2 hosts.
+Install host dependencies and prepare Limine from
 [environment](environment.md); for test inventories and historical evidence,
 return to [testing](README.md).
 
 ## Quick start
 
-From the repository root:
+From the repository root on any supported native host (Linux x86-64, macOS, or
+Windows MSYS2 UCRT64):
 
 ```bash
-make -j"$(nproc)" iso
+bash tools/setup-limine.sh
+make -j4 iso
 TIMEOUT=1200 make test
 ```
 
-`make iso` builds the default self-test kernel and its initramfs-only user
-programs. `make test` runs the BIOS/TCG and UEFI/TCG cells through
-`tools/test-qemu.sh`. The harness default timeout is 180 seconds, so use
-`TIMEOUT=1200` (as shown) for full self-test cells. A single cell can be run
-directly:
+On any host with `bash`, you can select a platform-appropriate job count with
+the shared host helper:
 
 ```bash
-TIMEOUT=1200 tools/test-qemu.sh bios tcg
-TIMEOUT=1200 tools/test-qemu.sh uefi tcg
-TIMEOUT=1200 tools/test-qemu.sh bios kvm
-TIMEOUT=1200 tools/test-qemu.sh uefi kvm
+source tools/lib/host.sh
+make -j"$(host_cpu_count)" iso
 ```
 
-The harness signature is `tools/test-qemu.sh <bios|uefi> <tcg|kvm> [mode]`.
-The default mode is `normal`. KVM returns exit `77` when `/dev/kvm` is not
-readable and writable.
+`bash tools/setup-limine.sh` downloads the pinned Limine 12.12.0 archive into
+`build/limine` and builds or installs its host utility; it is idempotent and
+can be skipped on Linux hosts that already have Limine 12.12.0 installed in
+`/usr/share/limine` plus `limine` on `PATH`. `make iso` builds the default
+self-test kernel and its initramfs-only user programs. `make test` runs the
+BIOS/TCG and UEFI/TCG cells through `bash tools/test-qemu.sh`. The harness
+default timeout is 180 seconds, so use `TIMEOUT=1200` (as shown) for full
+self-test cells. Verify the resulting ELF and ISO contracts at any time with:
+
+```bash
+make verify
+```
+
+A single cell can be run directly:
+
+```bash
+TIMEOUT=1200 bash tools/test-qemu.sh bios tcg
+TIMEOUT=1200 bash tools/test-qemu.sh uefi tcg
+TIMEOUT=1200 bash tools/test-qemu.sh bios kvm
+TIMEOUT=1200 bash tools/test-qemu.sh uefi kvm
+```
+
+The harness signature is
+`bash tools/test-qemu.sh <bios|uefi> <tcg|kvm> [mode]`. The default mode is
+`normal`. TCG works on every supported host; KVM is Linux-only and returns
+exit `77` when `/dev/kvm` is not readable and writable.
 
 ## Build variants
 
@@ -47,6 +68,9 @@ Build output is isolated by build kind. `BUILD_DIR` overrides the default
 | `make PANIC_TEST=1 CANARY_TEST=1 iso` | `build/canary-test` | Deliberate kernel stack-canary image |
 | `make PANIC_TEST=1 CANARY_TEST=2 iso` | `build/canary-module-test` | Deliberate module stack-canary image |
 | `make fuzz-build` | `build/fuzz` by default | Fresh release kernel/ISO plus the separate `tools/fuzzer` guest and ISOs |
+| `make verify-elf` | selected `BUILD_DIR` | Verify kernel, userland, and module ELF contracts |
+| `make verify-iso` | selected `BUILD_DIR` | Verify hybrid ISO layout, boot entries, and embedded file bytes |
+| `make verify` | selected `BUILD_DIR` | Run both `verify-elf` and `verify-iso` |
 | `make clean` | — | Removes the entire `build/` directory |
 
 The M54 self-test suite has 403 tests. The default target does not create an
@@ -67,11 +91,13 @@ relocated by Limine through `PT_DYNAMIC` and `.rela.dyn`. With
 - `-mindirect-branch=thunk-extern -mindirect-branch-register`
 - `-Wall -Wextra -Werror` and the repository warning set; warnings are errors
 
-`COVERAGE=1` adds `-fsanitize-coverage=trace-pc`. Module objects use the kernel
-C flags plus `-g0` and `-mindirect-branch=thunk-inline`, and are linked as
-standalone `ET_REL` ELFs under `build/<kind>/modules/`. Loadable modules are
-signed after `ld -r` with the M25/M31 RSA-2048 PKCS#1 v1.5 + SHA-256 trailer
-and verified by the loader.
+These GCC-specific options mean the target toolchain must be GNU GCC/binutils
+x86-64 ELF tools rather than Clang/LLD. `COVERAGE=1` adds
+`-fsanitize-coverage=trace-pc`. Module objects use the kernel C flags plus
+`-g0` and `-mindirect-branch=thunk-inline`, and are linked as standalone
+`ET_REL` ELFs under `build/<kind>/modules/`. Loadable modules are signed after
+`ld -r` with the M25/M31 RSA-2048 PKCS#1 v1.5 + SHA-256 trailer and verified
+by the loader.
 
 User programs are built separately by `user/Makefile` into
 `build/<kind>/user/*.elf`; no user object or archive is linked into
@@ -80,8 +106,31 @@ symbol at fixed user VA `0x600000` and are not part of the kernel coverage or
 instrumentation audit.
 
 The build split lives under `mk/` and is included in order by the root
-`Makefile`: configuration, sources, fixtures, kernel, images, tests, and fuzz
-targets. Root `Makefile` defaults to `all`.
+`Makefile`: toolchain, configuration, sources, fixtures, kernel, images, tests,
+and fuzz targets. Root `Makefile` defaults to `all`.
+
+#### Target toolchain selection and overrides
+
+`mk/toolchain.mk` is included by the root `Makefile`, `user/Makefile`, and
+`tools/fuzzer/Makefile`, so the kernel and separate userland builds use the
+same resolved target tools. Shell scripts source `tools/lib/host.sh`, which
+implements the same precedence. Linux defaults to the native GCC/binutils
+toolchain (empty `TARGET_PREFIX`); macOS and Windows/MSYS2 default to
+`TARGET_PREFIX=x86_64-elf-`.
+
+For each target tool, precedence is:
+
+1. explicit `TARGET_<TOOL>` (`TARGET_CC`, `TARGET_LD`, `TARGET_NM`,
+   `TARGET_OBJDUMP`, `TARGET_READELF`, `TARGET_SIZE`, `TARGET_ADDR2LINE`);
+2. explicit `<TOOL>` (`CC`, `LD`, and so on) from the command line or
+   environment, ignoring GNU Make's built-in `CC=cc`/`LD=ld` defaults;
+3. `$(TARGET_PREFIX)<tool>`.
+
+Host-side tools are separate and remain overridable: `NASM`, `HOST_CC` (host C
+compiler used by `tools/setup-limine.sh` on Linux/macOS), `PYTHON` (defaults to
+`python3` then `python`), `XORRISO`, `OPENSSL`, `QEMU`, `SOCAT`, `SWTPM`,
+`CPIO`, `LIMINE`, and `LIMINE_DIR`. See [environment](environment.md) for the
+full table and platform package commands.
 
 ### Userland and initramfs artifacts
 
@@ -106,6 +155,12 @@ targets. Root `Makefile` defaults to `all`.
 
 The generated M31, M36, and M45 module fixtures are signed initramfs artifacts,
 not Limine boot modules.
+
+The archive writer prefers GNU `cpio --reproducible` when the configured `CPIO`
+exists and passes a quick probe. On Windows/MSYS2, or when GNU `cpio` is absent
+or fails the probe, it uses the standard-library `tools/make-newc-cpio.py`
+writer, which emits the same newc layout, normalizes directory/file link
+counts, and honors `INITRAMFS_EXECUTABLES` so builds do not require `cpio`.
 
 ### Artifacts and build directories
 
@@ -149,7 +204,9 @@ Variant images are written alongside the ordinary ISO in the selected
 
 Production-key targets pass `PROD_SB=1` and require the external hierarchy in
 `SECUREBOOT_KEY_DIR` (default `build/prod-keys`); missing material or a
-test-labelled production subject fails before an image is emitted. Historical
+test-labelled production subject fails before an image is emitted. These
+Secure Boot/production-key targets are specialized Linux-host workflows and
+require the extra tooling listed in [environment](environment.md). Historical
 gate procedures and marker details for these variants are retained in
 [gate verification](gate-verification.md),
 [release and hardening](release-and-hardening.md), and
@@ -161,7 +218,7 @@ Common make targets:
 
 ```bash
 TIMEOUT=1200 make test        # BIOS + UEFI64, TCG
-TIMEOUT=1200 make test-kvm    # BIOS + UEFI64, KVM
+TIMEOUT=1200 make test-kvm    # BIOS + UEFI64, KVM (Linux with /dev/kvm)
 TIMEOUT=1200 make test-bios
 TIMEOUT=1200 make test-uefi
 TIMEOUT=1200 make test-bios-kvm
@@ -172,24 +229,24 @@ TIMEOUT=1200 make test-canary-module # deliberate module stack-canary corruption
 make inspect                  # ELF layout, Limine requests, symbols
 ```
 
-Direct harness invocations:
+Direct harness invocations should use `bash` explicitly (portable to MSYS2):
 
 ```bash
-TIMEOUT=1200 tools/test-qemu.sh bios tcg
-TIMEOUT=1200 tools/test-qemu.sh uefi tcg
-TIMEOUT=1200 tools/test-qemu.sh bios kvm
-TIMEOUT=1200 tools/test-qemu.sh uefi kvm
-TIMEOUT=1200 tools/test-qemu.sh bios tcg panic
-TIMEOUT=1200 tools/test-qemu.sh bios tcg canary
-TIMEOUT=1200 tools/test-qemu.sh bios tcg canary-module
-tools/test-qemu.sh bios tcg release
-tools/test-qemu.sh uefi kvm keyseal-seal
-tools/test-qemu.sh uefi kvm keyseal-unseal
-tools/test-qemu.sh uefi kvm keyseal-fallback
-tools/test-qemu.sh uefi kvm keyseal-require
-tools/test-qemu.sh uefi kvm keyseal-tamper
-tools/test-qemu.sh uefi kvm keyseal-pcr
-tools/test-qemu.sh uefi kvm keyseal-pcr-require
+TIMEOUT=1200 bash tools/test-qemu.sh bios tcg
+TIMEOUT=1200 bash tools/test-qemu.sh uefi tcg
+TIMEOUT=1200 bash tools/test-qemu.sh bios kvm
+TIMEOUT=1200 bash tools/test-qemu.sh uefi kvm
+TIMEOUT=1200 bash tools/test-qemu.sh bios tcg panic
+TIMEOUT=1200 bash tools/test-qemu.sh bios tcg canary
+TIMEOUT=1200 bash tools/test-qemu.sh bios tcg canary-module
+bash tools/test-qemu.sh bios tcg release
+bash tools/test-qemu.sh uefi kvm keyseal-seal
+bash tools/test-qemu.sh uefi kvm keyseal-unseal
+bash tools/test-qemu.sh uefi kvm keyseal-fallback
+bash tools/test-qemu.sh uefi kvm keyseal-require
+bash tools/test-qemu.sh uefi kvm keyseal-tamper
+bash tools/test-qemu.sh uefi kvm keyseal-pcr
+bash tools/test-qemu.sh uefi kvm keyseal-pcr-require
 ```
 
 The harness supports these modes (third argument):
@@ -234,45 +291,62 @@ The harness boots with QEMU `q35`, 512 MiB RAM, 4 CPUs by default
   UDP 39005 to the guest
 
 Disk paths and sizes are overridable with `SWAP_IMAGE`, `SWAP_SIZE`,
-`KFS_IMAGE`, `KFS_SIZE`, `VIRTIO_BLK_IMAGE`, and `VIRTIO_BLK_SIZE`.
+`KFS_IMAGE`, `KFS_SIZE`, `VIRTIO_BLK_IMAGE`, and `VIRTIO_BLK_SIZE`. All paths
+passed to QEMU are converted with `host_path` (`cygpath -m` on Windows/MSYS2).
 
 TCG uses `-M q35 -accel tcg,thread=single -cpu max`; `QEMU_TCG_THREAD=multi`
-and `QEMU_TCG_TB_SIZE=<MiB>` are optional tuning overrides. KVM uses
+and `QEMU_TCG_TB_SIZE=<MiB>` are optional tuning overrides. TCG is the
+portable accelerator for Linux, macOS, and MSYS2. KVM uses
 `-M q35,kernel-irqchip=split -accel kvm -cpu host`, which is required for VT-d
-interrupt remapping; `QEMU_CPU` overrides the CPU model. TCG does not expose
-VMX, so the M18 virtualization tests assert the documented unsupported path;
-KVM with `-cpu host` executes the guests.
+interrupt remapping; `QEMU_CPU` overrides the CPU model. KVM is Linux-only (it
+returns exit `77` without `/dev/kvm`). TCG does not expose VMX, so the M18
+virtualization tests assert the documented unsupported path; KVM with
+`-cpu host` executes the guests.
 
-Ordinary UEFI cells use a fresh writable copy of the combined OVMF image
-(`OVMF_FD`, default `/usr/share/edk2/x64/OVMF.4m.fd`). Secure Boot cells use
-a fresh copy of `OVMF_VARS` (`OVMF_VARS`, default
-`/usr/share/edk2/x64/OVMF_VARS.4m.fd`) with `OVMF_CODE`
-(`/usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd`) and SMM-enabled q35. TPM-backed
-cells start `swtpm` on a unix socket and attach `tpm-crb`. If `swtpm` is not
-installed, those cells cannot run; that is an environment limitation, not a
-kernel failure.
+Ordinary UEFI cells use a fresh writable copy of a combined OVMF image when
+one is discovered (explicit `OVMF_FD` first, then common repository, system,
+QEMU, Homebrew, and MSYS2 locations; recorded Linux default
+`/usr/share/edk2/x64/OVMF.4m.fd`). If only split plain pflash firmware is
+available (for example Homebrew QEMU's
+`edk2-x86_64-code.fd`/`edk2-x86_64-vars.fd`), the harness uses that pair
+through `OVMF_CODE`/`OVMF_VARS`. Secure Boot cells require a split
+`OVMF_CODE`/`OVMF_VARS` pair with SMM support and SMM-enabled q35; recorded
+Linux defaults are `/usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd` and
+`/usr/share/edk2/x64/OVMF_VARS.4m.fd`. TPM-backed cells start `swtpm` on a
+Unix socket and attach `tpm-crb`; those cells require a Unix-like host with
+`swtpm`. If `swtpm` is not installed, those cells cannot run; that is an
+environment limitation, not a kernel failure.
+
+For cells that need input or hotplug commands, the harness drives the HMP
+monitor: it uses `socat` when available on Unix-like hosts, otherwise the
+pure-Python `tools/qemu-monitor.py` client over the monitor Unix socket. On
+Windows/MSYS2 it allocates a loopback TCP monitor port and uses the Python
+client. `release`, `keyseal-*`, `revocation-*`, and other idle-only cells use
+`-monitor none` and skip the M11 peer and monitor watcher. QEMU wall-clock
+timeouts and process teardown go through `tools/run-with-timeout.py`, so the
+harness does not depend on Unix `timeout(1)`. Logs are written under
+`build/<kind>/logs/`; monitor, peer, and swtpm state live alongside them.
 
 The default timeout is 180 seconds (`TIMEOUT` overrides it). Full self-test
 cells are usually run with larger timeouts: the recorded M54 matrix used
 `TIMEOUT=1200`, coverage used `TIMEOUT=5400`, release cells used `TIMEOUT=600`
 (recorded evidence) or `120` (KVM idle), and the two-boot revocation cells use
-180–300 seconds. Serial logs are written under `build/<kind>/logs/`; monitor,
-peer, and swtpm state live alongside them.
+180–300 seconds.
 
 ### One frozen build for the matrix
 
 `make` regenerates `build_info.o` and relinks on each invocation, so final
-ELF/ISO hashes change even with identical sources. To compare the four ordinary
+ELF/ISO hashes change even with identical sources. To compare the ordinary
 cells under one build ID, build once and then invoke the harness directly
 without another `make` in between:
 
 ```bash
-make -j"$(nproc)" BUILD_DIR=build/m54-selftest SELFTEST=1 iso
+make -j4 BUILD_DIR=build/m54-selftest SELFTEST=1 iso
 
-BUILD_DIR=build/m54-selftest TIMEOUT=1200 tools/test-qemu.sh bios kvm
-BUILD_DIR=build/m54-selftest TIMEOUT=1200 tools/test-qemu.sh uefi kvm
-BUILD_DIR=build/m54-selftest TIMEOUT=1200 tools/test-qemu.sh bios tcg
-BUILD_DIR=build/m54-selftest TIMEOUT=1200 tools/test-qemu.sh uefi tcg
+BUILD_DIR=build/m54-selftest TIMEOUT=1200 bash tools/test-qemu.sh bios kvm
+BUILD_DIR=build/m54-selftest TIMEOUT=1200 bash tools/test-qemu.sh uefi kvm
+BUILD_DIR=build/m54-selftest TIMEOUT=1200 bash tools/test-qemu.sh bios tcg
+BUILD_DIR=build/m54-selftest TIMEOUT=1200 bash tools/test-qemu.sh uefi tcg
 ```
 
 Use a fresh build directory rather than `make clean` when earlier artifacts
@@ -347,7 +421,9 @@ added for M21–M54.
 
 `tools/make-iso.sh` creates the ISO directory tree, calls `xorriso` with both
 BIOS and UEFI El Torito images, then runs `limine bios-install`. The resulting
-image has a protective MBR and GPT. The frozen M54 self-test ISO is
+image has a protective MBR and GPT. `make verify-iso` checks the ISO volume,
+boot entries, hybrid MBR Limine signature, and embedded file bytes without
+relying on host xorriso output formatting. The frozen M54 self-test ISO is
 26,712,064 bytes with SHA-256
 `799837267a822d52a5f48f8cba2623ec950dd5d59d998381a484d94b909e6b7b`; those
 hashes identify the recorded evidence only because relinking changes final
@@ -358,7 +434,28 @@ build hashes.
 The M54 CI contract lives in `docs/ci-contract.json` and its generated header
 `include/kernel/ci_contract.h`. Required checks are `build`, `docs`,
 `tcg-matrix`, and `coverage`; optional/nightly jobs are `fuzz-smoke`,
-`evidence-hashes`, and `nightly-kvm`. Run the required gates locally with:
+`evidence-hashes`, and `nightly-kvm`. The hosted Linux workflow also runs
+portable toolchain jobs in `.github/workflows/portable.yml`:
+
+- `portable-linux` (ubuntu-latest): builds the self-test ISO, runs
+  `make verify`, and boots BIOS and UEFI64 TCG self-test cells;
+- `portable-macos` (macos-latest): installs Homebrew's `x86_64-elf-gcc`,
+  `x86_64-elf-binutils`, `xorriso`, `qemu`, `nasm`, `openssl@3`, and `python`,
+  prepares Limine with `bash tools/setup-limine.sh`, builds a release ISO, runs
+  `make verify`, and boots a BIOS/TCG release smoke cell;
+- `portable-windows` (windows-latest, MSYS2 UCRT64): installs the MSYS and
+  UCRT64 packages listed in [environment](environment.md), builds a release
+  ISO, runs `make verify`, and boots a BIOS/TCG release smoke cell.
+
+Each portable job uploads logs as `portable-<host>-artifacts`
+(`portable-linux-artifacts`, `portable-macos-artifacts`,
+`portable-windows-artifacts`). A portable job result is evidence only for its
+commit, runner, and configuration; local macOS/Windows hosts were not used for
+the frozen M54 evidence, and a platform should be treated as unverified until
+its workflow job has passed. Linux remains the recorded M54 environment for
+KVM, TPM, coverage baselines, and performance budgets.
+
+Run the required gates locally with:
 
 ```bash
 make docs-check
@@ -368,13 +465,16 @@ make ci
 `make ci` invokes `tools/ci-local.sh required` (docs, build, TCG matrix,
 coverage). Other modes are `tools/ci-local.sh nightly-fuzz`,
 `tools/ci-local.sh nightly-kvm`, and individual stages `build`, `docs`,
-`tcg-matrix`, `coverage`, `fuzz-smoke`, `evidence-hashes`. Artifacts default
-to `build/ci/artifacts` (`ci-logs`, `ci-coverage`, `ci-fuzz-corpus`,
-`ci-perf`). `nightly-kvm` exits `77` when `/dev/kvm` is unavailable. Hosted
-GitHub runners may lack `/dev/kvm`; no hosted KVM or full-fuzz result is
-claimed. Performance budgets use `docs/perf-baseline.json` and
-`tools/perf-budget.py`; coverage uses `docs/coverage-baseline.json` for KVM
-cells and `docs/coverage-baseline-tcg.json` for hosted TCG cells with
+`tcg-matrix`, `coverage`, `fuzz-smoke`, `evidence-hashes`. The required mode
+uses the same portable build/tool helpers and portable ELF/ISO verifiers as
+the hosted jobs; it selects TCG coverage automatically when KVM is
+unavailable. Artifacts default to `build/ci/artifacts` (`ci-logs`,
+`ci-coverage`, `ci-fuzz-corpus`, `ci-perf`). `nightly-kvm` exits `77` when
+`/dev/kvm` is unavailable. Hosted GitHub runners may lack `/dev/kvm`; no hosted
+KVM or full-fuzz result is claimed. Performance budgets use
+`docs/perf-baseline.json` and `tools/perf-budget.py`; coverage uses
+`docs/coverage-baseline.json` for KVM cells and
+`docs/coverage-baseline-tcg.json` for hosted TCG cells with
 `CI_COVERAGE_TOLERANCE=3.0` in local CI parity and the recorded 0.5 percentage
 point evidence gate. See [reproducibility](reproducibility.md) and the
 [current verification matrix](../status/verification-matrix.md) for recorded

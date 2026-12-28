@@ -1,0 +1,138 @@
+name: Portable toolchain
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable-linux:
+    name: portable-linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build and runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential nasm xorriso qemu-system-x86 ovmf python3 socat curl tar ca-certificates
+          if [ ! -f /usr/share/edk2/x64/OVMF.4m.fd ]; then
+            for candidate in /usr/share/ovmf/OVMF.fd /usr/share/OVMF/OVMF.fd /usr/share/qemu/OVMF.fd; do
+              if [ -f "$candidate" ]; then
+                sudo install -d /usr/share/edk2/x64
+                sudo install -m 0644 "$candidate" /usr/share/edk2/x64/OVMF.4m.fd
+                break
+              fi
+            done
+          fi
+      - name: Prepare pinned Limine
+        run: bash tools/setup-limine.sh
+      - name: Build self-test ISO
+        run: |
+          source tools/lib/host.sh
+          make -j"$(host_cpu_count)" SELFTEST=1 BUILD_DIR=build/selftest iso
+      - name: Verify ELF and ISO contracts
+        run: |
+          mkdir -p build/portable
+          set -o pipefail
+          make verify SELFTEST=1 BUILD_DIR=build/selftest 2>&1 | tee build/portable/linux-verify.log
+      - name: Boot BIOS TCG self-test
+        run: BUILD_DIR=build/selftest TIMEOUT=1200 bash tools/test-qemu.sh bios tcg
+      - name: Boot UEFI64 TCG self-test
+        run: BUILD_DIR=build/selftest TIMEOUT=1200 bash tools/test-qemu.sh uefi tcg
+      - name: Upload portable Linux logs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: portable-linux-artifacts
+          path: |
+            build/selftest/logs
+            build/portable
+          if-no-files-found: ignore
+
+  portable-macos:
+    name: portable-macos
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Homebrew cross toolchain and tools
+        run: |
+          brew install x86_64-elf-gcc x86_64-elf-binutils xorriso qemu nasm openssl@3 python
+          echo "OPENSSL=$(brew --prefix openssl@3)/bin/openssl" >> "$GITHUB_ENV"
+      - name: Prepare pinned Limine
+        run: bash tools/setup-limine.sh
+      - name: Build release ISO
+        run: |
+          source tools/lib/host.sh
+          make -j"$(host_cpu_count)" SELFTEST=0 BUILD_DIR=build/release iso
+      - name: Verify ELF and ISO contracts
+        run: |
+          mkdir -p build/portable
+          set -o pipefail
+          make verify SELFTEST=0 BUILD_DIR=build/release 2>&1 | tee build/portable/macos-verify.log
+      - name: Boot BIOS release smoke under TCG
+        run: BUILD_DIR=build/release TIMEOUT=120 bash tools/test-qemu.sh bios tcg release
+      - name: Upload portable macOS logs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: portable-macos-artifacts
+          path: |
+            build/release/logs
+            build/portable
+          if-no-files-found: ignore
+
+  portable-windows:
+    name: portable-windows
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up MSYS2 UCRT64 with cross toolchain
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make
+            nasm
+            xorriso
+            python
+            openssl
+            socat
+            curl
+            tar
+            ca-certificates
+            mingw-w64-ucrt-x86_64-x86_64-elf-gcc
+            mingw-w64-ucrt-x86_64-x86_64-elf-binutils
+            mingw-w64-ucrt-x86_64-qemu
+      - name: Prepare pinned Limine
+        run: bash tools/setup-limine.sh
+      - name: Build release ISO
+        run: |
+          source tools/lib/host.sh
+          make -j"$(host_cpu_count)" SELFTEST=0 BUILD_DIR=build/release iso
+      - name: Verify ELF and ISO contracts
+        run: |
+          mkdir -p build/portable
+          set -o pipefail
+          make verify SELFTEST=0 BUILD_DIR=build/release 2>&1 | tee build/portable/windows-verify.log
+      - name: Boot BIOS release smoke under TCG
+        run: BUILD_DIR=build/release TIMEOUT=120 bash tools/test-qemu.sh bios tcg release
+      - name: Upload portable Windows logs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: portable-windows-artifacts
+          path: |
+            build/release/logs
+            build/portable
+          if-no-files-found: ignore

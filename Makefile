@@ -15,6 +15,9 @@
 #   make fuzz            syscall-fuzz the newest release build (tools/fuzzer)
 #   FUZZ=1 make iso      build the M53 coverage-guided fuzz self-test image
 #   make inspect         print ELF headers, program headers, and symbols
+#   make verify-elf      verify kernel/userland/module ELF contracts
+#   make verify-iso      verify hybrid ISO layout and BIOS/UEFI boot entries
+#   make verify          run both ELF and ISO verification
 #   make clean           remove all generated artifacts
 #
 # SELFTEST=0 builds a kernel that reports diagnostics and idles instead of
@@ -27,6 +30,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := all
 
+include mk/toolchain.mk
 include mk/config.mk
 include mk/sources.mk
 include mk/fixtures.mk

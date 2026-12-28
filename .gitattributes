@@ -1,3 +1,6 @@
+# Normalize tracked text files to LF on Linux, macOS, and Windows checkouts.
+* text=auto eol=lf
+
 # QEMU serial evidence is captured byte-for-byte. These logs use CRLF line
 # endings and may contain terminal escape sequences; never normalize them.
 docs/evidence/stage1/*.log -text -diff

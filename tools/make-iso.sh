@@ -14,6 +14,7 @@ if [[ $# -ne 2 ]]; then
     exit 2
 fi
 
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/host.sh"
 kernel=$1
 iso=$2
 build_dir=${BUILD_DIR:-build/selftest}
@@ -29,8 +30,8 @@ user_m17_elf=${USER_M17_ELF:-$build_dir/user/m17test.elf}
 user_m20_elf=${USER_M20_ELF:-$build_dir/user/m20test.elf}
 module_elves=${MODULE_ELVES:-"$build_dir/modules/m12sample.elf $build_dir/modules/m12fault.elf $build_dir/modules/m12undef.elf $build_dir/modules/m12badver.elf $build_dir/modules/m12fail.elf"}
 initramfs=${INITRAMFS:-$build_dir/initramfs.cpio}
-limine=${LIMINE:-limine}
-limine_dir=${LIMINE_DIR:-/usr/share/limine}
+limine=$LIMINE
+limine_dir=$LIMINE_DIR
 limine_conf=${LIMINE_CONF:-limine.conf}
 iso_root="$build_dir/iso_root"
 read -r -a module_array <<< "$module_elves"
@@ -50,13 +51,19 @@ for file in "$kernel" "$user_elf" "$user_m6_elf" "$user_m7_elf" \
     fi
 done
 
-if ! command -v "$limine" >/dev/null 2>&1; then
+if ! limine_resolved=$(command -v "$limine" 2>/dev/null || true); then
+    limine_resolved=""
+fi
+if [[ -z "$limine_resolved" && -f "$limine" ]]; then
+    limine_resolved=$limine
+fi
+if [[ -z "$limine_resolved" ]]; then
     echo "error: Limine host utility '$limine' not found (needed for bios-install)" >&2
     exit 1
 fi
 
-if ! command -v xorriso >/dev/null 2>&1; then
-    echo "error: xorriso not found" >&2
+if ! host_command_exists "$XORRISO"; then
+    echo "error: xorriso not found (set XORRISO)" >&2
     exit 1
 fi
 
@@ -87,13 +94,13 @@ cp "$limine_dir/BOOTX64.EFI" "$iso_root/EFI/BOOT/BOOTX64.EFI"
 mkdir -p "$(dirname "$iso")"
 rm -f "$iso"
 
-xorriso -as mkisofs -R -r -J \
+"$XORRISO" -as mkisofs -R -r -J \
     -b boot/limine/limine-bios-cd.bin \
     -no-emul-boot -boot-load-size 4 -boot-info-table \
     --efi-boot boot/limine/limine-uefi-cd.bin \
     -efi-boot-part --efi-boot-image --protective-msdos-label \
-    "$iso_root" -o "$iso"
+    "$(host_path "$iso_root")" -o "$(host_path "$iso")"
 
-"$limine" bios-install "$iso"
+"$(host_path "$limine_resolved")" bios-install "$(host_path "$iso")"
 
 echo "built $iso"

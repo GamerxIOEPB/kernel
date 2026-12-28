@@ -229,9 +229,10 @@ def symbolize(elf, addresses):
     """Return {address: (function, file, line)} for a final-linked ELF."""
     result = {}
     unique = sorted(set(addresses))
+    addr2line = os.environ.get("ADDR2LINE") or "addr2line"
     for chunk in batch(unique, 768):
         output = run_command(
-            ["addr2line", "-e", elf, "-f", "-C"]
+            [addr2line, "-e", elf, "-f", "-C"]
             + [f"0x{address:x}" for address in chunk],
             f"addr2line {elf}",
         ).splitlines()
@@ -252,10 +253,11 @@ def symbolize(elf, addresses):
 
 
 def parse_objdump(elf, relocatable=False):
+    objdump = os.environ.get("OBJDUMP") or "objdump"
     if relocatable:
-        command = ["objdump", "-dr", "--no-show-raw-insn", elf]
+        command = [objdump, "-dr", "--no-show-raw-insn", elf]
     else:
-        command = ["objdump", "-d", "--no-show-raw-insn", elf]
+        command = [objdump, "-d", "--no-show-raw-insn", elf]
     output = run_command(command, f"objdump {elf}").splitlines()
 
     instructions = []
@@ -374,7 +376,8 @@ def subsystem_for(path):
 
 
 def symbol_address(elf, symbol):
-    output = run_command(["nm", "-n", elf], f"nm {elf}")
+    nm = os.environ.get("NM") or "nm"
+    output = run_command([nm, "-n", elf], f"nm {elf}")
     for line in output.splitlines():
         parts = line.split()
         if len(parts) >= 3 and parts[-1] == symbol:

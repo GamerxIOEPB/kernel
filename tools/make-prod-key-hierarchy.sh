@@ -22,6 +22,8 @@ if [[ $# -ne 1 ]]; then
     exit 2
 fi
 
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/host.sh"
+
 out=$1
 repo_root=$(git rev-parse --show-toplevel 2>/dev/null || true)
 if [[ -n "$repo_root" ]]; then
@@ -31,8 +33,8 @@ if [[ -n "$repo_root" ]]; then
     fi
 fi
 
-command -v openssl >/dev/null 2>&1 || {
-    echo "error: openssl is required" >&2
+host_command_exists "$OPENSSL" || {
+    echo "error: openssl is required (set OPENSSL)" >&2
     exit 1
 }
 
@@ -52,21 +54,32 @@ old_key=$out/release-old.key
 old_csr=$out/release-old.csr
 old_cert=$out/release-old.crt
 
-openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 \
+intermediate_ext=$out/intermediate.ext
+release_ext=$out/release.ext
+printf '%s\n' \
+    "basicConstraints=critical,CA:TRUE,pathlen:0" \
+    "keyUsage=critical,keyCertSign,cRLSign" >"$intermediate_ext"
+printf '%s\n' \
+    "basicConstraints=critical,CA:FALSE" \
+    "keyUsage=critical,digitalSignature" \
+    "extendedKeyUsage=codeSigning" >"$release_ext"
+
+"$OPENSSL" req -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 \
     -subj "/CN=Kernel M46 Offline Root CA/" \
     -addext "basicConstraints=critical,CA:TRUE,pathlen:1" \
     -addext "keyUsage=critical,keyCertSign,cRLSign" \
-    -keyout "$root_key" -out "$root_cert" >/dev/null 2>&1
+    -keyout "$(host_path "$root_key")" -out "$(host_path "$root_cert")" \
+    >/dev/null 2>&1
 
-openssl req -new -newkey rsa:2048 -nodes -sha256 \
+"$OPENSSL" req -new -newkey rsa:2048 -nodes -sha256 \
     -subj "/CN=Kernel M46 Intermediate Signing CA/" \
-    -keyout "$intermediate_key" -out "$intermediate_csr" >/dev/null 2>&1
-openssl x509 -req -in "$intermediate_csr" -CA "$root_cert" \
-    -CAkey "$root_key" -CAcreateserial -days 1825 -sha256 \
-    -extfile <(printf '%s\n' \
-        "basicConstraints=critical,CA:TRUE,pathlen:0" \
-        "keyUsage=critical,keyCertSign,cRLSign") \
-    -out "$intermediate_cert" >/dev/null 2>&1
+    -keyout "$(host_path "$intermediate_key")" \
+    -out "$(host_path "$intermediate_csr")" >/dev/null 2>&1
+"$OPENSSL" x509 -req -in "$(host_path "$intermediate_csr")" \
+    -CA "$(host_path "$root_cert")" -CAkey "$(host_path "$root_key")" \
+    -CAcreateserial -days 1825 -sha256 \
+    -extfile "$(host_path "$intermediate_ext")" \
+    -out "$(host_path "$intermediate_cert")" >/dev/null 2>&1
 
 issue_release() {
     local name=$1
@@ -78,42 +91,47 @@ issue_release() {
     if [[ -n "$name" ]]; then
         subject+=" $name"
     fi
-    openssl req -new -newkey rsa:2048 -nodes -sha256 \
+    "$OPENSSL" req -new -newkey rsa:2048 -nodes -sha256 \
         -subj "$subject" \
-        -keyout "$key" -out "$csr" >/dev/null 2>&1
-    openssl x509 -req -in "$csr" -CA "$intermediate_cert" \
-        -CAkey "$intermediate_key" -CAcreateserial -days 730 -sha256 \
-        -extfile <(printf '%s\n' \
-            "basicConstraints=critical,CA:FALSE" \
-            "keyUsage=critical,digitalSignature" \
-            "extendedKeyUsage=codeSigning") \
-        -out "$cert" >/dev/null 2>&1
+        -keyout "$(host_path "$key")" -out "$(host_path "$csr")" \
+        >/dev/null 2>&1
+    "$OPENSSL" x509 -req -in "$(host_path "$csr")" \
+        -CA "$(host_path "$intermediate_cert")" \
+        -CAkey "$(host_path "$intermediate_key")" -CAcreateserial -days 730 \
+        -sha256 -extfile "$(host_path "$release_ext")" \
+        -out "$(host_path "$cert")" >/dev/null 2>&1
 }
 
 issue_release "" "$release_key" "$release_csr" "$release_cert"
 issue_release "(old)" "$old_key" "$old_csr" "$old_cert"
 
-openssl verify -CAfile "$root_cert" -untrusted "$intermediate_cert" \
-    "$release_cert" "$old_cert" >/dev/null
+"$OPENSSL" verify -CAfile "$(host_path "$root_cert")" \
+    -untrusted "$(host_path "$intermediate_cert")" \
+    "$(host_path "$release_cert")" "$(host_path "$old_cert")" >/dev/null
 
+rm -f "$intermediate_ext" "$release_ext"
 chmod 600 "$root_key" "$intermediate_key" "$release_key" "$old_key"
 chmod 644 "$root_cert" "$intermediate_cert" "$release_cert" "$old_cert"
 
 fingerprint() {
-    openssl x509 -in "$1" -noout -fingerprint -sha256 |
+    "$OPENSSL" x509 -in "$(host_path "$1")" -noout -fingerprint -sha256 |
         cut -d= -f2
+}
+
+subject_of() {
+    "$OPENSSL" x509 -in "$(host_path "$1")" -noout -subject
 }
 
 manifest=$out/manifest.txt
 {
     echo "M46 throwaway production Secure Boot hierarchy"
-    echo "root_subject: $(openssl x509 -in "$root_cert" -noout -subject)"
+    echo "root_subject: $(subject_of "$root_cert")"
     echo "root_sha256: $(fingerprint "$root_cert")"
-    echo "intermediate_subject: $(openssl x509 -in "$intermediate_cert" -noout -subject)"
+    echo "intermediate_subject: $(subject_of "$intermediate_cert")"
     echo "intermediate_sha256: $(fingerprint "$intermediate_cert")"
-    echo "release_subject: $(openssl x509 -in "$release_cert" -noout -subject)"
+    echo "release_subject: $(subject_of "$release_cert")"
     echo "release_sha256: $(fingerprint "$release_cert")"
-    echo "release_old_subject: $(openssl x509 -in "$old_cert" -noout -subject)"
+    echo "release_old_subject: $(subject_of "$old_cert")"
     echo "release_old_sha256: $(fingerprint "$old_cert")"
     echo "chain_verify: ok"
 } >"$manifest"

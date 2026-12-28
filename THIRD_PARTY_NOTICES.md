@@ -45,18 +45,45 @@ domain; no warranty is provided.
 
 ## Host-installed build dependencies (not vendored)
 
-The ISO build uses host-installed tools and bootloader assets:
+The build and test workflows use host-installed tools, toolchains, and
+firmware discovered or overridden through `mk/toolchain.mk` and
+`tools/lib/host.sh`:
 
-- Limine 12.12.0 (`/usr/bin/limine`, `/usr/share/limine/*`); current
-  builds require 12.12.0, while the frozen M1 evidence environment records
-  the version used for those historical runs;
-- OVMF (`/usr/share/edk2/x64/OVMF.4m.fd`);
-- `xorriso`, NASM, GCC, GNU ld, GNU make, QEMU, and Python 3.
+- Limine 12.12.0 boot assets (`limine-bios.sys`, `limine-bios-cd.bin`,
+  `limine-uefi-cd.bin`, `BOOTX64.EFI`) and the `limine`/`limine.exe` host
+  utility. On Linux these may come from a system install such as
+  `/usr/bin/limine` and `/usr/share/limine/*`; on Linux, macOS, and MSYS2
+  `tools/setup-limine.sh` can instead download the pinned upstream
+  `limine-binary` release archive and prepare the assets and utility under the
+  untracked `build/limine` directory (compiling `limine.c` with the host C
+  compiler on Linux/macOS or installing the archive's `limine.exe` on
+  Windows). The upstream `LICENSE` file is copied alongside the prepared
+  assets. Current builds require 12.12.0, while historical evidence records the
+  versions used for earlier runs;
+- OVMF/edk2 UEFI firmware images discovered from system, QEMU, Homebrew,
+  MSYS2, or repository `build/ovmf` locations, or supplied via `OVMF_FD`,
+  `OVMF_CODE`, and `OVMF_VARS`;
+- a GNU GCC/binutils x86-64 ELF target toolchain (native GCC/binutils on
+  Linux, or an `x86_64-elf-` cross toolchain on macOS/Windows), NASM, GNU make,
+  `xorriso`, QEMU, Python 3, and the OpenSSL command-line tool;
+- optional GNU `cpio` for initramfs generation (the repository's
+  standard-library `tools/make-newc-cpio.py` is used when GNU cpio is absent
+  or unsuitable and is project code, not a third-party component);
+- optional test facilities: `socat` for HMP monitor injection (the
+  repository's `tools/qemu-monitor.py` Python standard-library fallback works
+  without it), `swtpm`/`swtpm_setup` for TPM cells, and the specialized
+  Secure Boot/image tooling (`clang`, `lld-link`, `mtools`, `b2sum`,
+  `mkfs.fat`, `cert-to-efi-sig-list`, `sign-efi-sig-list`) for Secure Boot and
+  production-key targets.
 
 These files are **not** committed to this repository and are not redistributed
 by it. Their licenses and notices are provided by the host packages or upstream
-projects. Exact versions, sizes, and hashes used for the recorded M1 evidence
-are in [`docs/evidence/stage1/m1-environment.txt`](docs/evidence/stage1/m1-environment.txt).
+projects. Exact versions, sizes, and hashes used for the recorded M54 evidence
+are in
+[`docs/evidence/stage1/m54-environment.txt`](docs/evidence/stage1/m54-environment.txt)
+and [`docs/evidence/stage1/m54-manifest.txt`](docs/evidence/stage1/m54-manifest.txt);
+earlier recorded environments (including M1) are retained under
+[`docs/evidence/stage1/`](docs/evidence/stage1/README.md).
 
 ## No Linux source
 

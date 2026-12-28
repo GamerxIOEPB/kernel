@@ -258,6 +258,57 @@ def triage_line(result: dict) -> str:
     )
 
 
+def host_os_name() -> str:
+    configured = os.environ.get("HOST_OS", "").strip().lower()
+    if configured:
+        return configured
+    if os.environ.get("OS") == "Windows_NT":
+        return "windows"
+    if os.name == "nt" or sys.platform.startswith(("cygwin", "msys")):
+        return "windows"
+    if sys.platform == "darwin":
+        return "macos"
+    if sys.platform.startswith("linux"):
+        return "linux"
+    return sys.platform
+
+
+def subprocess_path(path) -> str:
+    text = str(path)
+    if host_os_name() == "windows":
+        return text.replace("\\", "/")
+    return text
+
+
+def posix_shell_path(path) -> str:
+    if host_os_name() != "windows":
+        return str(path)
+    cygpath = shutil.which("cygpath")
+    if cygpath:
+        try:
+            result = subprocess.run(
+                [cygpath, "-u", str(path)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if result.returncode == 0 and result.stdout.strip():
+                return result.stdout.strip()
+        except OSError:
+            pass
+    text = str(path).replace("\\", "/")
+    if len(text) > 1 and text[1] == ":":
+        return "/" + text[0].lower() + text[2:]
+    return text
+
+
+def bash_script_command(script: Path, args: list[str]) -> list[str]:
+    bash = shutil.which("bash") or os.environ.get("BASH") or "bash"
+    if host_os_name() == "windows":
+        return [bash, posix_shell_path(script), *args]
+    return [bash, str(script), *args]
+
+
 def run_command(command: list[str], **kwargs) -> subprocess.CompletedProcess:
     return subprocess.run(command, cwd=ROOT, text=True, **kwargs)
 
@@ -268,12 +319,12 @@ def build_iso(build_dir: Path, corpus_path: Path, jobs: int) -> None:
     # the initramfs even when the previous boot used a different corpus path.
     corpus_path.touch()
     command = [
-        "make",
+        shutil.which("make") or "make",
         "-j",
         str(jobs),
         "FUZZ=1",
-        f"BUILD_DIR={build_dir}",
-        f"FUZZ_CORPUS={corpus_path.resolve()}",
+        f"BUILD_DIR={subprocess_path(build_dir)}",
+        f"FUZZ_CORPUS={subprocess_path(corpus_path.resolve())}",
         "iso",
     ]
     log("building " + " ".join(command))
@@ -289,7 +340,11 @@ def build_iso(build_dir: Path, corpus_path: Path, jobs: int) -> None:
 def pick_accel(requested: str) -> str:
     if requested != "auto":
         return requested
-    return "kvm" if os.access("/dev/kvm", os.R_OK | os.W_OK) else "tcg"
+    if sys.platform.startswith("linux") and os.access(
+        "/dev/kvm", os.R_OK | os.W_OK
+    ):
+        return "kvm"
+    return "tcg"
 
 
 def boot_once(args, corpus_path: Path, timeout: float, label: str) -> dict:
@@ -298,11 +353,14 @@ def boot_once(args, corpus_path: Path, timeout: float, label: str) -> dict:
         build_iso(build_dir, corpus_path, args.jobs)
     accel = pick_accel(args.accel)
     env = os.environ.copy()
-    env["BUILD_DIR"] = str(build_dir)
-    env["ISO"] = str(build_dir / "kernel.iso")
+    path_for_shell = posix_shell_path if host_os_name() == "windows" else str
+    env["BUILD_DIR"] = path_for_shell(build_dir)
+    env["ISO"] = path_for_shell(build_dir / "kernel.iso")
     env["TIMEOUT"] = str(max(1, int(timeout)))
     log_path = build_dir / "logs" / f"{args.mode}-{accel}-fuzz.log"
-    command = [str(TEST_QEMU), args.mode, accel, "fuzz"]
+    command = bash_script_command(
+        TEST_QEMU, [args.mode, accel, "fuzz"]
+    )
     started = time.monotonic()
     log(f"boot {label}: mode={args.mode} accel={accel} timeout={int(timeout)}s")
     proc = run_command(command, env=env, capture_output=True)

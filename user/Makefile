@@ -2,10 +2,9 @@
 # only consumes the resulting ELFs as Limine modules; no user object is linked
 # into the kernel.
 
+include ../mk/toolchain.mk
+
 BUILD_DIR ?= ../build/user
-CC        ?= gcc
-LD        ?= ld
-NASM      ?= nasm
 COVERAGE  ?= 0
 FUZZ      ?= 0
 

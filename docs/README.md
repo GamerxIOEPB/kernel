@@ -7,8 +7,10 @@ booting the kernel.
 
 ## Start here
 
-- **Build and boot the kernel:** follow [build and run](testing/build-and-run.md).
-- **Run the test suite and CI checks:** see the [testing overview](testing/README.md).
+- **Build and boot the kernel:** follow [build and run](testing/build-and-run.md)
+  and the per-platform setup in [environment](testing/environment.md).
+- **Run the test suite and CI checks:** see the [testing overview](testing/README.md),
+  including portable Linux/macOS/MSYS2 checks and QEMU TCG verification.
 - **Check current delivery state and limits:** see the [status overview](status/README.md) and [limitations](status/limitations.md).
 - **Understand the design:** see the [architecture overview](architecture/README.md).
 - **Read stage scope and non-claims:** see the [plans index](plans/README.md).
@@ -18,7 +20,7 @@ booting the kernel.
 | Section | What it covers | Start at |
 | --- | --- | --- |
 | [Architecture](architecture/README.md) | Boot path, memory, VFS and devices, networking, modules, isolation, subsystems, build ownership | [Architecture overview](architecture/README.md) |
-| [Testing](testing/README.md) | Environment, build variants, QEMU harness, test cases, gates, matrices, release hardening, reproducibility, troubleshooting | [Testing overview](testing/README.md) |
+| [Testing](testing/README.md) | Cross-platform environment and toolchain overrides, build variants, verify targets, QEMU harness, test cases, gates, matrices, release hardening, reproducibility, troubleshooting | [Testing overview](testing/README.md) |
 | [Status](status/README.md) | Current roadmap and snapshot, milestone notes and gates, verification matrix, history, provenance, limitations | [Status overview](status/README.md) |
 | [Plans](plans/README.md) | Completed Stage 11, Stage 12, and Stage 13 plans | [Plans index](plans/README.md) |
 | [Evidence](evidence/stage1/README.md) | Frozen per-milestone logs, manifests, hashes, and environment records | [Stage 1 evidence index](evidence/stage1/README.md) |
@@ -40,7 +42,7 @@ booting the kernel.
 
 ## Related top-level files
 
-- [README.md](../README.md) — project overview, build and run quick start, layout, and licensing notes.
-- [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) — third-party bootloader and license notices.
+- [README.md](../README.md) — concise project overview, platform support, prerequisites, build/run quick start, and licensing notes.
+- [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) — vendored component notices and host-installed build dependencies.
 - [certs/README.md](../certs/README.md) — committed test-only certificate fixtures.
 - [tools/fuzzer/README.md](../tools/fuzzer/README.md) — black-box fuzzer host tool and workflow.

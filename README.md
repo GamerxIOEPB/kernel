@@ -1,198 +1,127 @@
 # x86-64 Kernel
 
 A freestanding monolithic x86-64 kernel built from scratch and booted through
-Limine 12.12.0 under BIOS and UEFI64. The current tree is at **M54**, which
-completes Stage 13 for the recorded scope. It exposes a custom 85-call syscall
-ABI (not the Linux ABI) and runs a 403-test in-kernel self-test suite.
+Limine 12.12.0 under BIOS and UEFI64. It exposes its own syscall ABI (not the
+Linux ABI), with a separate freestanding userland, signed loadable modules,
+and an in-kernel self-test suite. The current tree is the M54 completion state.
 
-The kernel owns its physical frame allocator, per-process 4-level page tables,
-heap and slab, preemptive per-CPU EEVDF scheduler, VFS with tmpfs/KFS/overlay
-mounts and a reproducible initramfs, block-device layer, PCI/virtio/ATA/e1000
-drivers, IOMMU, poll-driven IPv4/IPv6 TCP/UDP stack, ring-3 process, thread,
-signal, and `execve` support, signed loadable modules, namespaces and
-containers, Intel VT-x/EPT guests, hardening controls, TPM key sealing and
-attestation, coverage-guided fuzzing, and calibrated-TSC performance probes.
-Current verification covers BIOS and UEFI64 firmware under QEMU TCG and KVM
-with four emulated CPUs; see the [status overview](docs/status/README.md) for
-recorded results and [limitations](docs/status/limitations.md) for explicit
-non-claims.
+## Feature highlights
 
-## Status
+- Physical and virtual memory management, per-CPU EEVDF scheduling, VFS with
+  tmpfs/KFS/overlay mounts, and a reproducible newc initramfs.
+- PCI, virtio, ATA, e1000/e1000e, IOMMU, and a poll-driven IPv4/IPv6 TCP/UDP
+  network stack.
+- Ring-3 processes, threads, signals, `execve`, namespaces and containers,
+  signed loadable modules, hardening controls, Intel VT-x/EPT guests, TPM key
+  sealing and attestation, coverage-guided fuzzing, and performance probes.
+- Hybrid BIOS/UEFI ISO images and a QEMU harness with TCG and KVM cells.
 
-M0 through M54 are complete for the recorded scope. M54 adds calibrated-TSC
-performance probes, cell-specific TCG/KVM budgets, a versioned baseline, and a
-shared CI contract with hosted and local parity. Required CI checks are
-`build`, `docs`, `tcg-matrix`, and `coverage`; `fuzz-smoke`, `evidence-hashes`,
-and `nightly-kvm` are optional or nightly jobs. M50–M54 add no syscall, so the
-ABI remains at 85 calls.
-
-- [Verification matrix](docs/status/verification-matrix.md) — per-milestone
-  test counts, cell results, and evidence links.
-- [Milestone notes](docs/status/milestone-notes.md) — delivered-scope notes
-  for M50–M54.
-- [Stage 13 plan](docs/plans/stage13.md) — completed M43–M54 scope and gates.
+See the [architecture overview](docs/architecture/README.md) for design
+details, the [status overview](docs/status/README.md) for recorded results,
+and [limitations](docs/status/limitations.md) for explicit non-claims.
 
 ## Platform support
 
-Linux x86-64 is the only tested native host. The build relies on Linux host
-tools, paths, and QEMU; macOS and Windows are not natively supported or
-tested. As a practical alternative, use a Linux virtual machine or container,
-or WSL2 on Windows, and install the Linux toolchain and firmware there. Those
-alternative host setups were not exercised in the recorded test matrix.
+The kernel, userland, and modules are built as x86-64 ELF binaries with GNU GCC
+and binutils. The build and test scripts run natively on:
 
-Required build and test tools:
+- **Linux x86-64** with the distribution GCC/binutils toolchain, or an
+  explicit `x86_64-elf-` cross toolchain.
+- **macOS** (Intel or Apple Silicon) with Homebrew's `x86_64-elf-gcc` and
+  `x86_64-elf-binutils` cross toolchain.
+- **Windows** with MSYS2 UCRT64 and the
+  `mingw-w64-ucrt-x86_64-x86_64-elf-gcc`,
+  `mingw-w64-ucrt-x86_64-x86_64-elf-binutils`, and
+  `mingw-w64-ucrt-x86_64-qemu` packages.
 
-- GNU make, GCC, GNU binutils (`ld`, `nm`, `readelf`, `objdump`), NASM,
-  Python 3, OpenSSL command-line tool, `cpio`, `xorriso`, and `mtools`
-- Limine 12.12.0 host command (`limine`, resolved from `PATH`) with assets in
-  `/usr/share/limine` (overridable with `LIMINE` and `LIMINE_DIR`)
-- QEMU (`qemu-system-x86_64`) and combined OVMF at
-  `/usr/share/edk2/x64/OVMF.4m.fd` (overridable with `OVMF_FD`)
+Linux is the recorded M54 evidence platform. The macOS and MSYS2 jobs in
+`.github/workflows/portable.yml` are configured to run the same build and
+release smoke path. KVM, `swtpm` TPM cells, and production-key Secure Boot
+tooling remain Linux or specialized-host features; see
+[environment](docs/testing/environment.md) for exact packages, overrides, and
+unverified items.
 
-Optional facilities: `/dev/kvm` for KVM cells, `socat` for monitor-injected
-tests, `swtpm` for TPM-backed cells, split OVMF code/variable images for Secure
-Boot cells, and `clang`, `lld-link`, `cert-to-efi-sig-list`,
-`sign-efi-sig-list`, `b2sum`, and `mkfs.fat` for production-key Secure Boot
-image tooling. Missing optional facilities make the corresponding cells
-unavailable rather than turned into kernel failures. See
-[environment](docs/testing/environment.md) for the recorded versions and
-overrides, and [troubleshooting](docs/testing/troubleshooting.md) for common
-host issues.
+## Prerequisites
 
-## Quick start
+Every host needs GNU make, NASM, Python 3, OpenSSL, xorriso, the pinned
+Limine 12.12.0 assets and host utility, and QEMU (`qemu-system-x86_64`) plus
+OVMF firmware for UEFI cells. macOS and Windows also need the `x86_64-elf`
+GCC/binutils cross toolchain. Host and target tools can be overridden as
+described in [environment](docs/testing/environment.md).
+
+Prepare Limine 12.12.0 in `build/limine` (downloads the pinned archive and
+builds the host utility on Linux/macOS, or installs the bundled `limine.exe` on
+Windows/MSYS2):
+
+```bash
+bash tools/setup-limine.sh
+```
+
+On macOS, install the base tools with Homebrew and point OpenSSL at the
+keg-only package:
+
+```bash
+brew install x86_64-elf-gcc x86_64-elf-binutils xorriso qemu nasm openssl@3 python
+export OPENSSL="$(brew --prefix openssl@3)/bin/openssl"
+```
+
+On Windows, use an MSYS2 UCRT64 shell. Install the MSYS packages `make nasm
+xorriso python openssl socat curl tar ca-certificates` and the UCRT64 packages
+`mingw-w64-ucrt-x86_64-x86_64-elf-gcc`,
+`mingw-w64-ucrt-x86_64-x86_64-elf-binutils`, and
+`mingw-w64-ucrt-x86_64-qemu`.
+
+## Building
 
 From the repository root:
 
 ```bash
-make -j"$(nproc)" iso
-TIMEOUT=1200 make test
-TIMEOUT=1200 make test-kvm  # BIOS + UEFI64 under QEMU KVM, when /dev/kvm is available
-make fuzz             # syscall-fuzz the newest release build
-make fuzz-build       # fresh release kernel in build/fuzz + fuzzer guest
-make docs-check
-make ci
+make -j4 iso                 # self-test hybrid ISO at build/selftest/kernel.iso
+make -j4 SELFTEST=0 iso      # release/idle kernel and ISO at build/release/
+make -j4 COVERAGE=1 iso      # coverage-instrumented self-test image
+make -j4 FUZZ=1 iso          # coverage-guided fuzz image at build/fuzz/
+make verify                  # verify ELF contracts and hybrid ISO layout
 ```
 
-`make iso` builds the default self-test image at `build/selftest/kernel.iso`.
-`make test` boots the BIOS/TCG and UEFI/TCG cells through `tools/test-qemu.sh`;
-`make test-kvm` runs the same two firmware cells under KVM. The harness
-default timeout is 180 seconds, so the full self-test cells can need the
-larger `TIMEOUT=1200` shown above. A single cell can be run directly with
-`tools/test-qemu.sh <bios|uefi> <tcg|kvm> [mode]`:
+`make` builds the kernel and separate userland ELFs; no user object is linked
+into `kernel.elf`. `make verify` runs the portable `verify-elf` and `verify-iso`
+checks (`make verify-elf` and `make verify-iso` are also available). Use
+`BUILD_DIR=<dir>` to isolate outputs. For portable parallel job selection,
+source `tools/lib/host.sh` and use `make -j"$(host_cpu_count)" iso`. Build
+variants, artifact layout, and toolchain overrides are documented in
+[build and run](docs/testing/build-and-run.md).
+
+## Running
+
+Boot the self-test ISO with QEMU TCG, using `TIMEOUT=1200` for full self-test
+cells:
 
 ```bash
-TIMEOUT=1200 tools/test-qemu.sh bios tcg
-TIMEOUT=1200 tools/test-qemu.sh uefi kvm
+TIMEOUT=1200 make test        # BIOS + UEFI64 under QEMU TCG
+TIMEOUT=1200 make test-kvm    # BIOS + UEFI64 under QEMU KVM (Linux with /dev/kvm)
+TIMEOUT=1200 bash tools/test-qemu.sh bios tcg
 ```
 
-The default mode is `normal`. KVM exits `77` when `/dev/kvm` is not readable
-and writable. `make docs-check` validates documentation, links, milestone
-specs, CI contract data, performance-budget fixtures, and evidence hashes;
-`make ci` runs the four required local CI checks (`build`, `docs`,
-`tcg-matrix`, `coverage`). See [build and run](docs/testing/build-and-run.md)
-for build variants, harness modes, the ISO layout, and the exact result
-contract.
-
-`make fuzz` drives the in-tree harness in `tools/fuzzer`. It selects the newest
-release build under `build/` (set `FUZZ_KERNEL_BUILD=build/<dir>` to pin one),
-uses that build's kernel, ISO root, and userland objects, and leaves its own
-guest/ISOs/logs under `tools/fuzzer/build/`. `make fuzz-build` builds a fresh
-release kernel in `build/fuzz` (override with `FUZZ_BUILD_DIR=...`), which the
-next `make fuzz` then picks up as the newest build. See
-`tools/fuzzer/README.md` for campaign options and
-`tools/fuzzer/docs/DESIGN.md` for the execution model.
-
-This host-driven fuzzer is separate from the M53 in-kernel coverage-guided
-flow built with `FUZZ=1 make iso`. See the
-[syscall fuzzer documentation](tools/fuzzer/README.md) and
-[test cases](docs/testing/test-cases.md) for both workflows.
-
-## Build variants and artifacts
-
-`BUILD_DIR` overrides the default `build/<kind>` directory for any build.
-
-| Command | Default build directory | Output |
-| --- | --- | --- |
-| `make` or `make all` | `build/selftest` | Self-test kernel plus separate userland ELFs |
-| `make iso` | `build/selftest` | Hybrid BIOS/UEFI ISO at `build/selftest/kernel.iso` |
-| `make SELFTEST=0 iso` | `build/release` | Release/idle kernel and ISO |
-| `make COVERAGE=1 iso` | `build/coverage` | 403-test kernel with trace-pc coverage collection |
-| `make FUZZ=1 iso` | `build/fuzz` | Coverage-instrumented 403-test image with `/bin/fuzz` and `/etc/fuzz/corpus`; forces `SELFTEST=1` and `COVERAGE=1` |
-| `make fuzz-build` | `build/fuzz` by default | Fresh release kernel/ISO plus the separate `tools/fuzzer` guest and ISOs |
-| `make PANIC_TEST=1 iso` | `build/panic-test` | Deliberate page-fault panic image |
-| `make clean` | — | Remove the entire `build/` directory |
-
-Artifacts are isolated by build kind and contain:
-
-```text
-build/<kind>/kernel.elf          kernel ELF
-build/<kind>/kernel.iso          hybrid ISO (after `make iso`)
-build/<kind>/initramfs.cpio      newc initramfs archive
-build/<kind>/user/*.elf          separate userland programs
-build/<kind>/modules/*.elf       signed ET_REL test modules and fixtures
-build/<kind>/generated/          generated headers, fixtures, keys, and tables
-build/<kind>/logs/               QEMU serial, monitor, peer, and swtpm logs
-build/ci/artifacts/              local CI logs, coverage, fuzz, and perf output
-tools/fuzzer/build/              fuzzer guest, ISOs, and logs
-```
-
-Variant ISO targets (`secureboot-iso`, `require-iso`, `tpm-require-iso`,
-`keyseal-*-iso`, `revocation-seed-iso`, `microcode-require-iso`, and the
-production/rotation/reject targets) write their images alongside the ordinary
-ISO in the selected build directory. Production-key targets require an
-external key hierarchy and fail before emitting an image if it is missing or
-test-labelled. See [build and run](docs/testing/build-and-run.md) for the
-complete target table and QEMU topology.
+TCG works on every supported host. KVM and `/dev/kvm` are Linux-specific; the
+harness exits `77` when KVM is unavailable. A single cell can be run directly
+with `bash tools/test-qemu.sh <bios|uefi> <tcg|kvm> [mode]`; release smoke
+tests use the `release` mode. Optional TPM (`swtpm`), split OVMF Secure Boot,
+and monitor-injection facilities are described in
+[environment](docs/testing/environment.md) and
+[troubleshooting](docs/testing/troubleshooting.md).
 
 ## Documentation
 
-Start at the [documentation index](docs/README.md).
+- [Documentation index](docs/README.md)
+- [Build and run](docs/testing/build-and-run.md)
+- [Testing overview](docs/testing/README.md)
+- [Status overview](docs/status/README.md) and [limitations](docs/status/limitations.md)
+- [Architecture](docs/architecture/README.md)
+- [Syscall fuzzer](tools/fuzzer/README.md)
 
-| Document | Contents |
-| --- | --- |
-| [Architecture](docs/architecture/README.md) | Boot and memory, storage/devices/networking, modules and isolation, core subsystems, build ownership, and milestone evolution |
-| [Testing](docs/testing/README.md) | Environment, build and run, test cases, gate verification, failure paths, release hardening, reproducibility, and troubleshooting |
-| [Status](docs/status/README.md) | Current snapshot, milestone notes and gates, verification matrix, limitations, provenance, and history |
-| [Plans](docs/plans/README.md) | Completed Stage 11, Stage 12, and Stage 13 plan records |
-| [Frozen evidence](docs/evidence/stage1/README.md) | Per-milestone logs, manifests, hashes, and environment records |
-| [Milestone workflow](docs/milestones/README.md) | Milestone documentation specs and fragments |
-| [Third-party notices](THIRD_PARTY_NOTICES.md) | Vendored Limine header and public-domain font provenance/licensing |
-| [Test certificates](certs/README.md) | Committed test-only signing key fixtures; not production trust anchors |
-| [Syscall fuzzer](tools/fuzzer/README.md) | Host-driven black-box fuzzer usage, findings, and [design](tools/fuzzer/docs/DESIGN.md) |
+Run `make docs-check` after editing documentation.
 
-Historical pages and frozen evidence describe the milestone that produced
-them and are not rewritten to match later layouts. Run `make docs-check` after
-editing documentation.
-
-## Repository layout
-
-```text
-Makefile, mk/              build entry and split rules (config, sources,
-                           fixtures, kernel, images, tests, fuzz)
-include/                   freestanding headers and kernel interfaces
-uapi/                      shared syscall and ABI headers (syscall, kmod, trace,
-                           fuzz, attest, revocation, spec, specprobe)
-kernel/                    kernel sources: arch/x86_64, mm, fs, net, drivers,
-                           crypto, debug, lib, and per-milestone tests
-user/                      separate freestanding user programs, initramfs
-                           staging, linker script, and own Makefile
-modules/                   five ET_REL Limine test modules, M31/M36/M45 module
-                           fixtures, and shared module headers
-certs/                     committed test-only signing key fixtures
-tools/                     build, ISO, signing, verification, coverage, and CI
-                           helper scripts
-tools/fuzzer/             deterministic syscall fuzzer (guest, host, findings)
-third_party/               pinned 0BSD Limine protocol header and
-                           public-domain 8x8 font
-docs/                      architecture, testing, status, plans, milestone
-                           records, and frozen Stage 1 evidence
-tests/host/                host-test directory (currently empty)
-```
-
-The userland and kernel are separate builds: no user object or archive is
-linked into `kernel.elf`, and the custom user/kernel ABI lives in `uapi/`.
-
-## Repository and licensing
+## Licensing and contributing
 
 - Repository: <https://github.com/GamerxIOEPB/kernel.git>
 - This repository has no `LICENSE` or `COPYING` file, and this README does not
@@ -205,7 +134,8 @@ linked into `kernel.elf`, and the custom user/kernel ABI lives in `uapi/`.
 - The committed keys under `certs/` are test-only fixtures, not production
   trust material; see [certs/README.md](certs/README.md).
 - There is no `CONTRIBUTING.md`. Before proposing a change, run the checks
-  relevant to it: `make docs-check` for documentation, `make test` or
-  `make test-kvm` (with `TIMEOUT=1200` for the full suite) for kernel boot
-  tests, and `make ci` for the required local CI parity path. Failure-path and hardening variants are documented under
+  relevant to it: `make docs-check` for documentation, `make verify` for build
+  artifacts, `make test` or `make test-kvm` (with `TIMEOUT=1200` for full
+  self-test cells) for kernel boot tests, and `make ci` for the required local
+  CI parity path. Failure-path and hardening variants are documented under
   [testing](docs/testing/README.md).

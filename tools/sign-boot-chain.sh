@@ -39,6 +39,8 @@ fail() {
     exit 1
 }
 
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/host.sh"
+
 key_dir=""
 output_dir=""
 limine=""
@@ -76,8 +78,10 @@ done
 [[ -n "$key_dir" && -n "$output_dir" && -n "$limine" && -n "$bootstrap" &&
    -n "$kernel" && -n "$config" ]] || usage
 
-for tool in openssl cert-to-efi-sig-list sign-efi-sig-list b2sum sha256sum; do
-    command -v "$tool" >/dev/null 2>&1 || fail "required tool not found: $tool"
+cert_to_efi_sig_list=${CERT_TO_EFI_SIG_LIST:-cert-to-efi-sig-list}
+sign_efi_sig_list=${SIGN_EFI_SIG_LIST:-sign-efi-sig-list}
+for tool in "$OPENSSL" "$cert_to_efi_sig_list" "$sign_efi_sig_list" "$PYTHON"; do
+    host_command_exists "$tool" || fail "required tool not found: $tool"
 done
 for file in "$limine" "$bootstrap" "$kernel" "$config"; do
     [[ -f "$file" ]] || fail "required input not found: $file"
@@ -103,11 +107,13 @@ if [[ -n "$repo_root" ]]; then
 fi
 
 fingerprint() {
-    openssl x509 -in "$1" -noout -fingerprint -sha256 | cut -d= -f2
+    "$OPENSSL" x509 -in "$(host_path "$1")" -noout -fingerprint -sha256 |
+        cut -d= -f2
 }
 
 subject() {
-    openssl x509 -in "$1" -noout -subject | sed 's/^subject=//'
+    "$OPENSSL" x509 -in "$(host_path "$1")" -noout -subject |
+        sed 's/^subject=//'
 }
 
 check_production_cert() {
@@ -115,7 +121,8 @@ check_production_cert() {
     local name=$2
     local value
     value=$(subject "$cert")
-    if [[ "${value,,}" == *test* ]]; then
+    value_lower=$(host_lower "$value")
+    if [[ "$value_lower" == *test* ]]; then
         fail "$name certificate is test-labelled: $value"
     fi
     [[ -n "$value" ]] || fail "$name certificate has an empty subject"
@@ -125,9 +132,9 @@ key_matches_cert() {
     local key=$1
     local cert=$2
     local cert_pub key_pub
-    cert_pub=$(openssl x509 -in "$cert" -noout -pubkey 2>/dev/null) ||
-        fail "cannot read public key from $cert"
-    key_pub=$(openssl pkey -in "$key" -pubout 2>/dev/null) ||
+    cert_pub=$("$OPENSSL" x509 -in "$(host_path "$cert")" -noout -pubkey \
+        2>/dev/null) || fail "cannot read public key from $cert"
+    key_pub=$("$OPENSSL" pkey -in "$(host_path "$key")" -pubout 2>/dev/null) ||
         fail "cannot read private key $key"
     [[ "$cert_pub" == "$key_pub" ]] ||
         fail "private key does not match certificate: $cert"
@@ -138,12 +145,14 @@ check_production_cert "$intermediate_cert" intermediate
 check_production_cert "$release_cert" release
 [[ -z "$rotation_old" ]] || check_production_cert "$rotation_old" rotation-old
 
-openssl verify -CAfile "$root_cert" -untrusted "$intermediate_cert" \
-    "$release_cert" >/dev/null ||
+"$OPENSSL" verify -CAfile "$(host_path "$root_cert")" \
+    -untrusted "$(host_path "$intermediate_cert")" \
+    "$(host_path "$release_cert")" >/dev/null ||
     fail "release certificate does not chain to the offline root"
 if [[ -n "$rotation_old" ]]; then
-    openssl verify -CAfile "$root_cert" -untrusted "$intermediate_cert" \
-        "$rotation_old" >/dev/null ||
+    "$OPENSSL" verify -CAfile "$(host_path "$root_cert")" \
+        -untrusted "$(host_path "$intermediate_cert")" \
+        "$(host_path "$rotation_old")" >/dev/null ||
         fail "rotation certificate does not chain to the offline root"
 fi
 
@@ -162,13 +171,14 @@ if [[ -n "$rotation_old" ]]; then
 fi
 for cert in "${db_certs[@]}"; do
     check_production_cert "$cert" db
-    openssl verify -CAfile "$root_cert" -untrusted "$intermediate_cert" \
-        "$cert" >/dev/null ||
+    "$OPENSSL" verify -CAfile "$(host_path "$root_cert")" \
+        -untrusted "$(host_path "$intermediate_cert")" \
+        "$(host_path "$cert")" >/dev/null ||
         fail "db certificate does not chain to the offline root: $cert"
 done
-openssl x509 -in "$root_cert" -noout -text |
+"$OPENSSL" x509 -in "$(host_path "$root_cert")" -noout -text |
     grep -q 'CA:TRUE' || fail "root certificate is not a CA"
-openssl x509 -in "$intermediate_cert" -noout -text |
+"$OPENSSL" x509 -in "$(host_path "$intermediate_cert")" -noout -text |
     grep -q 'CA:TRUE' || fail "intermediate certificate is not a CA"
 
 key_matches_cert "$root_key" "$root_cert"
@@ -188,10 +198,14 @@ mkdir -p "$output_dir/auth" "$output_dir/modules"
 # ---------------------------------------------------------------------------
 # PE-sign Limine and the enrollment bootstrap with the release key.
 # ---------------------------------------------------------------------------
-python3 "$(dirname "$0")/sign-pe.py" sign "$release_key" "$release_cert" \
-    "$limine" "$output_dir/limine-signed.efi" >"$output_dir/sign-limine.log"
-python3 "$(dirname "$0")/sign-pe.py" sign "$release_key" "$release_cert" \
-    "$bootstrap" "$output_dir/bootstrap-signed.efi" \
+"$PYTHON" "$(host_path "$HOST_TOOLS_DIR/sign-pe.py")" sign \
+    "$(host_path "$release_key")" "$(host_path "$release_cert")" \
+    "$(host_path "$limine")" "$(host_path "$output_dir/limine-signed.efi")" \
+    >"$output_dir/sign-limine.log"
+"$PYTHON" "$(host_path "$HOST_TOOLS_DIR/sign-pe.py")" sign \
+    "$(host_path "$release_key")" "$(host_path "$release_cert")" \
+    "$(host_path "$bootstrap")" \
+    "$(host_path "$output_dir/bootstrap-signed.efi")" \
     >"$output_dir/sign-bootstrap.log"
 
 # ---------------------------------------------------------------------------
@@ -202,9 +216,10 @@ for module in "${modules[@]}"; do
     [[ -f "$module" ]] || fail "module fixture not found: $module"
     target=$output_dir/modules/$(basename "$module")
     cp "$module" "$target"
-    python3 "$(dirname "$0")/sign-module.py" sign "$module_key" "$target"
-    python3 "$(dirname "$0")/sign-module.py" verify "$module_key" "$target" \
-        >/dev/null
+    "$PYTHON" "$(host_path "$HOST_TOOLS_DIR/sign-module.py")" sign \
+        "$(host_path "$module_key")" "$(host_path "$target")"
+    "$PYTHON" "$(host_path "$HOST_TOOLS_DIR/sign-module.py")" verify \
+        "$(host_path "$module_key")" "$(host_path "$target")" >/dev/null
 done
 
 # ---------------------------------------------------------------------------
@@ -212,24 +227,30 @@ done
 # intermediate, and db by the release certificate.  Timestamps increase
 # because UEFI rejects a time-based update that is not newer.
 # ---------------------------------------------------------------------------
-cert-to-efi-sig-list "$root_cert" "$output_dir/pk.esl"
-cert-to-efi-sig-list "$intermediate_cert" "$output_dir/kek.esl"
+"$cert_to_efi_sig_list" "$(host_path "$root_cert")" \
+    "$(host_path "$output_dir/pk.esl")"
+"$cert_to_efi_sig_list" "$(host_path "$intermediate_cert")" \
+    "$(host_path "$output_dir/kek.esl")"
 : >"$output_dir/db.esl"
 for cert in "${db_certs[@]}"; do
-    cert-to-efi-sig-list "$cert" "$output_dir/db-part.esl"
+    "$cert_to_efi_sig_list" "$(host_path "$cert")" \
+        "$(host_path "$output_dir/db-part.esl")"
     cat "$output_dir/db-part.esl" >>"$output_dir/db.esl"
 done
 
-sign-efi-sig-list -c "$root_cert" -k "$root_key" \
-    -t "2026-11-15 00:00:00" PK "$output_dir/pk.esl" \
-    "$output_dir/auth/PK.auth" >/dev/null
-sign-efi-sig-list -c "$root_cert" -k "$root_key" \
-    -t "2026-11-15 00:00:01" KEK "$output_dir/kek.esl" \
-    "$output_dir/auth/KEK.auth" >/dev/null
-sign-efi-sig-list -c "$intermediate_cert" -k "$intermediate_key" \
+"$sign_efi_sig_list" -c "$(host_path "$root_cert")" \
+    -k "$(host_path "$root_key")" -t "2026-11-15 00:00:00" PK \
+    "$(host_path "$output_dir/pk.esl")" \
+    "$(host_path "$output_dir/auth/PK.auth")" >/dev/null
+"$sign_efi_sig_list" -c "$(host_path "$root_cert")" \
+    -k "$(host_path "$root_key")" -t "2026-11-15 00:00:01" KEK \
+    "$(host_path "$output_dir/kek.esl")" \
+    "$(host_path "$output_dir/auth/KEK.auth")" >/dev/null
+"$sign_efi_sig_list" -c "$(host_path "$intermediate_cert")" \
+    -k "$(host_path "$intermediate_key")" \
     -g d719b2cb-3d3a-4596-a3bc-dad00e67656f \
-    -t "2026-11-15 00:00:02" db "$output_dir/db.esl" \
-    "$output_dir/auth/db.auth" >/dev/null
+    -t "2026-11-15 00:00:02" db "$(host_path "$output_dir/db.esl")" \
+    "$(host_path "$output_dir/auth/db.auth")" >/dev/null
 
 # ---------------------------------------------------------------------------
 # Release-signed chain manifest.  The kernel and module payloads are bound by
@@ -250,24 +271,26 @@ manifest=$output_dir/chain-manifest.txt
     if [[ -n "$rotation_old" ]]; then
         echo "rotation_old_fingerprint_sha256: $(fingerprint "$rotation_old")"
     fi
-    echo "kernel_sha256: $(sha256sum "$kernel" | awk '{print $1}')"
-    echo "kernel_blake2b512: $(b2sum -l 512 "$kernel" | awk '{print $1}')"
-    echo "limine_unsigned_sha256: $(sha256sum "$limine" | awk '{print $1}')"
-    echo "limine_signed_sha256: $(sha256sum "$output_dir/limine-signed.efi" | awk '{print $1}')"
-    echo "bootstrap_signed_sha256: $(sha256sum "$output_dir/bootstrap-signed.efi" | awk '{print $1}')"
-    echo "config_blake2b512: $(b2sum -l 512 "$config" | awk '{print $1}')"
-    echo "db_esl_sha256: $(sha256sum "$output_dir/db.esl" | awk '{print $1}')"
+    echo "kernel_sha256: $(host_hash "$kernel" sha256)"
+    echo "kernel_blake2b512: $(host_hash "$kernel" blake2b-512)"
+    echo "limine_unsigned_sha256: $(host_hash "$limine" sha256)"
+    echo "limine_signed_sha256: $(host_hash "$output_dir/limine-signed.efi" sha256)"
+    echo "bootstrap_signed_sha256: $(host_hash "$output_dir/bootstrap-signed.efi" sha256)"
+    echo "config_blake2b512: $(host_hash "$config" blake2b-512)"
+    echo "db_esl_sha256: $(host_hash "$output_dir/db.esl" sha256)"
     for module in "${modules[@]}"; do
         target=$output_dir/modules/$(basename "$module")
-        echo "module: $(basename "$module") sha256=$(sha256sum "$target" | awk '{print $1}') blake2b512=$(b2sum -l 512 "$target" | awk '{print $1}')"
+        echo "module: $(basename "$module") sha256=$(host_hash "$target" sha256) blake2b512=$(host_hash "$target" blake2b-512)"
     done
 } >"$manifest"
 
-openssl x509 -in "$release_cert" -noout -pubkey >"$output_dir/release.pub"
-openssl dgst -sha256 -sign "$release_key" -out "$output_dir/chain.sig" \
-    "$manifest"
-openssl dgst -sha256 -verify "$output_dir/release.pub" \
-    -signature "$output_dir/chain.sig" "$manifest" >/dev/null ||
+"$OPENSSL" x509 -in "$(host_path "$release_cert")" -noout -pubkey \
+    >"$output_dir/release.pub"
+"$OPENSSL" dgst -sha256 -sign "$(host_path "$release_key")" \
+    -out "$(host_path "$output_dir/chain.sig")" "$(host_path "$manifest")"
+"$OPENSSL" dgst -sha256 -verify "$(host_path "$output_dir/release.pub")" \
+    -signature "$(host_path "$output_dir/chain.sig")" \
+    "$(host_path "$manifest")" >/dev/null ||
     fail "chain manifest signature verification failed"
 
 {
@@ -279,7 +302,7 @@ openssl dgst -sha256 -verify "$output_dir/release.pub" \
         echo "db_cert_sha256: $(fingerprint "$cert")"
     done
     echo "signer_cert_sha256: $(fingerprint "$release_cert")"
-    echo "chain_manifest_sha256: $(sha256sum "$manifest" | awk '{print $1}')"
+    echo "chain_manifest_sha256: $(host_hash "$manifest" sha256)"
     echo "chain_signature: chain.sig"
     echo "modules_signed: ${#modules[@]}"
     echo "private_keys_in_payload: 0"

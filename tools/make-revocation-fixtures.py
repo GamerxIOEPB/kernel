@@ -111,9 +111,19 @@ def c_array(data, name, indent="    "):
     return "\n".join(lines)
 
 
+def openssl_path(path):
+    text = str(path)
+    return text.replace("\\", "/") if os.name == "nt" else text
+
+
+def openssl_command():
+    return os.environ.get("OPENSSL") or "openssl"
+
+
 def openssl_pkey_values(pem_path):
     result = subprocess.run(
-        ["openssl", "pkey", "-in", pem_path, "-text", "-noout"],
+        [openssl_command(), "pkey", "-in", openssl_path(pem_path),
+         "-text", "-noout"],
         check=True, capture_output=True, text=True)
     values = {}
     current = None
@@ -153,8 +163,8 @@ def keygen(output, key_id, note):
     with tempfile.TemporaryDirectory() as directory:
         pem_path = os.path.join(directory, "key.pem")
         subprocess.run(
-            ["openssl", "genpkey", "-algorithm", "RSA",
-             "-pkeyopt", "rsa_keygen_bits:2048", "-out", pem_path],
+            [openssl_command(), "genpkey", "-algorithm", "RSA",
+             "-pkeyopt", "rsa_keygen_bits:2048", "-out", openssl_path(pem_path)],
             check=True, capture_output=True)
         n, e, d = openssl_pkey_values(pem_path)
     payload = {

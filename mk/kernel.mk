@@ -23,7 +23,10 @@ user: $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
 .PHONY: user-build
 user-build: $(USER_SOURCES)
 	$(MAKE) -C $(USER_DIR) BUILD_DIR=$(abspath $(USER_BUILD_DIR)) \
-	    COVERAGE=$(COVERAGE) FUZZ=$(FUZZ)
+	    COVERAGE=$(COVERAGE) FUZZ=$(FUZZ) \
+	    TARGET_PREFIX="$(TARGET_PREFIX)" \
+	    TARGET_CC="$(TARGET_CC)" TARGET_LD="$(TARGET_LD)" \
+	    TARGET_NM="$(TARGET_NM)" NASM="$(NASM)" PYTHON="$(PYTHON)"
 
 $(USER_ELF) $(USER_M6_ELF) $(USER_M7_ELF) $(USER_M11_ELF) \
 $(USER_M13_ELF) $(USER_M14_ELF) $(USER_M15_ELF) $(USER_M16_ELF) \
@@ -57,7 +60,7 @@ $(SYMBOLS_ASM): $(BASE_OBJECTS) kernel/linker.lds tools/gen-symbols.py FORCE
 	@mkdir -p $(dir $@)
 	$(LD) $(LDFLAGS_COMMON) -Map $(BUILD_DIR)/generated/symbols-stage.map \
 	    -o $(SYMBOLS_STAGE) $(BASE_OBJECTS)
-	NM=$(NM) tools/gen-symbols.py $(SYMBOLS_STAGE) $(SYMBOLS_ASM)
+	NM=$(NM) $(PYTHON) tools/gen-symbols.py $(SYMBOLS_STAGE) $(SYMBOLS_ASM)
 
 $(FUNCTIONS_ASM): $(SYMBOLS_ASM) tools/gen-functions.py
 	@mkdir -p $(dir $@)

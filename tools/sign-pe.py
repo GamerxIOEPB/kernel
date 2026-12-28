@@ -329,6 +329,11 @@ def x509_issuer_and_serial(cert_der: bytes) -> tuple[bytes, bytes]:
             cert_der[issuer_start:issuer_end])
 
 
+def openssl_path(path) -> str:
+    text = str(path)
+    return text.replace("\\", "/") if os.name == "nt" else text
+
+
 def make_signature(key_path: Path, cert_path: Path, spc: bytes) -> bytes:
     """Build a test-only Authenticode PKCS#7 SignedData structure.
 
@@ -340,9 +345,10 @@ def make_signature(key_path: Path, cert_path: Path, spc: bytes) -> bytes:
     delegated to `openssl dgst`, which keeps this tool usable on hosts without
     the Python cryptography package.
     """
+    openssl = os.environ.get("OPENSSL") or "openssl"
     try:
         cert_der = subprocess.run(
-            ["openssl", "x509", "-in", str(cert_path), "-outform", "DER"],
+            [openssl, "x509", "-in", openssl_path(cert_path), "-outform", "DER"],
             check=True, capture_output=True).stdout
     except (OSError, subprocess.CalledProcessError) as error:
         raise SignError(f"could not read certificate with openssl: {error}")
@@ -355,8 +361,9 @@ def make_signature(key_path: Path, cert_path: Path, spc: bytes) -> bytes:
         content_path.write_bytes(inner)
         try:
             subprocess.run(
-                ["openssl", "dgst", "-sha256", "-sign", str(key_path),
-                 "-out", str(signature_path), str(content_path)],
+                [openssl, "dgst", "-sha256", "-sign", openssl_path(key_path),
+                 "-out", openssl_path(signature_path),
+                 openssl_path(content_path)],
                 check=True, capture_output=True)
         except (OSError, subprocess.CalledProcessError) as error:
             raise SignError(f"openssl signing failed: {error}")
