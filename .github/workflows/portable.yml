@@ -205,6 +205,7 @@ jobs:
             mingw-w64-ucrt-x86_64-x86_64-elf-gcc
             mingw-w64-ucrt-x86_64-x86_64-elf-binutils
             mingw-w64-ucrt-x86_64-qemu
+            mingw-w64-ucrt-x86_64-ncurses
       - name: Record tool versions and paths
         run: |
           mkdir -p build/portable
