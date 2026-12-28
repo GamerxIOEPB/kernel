@@ -88,7 +88,20 @@ if [[ -z "${PYTHON:-}" ]]; then
     fi
 fi
 XORRISO=${XORRISO:-xorriso}
-OPENSSL=${OPENSSL:-openssl}
+if [[ -z "${OPENSSL:-}" ]]; then
+    # MSYS2 ships an MSYS-linked OpenSSL at /usr/bin/openssl.exe and a native
+    # Windows build under /ucrt64/bin.  The MSYS runtime rewrites arguments
+    # such as `-subj /CN=...` when spawning native executables, corrupting the
+    # certificate subject; the MSYS-linked build is immune to that conversion.
+    if [[ "$HOST_OS" == "windows" && -x /usr/bin/openssl.exe ]]; then
+        OPENSSL=/usr/bin/openssl.exe
+        if command -v cygpath >/dev/null 2>&1; then
+            OPENSSL=$(cygpath -m "$OPENSSL")
+        fi
+    else
+        OPENSSL=openssl
+    fi
+fi
 QEMU=${QEMU:-qemu-system-x86_64}
 SOCAT=${SOCAT:-socat}
 SWTPM=${SWTPM:-swtpm}

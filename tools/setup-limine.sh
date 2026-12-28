@@ -190,8 +190,10 @@ else
 fi
 
 staged_tool=$stage/$tool_name
-version_matches "$staged_tool" ||
-    fail "prepared Limine utility did not report version $LIMINE_VERSION"
+if ! version_matches "$staged_tool"; then
+    reported=$("$staged_tool" --version 2>&1 || true)
+    fail "prepared Limine utility did not report version $LIMINE_VERSION: ${reported:-no output from $staged_tool}"
+fi
 
 parent=$(dirname "$target")
 mkdir -p "$parent"
@@ -207,5 +209,8 @@ mv "$tmp_target" "$target"
 tmp_target=""
 trap cleanup EXIT
 
-complete_install || fail "installed Limine failed verification in $target"
+if ! complete_install; then
+    reported=$("$target/$tool_name" --version 2>&1 || true)
+    fail "installed Limine failed verification in $target: ${reported:-no output from $target/$tool_name}"
+fi
 echo "Limine $LIMINE_VERSION prepared in $target"

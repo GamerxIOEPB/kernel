@@ -245,6 +245,31 @@ if [[ -z "$qemu_resolved" ]]; then
 fi
 qemu_exe=$(host_path "$qemu_resolved")
 
+# MSYS2/Homebrew QEMU builds omit the Linux-only ivshmem devices.  Probe the
+# device implementation itself: QEMU exits 0 even for unknown -device names,
+# so only the help banner proves support.  Ordinary QEMU TCG cells can boot
+# without the shared-memory device, but full self-test cells exercise M9 and
+# must fail clearly rather than silently skipping coverage.
+ivshmem_supported=0
+ivshmem_help=$("$qemu_exe" -device ivshmem-plain,help 2>&1 || true)
+if grep -q 'ivshmem-plain options:' <<<"$ivshmem_help"; then
+    ivshmem_supported=1
+fi
+case "$expect" in
+    normal|panic|canary|canary-module|secureboot|secureboot-prod|secureboot-rotation|tpm|attest|coverage|fuzz)
+        if [[ "$ivshmem_supported" -ne 1 ]]; then
+            echo "error: $expect runs M9 shared-memory self-tests, but QEMU does not provide ivshmem-plain: $qemu_exe" >&2
+            echo "hint: install a QEMU build with ivshmem-plain support (Linux packages normally include it)" >&2
+            exit 1
+        fi
+        ;;
+    *)
+        if [[ "$ivshmem_supported" -ne 1 ]]; then
+            echo "note: QEMU lacks ivshmem-plain; omitting the shared-memory device for $expect"
+        fi
+        ;;
+esac
+
 # The M6 swap backend writes a fresh header and expects blank slots. Recreate
 # the image for every boot so evidence never depends on a previous run.
 mkdir -p "$(dirname "$swap_image")"
@@ -381,8 +406,6 @@ qemu_args=(
     -device virtio-net-pci,netdev=net0,mac=52:54:00:12:34:56,addr=6.0
     -netdev "user,id=net1,hostfwd=tcp::${m11_tcp_guest_port}-:${m11_tcp_guest_port},hostfwd=udp::${m11_udp_guest_port}-:${m11_udp_guest_port}"
     -device e1000,bus=br0,addr=1.0,netdev=net1
-    -object memory-backend-ram,size=1M,id=ivsh0
-    -device ivshmem-plain,memdev=ivsh0,bus=br0,addr=2.0
     -device intel-iommu,intremap=on
     # Use the root port's native PCIe slot registers for hotplug. Q35 otherwise
     # installs the ACPI PCI hotplug handler on cold-plugged bridge buses, which
@@ -396,6 +419,12 @@ qemu_args=(
     -cdrom "$(host_path "$iso")"
     -boot order=d
 )
+if [[ "$ivshmem_supported" -eq 1 ]]; then
+    qemu_args+=(
+        -object memory-backend-ram,size=1M,id=ivsh0
+        -device ivshmem-plain,memdev=ivsh0,bus=br0,addr=2.0
+    )
+fi
 
 tpm_pid=""
 tpm_socket=""

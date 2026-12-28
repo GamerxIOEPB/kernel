@@ -91,6 +91,33 @@ fail() {
     exit 1
 }
 
+log_command() {
+    printf 'command:'
+    printf ' %s' "$@"
+    printf '\n'
+}
+
+# Run a build/signing step with output preserved in a per-step log.  On
+# failure print the description, exit status, command, and log contents so CI
+# failures are self-contained without exposing generated key material.
+run_logged() {
+    local description=$1
+    local log_file=$2
+    local status=0
+    shift 2
+    log_command "$@" >>"$log_file"
+    "$@" >>"$log_file" 2>&1 || status=$?
+    if [[ $status -ne 0 ]]; then
+        {
+            echo "make-secureboot-image: $description failed (exit $status)"
+            echo "log: $log_file"
+            cat "$log_file" 2>/dev/null || true
+        } >&2
+        return "$status"
+    fi
+    return 0
+}
+
 require_tool() {
     host_command_exists "$1" || fail "required tool not found: $1"
 }
@@ -136,13 +163,22 @@ if [[ ! -f "$sign_key" || ! -f "$sign_cert" ]]; then
         fail "configured signing key/certificate is missing"
     fi
     rm -f "$sign_key" "$sign_cert"
-    "$OPENSSL" req -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 \
+    openssl_resolved=$(command -v "$OPENSSL" 2>/dev/null || printf '%s' "$OPENSSL")
+    openssl_version=$("$OPENSSL" version 2>&1 || true)
+    {
+        printf 'openssl: %s\n' "$openssl_resolved"
+        printf 'version: %s\n' "${openssl_version:-unavailable}"
+    } >"$work_dir/keygen.log"
+    if ! run_logged "openssl key generation" "$work_dir/keygen.log" \
+        "$OPENSSL" req -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 \
         -subj "/CN=Kernel M34 Test Secure Boot/" \
         -keyout "$(host_path "$sign_key")" -out "$(host_path "$sign_cert")" \
         -addext "basicConstraints=critical,CA:TRUE" \
         -addext "keyUsage=critical,digitalSignature,keyCertSign" \
-        -addext "extendedKeyUsage=codeSigning" \
-        >"$work_dir/keygen.log" 2>&1 || fail "openssl key generation failed"
+        -addext "extendedKeyUsage=codeSigning"; then
+        rm -f "$sign_key" "$sign_cert"
+        exit 1
+    fi
 fi
 for file in "$bootstrap_key" "$bootstrap_cert" "$pk_key" "$pk_cert" \
             "$kek_key" "$kek_cert" "${db_cert_array[@]}"; do
@@ -276,15 +312,15 @@ config_hash=$(host_hash "$hashed_conf" blake2b-512)
 # Signed Limine with the config hash enrolled.
 # ---------------------------------------------------------------------------
 cp "$limine_dir/BOOTX64.EFI" "$work_dir/limine/limine.efi"
-"$limine" enroll-config "$(host_path "$work_dir/limine/limine.efi")" \
-    "$config_hash" >"$work_dir/enroll-config.log" 2>&1 ||
-    fail "limine enroll-config failed"
+run_logged "limine enroll-config" "$work_dir/enroll-config.log" \
+    "$limine" enroll-config "$(host_path "$work_dir/limine/limine.efi")" \
+    "$config_hash"
 if [[ -z "$chain_dir" ]]; then
-    "$PYTHON" "$(host_path "$HOST_TOOLS_DIR/sign-pe.py")" sign \
+    run_logged "PE signing Limine" "$work_dir/sign-limine.log" \
+        "$PYTHON" "$(host_path "$HOST_TOOLS_DIR/sign-pe.py")" sign \
         "$(host_path "$sign_key")" "$(host_path "$sign_cert")" \
         "$(host_path "$work_dir/limine/limine.efi")" \
-        "$(host_path "$work_dir/fat/EFI/BOOT/limine.efi")" \
-        >"$work_dir/sign-limine.log"
+        "$(host_path "$work_dir/fat/EFI/BOOT/limine.efi")"
 fi
 
 # ---------------------------------------------------------------------------
@@ -298,11 +334,11 @@ fi
     "/out:$(host_path "$work_dir/bootstrap.efi")" \
     "$(host_path "$work_dir/bootstrap.o")"
 if [[ -z "$chain_dir" ]]; then
-    "$PYTHON" "$(host_path "$HOST_TOOLS_DIR/sign-pe.py")" sign \
+    run_logged "PE signing enrollment bootstrap" "$work_dir/sign-bootstrap.log" \
+        "$PYTHON" "$(host_path "$HOST_TOOLS_DIR/sign-pe.py")" sign \
         "$(host_path "$bootstrap_key")" "$(host_path "$bootstrap_cert")" \
         "$(host_path "$work_dir/bootstrap.efi")" \
-        "$(host_path "$work_dir/fat/EFI/BOOT/BOOTX64.EFI")" \
-        >"$work_dir/sign-bootstrap.log"
+        "$(host_path "$work_dir/fat/EFI/BOOT/BOOTX64.EFI")"
 fi
 
 # ---------------------------------------------------------------------------
@@ -417,11 +453,10 @@ mkdir -p "$iso_root/EFI"
 cp "$efi_img" "$iso_root/EFI/efi.img"
 mkdir -p "$(dirname "$iso")"
 rm -f "$iso"
-"$XORRISO" -as mkisofs -R -r -J -V "$tag" \
+run_logged "xorriso ISO creation" "$work_dir/xorriso.log" \
+    "$XORRISO" -as mkisofs -R -r -J -V "$tag" \
     --efi-boot EFI/efi.img -efi-boot-part --efi-boot-image \
-    "$(host_path "$iso_root")" -o "$(host_path "$iso")" \
-    >"$work_dir/xorriso.log" 2>&1 ||
-    fail "xorriso failed (see $work_dir/xorriso.log)"
+    "$(host_path "$iso_root")" -o "$(host_path "$iso")"
 
 # ---------------------------------------------------------------------------
 # Evidence manifest.

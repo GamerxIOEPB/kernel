@@ -29,21 +29,66 @@ jobs:
               fi
             done
           fi
+      - name: Record tool versions and paths
+        run: |
+          mkdir -p build/portable
+          set -o pipefail
+          {
+            source tools/lib/host.sh
+            echo "HOST_OS=$HOST_OS TARGET_PREFIX=${TARGET_PREFIX:-}"
+            for tool in CC LD NM OBJDUMP READELF SIZE ADDR2LINE NASM HOST_CC PYTHON XORRISO OPENSSL QEMU SOCAT SWTPM CPIO LIMINE; do
+              eval "value=\${$tool:-}"
+              if [ -n "$value" ]; then
+                resolved=$(command -v "$value" 2>/dev/null || printf '%s' "$value")
+              else
+                resolved="<unset>"
+              fi
+              printf '%s=%s -> %s\n' "$tool" "$value" "$resolved"
+            done
+            "$CC" --version 2>&1 | head -n 1 || true
+            "$NASM" -v 2>&1 | head -n 1 || true
+            "$PYTHON" --version 2>&1 || true
+            "$OPENSSL" version 2>&1 || true
+            "$XORRISO" -version 2>&1 | head -n 1 || true
+            "$QEMU" --version 2>&1 | head -n 1 || true
+            "$LIMINE" --version 2>&1 | head -n 1 || true
+          } 2>&1 | tee build/portable/linux-tools.log
       - name: Prepare pinned Limine
-        run: bash tools/setup-limine.sh
+        run: |
+          mkdir -p build/portable
+          set -o pipefail
+          bash tools/setup-limine.sh 2>&1 | tee build/portable/linux-limine.log
       - name: Build self-test ISO
         run: |
           source tools/lib/host.sh
-          make -j"$(host_cpu_count)" SELFTEST=1 BUILD_DIR=build/selftest iso
+          mkdir -p build/portable
+          set -o pipefail
+          make -j"$(host_cpu_count)" SELFTEST=1 BUILD_DIR=build/selftest iso 2>&1 | tee build/portable/linux-build.log
       - name: Verify ELF and ISO contracts
         run: |
           mkdir -p build/portable
           set -o pipefail
           make verify SELFTEST=1 BUILD_DIR=build/selftest 2>&1 | tee build/portable/linux-verify.log
       - name: Boot BIOS TCG self-test
-        run: BUILD_DIR=build/selftest TIMEOUT=1200 bash tools/test-qemu.sh bios tcg
+        run: |
+          mkdir -p build/portable
+          set -o pipefail
+          BUILD_DIR=build/selftest TIMEOUT=1200 bash tools/test-qemu.sh bios tcg 2>&1 | tee build/portable/linux-boot-bios.log
       - name: Boot UEFI64 TCG self-test
-        run: BUILD_DIR=build/selftest TIMEOUT=1200 bash tools/test-qemu.sh uefi tcg
+        run: |
+          mkdir -p build/portable
+          set -o pipefail
+          BUILD_DIR=build/selftest TIMEOUT=1200 bash tools/test-qemu.sh uefi tcg 2>&1 | tee build/portable/linux-boot-uefi.log
+      - name: Show certificate generation diagnostics
+        if: always()
+        run: |
+          for log in build/*/secureboot/keys/keygen.log build/*/secureboot/work/keygen.log; do
+            if [ -f "$log" ]; then
+              echo "--- $log ---"
+              cat "$log"
+            fi
+          done
+          true
       - name: Upload portable Linux logs
         uses: actions/upload-artifact@v4
         if: always()
@@ -52,6 +97,8 @@ jobs:
           path: |
             build/selftest/logs
             build/portable
+            build/selftest/secureboot/keys/keygen.log
+            build/selftest/secureboot/work/keygen.log
           if-no-files-found: ignore
 
   portable-macos:
@@ -64,19 +111,61 @@ jobs:
         run: |
           brew install x86_64-elf-gcc x86_64-elf-binutils xorriso qemu nasm openssl@3 python
           echo "OPENSSL=$(brew --prefix openssl@3)/bin/openssl" >> "$GITHUB_ENV"
+      - name: Record tool versions and paths
+        run: |
+          mkdir -p build/portable
+          set -o pipefail
+          {
+            source tools/lib/host.sh
+            echo "HOST_OS=$HOST_OS TARGET_PREFIX=${TARGET_PREFIX:-}"
+            for tool in CC LD NM OBJDUMP READELF SIZE ADDR2LINE NASM HOST_CC PYTHON XORRISO OPENSSL QEMU SOCAT SWTPM CPIO LIMINE; do
+              eval "value=\${$tool:-}"
+              if [ -n "$value" ]; then
+                resolved=$(command -v "$value" 2>/dev/null || printf '%s' "$value")
+              else
+                resolved="<unset>"
+              fi
+              printf '%s=%s -> %s\n' "$tool" "$value" "$resolved"
+            done
+            "$CC" --version 2>&1 | head -n 1 || true
+            "$NASM" -v 2>&1 | head -n 1 || true
+            "$PYTHON" --version 2>&1 || true
+            "$OPENSSL" version 2>&1 || true
+            "$XORRISO" -version 2>&1 | head -n 1 || true
+            "$QEMU" --version 2>&1 | head -n 1 || true
+            "$LIMINE" --version 2>&1 | head -n 1 || true
+          } 2>&1 | tee build/portable/macos-tools.log
       - name: Prepare pinned Limine
-        run: bash tools/setup-limine.sh
+        run: |
+          mkdir -p build/portable
+          set -o pipefail
+          bash tools/setup-limine.sh 2>&1 | tee build/portable/macos-limine.log
       - name: Build release ISO
         run: |
           source tools/lib/host.sh
-          make -j"$(host_cpu_count)" SELFTEST=0 BUILD_DIR=build/release iso
+          mkdir -p build/portable
+          set -o pipefail
+          make -j"$(host_cpu_count)" SELFTEST=0 BUILD_DIR=build/release iso 2>&1 | tee build/portable/macos-build.log
       - name: Verify ELF and ISO contracts
         run: |
           mkdir -p build/portable
           set -o pipefail
           make verify SELFTEST=0 BUILD_DIR=build/release 2>&1 | tee build/portable/macos-verify.log
       - name: Boot BIOS release smoke under TCG
-        run: BUILD_DIR=build/release TIMEOUT=120 bash tools/test-qemu.sh bios tcg release
+        run: |
+          mkdir -p build/portable
+          set -o pipefail
+          BUILD_DIR=build/release TIMEOUT=120 bash tools/test-qemu.sh bios tcg release 2>&1 | tee build/portable/macos-boot-release.log
+      - name: Show certificate generation diagnostics
+        if: always()
+        run: |
+          for log in build/*/secureboot/keys/keygen.log build/*/secureboot/work/keygen.log; do
+            if [ -f "$log" ]; then
+              echo "--- $log ---"
+              cat "$log"
+            fi
+          done
+          true
       - name: Upload portable macOS logs
         uses: actions/upload-artifact@v4
         if: always()
@@ -85,6 +174,8 @@ jobs:
           path: |
             build/release/logs
             build/portable
+            build/release/secureboot/keys/keygen.log
+            build/release/secureboot/work/keygen.log
           if-no-files-found: ignore
 
   portable-windows:
@@ -114,19 +205,61 @@ jobs:
             mingw-w64-ucrt-x86_64-x86_64-elf-gcc
             mingw-w64-ucrt-x86_64-x86_64-elf-binutils
             mingw-w64-ucrt-x86_64-qemu
+      - name: Record tool versions and paths
+        run: |
+          mkdir -p build/portable
+          set -o pipefail
+          {
+            source tools/lib/host.sh
+            echo "HOST_OS=$HOST_OS TARGET_PREFIX=${TARGET_PREFIX:-}"
+            for tool in CC LD NM OBJDUMP READELF SIZE ADDR2LINE NASM HOST_CC PYTHON XORRISO OPENSSL QEMU SOCAT SWTPM CPIO LIMINE; do
+              eval "value=\${$tool:-}"
+              if [ -n "$value" ]; then
+                resolved=$(command -v "$value" 2>/dev/null || printf '%s' "$value")
+              else
+                resolved="<unset>"
+              fi
+              printf '%s=%s -> %s\n' "$tool" "$value" "$resolved"
+            done
+            "$CC" --version 2>&1 | head -n 1 || true
+            "$NASM" -v 2>&1 | head -n 1 || true
+            "$PYTHON" --version 2>&1 || true
+            "$OPENSSL" version 2>&1 || true
+            "$XORRISO" -version 2>&1 | head -n 1 || true
+            "$QEMU" --version 2>&1 | head -n 1 || true
+            "$LIMINE" --version 2>&1 | head -n 1 || true
+          } 2>&1 | tee build/portable/windows-tools.log
       - name: Prepare pinned Limine
-        run: bash tools/setup-limine.sh
+        run: |
+          mkdir -p build/portable
+          set -o pipefail
+          bash tools/setup-limine.sh 2>&1 | tee build/portable/windows-limine.log
       - name: Build release ISO
         run: |
           source tools/lib/host.sh
-          make -j"$(host_cpu_count)" SELFTEST=0 BUILD_DIR=build/release iso
+          mkdir -p build/portable
+          set -o pipefail
+          make -j"$(host_cpu_count)" SELFTEST=0 BUILD_DIR=build/release iso 2>&1 | tee build/portable/windows-build.log
       - name: Verify ELF and ISO contracts
         run: |
           mkdir -p build/portable
           set -o pipefail
           make verify SELFTEST=0 BUILD_DIR=build/release 2>&1 | tee build/portable/windows-verify.log
       - name: Boot BIOS release smoke under TCG
-        run: BUILD_DIR=build/release TIMEOUT=120 bash tools/test-qemu.sh bios tcg release
+        run: |
+          mkdir -p build/portable
+          set -o pipefail
+          BUILD_DIR=build/release TIMEOUT=120 bash tools/test-qemu.sh bios tcg release 2>&1 | tee build/portable/windows-boot-release.log
+      - name: Show certificate generation diagnostics
+        if: always()
+        run: |
+          for log in build/*/secureboot/keys/keygen.log build/*/secureboot/work/keygen.log; do
+            if [ -f "$log" ]; then
+              echo "--- $log ---"
+              cat "$log"
+            fi
+          done
+          true
       - name: Upload portable Windows logs
         uses: actions/upload-artifact@v4
         if: always()
@@ -135,4 +268,6 @@ jobs:
           path: |
             build/release/logs
             build/portable
+            build/release/secureboot/keys/keygen.log
+            build/release/secureboot/work/keygen.log
           if-no-files-found: ignore

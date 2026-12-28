@@ -102,14 +102,39 @@ $(SECUREBOOT_ANCHOR_STAMP):
 
 $(SECUREBOOT_TEST_STAMP):
 	@mkdir -p $(SECUREBOOT_TEST_DIR)
-	$(OPENSSL) req -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 \
+	@set -u; \
+	openssl_bin='$(OPENSSL)'; \
+	key='$(SECUREBOOT_TEST_KEY)'; \
+	cert='$(SECUREBOOT_TEST_CERT)'; \
+	keygen_log='$(SECUREBOOT_TEST_DIR)/keygen.log'; \
+	rm -f "$$key" "$$cert" "$$keygen_log"; \
+	openssl_resolved=$$(command -v "$$openssl_bin" 2>/dev/null || printf '%s' "$$openssl_bin"); \
+	openssl_version=$$("$$openssl_bin" version 2>&1 || true); \
+	[ -n "$$openssl_version" ] || openssl_version=unavailable; \
+	{ \
+	    echo "command: $$openssl_bin req -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 -subj \"/CN=Kernel M34 Test Secure Boot/\" -keyout $$key -out $$cert -addext \"basicConstraints=critical,CA:TRUE\" -addext \"keyUsage=critical,digitalSignature,keyCertSign\" -addext \"extendedKeyUsage=codeSigning\""; \
+	    echo "openssl: $$openssl_resolved"; \
+	    echo "version: $$openssl_version"; \
+	    echo "--- openssl output ---"; \
+	} >"$$keygen_log"; \
+	keygen_status=0; \
+	"$$openssl_bin" req -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 \
 	    -subj "/CN=Kernel M34 Test Secure Boot/" \
-	    -keyout $(SECUREBOOT_TEST_KEY) -out $(SECUREBOOT_TEST_CERT) \
+	    -keyout "$$key" -out "$$cert" \
 	    -addext "basicConstraints=critical,CA:TRUE" \
 	    -addext "keyUsage=critical,digitalSignature,keyCertSign" \
 	    -addext "extendedKeyUsage=codeSigning" \
-	    >$(SECUREBOOT_TEST_DIR)/keygen.log 2>&1
-	chmod 600 $(SECUREBOOT_TEST_KEY)
+	    >>"$$keygen_log" 2>&1 || keygen_status=$$?; \
+	if [ "$$keygen_status" -ne 0 ]; then \
+	    { \
+	        echo "error: Secure Boot test certificate generation failed (exit $$keygen_status)"; \
+	        echo "keygen log: $$keygen_log"; \
+	        cat "$$keygen_log" 2>/dev/null || true; \
+	    } >&2; \
+	    rm -f "$$key" "$$cert"; \
+	    exit 1; \
+	fi
+	@chmod 600 $(SECUREBOOT_TEST_KEY)
 	@touch $@
 
 $(SECUREBOOT_ANCHOR_HEADER): $(SECUREBOOT_ANCHOR_TOOL) \

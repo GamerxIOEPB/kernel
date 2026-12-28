@@ -67,7 +67,20 @@ PYTHON := $(shell if command -v python3 >/dev/null 2>&1; then echo python3; \
                   else echo python3; fi)
 endif
 XORRISO  ?= xorriso
-OPENSSL  ?= openssl
+# On MSYS2 the native /ucrt64/bin/openssl.exe receives arguments rewritten by
+# the MSYS runtime, which turns `-subj /CN=...` into a drive-qualified path.
+# Prefer the MSYS-linked OpenSSL from the `openssl` package when available.
+ifeq ($(origin OPENSSL), undefined)
+ifeq ($(HOST_OS),windows)
+ifneq ($(wildcard /usr/bin/openssl.exe),)
+OPENSSL := $(shell cygpath -m /usr/bin/openssl.exe 2>/dev/null || echo /usr/bin/openssl.exe)
+else
+OPENSSL := openssl
+endif
+else
+OPENSSL := openssl
+endif
+endif
 QEMU     ?= qemu-system-x86_64
 SOCAT    ?= socat
 SWTPM    ?= swtpm

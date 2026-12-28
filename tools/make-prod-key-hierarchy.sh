@@ -42,6 +42,37 @@ rm -rf "$out"
 mkdir -p "$out"
 chmod 700 "$out"
 
+openssl_log=$out/keygen.log
+openssl_resolved=$(command -v "$OPENSSL" 2>/dev/null || printf '%s' "$OPENSSL")
+{
+    printf 'openssl: %s\n' "$openssl_resolved"
+    printf 'version: %s\n' "$("$OPENSSL" version 2>&1 || true)"
+} >"$openssl_log"
+
+log_command() {
+    printf 'command:'
+    printf ' %s' "$@"
+    printf '\n'
+}
+
+# Run OpenSSL with output preserved in keygen.log and print the command/error
+# on failure.  No private key material is written to the log.
+run_openssl() {
+    local description=$1
+    shift
+    local status=0
+    log_command "$OPENSSL" "$@" >>"$openssl_log"
+    "$OPENSSL" "$@" >>"$openssl_log" 2>&1 || status=$?
+    if [[ $status -ne 0 ]]; then
+        {
+            echo "make-prod-key-hierarchy: $description failed (exit $status)"
+            echo "log: $openssl_log"
+            cat "$openssl_log" 2>/dev/null || true
+        } >&2
+        exit 1
+    fi
+}
+
 root_key=$out/root.key
 root_cert=$out/root.crt
 intermediate_key=$out/intermediate.key
@@ -64,22 +95,24 @@ printf '%s\n' \
     "keyUsage=critical,digitalSignature" \
     "extendedKeyUsage=codeSigning" >"$release_ext"
 
-"$OPENSSL" req -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 \
+run_openssl "offline root certificate generation" \
+    req -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 \
     -subj "/CN=Kernel M46 Offline Root CA/" \
     -addext "basicConstraints=critical,CA:TRUE,pathlen:1" \
     -addext "keyUsage=critical,keyCertSign,cRLSign" \
-    -keyout "$(host_path "$root_key")" -out "$(host_path "$root_cert")" \
-    >/dev/null 2>&1
+    -keyout "$(host_path "$root_key")" -out "$(host_path "$root_cert")"
 
-"$OPENSSL" req -new -newkey rsa:2048 -nodes -sha256 \
+run_openssl "intermediate key and CSR generation" \
+    req -new -newkey rsa:2048 -nodes -sha256 \
     -subj "/CN=Kernel M46 Intermediate Signing CA/" \
     -keyout "$(host_path "$intermediate_key")" \
-    -out "$(host_path "$intermediate_csr")" >/dev/null 2>&1
-"$OPENSSL" x509 -req -in "$(host_path "$intermediate_csr")" \
+    -out "$(host_path "$intermediate_csr")"
+run_openssl "intermediate certificate signing" \
+    x509 -req -in "$(host_path "$intermediate_csr")" \
     -CA "$(host_path "$root_cert")" -CAkey "$(host_path "$root_key")" \
     -CAcreateserial -days 1825 -sha256 \
     -extfile "$(host_path "$intermediate_ext")" \
-    -out "$(host_path "$intermediate_cert")" >/dev/null 2>&1
+    -out "$(host_path "$intermediate_cert")"
 
 issue_release() {
     local name=$1
@@ -91,23 +124,25 @@ issue_release() {
     if [[ -n "$name" ]]; then
         subject+=" $name"
     fi
-    "$OPENSSL" req -new -newkey rsa:2048 -nodes -sha256 \
+    run_openssl "release key and CSR generation ($subject)" \
+        req -new -newkey rsa:2048 -nodes -sha256 \
         -subj "$subject" \
-        -keyout "$(host_path "$key")" -out "$(host_path "$csr")" \
-        >/dev/null 2>&1
-    "$OPENSSL" x509 -req -in "$(host_path "$csr")" \
+        -keyout "$(host_path "$key")" -out "$(host_path "$csr")"
+    run_openssl "release certificate signing ($subject)" \
+        x509 -req -in "$(host_path "$csr")" \
         -CA "$(host_path "$intermediate_cert")" \
         -CAkey "$(host_path "$intermediate_key")" -CAcreateserial -days 730 \
         -sha256 -extfile "$(host_path "$release_ext")" \
-        -out "$(host_path "$cert")" >/dev/null 2>&1
+        -out "$(host_path "$cert")"
 }
 
 issue_release "" "$release_key" "$release_csr" "$release_cert"
 issue_release "(old)" "$old_key" "$old_csr" "$old_cert"
 
-"$OPENSSL" verify -CAfile "$(host_path "$root_cert")" \
+run_openssl "certificate chain verification" \
+    verify -CAfile "$(host_path "$root_cert")" \
     -untrusted "$(host_path "$intermediate_cert")" \
-    "$(host_path "$release_cert")" "$(host_path "$old_cert")" >/dev/null
+    "$(host_path "$release_cert")" "$(host_path "$old_cert")"
 
 rm -f "$intermediate_ext" "$release_ext"
 chmod 600 "$root_key" "$intermediate_key" "$release_key" "$old_key"
