@@ -172,6 +172,7 @@ jobs:
         with:
           name: portable-macos-artifacts
           path: |
+            build/release/kernel.elf
             build/release/logs
             build/portable
             build/release/secureboot/keys/keygen.log
@@ -267,6 +268,7 @@ jobs:
         with:
           name: portable-windows-artifacts
           path: |
+            build/release/kernel.elf
             build/release/logs
             build/portable
             build/release/secureboot/keys/keygen.log

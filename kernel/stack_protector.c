@@ -9,6 +9,7 @@
 #include <kernel/panic.h>
 #include <kernel/percpu.h>
 #include <kernel/stack_protector.h>
+#include <kernel/symbols.h>
 
 /*
  * The bootstrap CPU uses this dedicated guard until boot_snapshot() identifies
@@ -325,13 +326,15 @@ KERNEL_NORETURN KERNEL_NO_STACK_PROTECTOR void stack_protector_fail(void)
         __atomic_add_fetch(&canary_failures, 1u, __ATOMIC_RELAXED);
     uint64_t caller = (uint64_t)(uintptr_t)__builtin_return_address(0);
     const char *module = kmod_name_for_address(caller);
+    char symbol[96];
 
+    symbols_format(caller, symbol, sizeof(symbol));
     if (module != NULL) {
-        kpanic("stack canary corrupted (return=0x%llx module=%s failures=%llu)",
-               (unsigned long long)caller, module,
+        kpanic("stack canary corrupted (return=0x%llx %s module=%s failures=%llu)",
+               (unsigned long long)caller, symbol, module,
                (unsigned long long)failures);
     }
 
-    kpanic("stack canary corrupted (return=0x%llx failures=%llu)",
-           (unsigned long long)caller, (unsigned long long)failures);
+    kpanic("stack canary corrupted (return=0x%llx %s failures=%llu)",
+           (unsigned long long)caller, symbol, (unsigned long long)failures);
 }
