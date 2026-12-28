@@ -99,7 +99,7 @@ rm -f "$iso"
     -no-emul-boot -boot-load-size 4 -boot-info-table \
     --efi-boot boot/limine/limine-uefi-cd.bin \
     -efi-boot-part --efi-boot-image --protective-msdos-label \
-    "$(host_path "$iso_root")" -o "$(host_path "$iso")"
+    "$(host_posix_path "$iso_root")" -o "$(host_posix_path "$iso")"
 
 "$(host_path "$limine_resolved")" bios-install "$(host_path "$iso")"
 

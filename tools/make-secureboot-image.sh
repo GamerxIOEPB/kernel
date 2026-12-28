@@ -456,7 +456,7 @@ rm -f "$iso"
 run_logged "xorriso ISO creation" "$work_dir/xorriso.log" \
     "$XORRISO" -as mkisofs -R -r -J -V "$tag" \
     --efi-boot EFI/efi.img -efi-boot-part --efi-boot-image \
-    "$(host_path "$iso_root")" -o "$(host_path "$iso")"
+    "$(host_posix_path "$iso_root")" -o "$(host_posix_path "$iso")"
 
 # ---------------------------------------------------------------------------
 # Evidence manifest.

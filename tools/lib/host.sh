@@ -180,6 +180,28 @@ host_path() {
     printf '%s' "$path"
 }
 
+# Native path for tools linked against the MSYS2 runtime (xorriso, mtools,
+# the MSYS-linked OpenSSL).  On Windows those programs expect POSIX paths such
+# as /d/repo/build; passing a cygpath -m drive path to a path-walking tool such
+# as xorriso makes it resolve the drive string relative to its working
+# directory.  Non-Windows hosts use the path unchanged.
+host_posix_path() {
+    local path=$1
+    if [[ -z "$path" ]]; then
+        printf ''
+        return 0
+    fi
+    if [[ "$HOST_OS" != "windows" ]]; then
+        printf '%s' "$path"
+        return 0
+    fi
+    if command -v cygpath >/dev/null 2>&1; then
+        cygpath -u "$path"
+        return 0
+    fi
+    printf '%s' "$path"
+}
+
 host_lower() {
     printf '%s' "$1" | tr '[:upper:]' '[:lower:]'
 }
