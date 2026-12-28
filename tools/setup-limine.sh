@@ -110,7 +110,7 @@ mkdir -p "$extract" "$stage"
 
 download_with_python() {
     host_command_exists "$PYTHON" || return 1
-    "$PYTHON" - "$(host_path "$archive")" "$LIMINE_URL" <<'PY'
+    host_python - "$archive" "$LIMINE_URL" <<'PY'
 import sys
 import urllib.request
 
@@ -137,7 +137,7 @@ fi
 
 extract_with_python() {
     host_command_exists "$PYTHON" || return 1
-    "$PYTHON" - "$(host_path "$archive")" "$(host_path "$extract")" <<'PY'
+    host_python - "$archive" "$extract" <<'PY'
 import pathlib
 import sys
 import tarfile

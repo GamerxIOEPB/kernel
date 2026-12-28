@@ -56,9 +56,8 @@ temporary=$(mktemp "${output}.XXXXXX")
 trap 'rm -f "$temporary"' EXIT
 
 if [[ "$use_python" -eq 1 ]]; then
-    INITRAMFS_EXECUTABLES="$executables" \
-        "$PYTHON" "$(host_path "$HOST_TOOLS_DIR/make-newc-cpio.py")" \
-        "$(host_path "$source_dir")" "$(host_path "$temporary")"
+    INITRAMFS_EXECUTABLES="$executables" host_python \
+        "$HOST_TOOLS_DIR/make-newc-cpio.py" "$source_dir" "$temporary"
 else
     if [[ -n "$executables" ]]; then
         for rel in $executables; do

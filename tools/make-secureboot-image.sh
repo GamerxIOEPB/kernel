@@ -240,9 +240,9 @@ if [[ -n "$chain_dir" ]]; then
         fail "production chain requires SECUREBOOT_MODULE_KEY for module fixtures"
     for module in "${module_array[@]}"; do
         base=$(basename "$module")
-        "$PYTHON" "$(host_path "$HOST_TOOLS_DIR/sign-module.py")" sign \
-            "$(host_path "$SECUREBOOT_MODULE_KEY")" \
-            "$(host_path "$work_dir/fat/boot/$base")" >/dev/null
+        host_python "$HOST_TOOLS_DIR/sign-module.py" sign \
+            "$SECUREBOOT_MODULE_KEY" \
+            "$work_dir/fat/boot/$base" >/dev/null
         cp "$work_dir/fat/boot/$base" "$iso_root/boot/$base"
     done
 fi
@@ -317,10 +317,10 @@ run_logged "limine enroll-config" "$work_dir/enroll-config.log" \
     "$config_hash"
 if [[ -z "$chain_dir" ]]; then
     run_logged "PE signing Limine" "$work_dir/sign-limine.log" \
-        "$PYTHON" "$(host_path "$HOST_TOOLS_DIR/sign-pe.py")" sign \
-        "$(host_path "$sign_key")" "$(host_path "$sign_cert")" \
-        "$(host_path "$work_dir/limine/limine.efi")" \
-        "$(host_path "$work_dir/fat/EFI/BOOT/limine.efi")"
+        host_python "$HOST_TOOLS_DIR/sign-pe.py" sign \
+        "$sign_key" "$sign_cert" \
+        "$work_dir/limine/limine.efi" \
+        "$work_dir/fat/EFI/BOOT/limine.efi"
 fi
 
 # ---------------------------------------------------------------------------
@@ -335,10 +335,10 @@ fi
     "$(host_path "$work_dir/bootstrap.o")"
 if [[ -z "$chain_dir" ]]; then
     run_logged "PE signing enrollment bootstrap" "$work_dir/sign-bootstrap.log" \
-        "$PYTHON" "$(host_path "$HOST_TOOLS_DIR/sign-pe.py")" sign \
-        "$(host_path "$bootstrap_key")" "$(host_path "$bootstrap_cert")" \
-        "$(host_path "$work_dir/bootstrap.efi")" \
-        "$(host_path "$work_dir/fat/EFI/BOOT/BOOTX64.EFI")"
+        host_python "$HOST_TOOLS_DIR/sign-pe.py" sign \
+        "$bootstrap_key" "$bootstrap_cert" \
+        "$work_dir/bootstrap.efi" \
+        "$work_dir/fat/EFI/BOOT/BOOTX64.EFI"
 fi
 
 # ---------------------------------------------------------------------------
@@ -497,8 +497,8 @@ cert_subject_of() {
     echo "auth_db_sha256: $(host_hash "$work_dir/auth/db.auth" sha256)"
     echo "efi_img_sha256: $(host_hash "$efi_img" sha256)"
     echo "iso_sha256: $(host_hash "$iso" sha256)"
-    echo "limine_auth_digest: $("$PYTHON" "$(host_path "$HOST_TOOLS_DIR/sign-pe.py")" digest "$(host_path "$work_dir/fat/EFI/BOOT/limine.efi")")"
-    echo "bootstrap_auth_digest: $("$PYTHON" "$(host_path "$HOST_TOOLS_DIR/sign-pe.py")" digest "$(host_path "$work_dir/fat/EFI/BOOT/BOOTX64.EFI")")"
+    echo "limine_auth_digest: $(host_python "$HOST_TOOLS_DIR/sign-pe.py" digest "$work_dir/fat/EFI/BOOT/limine.efi")"
+    echo "bootstrap_auth_digest: $(host_python "$HOST_TOOLS_DIR/sign-pe.py" digest "$work_dir/fat/EFI/BOOT/BOOTX64.EFI")"
 } >"$manifest"
 
 cat "$manifest"

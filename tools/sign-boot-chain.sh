@@ -198,14 +198,14 @@ mkdir -p "$output_dir/auth" "$output_dir/modules"
 # ---------------------------------------------------------------------------
 # PE-sign Limine and the enrollment bootstrap with the release key.
 # ---------------------------------------------------------------------------
-"$PYTHON" "$(host_path "$HOST_TOOLS_DIR/sign-pe.py")" sign \
-    "$(host_path "$release_key")" "$(host_path "$release_cert")" \
-    "$(host_path "$limine")" "$(host_path "$output_dir/limine-signed.efi")" \
+host_python "$HOST_TOOLS_DIR/sign-pe.py" sign \
+    "$release_key" "$release_cert" \
+    "$limine" "$output_dir/limine-signed.efi" \
     >"$output_dir/sign-limine.log"
-"$PYTHON" "$(host_path "$HOST_TOOLS_DIR/sign-pe.py")" sign \
-    "$(host_path "$release_key")" "$(host_path "$release_cert")" \
-    "$(host_path "$bootstrap")" \
-    "$(host_path "$output_dir/bootstrap-signed.efi")" \
+host_python "$HOST_TOOLS_DIR/sign-pe.py" sign \
+    "$release_key" "$release_cert" \
+    "$bootstrap" \
+    "$output_dir/bootstrap-signed.efi" \
     >"$output_dir/sign-bootstrap.log"
 
 # ---------------------------------------------------------------------------
@@ -216,10 +216,10 @@ for module in "${modules[@]}"; do
     [[ -f "$module" ]] || fail "module fixture not found: $module"
     target=$output_dir/modules/$(basename "$module")
     cp "$module" "$target"
-    "$PYTHON" "$(host_path "$HOST_TOOLS_DIR/sign-module.py")" sign \
-        "$(host_path "$module_key")" "$(host_path "$target")"
-    "$PYTHON" "$(host_path "$HOST_TOOLS_DIR/sign-module.py")" verify \
-        "$(host_path "$module_key")" "$(host_path "$target")" >/dev/null
+    host_python "$HOST_TOOLS_DIR/sign-module.py" sign \
+        "$module_key" "$target"
+    host_python "$HOST_TOOLS_DIR/sign-module.py" verify \
+        "$module_key" "$target" >/dev/null
 done
 
 # ---------------------------------------------------------------------------

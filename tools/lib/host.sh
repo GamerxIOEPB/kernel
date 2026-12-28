@@ -201,14 +201,20 @@ host_cpu_count() {
     printf '1'
 }
 
+# Python helpers run under the host Python interpreter and should receive
+# native POSIX paths on MSYS2.  Passing cygpath -m drive paths to the
+# MSYS-linked Python makes its startup path handling treat them as relative
+# (for example, prepending the working directory to the script path).
+host_python() {
+    "$PYTHON" "$@"
+}
+
 host_hash() {
-    "$PYTHON" "$(host_path "$HOST_TOOLS_DIR/file-hash.py")" \
-        "$2" "$(host_path "$1")"
+    host_python "$HOST_TOOLS_DIR/file-hash.py" "$2" "$1"
 }
 
 host_truncate() {
-    "$PYTHON" "$(host_path "$HOST_TOOLS_DIR/truncate-file.py")" \
-        "$(host_path "$1")" "$2"
+    host_python "$HOST_TOOLS_DIR/truncate-file.py" "$1" "$2"
 }
 
 host_find_ovmf_combined() {

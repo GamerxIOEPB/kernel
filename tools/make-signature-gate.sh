@@ -46,10 +46,10 @@ mkdir -p "$out_dir"
 cp "$source_dir/modules/m12sample.elf" "$out_dir/m12sample.elf"
 
 if [[ "$kind" == "unsigned" ]]; then
-    "$PYTHON" "$(host_path "$HOST_TOOLS_DIR/sign-module.py")" strip \
-        "$(host_path "$out_dir/m12sample.elf")"
+    host_python "$HOST_TOOLS_DIR/sign-module.py" strip \
+        "$out_dir/m12sample.elf"
 else
-    "$PYTHON" - "$(host_path "$out_dir/m12sample.elf")" <<'PY'
+    host_python - "$out_dir/m12sample.elf" <<'PY'
 import sys
 
 path = sys.argv[1]

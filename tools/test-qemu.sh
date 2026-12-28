@@ -223,8 +223,8 @@ if [[ "${KASLR_ELF_GATE:-1}" == "1" ]]; then
         echo "FAIL: kernel ELF not found for KASLR gate: $kernel_elf" >&2
         exit 1
     fi
-    if ! "$PYTHON" "$(host_path "$HOST_TOOLS_DIR/check-kaslr.py")" \
-            "$(host_path "$kernel_elf")"; then
+    if ! host_python "$HOST_TOOLS_DIR/check-kaslr.py" \
+            "$kernel_elf"; then
         echo "FAIL: KASLR ELF gate rejected $kernel_elf" >&2
         exit 1
     fi
@@ -325,7 +325,7 @@ if [[ "$expect" == "keyseal-tamper" ]]; then
         echo "error: Python is required to tamper with the sealed envelope (set PYTHON)" >&2
         exit 1
     fi
-    "$PYTHON" - "$(host_path "$virtio_blk_image")" <<'PY'
+    host_python - "$virtio_blk_image" <<'PY'
 import struct
 import sys
 from pathlib import Path
@@ -363,8 +363,8 @@ esac
 monitor_args=(-monitor none)
 if [[ "$monitor_needed" -eq 1 ]]; then
     if [[ "$HOST_OS" == "windows" ]]; then
-        monitor_port=$("$PYTHON" \
-            "$(host_path "$HOST_TOOLS_DIR/qemu-monitor.py")" free-port)
+        monitor_port=$(host_python \
+            "$HOST_TOOLS_DIR/qemu-monitor.py" free-port)
         if ! [[ "$monitor_port" =~ ^[0-9]+$ ]]; then
             echo "error: could not allocate a QEMU monitor TCP port" >&2
             exit 1
@@ -597,7 +597,7 @@ monitor_command() {
                         >/dev/null 2>&1 && return 0
             fi
         else
-            if "$PYTHON" "$(host_path "$HOST_TOOLS_DIR/qemu-monitor.py")" \
+            if host_python "$HOST_TOOLS_DIR/qemu-monitor.py" \
                     command "$monitor_endpoint" "$command" \
                     >/dev/null 2>&1; then
                 return 0
@@ -655,7 +655,7 @@ if [[ "$expect" != "release" && "$expect" != keyseal-* && "$expect" != revocatio
         exit 1
     fi
     rm -f "$peer_log"
-    "$PYTHON" "$(host_path "$m11_peer")" \
+    host_python "$m11_peer" \
         --duration "$((timeout_seconds + 15))" \
         --tcp-echo-port "$m11_tcp_echo_port" \
         --udp-echo-port "$m11_udp_echo_port" \
@@ -687,7 +687,7 @@ fi
 echo "boot: mode=$mode accel=$accel expect=$expect smp=$smp_cpus iso=$iso"
 echo "disks: swap=$swap_image kfs=$kfs_image virtio_blk=$virtio_blk_image"
 set +e
-"$PYTHON" "$(host_path "$HOST_TOOLS_DIR/run-with-timeout.py")" \
+host_python "$HOST_TOOLS_DIR/run-with-timeout.py" \
     "$timeout_seconds" -- "$qemu_exe" "${accel_args[@]}" "${qemu_args[@]}" \
     >"$log" 2>&1
 rc=$?
@@ -1895,7 +1895,7 @@ if [[ "$expect" == "attest" ]]; then
         echo "error: Python is required for the attestation verifier (set PYTHON)" >&2
         exit 1
     fi
-    bundle_info=$("$PYTHON" - "$(host_path "$kfs_image")" <<'PY'
+    bundle_info=$(host_python - "$kfs_image" <<'PY'
 import struct
 import sys
 from pathlib import Path
@@ -1926,7 +1926,7 @@ PY
         echo "FAIL: attestation bundle header could not be decoded" >&2
         exit 1
     fi
-    wrong_nonce=$("$PYTHON" - "$nonce" <<'PY'
+    wrong_nonce=$(host_python - "$nonce" <<'PY'
 import sys
 value = bytes.fromhex(sys.argv[1])
 first = bytes([value[0] ^ 0x01])
@@ -1936,15 +1936,15 @@ PY
     zero_pcr=$(printf '00%.0s' {1..32})
     verify_prefix="$build_dir/logs/m44-${mode}-${accel}-verify"
     mkdir -p "$build_dir/logs"
-    if ! "$PYTHON" "$(host_path "$HOST_TOOLS_DIR/verify-quote.py")" \
-            --image "$(host_path "$kfs_image")" --nonce "$nonce" \
+    if ! host_python "$HOST_TOOLS_DIR/verify-quote.py" \
+            --image "$kfs_image" --nonce "$nonce" \
             >"$verify_prefix-success.txt" 2>&1; then
         echo "FAIL: host verifier rejected a fresh quote; log: $verify_prefix-success.txt" >&2
         cat "$verify_prefix-success.txt" >&2 || true
         exit 1
     fi
-    if "$PYTHON" "$(host_path "$HOST_TOOLS_DIR/verify-quote.py")" \
-            --image "$(host_path "$kfs_image")" \
+    if host_python "$HOST_TOOLS_DIR/verify-quote.py" \
+            --image "$kfs_image" \
             --nonce "$wrong_nonce" >"$verify_prefix-nonce.txt" 2>&1; then
         echo "FAIL: host verifier accepted a replayed nonce; log: $verify_prefix-nonce.txt" >&2
         cat "$verify_prefix-nonce.txt" >&2 || true
@@ -1955,8 +1955,8 @@ PY
         cat "$verify_prefix-nonce.txt" >&2 || true
         exit 1
     fi
-    if "$PYTHON" "$(host_path "$HOST_TOOLS_DIR/verify-quote.py")" \
-            --image "$(host_path "$kfs_image")" \
+    if host_python "$HOST_TOOLS_DIR/verify-quote.py" \
+            --image "$kfs_image" \
             --pcr-override "${pcr_index}=${zero_pcr}" \
             >"$verify_prefix-pcr.txt" 2>&1; then
         echo "FAIL: host verifier accepted an altered PCR value; log: $verify_prefix-pcr.txt" >&2
