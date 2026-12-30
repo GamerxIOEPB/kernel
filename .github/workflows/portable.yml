@@ -106,7 +106,7 @@ jobs:
     # Pin an explicit image instead of macos-latest: the latter currently
     # maps to the congested macos-26 ARM64 pool and can be cancelled while
     # still queued. macos-15 routes this job to a distinct supported pool.
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
